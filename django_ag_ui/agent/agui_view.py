@@ -166,6 +166,7 @@ class DjangoAGUIView:
         inbound_queue: InboundQueue | None = None,
         child_spend: ChildSessionSpend | None = None,
         queued: QueuedBrowserStart | None = None,
+        connectors: Any = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -193,6 +194,7 @@ class DjangoAGUIView:
         self._inbound_queue = inbound_queue
         self._child_spend = child_spend
         self._queued = queued
+        self._connectors = connectors
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -418,13 +420,14 @@ class DjangoAGUIView:
         detached: bool = True,
         parent_run_id: str | None = None,
     ) -> AgentSession:
+        connectors = self._run_connectors(request, run_input)
         return AgentSession(
             self._agent(),
             run_input,
             request,
             model=self._run_model(request),
             instructions=self._run_instructions(request),
-            toolsets=[*self._run_toolsets(request), *a2ui],
+            toolsets=[*self._run_toolsets(request), *a2ui, *self._connector_toolsets(connectors)],
             capabilities=[
                 *self._run_capabilities(request, run_input, resume_from),
                 *capabilities,
@@ -640,6 +643,20 @@ class DjangoAGUIView:
         seen.update(self._service_specs or {})
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
+
+    def _run_connectors(self, request: HttpRequest, run_input: Any) -> Any:
+        if self._connectors is None:
+            return None
+        # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
+        from django_ag_ui.connectors.run_connectors import RunConnectors
+
+        claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
+        claimed.update(tool.name for tool in run_input.tools)
+        return RunConnectors(self._connectors, request, claimed)
+
+    @staticmethod
+    def _connector_toolsets(connectors: Any) -> list[Any]:
+        return [] if connectors is None else [connectors.toolset()]
 
     def _run_capabilities(
         self, request: HttpRequest, run_input: Any, resume_from: str | None

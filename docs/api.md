@@ -39,6 +39,22 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.SKILLS_CHANGED_EVENT_NAME
 
+## Connectors
+
+::: django_ag_ui.connectors.ConnectorMount
+
+::: django_ag_ui.connectors.ConnectorEditorView
+
+::: django_ag_ui.connectors.ConnectorAuthorizationView
+
+::: django_ag_ui.connectors.CONNECTOR_FIELD
+
+::: django_ag_ui.connectors.CONNECTOR_AUTHORIZED_MESSAGE
+
+::: django_ag_ui.connectors.CONNECTORS_CHANGED_EVENT_NAME
+
+::: django_ag_ui.connectors.connectors_changed
+
 ## Agent and view
 
 ::: django_ag_ui.AGUIServer

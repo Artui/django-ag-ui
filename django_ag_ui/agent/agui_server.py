@@ -20,7 +20,7 @@ from ag_ui.core import (
     TransportCapabilities,
 )
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models.signals import post_save
+from django.db.models.signals import post_delete, post_save
 from django.http import HttpRequest
 from django.urls import URLPattern, path
 from django_spec_agents import ToolGuard
@@ -127,6 +127,11 @@ class AGUIServer:
       ``routine_model`` was passed (``routines/``, ``routines/<id>/``, ``.../run/`` and
       ``.../runs/``, see
       [`RoutineEditorView`][django_ag_ui.routines.routine_editor_view.RoutineEditorView]).
+    - ``connector_authorize`` / ``connector_callback`` — ``connectors=`` was passed
+      (``connectors/<id>/authorize/`` and ``.../callback/``); with ``connector_editor=True``
+      also ``connectors`` / ``connector`` / ``connector_test`` (``connectors/``,
+      ``connectors/<id>/`` and ``.../test/``, see
+      [`ConnectorEditorView`][django_ag_ui.connectors.ConnectorEditorView]).
     - ``threads`` / ``thread`` — the conversation store is not a
       ``NullConversationStore`` (``threads/`` + ``threads/<id>/``, the history
       drawer's ``data-threads-url``). A ``thread_activity_source=`` puts pushed
@@ -323,6 +328,13 @@ class AGUIServer:
     and a run that saves one sends ``ag_ui.invalidate`` with the ``routines`` key. See
     [Routines](routines.md).
 
+    **Connectors.** ``connectors`` takes a
+    [`ConnectorMount`][django_ag_ui.connectors.ConnectorMount]: every run gets the caller's
+    enabled connectors' approved tools after the MCP bridge, each call asking the user, and
+    each call's ``TOOL_CALL_START`` and approval name the connector. ``connector_editor=True``
+    mounts the editor, CSRF-checked unless ``csrf_exempt=True``. See
+    [Connectors](connectors.md).
+
     **Namespacing.** [`urls`][django_ag_ui.AGUIServer.urls] returns the
     ``(patterns, app_name, namespace)``
     triple ``path()`` mounts directly (like ``admin.site.urls`` — no
@@ -378,6 +390,8 @@ class AGUIServer:
         firing_queue: FiringQueue | None = None,
         routine_model: Any = None,
         child_threads: Callable[[], ChildThreads] | None = None,
+        connectors: Any = None,
+        connector_editor: bool = False,
     ) -> None:
         check_removed_settings()
         # The same mistake in its constructor-shaped form: a name where an object belongs.
@@ -397,6 +411,7 @@ class AGUIServer:
             run_store=run_store,
             inbound_queue=inbound_queue,
             child_spend=child_spend,
+            connectors=connectors,
             firing_queue=firing_queue,
             routine_model=routine_model,
             service_specs=service_specs,
@@ -447,6 +462,12 @@ class AGUIServer:
             raise ImproperlyConfigured(
                 "AGUIServer(skill_editor=, skill_authoring=) need skill_policy="
             )
+        if connector_editor and connectors is None:
+            raise ImproperlyConfigured("AGUIServer(connector_editor=True) needs connectors=")
+        self._connectors = connectors
+        self._connector_editor = connector_editor
+        if connectors is not None:
+            _announce_connector_changes()
         self._conversation_store: ConversationStore = (
             conversation_store if conversation_store is not None else NullConversationStore()
         )
@@ -525,6 +546,7 @@ class AGUIServer:
             inbound_queue=inbound_queue,
             child_spend=child_spend,
             queued=self._queued,
+            connectors=connectors,
             **self._policy,
         )
 
@@ -1017,6 +1039,7 @@ class AGUIServer:
                         name=f"routine_{action}",
                     )
                 )
+        patterns += self._connector_patterns()
         if self._threads_view is not None:
             threads_view = self._threads_view
             patterns.append(path("threads/", threads_view, name="threads"))
@@ -1087,6 +1110,39 @@ class AGUIServer:
             )
             patterns.append(path("transcribe/", transcribe_view, name="transcribe"))
         return patterns
+
+    def _connector_patterns(self) -> list[URLPattern]:
+        # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
+        from django_ag_ui.connectors.connector_authorization_view import (
+            ConnectorAuthorizationView,
+        )
+        from django_ag_ui.connectors.connector_editor_view import ConnectorEditorView
+
+        mount = self._connectors
+        if mount is None:
+            return []
+        authorize = ConnectorAuthorizationView(mount, callback=False, **self._policy)
+        callback = ConnectorAuthorizationView(mount, callback=True, **self._policy)
+        item = "connectors/<str:connector_id>/"
+        patterns = [
+            path(f"{item}authorize/", authorize, name="connector_authorize"),
+            path(f"{item}callback/", callback, name="connector_callback"),
+        ]
+        if self._connector_editor:
+            editor = ConnectorEditorView(mount, **self._policy)
+            patterns.append(path("connectors/", editor, name="connectors"))
+            patterns.append(path(item, editor, name="connector"))
+            patterns.append(path(f"{item}test/", editor, {"action": "test"}, name="connector_test"))
+        return patterns
+
+
+def _announce_connector_changes() -> None:
+    # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
+    from django_ag_ui.connectors.utils import announce_connector_changed
+
+    uid = "django_ag_ui.connectors.announce_connector_changed"
+    post_save.connect(announce_connector_changed, weak=False, dispatch_uid=uid)
+    post_delete.connect(announce_connector_changed, weak=False, dispatch_uid=uid)
 
 
 def _resolve_spec_source(

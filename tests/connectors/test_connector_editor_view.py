@@ -1,0 +1,339 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from asgiref.sync import async_to_sync
+from django.test import RequestFactory
+from django_spec_agents.connectors import ApprovedTool, ConnectorUrlRefusedError, snapshot_tool
+from pydantic_ai.tools import ToolDefinition
+
+from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
+from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
+from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.skillapp.models import Tenant
+from tests.skillapp.people import member, request_as
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+_SEARCH = ToolDefinition(
+    name="search", description="Find.", parameters_json_schema={"type": "object"}
+)
+_SEND = ToolDefinition(name="send", description="Send.", parameters_json_schema={"type": "object"})
+
+
+def _call(
+    user: Any,
+    method: str = "get",
+    body: Any = None,
+    connector_id: str | None = None,
+    action: str | None = None,
+    store: MemoryStore | None = None,
+) -> Any:
+    mount = ConnectorMount(TenantConnectorPolicy(), store or MemoryStore(), FakeFlow())
+    view = ConnectorEditorView(mount, csrf_exempt=False)
+    return async_to_sync(view)(request_as(user, method, body), connector_id, action)
+
+
+def _listing(response: Any) -> Any:
+    return json.loads(response.content)
+
+
+def test_the_list_serves_only_what_can_write_admits() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Ann Notes", ann, enabled=False)
+    connector(acme, "Team Docs")
+    connector(Tenant.objects.create(name="other"), "Elsewhere")
+    store = MemoryStore()
+    store.held[(mine.pk, ann.pk)] = "secret-token"
+    response = _call(ann, store=store)
+    assert _listing(response) == {
+        "connectors": [
+            {
+                "id": str(mine.pk),
+                "name": "Ann Notes",
+                "url": "https://ann-notes.example/mcp",
+                "host": "ann-notes.example",
+                "enabled": False,
+                "authorized": True,
+                "allowedTools": [],
+                "approvedTools": [],
+                "alwaysAllowedTools": [],
+            }
+        ]
+    }
+    assert b"secret-token" not in response.content
+
+
+def test_an_admin_lists_the_team_connectors_too() -> None:
+    acme = Tenant.objects.create(name="acme")
+    boss = member("boss", acme, admin=True)
+    connector(acme, "Team Docs")
+    names = [entry["name"] for entry in _listing(_call(boss))["connectors"]]
+    assert names == ["Team Docs"]
+
+
+def test_create_writes_in_the_policy_scope_and_answers_201() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    response = _call(ann, "post", {"name": " Linear ", "url": "https://mcp.linear.example/mcp"})
+    assert response.status_code == 201
+    created = TenantConnector.objects.get()
+    assert (created.name, created.owner, created.tenant) == ("Linear", ann, acme)
+    assert created.allowed_tools is None
+    assert _listing(response)["id"] == str(created.pk)
+
+
+def test_create_refuses_a_url_the_url_policy_refuses() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    response = _call(ann, "post", {"name": "Inside", "url": "https://inside.example/mcp"})
+    assert response.status_code == 400
+    assert _listing(response)["field"] == "url"
+    assert not TenantConnector.objects.exists()
+
+
+def test_create_refuses_a_missing_name() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    response = _call(ann, "post", {"name": " ", "url": "https://a.example/mcp"})
+    assert (response.status_code, _listing(response)["field"]) == (400, "name")
+
+
+class _NoWrites(TenantConnectorPolicy):
+    def can_write(self, request: Any, connector: Any) -> bool:
+        return False
+
+
+def test_create_is_403_when_can_write_refuses_the_new_connector() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    view = ConnectorEditorView(ConnectorMount(_NoWrites(), MemoryStore(), FakeFlow()))
+    body = {"name": "Linear", "url": "https://mcp.linear.example/mcp"}
+    response = async_to_sync(view)(request_as(ann, "post", body))
+    assert response.status_code == 403
+
+
+def test_update_records_the_reviewed_tools_and_keeps_the_url() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    tools = [
+        {"name": "search", "schemaHash": "h1", "allowed": True, "alwaysAllowed": True},
+        {"name": "send", "schemaHash": "h2", "allowed": False, "alwaysAllowed": False},
+    ]
+    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    assert response.status_code == 200
+    mine.refresh_from_db()
+    assert mine.name == "Linear 2"
+    assert mine.get_approved_tools() == (ApprovedTool("search", "h1"), ApprovedTool("send", "h2"))
+    assert (mine.allowed_tools, mine.always_allowed_tools) == (["search"], ["search"])
+
+
+def test_update_refuses_a_new_url() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    body = {"name": "Linear", "url": "https://evil.example/mcp", "tools": []}
+    response = _call(ann, "put", body, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (400, "url")
+    mine.refresh_from_db()
+    assert mine.url == "https://linear.example/mcp"
+
+
+def test_update_accepts_the_same_url() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    body = {"name": "Linear", "url": mine.url, "tools": []}
+    assert _call(ann, "put", body, str(mine.pk)).status_code == 200
+
+
+def test_always_allow_is_403_where_the_policy_refuses_it() -> None:
+    acme = Tenant.objects.create(name="acme")
+    boss = member("boss", acme, admin=True)
+    team = connector(acme, "Team Docs")
+    tools = [{"name": "search", "schemaHash": "h", "allowed": True, "alwaysAllowed": True}]
+    response = _call(boss, "put", {"name": "Team Docs", "tools": tools}, str(team.pk))
+    assert (response.status_code, _listing(response)["field"]) == (403, "tools")
+    team.refresh_from_db()
+    assert team.always_allowed_tools == []
+
+
+@pytest.mark.parametrize(
+    "tools",
+    [
+        None,
+        ["search"],
+        [{"schemaHash": "h", "allowed": True, "alwaysAllowed": False}],
+        [{"name": "s", "allowed": True, "alwaysAllowed": False}],
+        [{"name": "s", "schemaHash": "h", "alwaysAllowed": False}],
+        [{"name": "s", "schemaHash": "h", "allowed": True}],
+    ],
+)
+def test_malformed_tools_are_400(tools: Any) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    response = _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (400, "tools")
+
+
+def test_patch_turns_it_off_and_on() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    assert _listing(_call(ann, "patch", {"enabled": False}, str(mine.pk)))["enabled"] is False
+    mine.refresh_from_db()
+    assert mine.enabled is False
+    assert _listing(_call(ann, "patch", {"enabled": True}, str(mine.pk)))["enabled"] is True
+
+
+def test_patch_needs_a_boolean() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    response = _call(ann, "patch", {"enabled": "no"}, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (400, "enabled")
+
+
+def test_delete_revokes_the_callers_credential_and_removes_it() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    store = MemoryStore()
+    store.held[(mine.pk, ann.pk)] = "t"
+    response = _call(ann, "delete", connector_id=str(mine.pk), store=store)
+    assert response.status_code == 204
+    assert store.revoked == [(mine.pk, ann.pk)]
+    assert not TenantConnector.objects.exists()
+
+
+def test_a_connector_the_caller_cannot_write_is_404() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    team = connector(acme, "Team Docs")
+    response = _call(ann, "delete", connector_id=str(team.pk))
+    assert response.status_code == 404
+    assert TenantConnector.objects.filter(pk=team.pk).exists()
+
+
+def test_a_write_must_be_json() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    view = ConnectorEditorView(ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow()))
+    request = request_as(ann, "post")
+    request.META["CONTENT_TYPE"] = "text/plain"
+    assert async_to_sync(view)(request).status_code == 415
+
+
+def test_a_body_that_is_not_an_object_is_400() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    assert _call(ann, "post", ["a list"]).status_code == 400
+
+
+def test_an_anonymous_caller_is_401() -> None:
+    from django.contrib.auth.models import AnonymousUser
+
+    assert _call(AnonymousUser()).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("method", "connector_id", "action"),
+    [("put", None, None), ("get", "1", None), ("get", "1", "test")],
+)
+def test_other_methods_are_405(method: str, connector_id: str | None, action: str | None) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    body = None if method == "get" else {}
+    assert _call(ann, method, body, connector_id, action).status_code == 405
+
+
+def test_csrf_is_checked_unless_explicitly_exempted() -> None:
+    mount = ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow())
+    assert ConnectorEditorView(mount).csrf_exempt is False
+    assert ConnectorEditorView(mount, csrf_exempt=True).csrf_exempt is True
+
+
+def _serving(monkeypatch: pytest.MonkeyPatch, tools: list[ToolDefinition]) -> list[Any]:
+    seen: list[Any] = []
+
+    async def listed(connector: Any, credential: Any) -> list[ToolDefinition]:
+        seen.append(credential)
+        return tools
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", listed)
+    return seen
+
+
+def test_the_test_lists_tools_against_the_snapshot_and_turns_none_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    changed = ToolDefinition(name="send", description="Send now.", parameters_json_schema={})
+    mine = connector(acme, "Linear", ann, allowed_tools=["search"])
+    mine.set_approved_tools(
+        [snapshot_tool(_SEARCH), snapshot_tool(_SEND), ApprovedTool("gone", "h")]
+    )
+    mine.save()
+    seen = _serving(monkeypatch, [_SEARCH, changed, ToolDefinition(name="fresh")])
+    store = MemoryStore()
+    store.held[(mine.pk, ann.pk)] = "ann-token"
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test", store=store))
+    assert seen == ["ann-token"]
+    statuses = {tool["name"]: (tool["status"], tool["allowed"]) for tool in body["tools"]}
+    assert statuses == {
+        "search": ("approved", True),
+        "send": ("changed", False),
+        "fresh": ("new", False),
+    }
+    assert body["tools"][0]["schemaHash"] == snapshot_tool(_SEARCH).schema_hash
+    assert body["tools"][0]["canAlwaysAllow"] is True
+    assert body["removed"] == ["gone"]
+    mine.refresh_from_db()
+    assert mine.allowed_tools == ["search"]
+
+
+def test_the_test_names_a_url_policy_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+
+    async def refused(connector: Any, credential: Any) -> list[ToolDefinition]:
+        raise ConnectorUrlRefusedError("A connector may not reach 10.0.0.7.")
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", refused)
+    response = _call(ann, "post", {}, str(mine.pk), "test")
+    assert response.status_code == 422
+    assert _listing(response) == {
+        "error": "A connector may not reach 10.0.0.7.",
+        "status": "refused",
+    }
+
+
+def test_the_test_hides_why_a_server_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+
+    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+        raise OSError("internal detail")
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
+    response = _call(ann, "post", {}, str(mine.pk), "test")
+    assert response.status_code == 502
+    assert b"internal detail" not in response.content
+
+
+def test_a_body_that_is_not_json_is_400() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    view = ConnectorEditorView(ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow()))
+    request = RequestFactory().post("/s/", data="{not json", content_type="application/json")
+    request.user = ann
+    response = async_to_sync(view)(request)
+    assert response.status_code == 400

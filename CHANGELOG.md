@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Connectors: remote MCP servers a user connects, in every run and in an editor.**
+  `AGUIServer(connectors=ConnectorMount(policy=, store=, flow=))` takes django-spec-agents'
+  `ConnectorPolicy`, your `CredentialStore` and your `AuthorizationFlow`
+  (`django_ag_ui.connectors`, needing the `[connectors]` extra). What it adds:
+  - **Each run gets the caller's connectors.** They resolve when the run starts, off the
+    event loop, after the MCP bridge, as `<prefix>__<tool>`; every name the run already
+    offers (registry, bridge, specs, the agent's toolsets, the client's tools,
+    `read_attachment`, `render_a2ui`) is claimed first. Every connector call asks the user,
+    as django-spec-agents 0.31.0 enforces.
+  - **A connector tool's call names its connector.** Its `TOOL_CALL_START` and its approval
+    interrupt carry `metadata.connector = {"id", "name", "host"}` (`CONNECTOR_FIELD`).
+  - **`ag_ui.connectors_changed`** (`CONNECTORS_CHANGED_EVENT_NAME`), a CUSTOM event with
+    `{"id", "name"}`, follows a connector saved or deleted during a run, once committed.
+  - **The editor behind `connector_editor=True`**: `connectors/` lists and creates,
+    `connectors/<id>/` updates (name and the reviewed tools: snapshot, allow-list and
+    always-allow), turns off or on, and deletes (revoking the caller's credential), and
+    `connectors/<id>/test/` lists the server's tools against the approved snapshot as
+    `approved`, `changed` or `new`, turning none on. Only what `can_write` admits is
+    listed or touched. A URL cannot change after create. Its writes are CSRF-checked
+    unless the mount passes `csrf_exempt=True`.
+  - **`connectors/<id>/authorize/` and `connectors/<id>/callback/`** delegate to the flow's
+    `begin` and `complete` for any connector the caller sees, save the caller's
+    credential, and end on a page that posts `ag_ui.connector_authorized` to its opener on
+    the mount's own origin only.
+
+  See [Connectors](https://artui.github.io/django-ag-ui/connectors/).
+
 ## [0.92.0] — 2026-12-01
 
 ### Added
