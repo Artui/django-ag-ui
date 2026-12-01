@@ -462,16 +462,52 @@ map a tool name → a friendly card label.
 
 [`build_tool_catalog(registry)`](api.md#django_spec_agents.agent.build_tool_catalog.build_tool_catalog)
 builds the catalog as a list of entries, each
-`{"name", "summary", "description"?}`:
+`{"name", "summary", "summary_template"?, "description"?, "arguments"?}`:
 
 - `summary` is **always present**, resolved from a fallback chain:
   registry tools use `@tool(summary=…)`
   ([`ToolSpec.summary`][django_ag_ui.ToolSpec]) → a prettified tool name
   (`query_model` → `"Query model"`); an MCP server's tools use `display_name` → `title`
-  → a prettified name.
+  → a prettified name; a service spec's use a prettified name.
+- `summary_template` is a registry tool's `@tool(summary_template=…)`, present only
+  when set: a label filled from the call's own arguments, such as
+  `"Search orders for {query}"`. A client fills each `{name}` from the top-level
+  argument of that name and falls back to `summary` when it cannot. Every placeholder
+  must name a parameter of the tool, or registering it raises `ValueError`.
 - `description` (a longer blurb, e.g. for a tooltip) is included only when
-  available — `ToolSpec.description` for registry tools, or the MCP binding's
-  `display_description` → `description`.
+  available — `ToolSpec.description` for registry tools, the MCP binding's
+  `display_description` → `description`, or a service spec's docstring.
+- `arguments` says how to show each top-level argument, and is present only when
+  some argument has something to say. Per argument it may carry:
+    - `title`, the argument's own label (one that only prettifies its name is left out);
+    - `format`, such as `date` or `date-time`;
+    - `oneOf: [{"const", "title"}]`, the choices with their labels (a Django
+      `TextChoices` label, translated in the language active for the request; left out
+      when every title only repeats its value);
+    - `x-hidden: true`, from `Field(json_schema_extra={"x-hidden": True})`, for a
+      readable view to leave out.
+
+  A registry tool's come from its input schema; an MCP server's tool and a service
+  spec's from the kernel's caller schema, which states formats and choice labels but
+  never a title or a hidden flag.
+
+```json
+[
+  {
+    "name": "search_orders",
+    "summary": "Search orders",
+    "summary_template": "Search orders for {query}",
+    "description": "Search the order book.",
+    "arguments": {
+      "query": {"title": "Search text"},
+      "status": {"oneOf": [{"const": "open", "title": "Open for orders"},
+                           {"const": "shipped", "title": "Shipped"}]},
+      "since": {"format": "date"},
+      "cursor": {"x-hidden": true}
+    }
+  }
+]
+```
 
 Registry tools win on name collisions. The `display_name` /
 `display_description` are the MCP server's **binding metadata** (consumer-only, never on

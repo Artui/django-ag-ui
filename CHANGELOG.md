@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Connectors: remote MCP servers a user connects, in every run and in an editor.**
   `AGUIServer(connectors=ConnectorMount(policy=, store=, flow=))` takes django-spec-agents'
   `ConnectorPolicy`, your `CredentialStore` and your `AuthorizationFlow`
-  (`django_ag_ui.connectors`, needing the `[connectors]` extra). What it adds:
+  (`django_ag_ui.connectors`; install `django-ag-ui[connectors]`). What it adds:
   - **Each run gets the caller's connectors.** They resolve when the run starts, off the
     event loop, after the MCP bridge, as `<prefix>__<tool>`; every name the run already
     offers (registry, bridge, specs, the agent's toolsets, the client's tools,
@@ -35,6 +35,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the mount's own origin only.
 
   See [Connectors](https://artui.github.io/django-ag-ui/connectors/).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.31.0**, in the core dependency and the `[mcp]` and
+  `[specs]` extras. The tool catalog `ToolsView` serves (`<prefix>tools/`) now carries a
+  registry tool's `summary_template` (`@tool(summary_template="Search orders for {query}")`)
+  and, per top-level argument, its `title`, `format`, choice labels as
+  `oneOf: [{const, title}]` and `x-hidden`, so a client can label a tool-call card from the
+  call's arguments and show them readably. An entry with neither is unchanged. The
+  "Tool metadata catalog" section of the concepts page describes every field. 0.31.0 also
+  changes how connectors run (approval on every call, `<prefix>__<tool>` names); this
+  package did not wire connectors before this release.
 
 ## [0.92.0] — 2026-12-01
 
