@@ -217,6 +217,12 @@ class AGUIServer:
     named from a package that only optionally installs what they import. Requires
     the ``django-ag-ui[specs]`` extra.
 
+    A tool's description is its ``descriptions=`` entry on a pre-built toolset; an
+    undescribed spec warns and reaches the model with none. ``spec_docstring_descriptions=True``
+    makes the spec's docstring the fallback for a mapping or registry source; a pre-built
+    toolset carries its own ``docstring_descriptions``, so combining the two raises
+    ``ImproperlyConfigured``.
+
     **MCP tools.** ``mcp_server`` takes a django-spec-mcp ``MCPServer`` and
     bridges its tools into the agent in process, through django-spec-agents'
     ``MCPToolset``: the advertised schemas, argument validation and permissions
@@ -359,6 +365,7 @@ class AGUIServer:
         | SpecToolsetSource
         | SpecCapabilitySource
         | None = None,
+        spec_docstring_descriptions: bool = False,
         provider: Any = None,
         config: AGUIConfig | None = None,
         namespace: str = DEFAULT_NAMESPACE,
@@ -458,6 +465,12 @@ class AGUIServer:
         self._service_specs, self._spec_capability, self._spec_source = _resolve_spec_source(
             service_specs
         )
+        if spec_docstring_descriptions and self._spec_capability is not None:
+            raise ImproperlyConfigured(
+                "AGUIServer(spec_docstring_descriptions=True) cannot be combined with a "
+                "pre-built SpecToolset / SpecCapability as service_specs=: the toolset "
+                "carries its own docstring_descriptions, so set it there."
+            )
         if self._spec_capability is None and self._service_specs:
             _reject_unguarded_specs(self._service_specs)
         if self._spec_capability is not None:
@@ -499,6 +512,7 @@ class AGUIServer:
             service_specs=self._service_specs,
             spec_capability=self._spec_capability,
             spec_source=self._spec_source,
+            spec_docstring_descriptions=spec_docstring_descriptions,
             provider=provider,
             attachment_store=self._attachment_store,
             conversation_store=self._conversation_store,

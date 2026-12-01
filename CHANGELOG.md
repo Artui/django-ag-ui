@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`AGUIServer(spec_docstring_descriptions=True)` makes a spec's docstring the description of
+  its tool**, for a mapping or a `SpecRegistry` given as `service_specs=`. It is forwarded as
+  `docstring_descriptions=` to django-spec-agents' `build_spec_capability`. It is off by
+  default, as in django-spec-agents 0.29.0: an undescribed spec emits
+  `UndescribedToolWarning` and reaches the model with no description. A pre-built
+  `SpecToolset` / `SpecCapability` carries its own `docstring_descriptions`, so combining it
+  with this keyword raises `ImproperlyConfigured` at construction.
+
+### Changed
+
+- **The `django-spec-agents` floor is `>=0.29.0`** (the core dependency, `[mcp]`, `[specs]`
+  and the dev group), which also takes django-service-specs 0.39.0 and django-spec-mcp 0.18.0
+  in the lock. A spec tool whose own spec refuses the caller or the scope
+  (`PermissionCheckDenied`), or whose run user has been deactivated (`PrincipalUnavailable`),
+  now returns to the model as a failed tool result, `The <tool> tool refused the call: ...`,
+  and the run continues; a refusal of a call's target, a bare `NotPermitted`, Django's
+  `PermissionDenied`, a nested dispatch, a function tool and a bridged `mcp_server=` refusal
+  still end the run in `RUN_ERROR`. A tool's docstring is no longer its description unless
+  asked for (see `spec_docstring_descriptions=` above): a `service_specs=` mapping with
+  undescribed specs now offers those tools with no description; give them a `SpecToolset`
+  with `descriptions=`, or opt in. The agent also sees a choice's stored value, not its
+  display, which moved into the output schema as a `oneOf` of `const` and `title`.
+
 ## [0.91.1] — 2026-11-25
 
 ### Fixed
