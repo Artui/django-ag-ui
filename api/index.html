@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -8192,6 +8192,11 @@ labels. The parameter's union covers all four shapes, the last two matched
 structurally because <code>django_spec_agents.spec_tools</code>' own types cannot be
 named from a package that only optionally installs what they import. Requires
 the <code>django-ag-ui[specs]</code> extra.</p>
+<p>A tool's description is its <code>descriptions=</code> entry on a pre-built toolset; an
+undescribed spec warns and reaches the model with none. <code>spec_docstring_descriptions=True</code>
+makes the spec's docstring the fallback for a mapping or registry source; a pre-built
+toolset carries its own <code>docstring_descriptions</code>, so combining the two raises
+<code>ImproperlyConfigured</code>.</p>
 <p><strong>MCP tools.</strong> <code>mcp_server</code> takes a django-spec-mcp <code>MCPServer</code> and
 bridges its tools into the agent in process, through django-spec-agents'
 <code>MCPToolset</code>: the advertised schemas, argument validation and permissions
@@ -15555,7 +15560,8 @@ appended.</p>
             <td>
               <div class="doc-md-description">
                 <p>A <code>name -&gt; spec</code> mapping whose tools are appended, each
-described by its service or selector callable's docstring.</p>
+described by the kernel's <code>spec_description</code>, its service's or
+selector's docstring, for the person reading the tool card.</p>
               </div>
             </td>
             <td>
@@ -15639,7 +15645,8 @@ answers that without leaving the event loop.</p>
   model reads the sentence and the call is recorded <code>outcome="failed"</code>;</li>
 <li>a permission refusing the user (<code>-32006</code>) raises Django's
   <code>PermissionDenied</code>, which <code>ToolFailurePolicy</code> passes through by
-  default, so the run ends;</li>
+  default, so the run ends: the wire carries no stage, so a refusal of the
+  caller cannot be told from one of a row;</li>
 <li>every other protocol fault raises <code>RuntimeError</code>: auth, rate limits,
   and an internal error (<code>-32603</code>), which is also the answer to a
   service asking for an input its spec does not declare in <code>reads=</code>,
