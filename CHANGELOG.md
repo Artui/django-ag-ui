@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     event loop, after the MCP bridge, as `<prefix>__<tool>`; every name the run already
     offers (registry, bridge, specs, the agent's toolsets, the client's tools,
     `read_attachment`, `render_a2ui`) is claimed first. Every connector call asks the user,
-    as django-spec-agents 0.31.0 enforces, unless the user always-allowed the tool and the policy's `can_always_allow` admits it; only a
-    person's approval runs it.
+    as django-spec-agents 0.31.0 enforces, unless the user always-allowed the tool and the
+    policy's `can_always_allow` admits it; only a person's approval runs it.
   - **A connector tool's call names its connector.** Its `TOOL_CALL_START` and its approval
     interrupt carry `metadata.connector = {"id", "name", "host"}` (`CONNECTOR_FIELD`).
   - **`ag_ui.connectors_changed`** (`CONNECTORS_CHANGED_EVENT_NAME`), a CUSTOM event with
