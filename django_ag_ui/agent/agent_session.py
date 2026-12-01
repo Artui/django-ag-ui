@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any, cast
 
 from ag_ui.core import BaseEvent, Message, RunErrorEvent, RunStartedEvent
@@ -44,6 +44,7 @@ from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.serving_model_id import ServingModelId
 from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
+from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
@@ -105,6 +106,7 @@ class AgentSession:
         deferred_tool_results: DeferredToolResults | None = None,
         park: ParkRun | None = None,
         parent_run_id: str | None = None,
+        connector_calls: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -115,6 +117,7 @@ class AgentSession:
         self._model = model
         self._instructions = instructions
         self._toolsets = toolsets
+        self._connector_calls = connector_calls
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
@@ -197,6 +200,8 @@ class AgentSession:
         events = subagents
         if self._config.approval_prompts:
             events = stamp_approval_prompts(events, prompts=self._config.approval_prompts)
+        if self._connector_calls is not None:
+            events = stamp_connector_calls(events, self._connector_calls)
         if self._persists():
             events = transcript.observe(events)
         return RunOwner(

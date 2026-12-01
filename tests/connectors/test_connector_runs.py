@@ -54,12 +54,10 @@ def _resolver(offered: list[list[str]]) -> Any:
     return connector_toolsets
 
 
-def _calling(seen: list[list[str]]) -> FunctionModel:
+def _calling(seen: list[list[str]], name: str = "linear___lookup") -> FunctionModel:
     async def stream(messages: list[Any], info: AgentInfo) -> Any:
         seen.append(sorted(tool.name for tool in info.function_tools))
-        yield {
-            0: DeltaToolCall(name="linear___lookup", json_args='{"query": "q"}', tool_call_id="c1")
-        }
+        yield {0: DeltaToolCall(name=name, json_args='{"query": "q"}', tool_call_id="c1")}
 
     return FunctionModel(stream_function=stream)
 
@@ -68,9 +66,12 @@ def _frames(body: str) -> list[dict[str, Any]]:
     return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
 
 
-async def _run(user: Any, seen: list[list[str]]) -> list[dict[str, Any]]:
-    mount = ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow())
-    view = DjangoAGUIView(ToolRegistry(), model=_calling(seen), connectors=mount, csrf_exempt=False)
+async def _run(
+    user: Any, seen: list[list[str]], *, mounted: bool = True, name: str = "linear___lookup"
+) -> list[dict[str, Any]]:
+    mount = ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow()) if mounted else None
+    model = _calling(seen, name)
+    view = DjangoAGUIView(ToolRegistry(), model=model, connectors=mount, csrf_exempt=False)
     body = {
         "threadId": "t1",
         "runId": "r1",
@@ -104,8 +105,27 @@ async def test_a_connector_tool_call_names_its_connector(monkeypatch: pytest.Mon
     finished = next(frame for frame in frames if frame["type"] == "RUN_FINISHED")
     interrupt = finished["outcome"]["interrupts"][0]
     assert interrupt["metadata"][CONNECTOR_FIELD] == named
-    assert seen == [["linear___lookup"]]
+    assert seen == [["client_tool", "linear___lookup"]]
     assert {"client_tool", "read_attachment", "render_a2ui"} <= set(offered[0])
+
+
+async def test_a_mount_without_connectors_never_enters_the_stamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from asgiref.sync import sync_to_async
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the connector stamp ran without connectors")
+
+    monkeypatch.setattr("django_ag_ui.agent.agent_session.stamp_connector_calls", refuse)
+    acme = await sync_to_async(Tenant.objects.create)(name="acme")
+    ann = await sync_to_async(member)("ann", acme)
+    seen: list[list[str]] = []
+    frames = await _run(ann, seen, mounted=False, name="client_tool")
+    start = next(frame for frame in frames if frame["type"] == "TOOL_CALL_START")
+    assert start["toolCallName"] == "client_tool"
+    assert "metadata" not in start
+    assert frames[-1]["type"] == "RUN_FINISHED"
 
 
 def test_the_real_resolver_reads_the_rows_once_and_asks_the_policy() -> None:

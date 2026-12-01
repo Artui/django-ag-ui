@@ -443,6 +443,7 @@ class DjangoAGUIView:
             deferred_tool_results=deferred_tool_results,
             park=self._park_run(run_input, detached),
             parent_run_id=resume_from if parent_run_id is None else parent_run_id,
+            connector_calls=None if connectors is None else connectors.calls,
         )
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
