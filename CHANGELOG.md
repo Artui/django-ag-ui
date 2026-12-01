@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the mount's own origin only.
 
   See [Connectors](https://artui.github.io/django-ag-ui/connectors/).
+- **`ReadOnlyTools`, a capability for answer runs** (`django_ag_ui/answers/read_only_tools.py`): its
+  `prepare_tools` keeps a tool only when its annotations carry `readOnlyHint` true or its name is in
+  `read_only_tools`, and drops every other tool. Internal for now: it is not exported until the answer
+  route wires it.
 
 ### Changed
 
