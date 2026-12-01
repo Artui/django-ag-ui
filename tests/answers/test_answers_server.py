@@ -99,12 +99,17 @@ def _route(server: AnswersServer, name: str) -> Any:
     return next(p for p in patterns if p.name == name).callback
 
 
-def _request(method: str, path: str, user: int = 1, body: Any = None) -> HttpRequest:
+_SSE = {"Accept": "text/event-stream"}
+
+
+def _request(
+    method: str, path: str, user: int = 1, body: Any = None, headers: Any = None
+) -> HttpRequest:
     factory = AsyncRequestFactory()
     if method == "POST":
         request = factory.post(path, data=json.dumps(body), content_type="application/json")
     else:
-        request = factory.generic(method, path)
+        request = factory.generic(method, path, headers=headers)
     request.user = authenticated_user(pk=user)
     return request
 
@@ -258,6 +263,25 @@ async def test_a_second_post_while_running_is_409_and_events_can_be_followed() -
     assert running["status"] == "running"
     assert followed.status_code == 200
     assert len(model.calls) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_finished_answer_replays_from_the_run_store_alone() -> None:
+    server = _server(_Model())
+    done = await _answered(server)
+    assert server._step_store is None
+
+    events = _request("GET", "/answers/threads/x/events/?after=0", headers=_SSE)
+    response = await _route(server, "thread_events")(events, thread_id=done["thread_id"])
+    replayed = [
+        json.loads(line[6:])
+        for line in (await _drain(response)).splitlines()
+        if line.startswith("data: ")
+    ]
+
+    assert replayed[0]["type"] == "RUN_STARTED"
+    assert replayed[-1]["type"] == "RUN_FINISHED"
+    assert "answer 1" in "".join(event.get("delta", "") for event in replayed)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -455,6 +479,8 @@ async def test_an_unknown_skill_is_404_and_an_anonymous_caller_is_refused() -> N
         ({"run_store": None}, "needs run_store="),
         ({"conversation_store": None}, "needs run_store= and conversation_store="),
         ({"connectors": object()}, "does not take connectors"),
+        ({"step_store": object()}, "does not take step_store"),
+        ({"firing_queue": object()}, "does not take firing_queue"),
         ({"step_store": object(), "firing_queue": object()}, "firing_queue, step_store"),
     ],
 )

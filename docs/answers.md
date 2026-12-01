@@ -97,6 +97,8 @@ throttled.
 - **`run_store=` and `conversation_store=` are required**: the first gives one run per
   answer (the 409) and the `events/` replay, the second holds the answer.
 - **Requests must be authenticated**: an answer belongs to its owner.
-- **`connectors=`, `step_store=` and `firing_queue=` are refused at construction.** A
-  connector call waits on the user's approval and a queued run waits on a worker; this
-  mount has no route to resume either.
+- **`connectors=`, `step_store=` and `firing_queue=` are refused at construction.**
+  Every connector call asks the user's approval, so the run would park on it, and this
+  mount has no `resume/` route to answer it. A step store exists to resume and fork runs,
+  and this mount serves neither. A firing queue hands a run to a worker to start later,
+  and an answer is started by its POST. The `events/` replay needs only the run store.
