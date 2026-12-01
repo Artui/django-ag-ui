@@ -229,6 +229,11 @@ mcp = ["django-spec-agents[mcp]>=0.31.0"]
 # ``spec_tools.SpecCapability`` -- no MCP server in the path (service_specs=).
 # Floored with the core dependency above, at 0.31.0, for the reasons given there.
 specs = ["django-spec-agents[specs]>=0.31.0"]
+# User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
+# connector models, resolver and OAuth flow, which bring fastmcp's client and
+# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.31.0,
+# where every connector call asks and only a person approves it.
+connectors = ["django-spec-agents[connectors]>=0.31.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
 # persistence, compaction, subagents, and the rest of the graduated set. Attach
 # via capabilities=. Floored at 0.69: ``RelevanceCompaction`` first ships in
@@ -269,9 +274,9 @@ dev = [
     "httpx>=0.27",
     "flake8-tidy-imports>=4.12.0",
     "django-stubs>=5.0",
-    # The [specs] and [mcp] extras' backing package, so the spec capability, the
-    # spec-mcp bridge and their tests run in dev.
-    "django-spec-agents[specs,mcp]>=0.31.0",
+    # The [specs], [mcp] and [connectors] extras' backing package, so the spec
+    # capability, the spec-mcp bridge, the connectors and their tests run in dev.
+    "django-spec-agents[specs,mcp,connectors]>=0.31.0",
     # The [harness] extra's backing package, so the CodeMode recipe test runs in dev.
     "pydantic-ai-harness[code-mode]>=0.69",
     # The [a2ui] extra's backing package, so the render tool's validation runs in dev.
