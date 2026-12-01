@@ -221,8 +221,10 @@ nothing extra to wire. The web component fetches it via `data-tools-url` to
 label tool-call cards for server-side tools, whose JSON Schema never reaches the
 browser.
 
-Each entry is `{"name", "summary", "description"?}`; `summary` falls back from
-`@tool(summary=…)` to a prettified tool name. With
+Each entry is `{"name", "summary", "summary_template"?, "description"?, "arguments"?}`;
+`summary` falls back from `@tool(summary=…)` to a prettified tool name,
+`summary_template` fills a label from the call's arguments, and `arguments` says how to
+show each one. With
 [`mcp_server=`](configuration.md#mcp_server) set, the catalog also surfaces
 the MCP server's tools, using their `display_name` as the label. See
 [Tool metadata catalog](concepts.md#tool-metadata-catalog).

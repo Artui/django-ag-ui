@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import datetime
 import json
-from typing import Any
+from typing import Annotated, Any
 
+from django.db import models
 from django.test import RequestFactory, override_settings
+from django.utils.translation import gettext_lazy as _
+from pydantic import Field
 
 from django_ag_ui import ToolRegistry, tool
 from django_ag_ui.agent.tools_view import ToolsView
@@ -28,6 +32,47 @@ def test_get_returns_the_tool_catalog() -> None:
     assert response.status_code == 200
     assert json.loads(response.content) == [
         {"name": "find_user", "summary": "Look up a user", "description": "Find a user by email."},
+    ]
+
+
+class _Status(models.TextChoices):
+    OPEN = "open", _("Open for orders")
+    SHIPPED = "shipped", _("Shipped")
+
+
+@override_settings(DJANGO_AG_UI={})
+def test_an_entry_carries_its_summary_template_and_arguments() -> None:
+    reg = ToolRegistry()
+
+    @tool(reg, summary="Search orders", summary_template="Search orders for {query}")
+    def search_orders(
+        query: Annotated[str, Field(title="Search text")],
+        status: _Status,
+        since: datetime.date,
+        cursor: Annotated[str, Field(json_schema_extra={"x-hidden": True})] = "",
+    ) -> list[str]:
+        """Search the order book."""
+        return []
+
+    response = ToolsView(reg)(AuthedRequestFactory().get("/agent/tools/"))
+    assert json.loads(response.content) == [
+        {
+            "name": "search_orders",
+            "summary": "Search orders",
+            "summary_template": "Search orders for {query}",
+            "description": "Search the order book.",
+            "arguments": {
+                "query": {"title": "Search text"},
+                "status": {
+                    "oneOf": [
+                        {"const": "open", "title": "Open for orders"},
+                        {"const": "shipped", "title": "Shipped"},
+                    ]
+                },
+                "since": {"format": "date"},
+                "cursor": {"x-hidden": True},
+            },
+        },
     ]
 
 
