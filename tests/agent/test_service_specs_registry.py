@@ -184,9 +184,9 @@ class TestTheSourceSurvivesNormalisation:
 
         real = builder_module.build_spec_capability
 
-        def _stub(specs: Any, *, exclude_names: frozenset[str] = frozenset()) -> Any:
+        def _stub(specs: Any, **kwargs: Any) -> Any:
             captured.append(specs)
-            return real(specs, exclude_names=exclude_names)
+            return real(specs, **kwargs)
 
         monkeypatch.setattr(builder_module, "build_spec_capability", _stub)
         registry = _registry()
@@ -205,9 +205,9 @@ class TestTheSourceSurvivesNormalisation:
 
         real = builder_module.build_spec_capability
 
-        def _stub(specs: Any, *, exclude_names: frozenset[str] = frozenset()) -> Any:
+        def _stub(specs: Any, **kwargs: Any) -> Any:
             captured.append(specs)
-            return real(specs, exclude_names=exclude_names)
+            return real(specs, **kwargs)
 
         monkeypatch.setattr(builder_module, "build_spec_capability", _stub)
         specs = {"list_widgets": _selector()}

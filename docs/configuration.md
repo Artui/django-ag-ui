@@ -1045,6 +1045,29 @@ SPECS = {
 }
 ```
 
+**A tool's description is declared, not read from its docstring.** A spec tool
+takes its description from the `descriptions=` entry of a `SpecToolset` you
+build; an undescribed spec emits an `UndescribedToolWarning` and reaches the
+model with none, since a docstring is written for the next developer, not for a
+model. `spec_docstring_descriptions=True` turns the docstring back on as the
+fallback for a mapping or a `SpecRegistry` passed directly:
+
+```python
+AGUIServer(registry, service_specs=SPECS, spec_docstring_descriptions=True)
+```
+
+A pre-built `SpecToolset` / `SpecCapability` carries its own
+`docstring_descriptions=`, so passing both raises `ImproperlyConfigured` at
+construction; set it on the toolset.
+
+**A refusal of the caller returns to the model.** When a spec tool's own
+permission check refuses the caller or the scope (`PermissionCheckDenied`), or
+the run's own user has been deactivated (`PrincipalUnavailable`), the model
+gets a failed tool result, `The <tool> tool refused the call: <message>`, and
+the run continues. A refusal of a call's target, a bare `NotPermitted` and Django's
+`PermissionDenied` still end the run in `RUN_ERROR`, as does a refusal bridged from an
+`mcp_server=`.
+
 Need a `SpecToolset` option — `max_page_size`, an `exception_map`, `pool_seeds`,
 a `call_seeds` override, or `require_permissions=False` while migrating a
 registry too large to guard in one commit? **Build the toolset yourself and pass
@@ -1110,9 +1133,19 @@ precedence.
 take that decision back and leave no route to it at all.
 
 ```python title="urls.py"
+from django_spec_agents.spec_tools import SpecToolset
 from myproject.specs import SPECS
 
-AGUIServer(registry, service_specs=SPECS)
+AGUIServer(
+    registry,
+    service_specs=SpecToolset(
+        SPECS,
+        descriptions={
+            "list_orders": "List the caller's orders, newest first.",
+            "create_order": "Place a new order for the caller.",
+        },
+    ),
+)
 ```
 
 ### Declaring specs once, across transports

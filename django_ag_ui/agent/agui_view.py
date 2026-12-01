@@ -153,6 +153,7 @@ class DjangoAGUIView:
         service_specs: dict[str, Any] | None = None,
         spec_source: Any = None,
         spec_capability: Any = None,
+        spec_docstring_descriptions: bool = False,
         provider: Any = None,
         attachment_store: AttachmentStore | None = None,
         conversation_store: ConversationStore | None = None,
@@ -180,6 +181,7 @@ class DjangoAGUIView:
         self._service_specs = service_specs
         self._spec_source = spec_source
         self._spec_capability = spec_capability
+        self._spec_docstring_descriptions = spec_docstring_descriptions
         self._provider = provider
         self._attachment_store = attachment_store
         self._conversation_store: ConversationStore = (
@@ -678,6 +680,7 @@ class DjangoAGUIView:
         capability = build_spec_capability(
             self._spec_source if self._spec_source is not None else specs,
             exclude_names=frozenset(seen),
+            docstring_descriptions=self._spec_docstring_descriptions,
         )
         seen.update(specs)
         return [capability]
