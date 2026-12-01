@@ -38,7 +38,8 @@ class AnswersServer(AGUIServer):
     There is no ``""`` POST, ``resume/`` or ``fork/``: the client never sends a
     ``RunAgentInput``. The server builds each run from the skill's prompt, with no
     client tools, and the run sees only read-only tools: those whose
-    ``annotations.readOnlyHint`` is true, and the names in ``read_only_tools``.
+    ``annotations.readOnlyHint`` is true, and the names in ``read_only_tools``. A tool
+    reached through ``mcp_server=`` carries no annotations, so it needs naming.
 
     The thread id of an answer is derived on the server from the caller, the skill, its
     prompt's revision, the subject id and the subject's version, so each user has their

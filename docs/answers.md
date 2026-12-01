@@ -89,6 +89,12 @@ Every POST builds its run on the server: one user message from the prompt, no cl
 tools. The run sees only read-only tools: those whose `annotations.readOnlyHint` is true,
 and the names in `read_only_tools=`. Anything that writes belongs in the full chat.
 
+A selector reached through `service_specs=` carries the hint. A tool reached through
+`mcp_server=` does not: the bridge carries no annotations, so it reaches an answer run
+only when named in `read_only_tools=`. Name only tools that read: with
+`TOOL_GUARD` on, a named tool the guard gates (a destructive one) parks the run on an
+approval this mount cannot answer, so every POST is a new paid run that never finishes.
+
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
 

@@ -3,7 +3,8 @@
 A **connector** is a remote MCP server a user connects to their agent: Linear, a team
 wiki, their own server. django-spec-agents (`django_spec_agents.connectors`, behind its
 `[connectors]` extra) ships the model, the policy protocol, the URL policy and the
-resolver that turns a caller's connectors into tools, each call asking the user. This
+resolver that turns a caller's connectors into tools, each call asking the user unless
+the tool is always allowed and the policy admits that. This
 mount adds the per-run wiring, the editor, the authorization endpoints and what the
 browser sees.
 
@@ -146,3 +147,10 @@ and the credential saved is theirs.
   detail. Checking the OAuth `state` is the flow's job.
 
 The connectors panel opens `authorize/` in a popup and waits for that message.
+
+The origin is the callback request's own: `request.scheme` and `request.get_host()`. When
+the page that opened the popup is on another origin, the message is dropped and Connect
+never finishes. That happens behind a dev proxy that rewrites the `Host` header (vite's
+`changeOrigin: true`) and behind TLS termination without `SECURE_PROXY_SSL_HEADER`: serve
+the callback on the origin the browser sees, and set `USE_X_FORWARDED_HOST` or
+`SECURE_PROXY_SSL_HEADER` behind a proxy.

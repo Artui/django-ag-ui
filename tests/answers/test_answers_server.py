@@ -10,10 +10,19 @@ from django.http import HttpRequest, StreamingHttpResponse
 from django.test import AsyncRequestFactory
 from django.urls import Resolver404, URLResolver
 from django.urls.resolvers import RegexPattern
+from django_service_specs import (
+    Parameter,
+    Parameters,
+    SelectorKind,
+    SelectorSpec,
+    ServiceSpec,
+    Unrestricted,
+)
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredConversation, StoredRunEvent
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from django_spec_mcp import MCPServer
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -70,6 +79,19 @@ class _SharedRunStore(DefaultRunStore):
         return ""
 
 
+class _SpyStore(DefaultConversationStore):
+    """Records how many model calls had started when each delete arrived."""
+
+    def __init__(self, model: _Model) -> None:
+        super().__init__()
+        self.model = model
+        self.deleted_at: list[int] = []
+
+    async def delete(self, thread_id: str, *, request: HttpRequest) -> None:
+        self.deleted_at.append(len(self.model.calls))
+        await super().delete(thread_id, request=request)
+
+
 class _Refuse(Throttle):
     def consume(self, request: HttpRequest) -> int | None:
         return 30
@@ -82,13 +104,13 @@ def _server(
     **kwargs: Any,
 ) -> AnswersServer:
     kwargs.setdefault("config", build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300))
+    kwargs.setdefault("conversation_store", DefaultConversationStore())
     skill = AnswerSkill("explain", "Explain {label}.", subjects or _Subjects())
     return AnswersServer(
         ToolRegistry(),
         skills=[skill],
         model=model.model(),
         csrf_exempt=True,
-        conversation_store=DefaultConversationStore(),
         run_store=run_store or DefaultRunStore(),
         **kwargs,
     )
@@ -247,10 +269,13 @@ def test_the_mount_serves_no_free_form_endpoint() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_a_second_post_while_running_is_409_and_events_can_be_followed() -> None:
     model = _Model(hold=True)
-    server = _server(model)
+    store = _SpyStore(model)
+    server = _server(model, conversation_store=store)
     stream = await _started(await _post(server))
+    deletes_before = list(store.deleted_at)
 
     busy = await _post(server, regenerate=True)
+    deletes_after = list(store.deleted_at)
     running = json.loads((await _get(server)).content)
     events = _request("GET", "/answers/threads/x/events/?after=0")
     followed = await _route(server, "thread_events")(events, thread_id=running["thread_id"])
@@ -259,7 +284,11 @@ async def test_a_second_post_while_running_is_409_and_events_can_be_followed() -
         pass
 
     assert busy.status_code == 409
-    assert json.loads(busy.content)["thread_id"] == running["thread_id"]
+    assert json.loads(busy.content) == {
+        "error": "the answer is being generated",
+        "thread_id": running["thread_id"],
+    }
+    assert deletes_after == deletes_before
     assert running["status"] == "running"
     assert followed.status_code == 200
     assert len(model.calls) == 1
@@ -407,6 +436,55 @@ async def test_under_tool_delivery_the_context_tool_survives_the_read_only_filte
 
     _, info = model.calls[0]
     assert [tool.name for tool in info.function_tools] == ["get_client_context"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_regenerate_deletes_the_stored_answer_before_its_run() -> None:
+    model = _Model()
+    store = _SpyStore(model)
+    server = _server(model, conversation_store=store)
+    await _answered(server)
+    store.deleted_at.clear()
+
+    await _answered(server, regenerate=True)
+
+    assert store.deleted_at == [1]
+    assert len(model.calls) == 2
+
+
+def _look(*, a: int) -> dict[str, Any]:
+    return {"a": a}
+
+
+def _write(*, a: int) -> dict[str, Any]:
+    return {"a": a}
+
+
+def _bridge() -> MCPServer:
+    reads = Parameters.of(Parameter("a", "integer", required=True))
+    allowed = [Unrestricted()]
+    bridge = MCPServer(name="answers")
+    selector = SelectorSpec(
+        kind=SelectorKind.RETRIEVE, selector=_look, reads=reads, permissions=allowed
+    )
+    service = ServiceSpec(service=_write, reads=reads, permissions=allowed, atomic=False)
+    bridge.register_tool(selector, name="look", description="Look.")
+    bridge.register_tool(service, name="write", description="Write.")
+    return bridge
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("named", "offered"), [([], []), (["look"], ["look"])])
+async def test_a_bridged_tool_reaches_an_answer_run_only_when_named(
+    named: list[str], offered: list[str]
+) -> None:
+    model = _Model()
+    server = _server(model, mcp_server=_bridge(), read_only_tools=named)
+
+    await _answered(server)
+
+    _, info = model.calls[0]
+    assert [tool.name for tool in info.function_tools] == offered
 
 
 @pytest.mark.django_db(transaction=True)

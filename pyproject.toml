@@ -232,7 +232,7 @@ specs = ["django-spec-agents[specs]>=0.31.0"]
 # User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
 # connector models, resolver and OAuth flow, which bring fastmcp's client and
 # pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.31.0,
-# where every connector call asks and only a person approves it.
+# where every call asks unless always allowed, and only a person approves it.
 connectors = ["django-spec-agents[connectors]>=0.31.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
 # persistence, compaction, subagents, and the rest of the graduated set. Attach

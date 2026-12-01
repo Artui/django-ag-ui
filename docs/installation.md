@@ -4,7 +4,7 @@
 pip install django-ag-ui
 ```
 
-Core dependencies are `django>=4.2`, `django-spec-agents>=0.29.0`,
+Core dependencies are `django>=4.2`, `django-spec-agents>=0.31.0`,
 `pydantic-ai-slim[ag-ui]>=2.69,<3` and `ag-ui-protocol>=1.0`. The `AGUIAdapter` comes from pydantic-ai-slim and the
 AG-UI wire types from `ag-ui-protocol`; this package does not re-implement
 either. The **slim** package ships the adapter but **no model-provider
@@ -130,6 +130,18 @@ This pulls in `django-spec-agents[mcp]`, whose
 the kernel beneath it and no DRF. The bridge is imported lazily, only when an
 `mcp_server=` is passed. See
 [Configuration → `mcp_server=`](configuration.md#mcp_server).
+
+## The `[connectors]` extra
+
+To let users connect their own remote MCP servers
+([`connectors=`](connectors.md)), install:
+
+```bash
+pip install "django-ag-ui[connectors]"
+```
+
+This pulls in `django-spec-agents[connectors]`: the connector models, the policy and
+the resolver, with fastmcp's client and pydantic-ai's MCP toolset beneath them.
 
 ## The `[specs]` extra
 

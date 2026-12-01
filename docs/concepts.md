@@ -481,7 +481,7 @@ builds the catalog as a list of entries, each
   some argument has something to say. Per argument it may carry:
     - `title`, the argument's own label (one that only prettifies its name is left out);
     - `format`, such as `date` or `date-time`;
-    - `oneOf: [{"const", "title"}]`, the choices with their labels (a Django
+    - `oneOf: [{"const", "title"?}]`, the choices with their labels (a Django
       `TextChoices` label, translated in the language active for the request; left out
       when every title only repeats its value);
     - `x-hidden: true`, from `Field(json_schema_extra={"x-hidden": True})`, for a

@@ -330,7 +330,8 @@ class AGUIServer:
 
     **Connectors.** ``connectors`` takes a
     [`ConnectorMount`][django_ag_ui.connectors.ConnectorMount]: every run gets the caller's
-    enabled connectors' approved tools after the MCP bridge, each call asking the user, and
+    enabled connectors' approved tools after the MCP bridge, each call asking the user
+    unless it is always allowed and ``can_always_allow`` admits it, and
     each call's ``TOOL_CALL_START`` and approval name the connector. ``connector_editor=True``
     mounts the editor, CSRF-checked unless ``csrf_exempt=True``. See
     [Connectors](connectors.md).
