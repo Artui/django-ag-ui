@@ -37,8 +37,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [Connectors](https://artui.github.io/django-ag-ui/connectors/).
 - **`ReadOnlyTools`, a capability for answer runs** (`django_ag_ui/answers/read_only_tools.py`): its
   `prepare_tools` keeps a tool only when its annotations carry `readOnlyHint` true or its name is in
-  `read_only_tools`, and drops every other tool. Internal for now: it is not exported until the answer
-  route wires it.
+  `read_only_tools`, and drops every other tool. Internal: `AnswersServer` applies it to every answer
+  run.
+
+- **Answers: one-click, per-user answers about a subject, on their own mount.**
+  `AnswersServer(registry, skills=[AnswerSkill(name, prompt, subject)], run_store=,
+  conversation_store=)` serves `answers/<skill>/` and `threads/<id>/events/`, and no
+  free-form endpoint: no `""` POST, `resume/` or `fork/`. See [Answers](answers.md).
+  - **The server owns the run.** A POST `{subject, regenerate?}` builds the run from the
+    skill's prompt, with `{label}` taken from the subject callable's `AnswerSubject`, no
+    client tools, and the subject's `context` as fenced untrusted context. Tools, messages,
+    state or context in the body change nothing. Only read-only tools reach the run
+    (`readOnlyHint` true, or named in `read_only_tools=`).
+  - **The subject callable is the permission check.** `subject(request, subject_id)`
+    returns `AnswerSubject(label, version, context=None)` or `None`, which answers 404.
+  - **The key is derived on the server** from the owner, the skill, its prompt's revision,
+    the subject id and the version, so answers are per user and a changed version or
+    prompt is a new answer. `GET ?subject=` answers `{thread_id, status, text,
+    generated_at}` or 404; a current answer is returned with no run; a POST while it runs
+    answers 409 with the `thread_id` for `events/`; `regenerate` deletes it, then runs.
+  - `throttle=` applies to every POST. `connectors=`, `step_store=` and `firing_queue=`
+    are refused at construction, and requests must be authenticated.
+- **`DjangoAGUIView.serve(request, run_input)`** serves a run from a `RunAgentInput` the
+  server built, and **`DjangoAGUIView.throttled(request)`** applies the mount's
+  `throttle`; the answers mount uses both.
 
 ### Changed
 

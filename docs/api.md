@@ -55,6 +55,14 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.connectors.connectors_changed
 
+## Answers
+
+::: django_ag_ui.AnswersServer
+
+::: django_ag_ui.AnswerSkill
+
+::: django_ag_ui.AnswerSubject
+
 ## Agent and view
 
 ::: django_ag_ui.AGUIServer

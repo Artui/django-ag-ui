@@ -222,7 +222,7 @@ class DjangoAGUIView:
             return auth_error_response(deny)
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
-        throttled = await self._throttled(request)
+        throttled = await self.throttled(request)
         if throttled is not None:
             return throttled
         try:
@@ -232,6 +232,15 @@ class DjangoAGUIView:
                 {"error": "invalid RunAgentInput", "error_count": error.error_count()},
                 status=400,
             )
+        return await self._serve(request, run_input, resume_from)
+
+    async def serve(self, request: HttpRequest, run_input: Any) -> HttpResponseBase:
+        """Serve a run from a server-built ``run_input``; the caller authorized and throttled."""
+        return await self._serve(request, run_input, None)
+
+    async def _serve(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> HttpResponseBase:
         try:
             parked = await self._resume_parked(request, resume_from, run_input.thread_id)
             ready = await self._ready(request, run_input, resume_from, parked=parked)
@@ -810,7 +819,7 @@ class DjangoAGUIView:
         seen.add("read_attachment")
         return [build_attachment_toolset(store, request, inline=self._config.attachment_inline)]
 
-    async def _throttled(self, request: HttpRequest) -> HttpResponseBase | None:
+    async def throttled(self, request: HttpRequest) -> HttpResponseBase | None:
         """Apply the ``throttle`` hook, or ``None`` when the run may proceed."""
         if self._throttle is None:
             return None

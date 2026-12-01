@@ -977,6 +977,15 @@ class AGUIServer:
         """
         return self._build_patterns(), self._namespace, self._namespace
 
+    def _events_view(self, run_store: RunStore) -> EventsView:
+        return EventsView(
+            run_store,
+            self._conversation_store,
+            config=self._config,
+            live_runs=self._view.live_runs,
+            **self._policy,
+        )
+
     def _build_patterns(self) -> list[URLPattern]:
         patterns = [
             path("", self._view, name="endpoint"),
@@ -1054,13 +1063,7 @@ class AGUIServer:
                     )
                 )
         if self._run_store is not None:
-            events_view = EventsView(
-                self._run_store,
-                self._conversation_store,
-                config=self._config,
-                live_runs=self._view.live_runs,
-                **self._policy,
-            )
+            events_view = self._events_view(self._run_store)
             cancel_view = CancelView(self.request_cancel, **self._policy)
             patterns.append(
                 path("threads/<str:thread_id>/events/", events_view, name="thread_events")

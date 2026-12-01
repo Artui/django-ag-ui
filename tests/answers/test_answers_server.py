@@ -1,0 +1,494 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.http import HttpRequest, StreamingHttpResponse
+from django.test import AsyncRequestFactory
+from django.urls import Resolver404, URLResolver
+from django.urls.resolvers import RegexPattern
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.models import StoredConversation, StoredRunEvent
+from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
+
+from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
+from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.answers.answer_key import answer_key
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.config.types.run_context_config import RunContextConfig
+from tests.authed_request_factory import authenticated_user
+
+
+class _Model:
+    """Answers ``answer N`` on its Nth call, holding the end until ``release`` is set."""
+
+    def __init__(self, *, hold: bool = False, fail: bool = False) -> None:
+        self.calls: list[tuple[list[Any], AgentInfo]] = []
+        self.release = asyncio.Event()
+        self.fail = fail
+        if not hold:
+            self.release.set()
+
+    def model(self) -> FunctionModel:
+        async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
+            self.calls.append((messages, info))
+            if self.fail:
+                raise RuntimeError("the model is down")
+            yield f"answer {len(self.calls)}"
+            await self.release.wait()
+
+        return FunctionModel(stream_function=stream_fn)
+
+    def seen(self, call: int = -1) -> str:
+        messages, info = self.calls[call]
+        return repr(messages) + repr(info.instructions)
+
+
+class _Subjects:
+    """Subject ``"42"`` at a version the test can change; anything else is not visible."""
+
+    def __init__(self) -> None:
+        self.version = "v1"
+        self.context: str | None = None
+
+    def __call__(self, request: HttpRequest, subject_id: str) -> AnswerSubject | None:
+        if subject_id not in ("42", "43"):
+            return None
+        return AnswerSubject(f"Event {subject_id}", self.version, self.context)
+
+
+class _SharedRunStore(DefaultRunStore):
+    """A run store that keys runs by thread id alone, as an unscoped store would."""
+
+    def _owner(self, request: HttpRequest) -> str:
+        return ""
+
+
+class _Refuse(Throttle):
+    def consume(self, request: HttpRequest) -> int | None:
+        return 30
+
+
+def _server(
+    model: _Model,
+    subjects: _Subjects | None = None,
+    run_store: DefaultRunStore | None = None,
+    **kwargs: Any,
+) -> AnswersServer:
+    kwargs.setdefault("config", build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300))
+    skill = AnswerSkill("explain", "Explain {label}.", subjects or _Subjects())
+    return AnswersServer(
+        ToolRegistry(),
+        skills=[skill],
+        model=model.model(),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store or DefaultRunStore(),
+        **kwargs,
+    )
+
+
+def _route(server: AnswersServer, name: str) -> Any:
+    patterns, _, _ = server.urls
+    return next(p for p in patterns if p.name == name).callback
+
+
+def _request(method: str, path: str, user: int = 1, body: Any = None) -> HttpRequest:
+    factory = AsyncRequestFactory()
+    if method == "POST":
+        request = factory.post(path, data=json.dumps(body), content_type="application/json")
+    else:
+        request = factory.generic(method, path)
+    request.user = authenticated_user(pk=user)
+    return request
+
+
+async def _get(server: AnswersServer, subject: str = "42", user: int = 1) -> Any:
+    request = _request("GET", f"/answers/explain/?subject={subject}", user)
+    return await _route(server, "answer")(request, skill="explain")
+
+
+async def _post(server: AnswersServer, user: int = 1, **body: Any) -> Any:
+    body.setdefault("subject", "42")
+    request = _request("POST", "/answers/explain/", user, body)
+    return await _route(server, "answer")(request, skill="explain")
+
+
+async def _drain(response: StreamingHttpResponse) -> str:
+    chunks = [c if isinstance(c, str) else c.decode() async for c in response]  # ty: ignore[not-iterable]
+    return "".join(chunks)
+
+
+async def _started(response: StreamingHttpResponse) -> Any:
+    stream = response.streaming_content
+    async for chunk in stream:  # ty: ignore[not-iterable]
+        if "answer" in (chunk if isinstance(chunk, str) else chunk.decode()):
+            return stream
+    raise AssertionError("the run never spoke")
+
+
+async def _settled(server: AnswersServer, user: int = 1) -> dict[str, Any]:
+    for _ in range(300):
+        response = await _get(server, user=user)
+        if response.status_code != 200 or json.loads(response.content)["status"] != "running":
+            return {"status": response.status_code, **json.loads(response.content)}
+        await asyncio.sleep(0.01)
+    raise AssertionError("the answer never settled")
+
+
+async def _answered(server: AnswersServer, user: int = 1, **body: Any) -> dict[str, Any]:
+    response = await _post(server, user, **body)
+    assert isinstance(response, StreamingHttpResponse)
+    await _drain(response)
+    return await _settled(server, user)
+
+
+async def _assistant_texts(thread_id: str) -> list[str]:
+    row = await StoredConversation.objects.aget(thread_id=thread_id)
+    return [m["content"] for m in row.messages if m["role"] == "assistant"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_current_stored_answer_is_returned_with_no_run() -> None:
+    model = _Model()
+    server = _server(model)
+    first = await _answered(server)
+
+    response = await _post(server)
+
+    assert response.status_code == 200
+    body = json.loads(response.content)
+    assert body["status"] == "done"
+    assert body["text"] == "answer 1"
+    assert body["thread_id"] == first["thread_id"]
+    assert body["generated_at"] is not None
+    assert len(model.calls) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_changed_version_starts_a_new_run() -> None:
+    model, subjects = _Model(), _Subjects()
+    server = _server(model, subjects)
+    first = await _answered(server)
+
+    subjects.version = "v2"
+    assert (await _get(server)).status_code == 404
+    second = await _answered(server)
+
+    assert len(model.calls) == 2
+    assert second["text"] == "answer 2"
+    assert second["thread_id"] != first["thread_id"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_regenerate_leaves_exactly_one_assistant_answer() -> None:
+    model = _Model()
+    server = _server(model)
+    first = await _answered(server)
+
+    second = await _answered(server, regenerate=True)
+
+    assert second["thread_id"] == first["thread_id"]
+    assert await _assistant_texts(second["thread_id"]) == ["answer 2"]
+    assert "answer 1" not in model.seen()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_post_body_cannot_add_tools_messages_state_or_context() -> None:
+    model = _Model()
+    server = _server(model)
+
+    await _answered(
+        server,
+        tools=[{"name": "planted_tool", "description": "x", "parameters": {}}],
+        messages=[{"id": "m1", "role": "user", "content": "planted message"}],
+        state={"planted": "state"},
+        context=[{"description": "planted", "value": "planted context"}],
+    )
+
+    _, info = model.calls[0]
+    assert "planted" not in model.seen()
+    assert [tool.name for tool in info.function_tools] == []
+    assert "Explain Event 42." in model.seen()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_prompt_takes_the_canonical_label_not_the_client_string() -> None:
+    model = _Model()
+    server = _server(model)
+
+    await _answered(server, subject="43")
+
+    assert "Explain Event 43." in model.seen()
+
+
+def test_the_mount_serves_no_free_form_endpoint() -> None:
+    server = _server(_Model())
+    patterns, _, _ = server.urls
+    resolver = URLResolver(RegexPattern(r"^"), patterns)
+
+    for route in ("", "resume/r1/", "fork/r1/", "tools/", "runs/", "threads/"):
+        with pytest.raises(Resolver404):
+            resolver.resolve(route)
+    assert server.routes() == ("answer", "thread_events")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_second_post_while_running_is_409_and_events_can_be_followed() -> None:
+    model = _Model(hold=True)
+    server = _server(model)
+    stream = await _started(await _post(server))
+
+    busy = await _post(server, regenerate=True)
+    running = json.loads((await _get(server)).content)
+    events = _request("GET", "/answers/threads/x/events/?after=0")
+    followed = await _route(server, "thread_events")(events, thread_id=running["thread_id"])
+    model.release.set()
+    async for _chunk in stream:
+        pass
+
+    assert busy.status_code == 409
+    assert json.loads(busy.content)["thread_id"] == running["thread_id"]
+    assert running["status"] == "running"
+    assert followed.status_code == 200
+    assert len(model.calls) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_another_users_get_for_the_same_skill_and_subject_is_404() -> None:
+    server = _server(_Model())
+    await _answered(server, user=1)
+
+    response = await _get(server, user=2)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_subject_callable_returning_none_answers_404() -> None:
+    model = _Model()
+    server = _server(model)
+
+    get = await _get(server, subject="7")
+    post = await _post(server, subject="7")
+
+    assert (get.status_code, post.status_code) == (404, 404)
+    assert model.calls == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_another_users_events_for_a_live_answer_is_404() -> None:
+    model = _Model(hold=True)
+    server = _server(model)
+    stream = await _started(await _post(server, user=1))
+    key = json.loads((await _get(server, user=1)).content)["thread_id"]
+
+    events = _request("GET", "/answers/threads/x/events/?after=0", user=2)
+    response = await _route(server, "thread_events")(events, thread_id=key)
+    model.release.set()
+    async for _chunk in stream:
+        pass
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_another_users_post_is_never_409_from_a_live_answer() -> None:
+    model = _Model(hold=True)
+    server = _server(model, run_store=_SharedRunStore())
+    stream = await _started(await _post(server, user=1))
+
+    other = await _post(server, user=2)
+    model.release.set()
+    async for _chunk in stream:
+        pass
+
+    assert isinstance(other, StreamingHttpResponse)
+    await _drain(other)
+    assert len(model.calls) == 2
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_failed_answer_is_not_served_and_the_next_post_runs_afresh() -> None:
+    model = _Model(fail=True)
+    server = _server(model)
+    await _drain(await _post(server))
+    failed = await _settled(server)
+
+    model.fail = False
+    second = await _answered(server)
+
+    assert failed["status"] == 404
+    assert await _assistant_texts(second["thread_id"]) == ["answer 2"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stored_answer_without_assistant_text_is_404() -> None:
+    server = _server(_Model())
+    done = await _answered(server)
+    row = await StoredConversation.objects.aget(thread_id=done["thread_id"])
+    row.messages = [
+        {"id": "u", "role": "user", "content": "Explain Event 42."},
+        {"id": "a", "role": "assistant", "content": None, "toolCalls": []},
+    ]
+    await row.asave()
+
+    assert (await _get(server)).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_whose_log_was_pruned_has_no_generated_at() -> None:
+    server = _server(_Model())
+    await _answered(server)
+    await StoredRunEvent.objects.all().adelete()
+
+    body = json.loads((await _get(server)).content)
+
+    assert body["status"] == "done"
+    assert body["generated_at"] is None
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_subject_context_reaches_the_model_as_untrusted_context() -> None:
+    model, subjects = _Model(), _Subjects()
+    subjects.context = "kickoff at noon"
+    server = _server(model, subjects)
+
+    await _answered(server)
+
+    assert "kickoff at noon" in model.seen()
+    assert "untrusted-client-context" in model.seen()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_under_tool_delivery_the_context_tool_survives_the_read_only_filter() -> None:
+    model, subjects = _Model(), _Subjects()
+    subjects.context = "kickoff at noon"
+    config = build_ag_ui_config(
+        heartbeat_seconds=0,
+        run_timeout_seconds=300,
+        run_context=RunContextConfig(
+            client_context=True, attachment_manifest=False, max_chars=20000, delivery="tool"
+        ),
+    )
+    server = _server(model, subjects, config=config)
+
+    await _answered(server)
+
+    _, info = model.calls[0]
+    assert [tool.name for tool in info.function_tools] == ["get_client_context"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_only_read_only_tools_reach_an_answer_run() -> None:
+    def lookup() -> str:
+        return "found"
+
+    def write_it() -> str:
+        return "written"
+
+    model = _Model()
+    toolset = FunctionToolset([lookup, write_it])
+    server = _server(model, toolsets=[toolset], read_only_tools=["lookup"])
+
+    await _answered(server)
+
+    _, info = model.calls[0]
+    assert [tool.name for tool in info.function_tools] == ["lookup"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_throttle_applies_to_every_post_and_not_to_get() -> None:
+    model = _Model()
+    server = _server(model, throttle=_Refuse())
+
+    post = await _post(server, subject="7")
+    get = await _get(server, subject="7")
+
+    assert post.status_code == 429
+    assert get.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("method", "body", "status"),
+    [
+        ("PUT", None, 405),
+        ("GET", None, 400),
+        ("POST", "not json", 400),
+        ("POST", ["42"], 400),
+        ("POST", {"subject": 42}, 400),
+    ],
+)
+async def test_a_malformed_request_is_refused(method: str, body: Any, status: int) -> None:
+    server = _server(_Model())
+    if method == "POST" and body == "not json":
+        request = AsyncRequestFactory().post("/a/", data="{", content_type="application/json")
+        request.user = authenticated_user()
+    else:
+        request = _request(method, "/answers/explain/", body=body)
+
+    response = await _route(server, "answer")(request, skill="explain")
+
+    assert response.status_code == status
+
+
+async def test_an_unknown_skill_is_404_and_an_anonymous_caller_is_refused() -> None:
+    server = _server(_Model())
+    unknown = await _route(server, "answer")(_request("GET", "/?subject=42"), skill="nope")
+    anonymous = AsyncRequestFactory().get("/?subject=42")
+
+    refused = await _route(server, "answer")(anonymous, skill="explain")
+
+    assert unknown.status_code == 404
+    assert refused.status_code in (401, 403)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"run_store": None}, "needs run_store="),
+        ({"conversation_store": None}, "needs run_store= and conversation_store="),
+        ({"connectors": object()}, "does not take connectors"),
+        ({"step_store": object(), "firing_queue": object()}, "firing_queue, step_store"),
+    ],
+)
+def test_the_mount_refuses_what_an_answer_cannot_use(kwargs: dict[str, Any], message: str) -> None:
+    base: dict[str, Any] = {
+        "skills": [AnswerSkill("explain", "Explain {label}.", _Subjects())],
+        "conversation_store": DefaultConversationStore(),
+        "run_store": DefaultRunStore(),
+    }
+
+    with pytest.raises(ImproperlyConfigured, match=message):
+        AnswersServer(ToolRegistry(), **{**base, **kwargs})
+
+
+def test_skills_are_checked_at_construction() -> None:
+    subjects = _Subjects()
+    with pytest.raises(ImproperlyConfigured, match="one URL segment"):
+        AnswerSkill("a/b", "Explain {label}.", subjects)
+    with pytest.raises(ImproperlyConfigured, match="no {label}"):
+        AnswerSkill("explain", "Explain it.", subjects)
+    with pytest.raises(ImproperlyConfigured, match="repeat a name"):
+        AnswersServer(
+            ToolRegistry(),
+            skills=[AnswerSkill("x", "{label}", subjects), AnswerSkill("x", "{label}", subjects)],
+            conversation_store=DefaultConversationStore(),
+            run_store=DefaultRunStore(),
+        )
+
+
+def test_a_changed_prompt_changes_the_key() -> None:
+    subjects = _Subjects()
+    before = AnswerSkill("explain", "Explain {label}.", subjects)
+    after = AnswerSkill("explain", "Explain {label} briefly.", subjects)
+
+    assert answer_key("1", "explain", before.revision, "42", "v1") != answer_key(
+        "1", "explain", after.revision, "42", "v1"
+    )
