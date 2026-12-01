@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `read_only_tools`, and drops every other tool. Internal for now: it is not exported until the answer
   route wires it.
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.31.0**, in the core dependency and the `[mcp]` and
+  `[specs]` extras. The tool catalog `ToolsView` serves (`<prefix>tools/`) now carries a
+  registry tool's `summary_template` (`@tool(summary_template="Search orders for {query}")`)
+  and, per top-level argument, its `title`, `format`, choice labels as
+  `oneOf: [{const, title}]` and `x-hidden`, so a client can label a tool-call card from the
+  call's arguments and show them readably. An entry with neither is unchanged. The
+  "Tool metadata catalog" section of the concepts page describes every field. 0.31.0 also
+  changes how connectors run (approval on every call, `<prefix>__<tool>` names); this
+  package did not wire connectors before this release.
+
 ## [0.92.0] — 2026-12-01
 
 ### Added
