@@ -41,7 +41,8 @@ dependencies = [
     # policies, audit, user resolution, and the storage contracts. It is the
     # merge of django-pydantic-agent, the host, and djangorestframework-pydantic-ai,
     # which it carries as ``django_spec_agents.spec_tools`` behind ``[specs]``.
-    # Floored at 0.20.1, where ``HeadlessFiring`` carries the ``run_id`` a queued
+    # Floored at 0.29.0 (its reasons close this note; the older ones run oldest-first).
+    # 0.20.1 was the first of those, where ``HeadlessFiring`` carries the ``run_id`` a queued
     # start claimed and ``run_to_first_stop`` adopts it, and a child's report is
     # framed on pydantic-ai-harness 0.70 (on 0.20.0 it raised there and was lost).
     # 0.20.0 before that, where ``HeadlessRunner.start`` takes ``parent`` as a

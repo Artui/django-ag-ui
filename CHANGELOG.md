@@ -27,11 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`PermissionCheckDenied`), or whose run user has been deactivated (`PrincipalUnavailable`),
   now returns to the model as a failed tool result, `The <tool> tool refused the call: ...`,
   and the run continues; a refusal of a call's target, a bare `NotPermitted`, Django's
-  `PermissionDenied`, a nested dispatch, a function tool and a bridged `mcp_server=` refusal
-  still end the run in `RUN_ERROR`. A tool's docstring is no longer its description unless
-  asked for (see `spec_docstring_descriptions=` above): a `service_specs=` mapping with
-  undescribed specs now offers those tools with no description; give them a `SpecToolset`
-  with `descriptions=`, or opt in. The agent also sees a choice's stored value, not its
+  `PermissionDenied` and a bridged `mcp_server=` refusal still end the run in `RUN_ERROR`. A
+  tool's docstring is no longer its description unless asked for (see
+  `spec_docstring_descriptions=` above): a `service_specs=` mapping with undescribed specs
+  now offers those tools with no description; give them a `SpecToolset` with
+  `descriptions=`, or opt in. The agent also sees a choice's stored value, not its
   display, which moved into the output schema as a `oneOf` of `const` and `title`.
 
 ## [0.91.1] — 2026-11-25

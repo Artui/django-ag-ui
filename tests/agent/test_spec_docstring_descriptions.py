@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django_service_specs import SelectorKind, SelectorSpec, Unrestricted
+from django_service_specs import SelectorKind, SelectorSpec, SpecRegistry, Unrestricted
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.spec_tools import SpecCapability, SpecToolset
 from django_spec_agents.spec_tools.spec_toolset import UndescribedToolWarning
@@ -71,6 +71,18 @@ async def test_the_docstring_becomes_the_description_when_asked_for() -> None:
         warnings.simplefilter("error", UndescribedToolWarning)
         offered = await _offered_descriptions(
             service_specs=_specs(), spec_docstring_descriptions=True
+        )
+
+    assert offered["list_widgets"] == "List every widget the caller owns."
+
+
+async def test_a_registry_source_forwards_the_docstring_opt_in() -> None:
+    registry = SpecRegistry()
+    registry.register("list_widgets", _specs()["list_widgets"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UndescribedToolWarning)
+        offered = await _offered_descriptions(
+            service_specs=registry, spec_docstring_descriptions=True
         )
 
     assert offered["list_widgets"] == "List every widget the caller owns."

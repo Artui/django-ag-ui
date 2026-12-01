@@ -1064,9 +1064,9 @@ construction; set it on the toolset.
 permission check refuses the caller or the scope (`PermissionCheckDenied`), or
 the run's own user has been deactivated (`PrincipalUnavailable`), the model
 gets a failed tool result, `The <tool> tool refused the call: <message>`, and
-the run continues. A refusal of a call's target, a bare `NotPermitted`, Django's
-`PermissionDenied`, a nested dispatch and a function tool still end the run in
-`RUN_ERROR`, as does a refusal bridged from an `mcp_server=`.
+the run continues. A refusal of a call's target, a bare `NotPermitted` and Django's
+`PermissionDenied` still end the run in `RUN_ERROR`, as does a refusal bridged from an
+`mcp_server=`.
 
 Need a `SpecToolset` option — `max_page_size`, an `exception_map`, `pool_seeds`,
 a `call_seeds` override, or `require_permissions=False` while migrating a
