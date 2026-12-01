@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ReadOnlyTools`, a capability for answer runs** (`django_ag_ui/answers/read_only_tools.py`): its
+  `prepare_tools` keeps a tool only when its annotations carry `readOnlyHint` true or its name is in
+  `read_only_tools`, and drops every other tool. Internal for now: it is not exported until the answer
+  route wires it.
+
 ## [0.92.0] — 2026-12-01
 
 ### Added
