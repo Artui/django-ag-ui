@@ -177,8 +177,8 @@ answers = AnswersServer(
 
 The run's tools see a fresh request: no session, no cookies, no auth headers, only the
 host, scheme, path and method. Its `user`, and `ctx.deps.user`, is `AnonymousUser`. This
-holds for registry tools, toolsets, spec tools and the `mcp_server=` bridge. Running as
-the reader is what would leak, so a tool that needs a user fails closed.
+holds for every tool the run keeps, the `mcp_server=` bridge and `service_specs=` included.
+Running as the reader is what would leak, so a tool that needs a user fails closed.
 
 When your tools need one, pass `shared_user=`, a `callable(request) -> User` resolved per
 request, so it may vary by tenant. Its account replaces `AnonymousUser` for every tool. It
@@ -186,7 +186,9 @@ answers 500 (`ImproperlyConfigured`) unless it is active, not staff, not a super
 has no usable password, so no person can sign in as it.
 
 A shared run keeps only tools whose `annotations.readOnlyHint` is true. `read_only_tools=`
-names do not reach it: that list is your assertion about per-principal runs only.
+names do not reach it: that list is your assertion about per-principal runs only. So
+registry `@tool`s, and toolset functions that declare no hint, never reach a shared run;
+selectors reached through `service_specs=` or `mcp_server=` carry the hint.
 
 Spend follows `ctx.deps.user`: a per-user spend limit counts anonymous shared runs under
 its `anonymous` scope, and `shared_user` runs under that account. The throttle applies per
@@ -213,7 +215,8 @@ entry names it: move that data into `shared_subject`'s `context`, or turn on
 
 Each shared run records one `AuditEvent` with `tool_name="answers.shared_run"`. Its
 `arguments_repr` is JSON naming the `skill`, the canonical `subject_id`, the `key`, the
-`reader` whose request triggered the run, `degraded` and the `failed_tools`. Older
+`reader` whose request triggered the run, `degraded` and the `failed_tools`. A run that
+finished has `success=True`; one that errored, and so stored no answer, `success=False`. Older
 versions stay until a prune, as per-principal answers do.
 
 ### The residual risk

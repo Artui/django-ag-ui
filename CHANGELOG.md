@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     serves a shared answer.
   - **One `AuditEvent` per shared run, `tool_name="answers.shared_run"`**, whose
     `arguments_repr` names the skill, canonical subject id, key, the triggering reader,
-    `degraded` and the failed tool names.
+    `degraded` and the failed tool names; an errored shared run records it with `success=False`.
 
 ## [0.94.0] — 2026-12-02
 

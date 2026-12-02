@@ -9,6 +9,8 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, StreamingHttpResponse
+from django.urls import URLResolver
+from django.urls.resolvers import RegexPattern
 from django_service_specs import (
     Parameter,
     Parameters,
@@ -110,6 +112,10 @@ async def _get(server: AnswersServer, user: int = 1, subject: str = "42") -> Any
 async def _post(server: AnswersServer, user: int = 1, **body: Any) -> Any:
     body.setdefault("subject", "42")
     request = _request("POST", "/answers/explain/", user, body)
+    request.META["HTTP_COOKIE"] = "sessionid=reader-session"
+    request.META["HTTP_AUTHORIZATION"] = "Bearer reader-token"
+    request.COOKIES = {"sessionid": "reader-session"}
+    request.session = {"reader": user}
     return await _route(server, "answer")(request, skill="explain")
 
 
@@ -281,6 +287,7 @@ async def test_a_shared_runs_tool_sees_the_anonymous_or_service_user(service: bo
     assert not hasattr(request, "session")
     assert request.COOKIES == {}
     assert "HTTP_COOKIE" not in request.META
+    assert "HTTP_AUTHORIZATION" not in request.META
 
 
 class _Principals(PermissionCheck):
@@ -608,3 +615,36 @@ async def test_the_failed_tool_record_never_reaches_a_replay() -> None:
 
     assert "answered" in replayed
     assert "ag-ui-answers-shared-run" not in replayed
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_answer_events_url_follows_rather_than_answers() -> None:
+    model = _Model(hold=True)
+    server = _server(model)
+    stream = await _post(server)
+    while not model.calls:
+        await asyncio.sleep(0.01)
+    patterns, _, _ = server.urls
+    match = URLResolver(RegexPattern(r"^"), patterns).resolve("answers/explain/events/")
+
+    page = await match.func(
+        _request("GET", "/answers/explain/events/?subject=42", 2), *match.args, **match.kwargs
+    )
+
+    model.release.set()
+    await _events(stream)
+    assert page.status_code == 200
+    assert "events" in json.loads(page.content)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_errored_shared_run_is_audited_as_failed_and_stores_nothing() -> None:
+    audit = _Audit()
+    server = _server(_Model(fail=True), audit_logger=audit)
+
+    response = await _post(server)
+    await _events(response)
+
+    [event] = [e for e in audit.events if e.tool_name == "answers.shared_run"]
+    assert (event.success, event.error) == (False, "RuntimeError: the run stored no answer")
+    assert (await _get(server)).status_code == 404

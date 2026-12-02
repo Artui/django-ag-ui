@@ -75,6 +75,16 @@ class SharedAnswerTools(AbstractCapability[Any]):
     async def after_run(
         self, ctx: RunContext[Any], *, result: AgentRunResult[Any]
     ) -> AgentRunResult[Any]:
+        self._record(None)
+        return result
+
+    async def on_run_error(
+        self, ctx: RunContext[Any], *, error: BaseException
+    ) -> AgentRunResult[Any]:
+        self._record(f"{type(error).__name__}: the run stored no answer")
+        raise error
+
+    def _record(self, error: str | None) -> None:
         failed = sorted(set(self.run.failed))
         named = {
             "skill": self.run.skill,
@@ -89,10 +99,10 @@ class SharedAnswerTools(AbstractCapability[Any]):
                 tool_name=AUDIT_TOOL_NAME,
                 arguments_repr=json.dumps(named, sort_keys=True),
                 duration_ms=(time.perf_counter() - self._started) * 1000.0,
-                success=True,
+                success=error is None,
+                error=error,
             )
         )
-        return result
 
 
 def _kept(tool: ToolDefinition) -> bool:
