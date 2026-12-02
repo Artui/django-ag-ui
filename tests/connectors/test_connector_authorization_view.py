@@ -25,8 +25,14 @@ def _call(
     store: MemoryStore | None = None,
     flow: FakeFlow | None = None,
     body: Any = None,
+    callback_origin: str | None = None,
 ) -> Any:
-    mount = ConnectorMount(TenantConnectorPolicy(), store or MemoryStore(), flow or FakeFlow())
+    mount = ConnectorMount(
+        TenantConnectorPolicy(),
+        store or MemoryStore(),
+        flow or FakeFlow(),
+        callback_origin=callback_origin,
+    )
     view = ConnectorAuthorizationView(mount, callback=callback, csrf_exempt=False)
     path = f"/agent/connectors/{connector_id}/callback/?code=c&state=s"
     return async_to_sync(view)(request_as(user, method, body, path=path), connector_id)
@@ -59,6 +65,21 @@ def test_a_failed_callback_says_so_without_the_error() -> None:
     assert '"ok": false' in page and '"http://testserver"' in page
     assert "secret detail" not in page
     assert store.held == {}
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_the_callback_page_posts_to_the_mounts_configured_origin(fail: bool) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    flow = FakeFlow()
+    flow.fail = fail
+    origin = "https://app.example:8443"
+    response = _call(ann, str(mine.pk), callback=True, flow=flow, callback_origin=origin)
+    page = response.content.decode()
+    assert 'postMessage({"type": "ag_ui.connector_authorized"' in page
+    assert f', "{origin}");' in page
+    assert "testserver" not in page
 
 
 def test_authorize_redirects_to_the_flow() -> None:

@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **`CONNECTOR_FIELD` gains `editable` and `sharedCredential`** on a connector tool's
     `TOOL_CALL_START` and approval interrupt, so an approval card knows a team connector
     without fetching the list.
+- **`ConnectorMount(callback_origin=)`: the one origin the callback page posts to**
+  (CONNECTORS-AGUI-CALLBACK-ORIGIN). Behind a proxy that rewrites the host, the request's
+  origin is not the opener's and the message was dropped; name the origin the browser
+  sees. It defaults to the request's origin as before; `"*"` or anything but one `http(s)`
+  origin is refused with `ImproperlyConfigured` when the mount is built.
 
 ### Changed
 

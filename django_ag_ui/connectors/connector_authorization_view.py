@@ -103,8 +103,8 @@ class ConnectorAuthorizationView:
         try:
             await self._save(request, connector)
         except Exception:
-            return _page(request, connector, ok=False)
-        return _page(request, connector, ok=True)
+            return _page(request, self._mount, connector, ok=False)
+        return _page(request, self._mount, connector, ok=True)
 
 
 def _connector(mount: ConnectorMount, request: HttpRequest, connector_id: str) -> Any:
@@ -115,9 +115,9 @@ def _connector(mount: ConnectorMount, request: HttpRequest, connector_id: str) -
     return connector
 
 
-def _page(request: HttpRequest, connector: Any, *, ok: bool) -> HttpResponse:
-    """The callback's page: it tells only an opener on this mount's own origin how it went."""
-    origin = f"{request.scheme}://{request.get_host()}"
+def _page(request: HttpRequest, mount: ConnectorMount, connector: Any, *, ok: bool) -> HttpResponse:
+    """The callback's page: it tells only an opener on the mount's one origin how it went."""
+    origin = mount.callback_origin or f"{request.scheme}://{request.get_host()}"
     message = {"type": CONNECTOR_AUTHORIZED_MESSAGE, "id": str(connector.pk), "ok": ok}
     page = _PAGE.format(
         title="Connected" if ok else "Not connected",
