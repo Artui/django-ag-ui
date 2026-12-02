@@ -98,7 +98,13 @@ async def test_a_connector_tool_call_names_its_connector(monkeypatch: pytest.Mon
     linear = await sync_to_async(connector)(acme, "Linear", ann, url="https://linear.example/mcp")
     seen: list[list[str]] = []
     frames = await _run(ann, seen)
-    named = {"id": str(linear.pk), "name": "Linear", "host": "linear.example"}
+    named = {
+        "id": str(linear.pk),
+        "name": "Linear",
+        "host": "linear.example",
+        "editable": True,
+        "sharedCredential": False,
+    }
     start = next(frame for frame in frames if frame["type"] == "TOOL_CALL_START")
     assert start["toolCallName"] == "linear___lookup"
     assert start["metadata"][CONNECTOR_FIELD] == named
@@ -107,6 +113,27 @@ async def test_a_connector_tool_call_names_its_connector(monkeypatch: pytest.Mon
     assert interrupt["metadata"][CONNECTOR_FIELD] == named
     assert seen == [["client_tool", "linear___lookup"]]
     assert {"client_tool", "read_attachment", "render_a2ui"} <= set(offered[0])
+
+
+async def test_a_members_approval_for_a_team_connector_is_not_editable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from asgiref.sync import sync_to_async
+
+    monkeypatch.setattr("django_ag_ui.connectors.run_connectors.connector_toolsets", _resolver([]))
+    acme = await sync_to_async(Tenant.objects.create)(name="acme")
+    ann = await sync_to_async(member)("ann", acme)
+    team = await sync_to_async(connector)(
+        acme, "Team Docs", url="https://linear.example/mcp", shared_credential=True
+    )
+    frames = await _run(ann, [])
+    finished = next(frame for frame in frames if frame["type"] == "RUN_FINISHED")
+    stamped = finished["outcome"]["interrupts"][0]["metadata"][CONNECTOR_FIELD]
+    assert (stamped["id"], stamped["editable"], stamped["sharedCredential"]) == (
+        str(team.pk),
+        False,
+        True,
+    )
 
 
 async def test_a_mount_without_connectors_never_enters_the_stamp(
@@ -146,7 +173,8 @@ def test_the_real_resolver_reads_the_rows_once_and_asks_the_policy() -> None:
         (str(mine.pk), "linear", frozenset({"search"})),
         (str(team.pk), "team_docs", frozenset()),
     ]
-    assert names[str(mine.pk)] == "Linear"
+    assert names[str(mine.pk)] == {"name": "Linear", "editable": True, "sharedCredential": False}
+    assert names[str(team.pk)]["editable"] is False
     assert built[0].claimed == frozenset({"x"})
 
 

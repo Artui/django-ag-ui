@@ -127,8 +127,9 @@ class AGUIServer:
       ``routine_model`` was passed (``routines/``, ``routines/<id>/``, ``.../run/`` and
       ``.../runs/``, see
       [`RoutineEditorView`][django_ag_ui.routines.routine_editor_view.RoutineEditorView]).
-    - ``connector_authorize`` / ``connector_callback`` — ``connectors=`` was passed
-      (``connectors/<id>/authorize/`` and ``.../callback/``); with ``connector_editor=True``
+    - ``connectors_available`` / ``connector_authorize`` / ``connector_callback`` —
+      ``connectors=`` was passed (``connectors/available/``, ``connectors/<id>/authorize/``
+      and ``.../callback/``); with ``connector_editor=True``
       also ``connectors`` / ``connector`` / ``connector_test`` (``connectors/``,
       ``connectors/<id>/`` and ``.../test/``, see
       [`ConnectorEditorView`][django_ag_ui.connectors.ConnectorEditorView]).
@@ -1121,6 +1122,7 @@ class AGUIServer:
             ConnectorAuthorizationView,
         )
         from django_ag_ui.connectors.connector_editor_view import ConnectorEditorView
+        from django_ag_ui.connectors.connector_list_view import ConnectorListView
 
         mount = self._connectors
         if mount is None:
@@ -1128,7 +1130,9 @@ class AGUIServer:
         authorize = ConnectorAuthorizationView(mount, callback=False, **self._policy)
         callback = ConnectorAuthorizationView(mount, callback=True, **self._policy)
         item = "connectors/<str:connector_id>/"
+        available = ConnectorListView(mount, **self._policy)
         patterns = [
+            path("connectors/available/", available, name="connectors_available"),
             path(f"{item}authorize/", authorize, name="connector_authorize"),
             path(f"{item}callback/", callback, name="connector_callback"),
         ]

@@ -57,6 +57,7 @@ def test_the_list_serves_only_what_can_write_admits() -> None:
                 "url": "https://ann-notes.example/mcp",
                 "host": "ann-notes.example",
                 "enabled": False,
+                "sharedCredential": False,
                 "authorized": True,
                 "allowedTools": [],
                 "approvedTools": [],
@@ -65,6 +66,16 @@ def test_the_list_serves_only_what_can_write_admits() -> None:
         ]
     }
     assert b"secret-token" not in response.content
+
+
+def test_an_editors_list_reads_the_shared_credential() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    shared = connector(acme, "Ann Team", ann, shared_credential=True)
+    store = MemoryStore()
+    store.held[(shared.pk, None)] = "team-key"
+    rows = _listing(_call(ann, store=store))["connectors"]
+    assert [(row["id"], row["authorized"]) for row in rows] == [(str(shared.pk), True)]
 
 
 def test_an_admin_lists_the_team_connectors_too() -> None:
@@ -143,6 +154,54 @@ def test_update_refuses_a_new_url() -> None:
     assert mine.url == "https://linear.example/mcp"
 
 
+def test_create_takes_a_shared_credential() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    body = {"name": "Linear", "url": "https://mcp.linear.example/mcp", "sharedCredential": True}
+    response = _call(ann, "post", body)
+    assert response.status_code == 201
+    assert _listing(response)["sharedCredential"] is True
+    assert TenantConnector.objects.get().shared_credential is True
+
+
+def test_create_refuses_a_shared_credential_that_is_not_a_boolean() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    body = {"name": "Linear", "url": "https://mcp.linear.example/mcp", "sharedCredential": 1}
+    response = _call(ann, "post", body)
+    assert (response.status_code, _listing(response)["field"]) == (400, "sharedCredential")
+    assert not TenantConnector.objects.exists()
+
+
+class _NoSharedKeys(TenantConnectorPolicy):
+    def can_write(self, request: Any, connector: Any) -> bool:
+        return not connector.shared_credential and super().can_write(request, connector)
+
+
+def test_can_write_sees_the_shared_credential_on_the_unsaved_connector() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    view = ConnectorEditorView(ConnectorMount(_NoSharedKeys(), MemoryStore(), FakeFlow()))
+    body = {"name": "Linear", "url": "https://mcp.linear.example/mcp", "sharedCredential": True}
+    response = async_to_sync(view)(request_as(ann, "post", body))
+    assert response.status_code == 403
+    assert not TenantConnector.objects.exists()
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_update_refuses_a_change_of_shared_credential(shared: bool) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann, shared_credential=shared)
+    body = {"name": "Linear", "sharedCredential": not shared, "tools": []}
+    response = _call(ann, "put", body, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (400, "sharedCredential")
+    mine.refresh_from_db()
+    assert mine.shared_credential is shared
+    same = {"name": "Linear", "sharedCredential": shared, "tools": []}
+    assert _call(ann, "put", same, str(mine.pk)).status_code == 200
+
+
 def test_update_accepts_the_same_url() -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
@@ -199,16 +258,22 @@ def test_patch_needs_a_boolean() -> None:
     assert (response.status_code, _listing(response)["field"]) == (400, "enabled")
 
 
-def test_delete_revokes_the_callers_credential_and_removes_it() -> None:
+def test_delete_revokes_every_credential_and_removes_it() -> None:
     acme = Tenant.objects.create(name="acme")
+    boss = member("boss", acme, admin=True)
     ann = member("ann", acme)
-    mine = connector(acme, "Linear", ann)
+    team = connector(acme, "Team Docs")
+    kept = connector(acme, "Kept")
     store = MemoryStore()
-    store.held[(mine.pk, ann.pk)] = "t"
-    response = _call(ann, "delete", connector_id=str(mine.pk), store=store)
+    store.held = {(team.pk, boss.pk): "b", (team.pk, ann.pk): "a", (team.pk, None): "shared"}
+    store.held[(kept.pk, ann.pk)] = "k"
+    response = _call(boss, "delete", connector_id=str(team.pk), store=store)
     assert response.status_code == 204
-    assert store.revoked == [(mine.pk, ann.pk)]
-    assert not TenantConnector.objects.exists()
+    assert sorted(store.revoked, key=str) == sorted(
+        [(team.pk, boss.pk), (team.pk, ann.pk), (team.pk, None)], key=str
+    )
+    assert store.held == {(kept.pk, ann.pk): "k"}
+    assert list(TenantConnector.objects.values_list("name", flat=True)) == ["Kept"]
 
 
 def test_a_connector_the_caller_cannot_write_is_404() -> None:
@@ -296,6 +361,22 @@ def test_the_test_lists_tools_against_the_snapshot_and_turns_none_on(
     assert body["removed"] == ["gone"]
     mine.refresh_from_db()
     assert mine.allowed_tools == ["search"]
+
+
+def test_an_editors_test_on_a_shared_connector_connects_with_the_shared_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    boss = member("boss", acme, admin=True)
+    team = connector(acme, "Team Docs", shared_credential=True)
+    seen = _serving(monkeypatch, [_SEARCH])
+    store = MemoryStore()
+    store.held = {(team.pk, boss.pk): "boss-token", (team.pk, None): "team-key"}
+    response = _call(boss, "post", {}, str(team.pk), "test", store=store)
+    assert response.status_code == 200
+    assert seen == ["team-key"]
+    listed = _listing(_call(boss, store=store))["connectors"]
+    assert [(e["sharedCredential"], e["authorized"]) for e in listed] == [(True, True)]
 
 
 def test_the_test_names_a_url_policy_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

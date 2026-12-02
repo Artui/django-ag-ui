@@ -27,7 +27,7 @@ class RunConnectors:
     mount: ConnectorMount
     request: HttpRequest
     claimed: Collection[str]
-    calls: dict[str, dict[str, str]] = field(default_factory=dict)
+    calls: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def toolset(self) -> AbstractToolset[Any]:
         """A toolset resolving the caller's connectors when the run starts, off the event loop."""
@@ -38,26 +38,36 @@ class RunConnectors:
         recording = _Recording(CombinedToolset(built), names=names, calls=self.calls)
         return await recording.for_run(ctx)
 
-    def _resolve(self) -> tuple[list[AbstractToolset[Any]], dict[str, str]]:
+    def _resolve(self) -> tuple[list[AbstractToolset[Any]], dict[str, dict[str, Any]]]:
         rows = list(self.mount.policy.visible(self.request))
         listed = _Listed(self.mount.policy, rows)
         built = connector_toolsets(listed, self.request, self.mount.store, claimed=self.claimed)
-        return built, {str(row.pk): row.name for row in rows}
+        return built, {str(row.pk): self._provenance(row) for row in rows}
+
+    def _provenance(self, row: Any) -> dict[str, Any]:
+        return {
+            "name": row.name,
+            "editable": self.mount.policy.can_write(self.request, row),
+            "sharedCredential": row.shared_credential,
+        }
 
 
 @dataclass
 class _Recording(WrapperToolset[Any]):
-    names: dict[str, str] = field(default_factory=dict)
-    calls: dict[str, dict[str, str]] = field(default_factory=dict)
+    names: dict[str, dict[str, Any]] = field(default_factory=dict)
+    calls: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
         tools = await self.wrapped.get_tools(ctx)
         for name, tool in tools.items():
             marker = (tool.tool_def.metadata or {})[CONNECTOR_METADATA_KEY]
+            known = self.names[marker["id"]]
             self.calls[name] = {
                 "id": marker["id"],
-                "name": self.names[marker["id"]],
+                "name": known["name"],
                 "host": marker["host"],
+                "editable": known["editable"],
+                "sharedCredential": known["sharedCredential"],
             }
         return tools
 

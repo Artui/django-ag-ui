@@ -4,6 +4,7 @@ from django_ag_ui.connectors.connector_authorization_view import (
     ConnectorAuthorizationView,
 )
 from django_ag_ui.connectors.connector_editor_view import ConnectorEditorView
+from django_ag_ui.connectors.connector_list_view import ConnectorListView
 from django_ag_ui.connectors.connectors_changed import (
     CONNECTORS_CHANGED_EVENT_NAME,
     connectors_changed,
@@ -16,6 +17,7 @@ __all__ = [
     "CONNECTOR_FIELD",
     "ConnectorAuthorizationView",
     "ConnectorEditorView",
+    "ConnectorListView",
     "ConnectorMount",
     "connectors_changed",
 ]

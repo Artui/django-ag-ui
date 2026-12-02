@@ -37,7 +37,7 @@ def test_no_connector_routes_without_connectors() -> None:
 
 def test_connectors_mount_authorize_and_callback_and_the_editor_on_request() -> None:
     plain = _routes(connectors=_mount(), csrf_exempt=False)
-    assert {"connector_authorize", "connector_callback"} <= set(plain)
+    assert {"connectors_available", "connector_authorize", "connector_callback"} <= set(plain)
     assert "connectors" not in plain
     edited = _routes(connectors=_mount(), connector_editor=True, csrf_exempt=False)
     assert {"connectors", "connector", "connector_test"} <= set(edited)
@@ -45,9 +45,48 @@ def test_connectors_mount_authorize_and_callback_and_the_editor_on_request() -> 
     assert str(edited["connector_callback"].pattern) == "connectors/<str:connector_id>/callback/"
 
 
+def test_available_is_never_read_as_a_connector_id() -> None:
+    patterns, _, _ = AGUIServer(
+        ToolRegistry(), model=_IDLE, connectors=_mount(), connector_editor=True, csrf_exempt=False
+    ).urls
+    match = next(m for p in patterns if (m := p.resolve("connectors/available/")) is not None)
+    assert (match.url_name, match.kwargs) == ("connectors_available", {})
+
+
 def test_the_editor_needs_connectors() -> None:
     with pytest.raises(ImproperlyConfigured, match="connector_editor"):
         AGUIServer(ToolRegistry(), model=_IDLE, connector_editor=True, csrf_exempt=False)
+
+
+def test_a_mount_takes_one_callback_origin_and_defaults_to_none() -> None:
+    assert _mount().callback_origin is None
+    mount = ConnectorMount(
+        TenantConnectorPolicy(), MemoryStore(), FakeFlow(), callback_origin="https://a.example:8443"
+    )
+    assert mount.callback_origin == "https://a.example:8443"
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "",
+        "a.example",
+        "//a.example",
+        "ftp://a.example",
+        "https://",
+        "https://a.example/",
+        "https://a.example/path",
+        "https://a.example?q=1",
+        "https://a.example#f",
+        "https://user@a.example",
+        "https://a.example:abc",
+        "https://a.example:99999",
+    ],
+)
+def test_a_callback_origin_that_is_not_one_origin_is_refused(origin: str) -> None:
+    with pytest.raises(ImproperlyConfigured, match="callback_origin"):
+        ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow(), callback_origin=origin)
 
 
 def _cross_site_json_write(view: Any) -> Any:

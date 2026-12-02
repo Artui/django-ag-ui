@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from typing import Any, cast
+
+from asgiref.sync import markcoroutinefunction, sync_to_async
+from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
+from django.http.response import HttpResponseBase
+from django_spec_agents.connectors import credential_user
+from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
+
+from django_ag_ui.connectors.types.connector_mount import ConnectorMount
+from django_ag_ui.connectors.utils import available_entry
+
+
+class ConnectorListView:
+    """``GET connectors/available/``: every connector the caller sees, disabled ones too, each
+    marked ``editable`` by the policy's ``can_write``, with the caller's own sign-in state.
+
+    Mounted with ``connectors=`` alone, as ``authorize/`` is. A row the caller cannot edit
+    carries no URL. The wire is on the [Connectors](connectors.md) page.
+    """
+
+    def __init__(
+        self,
+        mount: ConnectorMount,
+        *,
+        require_authenticated: bool = True,
+        get_user: GetUser | None = None,
+        authorize: AuthorizePredicate | None = None,
+        csrf_exempt: bool | None = None,
+    ) -> None:
+        self._mount = mount
+        self._require_authenticated = require_authenticated
+        self._get_user = get_user
+        self._authorize_predicate = authorize
+        self.csrf_exempt = csrf_exempt is True
+        markcoroutinefunction(cast("Any", self))
+
+    async def __call__(self, request: HttpRequest) -> HttpResponseBase:
+        deny = await aauthorize(
+            request,
+            get_user=self._get_user,
+            require_authenticated=self._require_authenticated,
+            authorize=self._authorize_predicate,
+        )
+        if deny is not None:
+            return auth_error_response(deny)
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        rows = await sync_to_async(self._rows, thread_sensitive=True)(request)
+        listed = []
+        for connector, editable in rows:
+            user = credential_user(connector, request.user)
+            authorized = await self._mount.store.get(connector, user) is not None
+            listed.append(available_entry(connector, editable=editable, authorized=authorized))
+        return JsonResponse({"connectors": listed})
+
+    def _rows(self, request: HttpRequest) -> list[tuple[Any, bool]]:
+        policy = self._mount.policy
+        return [(row, policy.can_write(request, row)) for row in policy.visible(request)]
+
+
+__all__ = ["ConnectorListView"]

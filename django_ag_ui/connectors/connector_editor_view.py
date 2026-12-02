@@ -6,7 +6,13 @@ from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
-from django_spec_agents.connectors import ApprovedTool, ConnectorUrlRefusedError, snapshot_tool
+from django_spec_agents.connectors import (
+    ApprovedTool,
+    ConnectorUrlRefusedError,
+    credential_user,
+    delete_connector,
+    snapshot_tool,
+)
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 from pydantic_ai.tools import ToolDefinition
 
@@ -86,8 +92,7 @@ class ConnectorEditorView:
             return HttpResponseNotAllowed(["PUT", "PATCH", "DELETE"])
         connector = await self._one(request, connector_id)
         if request.method == "DELETE":
-            await self._mount.store.revoke(connector, request.user)
-            await sync_to_async(connector.delete, thread_sensitive=True)()
+            await delete_connector(connector, self._mount.store)
             return HttpResponse(status=204)
         write = self._update if request.method == "PUT" else self._toggle
         await sync_to_async(write, thread_sensitive=True)(request, connector)
@@ -97,7 +102,9 @@ class ConnectorEditorView:
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
         connector = await self._one(request, connector_id)
-        credential = await self._mount.store.get(connector, request.user)
+        credential = await self._mount.store.get(
+            connector, credential_user(connector, request.user)
+        )
         try:
             tools = await list_server_tools(connector, credential)
         except ConnectorUrlRefusedError as error:
@@ -115,7 +122,9 @@ class ConnectorEditorView:
         return find(rows, connector_id)
 
     async def _entry(self, request: HttpRequest, connector: Any) -> dict[str, Any]:
-        credential = await self._mount.store.get(connector, request.user)
+        credential = await self._mount.store.get(
+            connector, credential_user(connector, request.user)
+        )
         return editor_entry(connector, authorized=credential is not None)
 
     def _writable(self, request: HttpRequest) -> list[Any]:
@@ -128,6 +137,7 @@ class ConnectorEditorView:
         connector = self._policy.new_connector(request)
         connector.name = _text(body, "name")
         connector.url = _text(body, "url")
+        connector.shared_credential = _shared(body)
         if not self._policy.can_write(request, connector):
             raise ConnectorRequestError("You may not add this connector.", status=403)
         _save(connector)
@@ -138,6 +148,12 @@ class ConnectorEditorView:
         if "url" in body and body["url"] != connector.url:
             raise ConnectorRequestError(
                 "A connector's URL cannot change: remove it and add it again.", field="url"
+            )
+        if "sharedCredential" in body and body["sharedCredential"] != connector.shared_credential:
+            raise ConnectorRequestError(
+                "Whether a connector's credential is shared cannot change: remove it and add it"
+                " again.",
+                field="sharedCredential",
             )
         connector.name = _text(body, "name")
         tools = _tools(body)
@@ -197,6 +213,13 @@ def _text(body: dict[str, Any], key: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConnectorRequestError(f"A connector needs {key!r} as a string.", field=key)
     return value.strip()
+
+
+def _shared(body: dict[str, Any]) -> bool:
+    shared = body.get("sharedCredential", False)
+    if not isinstance(shared, bool):
+        raise ConnectorRequestError("'sharedCredential' is a boolean.", field="sharedCredential")
+    return shared
 
 
 def _tools(body: dict[str, Any]) -> list[dict[str, Any]]:
