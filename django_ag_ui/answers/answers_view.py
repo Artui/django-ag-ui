@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, cast
 
 from ag_ui.core import Context, RunAgentInput, UserMessage
 from asgiref.sync import markcoroutinefunction, sync_to_async
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
-from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
@@ -17,23 +18,42 @@ from django_spec_agents.persistence.utils import owner_id_for
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.events_view import EventsView
+from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answer_key import answer_key
+from django_ag_ui.answers.shared_run import sentinel, shared_requests
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.answer_subject import AnswerSubject
+from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
 
+@dataclass(frozen=True)
+class _Resolved:
+    """The answer a request names: its key, the request its stores see, and its subject."""
+
+    key: str
+    request: HttpRequest
+    subject: AnswerSubject
+    run: SharedAnswerRun | None
+
+
 class AnswersView:
-    """``answers/<skill>/``: GET reads the current answer, POST returns it or runs it."""
+    """``answers/<skill>/``: GET reads the current answer, POST returns it or runs it.
+
+    With ``follow``, ``answers/<skill>/events/`` follows the answer's current run."""
 
     def __init__(
         self,
         skills: Mapping[str, AnswerSkill],
         view: DjangoAGUIView,
         run_store: RunStore,
-        conversation_store: ConversationStore,
+        conversation_store: AnswerConversations,
         *,
+        follow: EventsView,
+        mount_id: str | None = None,
+        shared_user: Callable[[HttpRequest], Any] | None = None,
         get_user: GetUser | None = None,
         authorize: AuthorizePredicate | None = None,
         csrf_exempt: bool | None = None,
@@ -42,13 +62,18 @@ class AnswersView:
         self._view = view
         self._runs = run_store
         self._conversations = conversation_store
+        self._follow = follow
+        self._mount_id = mount_id
+        self._shared_user = shared_user
         self._get_user = get_user
         self._authorize_predicate = authorize
         warn_if_csrf_unstated(csrf_exempt, get_user)
         self.csrf_exempt = resolve_csrf_exempt(csrf_exempt)
         markcoroutinefunction(cast("Any", self))
 
-    async def __call__(self, request: HttpRequest, skill: str) -> HttpResponseBase:
+    async def __call__(
+        self, request: HttpRequest, skill: str, follow: bool = False
+    ) -> HttpResponseBase:
         deny = await aauthorize(
             request,
             get_user=self._get_user,
@@ -57,8 +82,9 @@ class AnswersView:
         )
         if deny is not None:
             return auth_error_response(deny)
-        if request.method not in ("GET", "POST"):
-            return HttpResponseNotAllowed(["GET", "POST"])
+        allowed = ["GET"] if follow else ["GET", "POST"]
+        if request.method not in allowed:
+            return HttpResponseNotAllowed(allowed)
         if request.method == "POST":
             throttled = await self._view.throttled(request)
             if throttled is not None:
@@ -70,37 +96,86 @@ class AnswersView:
         if asked is None:
             return JsonResponse({"error": "subject is required"}, status=400)
         subject_id, regenerate = asked
-        subject = await sync_to_async(answer_skill.subject, thread_sensitive=True)(
-            request, subject_id
-        )
-        if subject is None:
+        resolved = await self._resolve(request, answer_skill, subject_id)
+        if resolved is None:
             return _not_found()
-        owner_id = owner_id_for(request)
-        assert owner_id is not None
-        key = answer_key(
-            owner_id, answer_skill.name, answer_skill.revision, subject_id, subject.version
-        )
-        state = await self._runs.get(key, request=request)
+        if follow:
+            return await self._follow(resolved.request, resolved.key)
+        may_regenerate = await self._may_regenerate(request, answer_skill)
+        if regenerate and not may_regenerate:
+            return JsonResponse({"error": "regenerate is not allowed"}, status=403)
+        key, stores = resolved.key, resolved.request
+        state = await self._runs.get(key, request=stores)
         running = state is not None and state.status is ThreadRunStatus.RUNNING
         if request.method == "GET":
             if running:
-                return _body(key, "running", "", None)
-            return await self._stored(request, key, state) or _not_found()
+                return _body(key, "running", "", None, False, may_regenerate)
+            stored = await self._stored(resolved, state, may_regenerate)
+            return stored or _not_found()
         if running:
             body = {"error": "the answer is being generated", "thread_id": key}
             return JsonResponse(body, status=409)
         if not regenerate:
-            stored = await self._stored(request, key, state)
+            stored = await self._stored(resolved, state, may_regenerate)
             if stored is not None:
                 return stored
-        await self._conversations.delete(key, request=request)
-        return await self._view.serve(request, _run_input(key, answer_skill, subject))
+        await self._conversations.delete(key, request=stores)
+        if resolved.run is not None:
+            resolved.run.attach(stores)
+        return await self._view.serve(stores, _run_input(key, answer_skill, resolved.subject))
+
+    async def _resolve(
+        self, request: HttpRequest, skill: AnswerSkill, subject_id: str
+    ) -> _Resolved | None:
+        """Gate on ``subject`` under the reader; a shared skill then answers as the mount."""
+        subject = await sync_to_async(skill.subject, thread_sensitive=True)(request, subject_id)
+        if subject is None:
+            return None
+        if skill.shared_subject is None:
+            owner_id = owner_id_for(request)
+            assert owner_id is not None
+            key = answer_key(owner_id, skill.name, skill.revision, subject_id, subject.version)
+            return _Resolved(key, request, subject, None)
+        shared = await sync_to_async(skill.shared_subject, thread_sensitive=True)(subject_id)
+        if shared is None:
+            return None
+        if shared.id is None:
+            raise ImproperlyConfigured(f"AnswerSkill {skill.name!r} shared_subject gave no id")
+        tool_user = await self._tool_user(request)
+        assert self._mount_id is not None
+        owner = sentinel(self._mount_id, None if self._shared_user is None else tool_user)
+        stores, _ = shared_requests(request, owner, tool_user)
+        key = answer_key(owner, skill.name, skill.revision, shared.id, shared.version)
+        run = SharedAnswerRun(skill.name, shared.id, key, owner_id_for(request))
+        return _Resolved(key, stores, shared, run)
+
+    async def _tool_user(self, request: HttpRequest) -> Any:
+        if self._shared_user is None:
+            return _anonymous()
+        user = await sync_to_async(self._shared_user, thread_sensitive=True)(request)
+        # No person may sign in as it: test_a_shared_user_that_a_person_could_be_answers_500.
+        safe = (
+            user.is_active
+            and not user.is_staff
+            and not user.is_superuser
+            and not user.has_usable_password()
+        )
+        if not safe:
+            raise ImproperlyConfigured("shared_user must be active, not staff, with no password")
+        return user
+
+    async def _may_regenerate(self, request: HttpRequest, skill: AnswerSkill) -> bool:
+        if skill.can_regenerate is None:
+            return not skill.shared
+        allowed = await sync_to_async(skill.can_regenerate, thread_sensitive=True)(request)
+        return allowed is True
 
     async def _stored(
-        self, request: HttpRequest, key: str, state: ThreadRunState | None
+        self, resolved: _Resolved, state: ThreadRunState | None, may_regenerate: bool
     ) -> JsonResponse | None:
         if state is None or state.status is not ThreadRunStatus.IDLE:
             return None
+        key, request = resolved.key, resolved.request
         conversation = await self._conversations.load(key, request=request)
         text = None if conversation is None else _last_answer(conversation.messages)
         if text is None:
@@ -108,7 +183,17 @@ class AnswersView:
         assert state.last_run_id is not None
         entries = await self._runs.read(state.last_run_id, request=request)
         generated_at = entries[-1].created_at.isoformat() if entries else None
-        return _body(key, "done", text, generated_at)
+        degraded = resolved.run is not None and bool(
+            await self._conversations.failed_tools(key, request=request)
+        )
+        return _body(key, "done", text, generated_at, degraded, may_regenerate)
+
+
+def _anonymous() -> Any:
+    # Imported late: django.contrib.auth.models defines models, so needs the app registry.
+    from django.contrib.auth.models import AnonymousUser
+
+    return AnonymousUser()
 
 
 def _asked(request: HttpRequest) -> tuple[str, bool] | None:
@@ -150,9 +235,23 @@ def _run_input(key: str, skill: AnswerSkill, subject: AnswerSubject) -> RunAgent
     )
 
 
-def _body(key: str, status: str, text: str, generated_at: str | None) -> JsonResponse:
+def _body(
+    key: str,
+    status: str,
+    text: str,
+    generated_at: str | None,
+    degraded: bool,
+    can_regenerate: bool,
+) -> JsonResponse:
     return JsonResponse(
-        {"thread_id": key, "status": status, "text": text, "generated_at": generated_at}
+        {
+            "thread_id": key,
+            "status": status,
+            "text": text,
+            "generated_at": generated_at,
+            "degraded": degraded,
+            "can_regenerate": can_regenerate,
+        }
     )
 
 

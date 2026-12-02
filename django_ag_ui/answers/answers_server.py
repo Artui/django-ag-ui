@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
+from django.http import HttpRequest
 from django.urls import URLPattern, path
 from django_spec_agents import ToolGuard
+from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
@@ -14,11 +16,17 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME as CLIENT_CONTEXT_TOOL
+from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answers_view import AnswersView
 from django_ag_ui.answers.read_only_tools import ReadOnlyTools
+from django_ag_ui.answers.shared_answer_tools import SharedAnswerTools
+from django_ag_ui.answers.shared_run import sentinel, shared_deps, tool_request_for
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
+from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
 DEFAULT_NAMESPACE = "answers"
@@ -27,15 +35,17 @@ DEFAULT_NAMESPACE = "answers"
 class AnswersServer(AGUIServer):
     """A mount that serves one-click answers about a subject, and no free-form endpoint.
 
-    Mount it with ``path("answers/", answers.urls)``. It serves only two routes:
+    Mount it with ``path("answers/", answers.urls)``. It serves only three routes:
 
     - ``answers/<skill>/``: ``GET ?subject=<id>`` answers ``200 {thread_id, status, text,
-      generated_at}`` for the current answer, ``status`` being ``"done"`` or
-      ``"running"``, or 404. ``POST {subject, regenerate?}`` answers the stored answer
-      when it is current, else streams a new run's AG-UI events. A POST while the
-      answer runs answers 409 with its ``thread_id``, for ``events/`` to follow.
-    - ``threads/<id>/events/``: follows a running answer, as on an
-      [`AGUIServer`][django_ag_ui.AGUIServer].
+      generated_at, degraded, can_regenerate}`` for the current answer, ``status`` being
+      ``"done"`` or ``"running"``, or 404. ``POST {subject, regenerate?}`` answers the
+      stored answer when it is current, else streams a new run's AG-UI events. A POST
+      while the answer runs answers 409 with its ``thread_id``, for ``events/`` to follow.
+    - ``answers/<skill>/events/?subject=<id>&after=<n>``: follows the subject's current
+      run, gated like ``GET``, for per-principal and shared skills alike.
+    - ``threads/<id>/events/``: follows a running per-principal answer, as on an
+      [`AGUIServer`][django_ag_ui.AGUIServer]. It never serves a shared answer.
 
     There is no ``""`` POST, ``resume/`` or ``fork/``: the client never sends a
     ``RunAgentInput``. The server builds each run from the skill's prompt, with no
@@ -49,6 +59,13 @@ class AnswersServer(AGUIServer):
     own answers and a changed version or prompt is a new answer. ``regenerate`` deletes
     the stored answer before running it again. ``throttle`` applies to every POST, since
     each one may be a paid run.
+
+    A skill with ``shared_subject`` stores one answer per subject and version for every
+    reader ``subject`` admits, owned by the mount (``id=`` is then required). Its run's
+    tools see ``AnonymousUser``, or the account ``shared_user(request)`` returns, which
+    must be active, not staff, not a superuser and without a usable password. They are
+    only those whose ``annotations.readOnlyHint`` is true: ``read_only_tools`` does not
+    apply. See [Shared answers](answers.md#shared-answers).
 
     ``run_store`` and ``conversation_store`` are required. Requests must be
     authenticated. ``connectors=``, ``step_store=`` and ``firing_queue=`` are refused:
@@ -64,6 +81,7 @@ class AnswersServer(AGUIServer):
         run_store: RunStore | None,
         conversation_store: ConversationStore | None,
         read_only_tools: Iterable[str] = (),
+        shared_user: Callable[[HttpRequest], Any] | None = None,
         model: Any = None,
         instructions: str | None = None,
         audit_logger: AuditLogger | None = None,
@@ -90,8 +108,15 @@ class AnswersServer(AGUIServer):
         names = [skill.name for skill in skills]
         if len(set(names)) != len(names):
             raise ImproperlyConfigured(f"AnswersServer skills repeat a name: {names}")
+        if any(skill.shared for skill in skills):
+            if id is None:
+                raise ImproperlyConfigured("AnswersServer with a shared skill needs id=")
+            sentinel(id)
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
+        self._shared_user = shared_user
+        conversations = AnswerConversations(conversation_store)
+        self._answer_conversations = conversations
         named = list(read_only_tools)
         allowed = ReadOnlyTools([*named, CLIENT_CONTEXT_TOOL])
         super().__init__(
@@ -102,7 +127,7 @@ class AnswersServer(AGUIServer):
             csrf_exempt=csrf_exempt,
             get_user=get_user,
             authorize=authorize,
-            conversation_store=conversation_store,
+            conversation_store=conversations,
             throttle=throttle,
             toolsets=toolsets,
             capabilities=[allowed, *(capabilities or [])],
@@ -117,6 +142,7 @@ class AnswersServer(AGUIServer):
             description=description,
         )
         self._refuse_gated(registry, named)
+        self._view.__class__ = _AnswersAGUIView
 
     def _refuse_gated(self, registry: ToolRegistry, named: list[str]) -> None:
         """Refuse a named tool the guard gates by name or registry flag, all it knows here."""
@@ -131,11 +157,22 @@ class AnswersServer(AGUIServer):
                 )
 
     def _build_patterns(self) -> list[URLPattern]:
+        # Authorized by AnswersView: get_user= here would resolve the reader in place of the owner.
+        follow = EventsView(
+            self._answers_run_store,
+            self._answer_conversations,
+            config=self._config,
+            live_runs=self._view.live_runs,
+            csrf_exempt=self._policy["csrf_exempt"],
+        )
         answers = AnswersView(
             self._answer_skills,
             self._view,
             self._answers_run_store,
-            self._conversation_store,
+            self._answer_conversations,
+            follow=follow,
+            mount_id=self.id,
+            shared_user=self._shared_user,
             get_user=self._policy["get_user"],
             authorize=self._policy["authorize"],
             csrf_exempt=self._policy["csrf_exempt"],
@@ -143,8 +180,32 @@ class AnswersServer(AGUIServer):
         events = self._events_view(self._answers_run_store)
         return [
             path("answers/<str:skill>/", answers, name="answer"),
+            path("answers/<str:skill>/events/", answers, {"follow": True}, name="answer_events"),
             path("threads/<str:thread_id>/events/", events, name="thread_events"),
         ]
+
+
+class _AnswersAGUIView(DjangoAGUIView):
+    """A shared run's deps, MCP bridge and tool filter come from its tool-facing request."""
+
+    def _build_deps(self, request: HttpRequest) -> AgentDeps:
+        tool = tool_request_for(request)
+        if tool is not None:
+            return shared_deps(tool)
+        return super()._build_deps(request)
+
+    def _mcp_toolsets(self, request: HttpRequest, seen: set[str]) -> list[Any]:
+        tool = tool_request_for(request)
+        return super()._mcp_toolsets(request if tool is None else tool, seen)
+
+    def _run_capabilities(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> list[Any]:
+        capabilities = super()._run_capabilities(request, run_input, resume_from)
+        run = SharedAnswerRun.of(request)
+        if run is None:
+            return capabilities
+        return [*capabilities, SharedAnswerTools(run, self._resolve_audit_logger())]
 
 
 __all__ = ["AnswersServer"]
