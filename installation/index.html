@@ -411,6 +411,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-connectors-extra" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The [connectors] extra
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-specs-extra" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -655,6 +666,60 @@
     
   
     Routines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../connectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../answers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Answers
   
 
     
@@ -1073,6 +1138,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-connectors-extra" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The [connectors] extra
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-specs-extra" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1133,7 +1209,7 @@
 <h1 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h1>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>django-ag-ui
 </span></code></pre></div>
-<p>Core dependencies are <code>django&gt;=4.2</code>, <code>django-spec-agents&gt;=0.29.0</code>,
+<p>Core dependencies are <code>django&gt;=4.2</code>, <code>django-spec-agents&gt;=0.31.0</code>,
 <code>pydantic-ai-slim[ag-ui]&gt;=2.69,&lt;3</code> and <code>ag-ui-protocol&gt;=1.0</code>. The <code>AGUIAdapter</code> comes from pydantic-ai-slim and the
 AG-UI wire types from <code>ag-ui-protocol</code>; this package does not re-implement
 either. The <strong>slim</strong> package ships the adapter but <strong>no model-provider
@@ -1266,11 +1342,18 @@ tools to the agent in-process (no network MCP hop), install the extra:</p>
 the kernel beneath it and no DRF. The bridge is imported lazily, only when an
 <code>mcp_server=</code> is passed. See
 <a href="../configuration/#mcp_server">Configuration → <code>mcp_server=</code></a>.</p>
+<h2 id="the-connectors-extra">The <code>[connectors]</code> extra<a class="headerlink" href="#the-connectors-extra" title="Permanent link">&para;</a></h2>
+<p>To let users connect their own remote MCP servers
+(<a href="../connectors/"><code>connectors=</code></a>), install:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"django-ag-ui[connectors]"</span>
+</span></code></pre></div>
+<p>This pulls in <code>django-spec-agents[connectors]</code>: the connector models, the policy and
+the resolver, with fastmcp's client and pydantic-ai's MCP toolset beneath them.</p>
 <h2 id="the-specs-extra">The <code>[specs]</code> extra<a class="headerlink" href="#the-specs-extra" title="Permanent link">&para;</a></h2>
 <p>To expose <a href="https://artui.github.io/django-service-specs/">django-service-specs</a>
 specs to the agent as tools with no MCP server in the path (<code>service_specs=</code>),
 install the extra:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"django-ag-ui[specs]"</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"django-ag-ui[specs]"</span>
 </span></code></pre></div>
 <p>This pulls in <code>django-spec-agents[specs]</code>, whose <code>django_spec_agents.spec_tools</code>
 holds the <code>SpecToolset</code> and <code>SpecCapability</code> the endpoint builds, with the

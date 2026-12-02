@@ -663,6 +663,60 @@
   
   
     <li class="md-nav__item">
+      <a href="../connectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../answers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Answers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../step-persistence/" class="md-nav__link">
         
   
@@ -1296,8 +1350,10 @@ JSON) — the server builds it from the <strong>same</strong> registry you pass,
 nothing extra to wire. The web component fetches it via <code>data-tools-url</code> to
 label tool-call cards for server-side tools, whose JSON Schema never reaches the
 browser.</p>
-<p>Each entry is <code>{"name", "summary", "description"?}</code>; <code>summary</code> falls back from
-<code>@tool(summary=…)</code> to a prettified tool name. With
+<p>Each entry is <code>{"name", "summary", "summary_template"?, "description"?, "arguments"?}</code>;
+<code>summary</code> falls back from <code>@tool(summary=…)</code> to a prettified tool name,
+<code>summary_template</code> fills a label from the call's arguments, and <code>arguments</code> says how to
+show each one. With
 <a href="../configuration/#mcp_server"><code>mcp_server=</code></a> set, the catalog also surfaces
 the MCP server's tools, using their <code>display_name</code> as the label. See
 <a href="../concepts/#tool-metadata-catalog">Tool metadata catalog</a>.</p>

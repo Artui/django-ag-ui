@@ -539,6 +539,60 @@
   
   
     <li class="md-nav__item">
+      <a href="../connectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../answers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Answers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../step-persistence/" class="md-nav__link">
         
   
@@ -2026,7 +2080,7 @@ endpoint the web component fetches via its <code>data-tools-url</code> attribute
 map a tool name → a friendly card label.</p>
 <p><a href="../api/#django_spec_agents.agent.build_tool_catalog.build_tool_catalog"><code>build_tool_catalog(registry)</code></a>
 builds the catalog as a list of entries, each
-<code>{"name", "summary", "description"?}</code>:</p>
+<code>{"name", "summary", "summary_template"?, "description"?, "arguments"?}</code>:</p>
 <ul>
 <li><code>summary</code> is <strong>always present</strong>, resolved from a fallback chain:
   registry tools use <code>@tool(summary=…)</code>
@@ -2037,11 +2091,46 @@ builds the catalog as a list of entries, each
       dataclass
   " href="../api/#django_ag_ui.ToolSpec"><code>ToolSpec.summary</code></a>) → a prettified tool name
   (<code>query_model</code> → <code>"Query model"</code>); an MCP server's tools use <code>display_name</code> → <code>title</code>
-  → a prettified name.</li>
+  → a prettified name; a service spec's use a prettified name.</li>
+<li><code>summary_template</code> is a registry tool's <code>@tool(summary_template=…)</code>, present only
+  when set: a label filled from the call's own arguments, such as
+  <code>"Search orders for {query}"</code>. A client fills each <code>{name}</code> from the top-level
+  argument of that name and falls back to <code>summary</code> when it cannot. Every placeholder
+  must name a parameter of the tool, or registering it raises <code>ValueError</code>.</li>
 <li><code>description</code> (a longer blurb, e.g. for a tooltip) is included only when
-  available — <code>ToolSpec.description</code> for registry tools, or the MCP binding's
-  <code>display_description</code> → <code>description</code>.</li>
+  available — <code>ToolSpec.description</code> for registry tools, the MCP binding's
+  <code>display_description</code> → <code>description</code>, or a service spec's docstring.</li>
+<li><code>arguments</code> says how to show each top-level argument, and is present only when
+  some argument has something to say. Per argument it may carry:<ul>
+<li><code>title</code>, the argument's own label (one that only prettifies its name is left out);</li>
+<li><code>format</code>, such as <code>date</code> or <code>date-time</code>;</li>
+<li><code>oneOf: [{"const", "title"?}]</code>, the choices with their labels (a Django
+  <code>TextChoices</code> label, translated in the language active for the request; left out
+  when every title only repeats its value);</li>
+<li><code>x-hidden: true</code>, from <code>Field(json_schema_extra={"x-hidden": True})</code>, for a
+  readable view to leave out.</li>
 </ul>
+</li>
+</ul>
+<p>A registry tool's come from its input schema; an MCP server's tool and a service
+  spec's from the kernel's caller schema, which states formats and choice labels but
+  never a title or a hidden flag.</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">[</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="p">{</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search_orders"</span><span class="p">,</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">    </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Search orders"</span><span class="p">,</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="nt">"summary_template"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Search orders for {query}"</span><span class="p">,</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">    </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Search the order book."</span><span class="p">,</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="w">    </span><span class="nt">"arguments"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="w">      </span><span class="nt">"query"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Search text"</span><span class="p">},</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="w">      </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"oneOf"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"const"</span><span class="p">:</span><span class="w"> </span><span class="s2">"open"</span><span class="p">,</span><span class="w"> </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Open for orders"</span><span class="p">},</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="w">                           </span><span class="p">{</span><span class="nt">"const"</span><span class="p">:</span><span class="w"> </span><span class="s2">"shipped"</span><span class="p">,</span><span class="w"> </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Shipped"</span><span class="p">}]},</span>
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="w">      </span><span class="nt">"since"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"format"</span><span class="p">:</span><span class="w"> </span><span class="s2">"date"</span><span class="p">},</span>
+</span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="w">      </span><span class="nt">"cursor"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"x-hidden"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}</span>
+</span><span id="__span-9-13"><a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-9-14"><a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-9-15"><a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="p">]</span>
+</span></code></pre></div>
 <p>Registry tools win on name collisions. The <code>display_name</code> /
 <code>display_description</code> are the MCP server's <strong>binding metadata</strong> (consumer-only, never on
 the MCP wire), so the catalog surfaces friendly labels for those tools too.</p>
@@ -2050,9 +2139,9 @@ same <a class="autorefs autorefs-internal" title="ToolRegistry" href="../api/#dj
 catalog. <a class="autorefs autorefs-internal" title="AGUIServer" href="../api/#django_ag_ui.AGUIServer"><code>AGUIServer</code></a> builds it from the registry you
 pass and mounts it at <code>&lt;prefix&gt;tools/</code> (named <code>tools</code>) automatically — no extra
 argument:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">path</span><span class="p">(</span><span class="s2">"agent/"</span><span class="p">,</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">)</span><span class="o">.</span><span class="n">urls</span><span class="p">),</span>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="p">]</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    <span class="n">path</span><span class="p">(</span><span class="s2">"agent/"</span><span class="p">,</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">)</span><span class="o">.</span><span class="n">urls</span><span class="p">),</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="p">]</span>
 </span></code></pre></div>
 <h2 id="conversation-persistence">Conversation persistence<a class="headerlink" href="#conversation-persistence" title="Permanent link">&para;</a></h2>
 <p>By default the server is <strong>stateless</strong>: the conversation lives in the message
