@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Team connectors: members list, connect and sign out; a connector may carry one shared
-  credential** (CONNECTORS-TEAM-AGUI).
+  credential.**
   - **`GET connectors/available/`** (`ConnectorListView`, route `connectors_available`),
     mounted with `connectors=` alone: every connector the caller sees, disabled ones too,
     each with `editable` (the policy's `can_write`), `sharedCredential` and the caller's
@@ -25,46 +25,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **`CONNECTOR_FIELD` gains `editable` and `sharedCredential`** on a connector tool's
     `TOOL_CALL_START` and approval interrupt, so an approval card knows a team connector
     without fetching the list.
-- **`ConnectorMount(callback_origin=)`: the one origin the callback page posts to**
-  (CONNECTORS-AGUI-CALLBACK-ORIGIN). Behind a proxy that rewrites the host, the request's
-  origin is not the opener's and the message was dropped; name the origin the browser
-  sees. It defaults to the request's origin as before; `"*"` or anything but one `http(s)`
-  origin is refused with `ImproperlyConfigured` when the mount is built.
+- **`ConnectorMount(callback_origin=)`: the one origin the callback page posts to**.
+  Behind a proxy that rewrites the host, the request's origin is not the opener's and the
+  message was dropped; name the origin the browser sees. It defaults to the request's
+  origin as before; `"*"` or anything but one `http(s)` origin is refused with
+  `ImproperlyConfigured` when the mount is built.
 
 ### Changed
 
 - **A stored "always allow" is honoured only in the runs of callers `can_write` admits**
   (django-spec-agents 0.33.0): a member using a team connector is asked on every call.
-- **The `django-spec-agents` floor is 0.33.0** (the base dependency, the `mcp`, `specs` and
-  `connectors` extras). Its `AbstractConnector` gains `shared_credential`: a consumer's
-  concrete connector model needs a migration. Its `CredentialStore` gains `revoke_all`,
-  which your store implements, and receives `user=None` for a shared credential.
-- **Removing a connector revokes every credential it holds** (CONNECTORS-DELETE-REVOKE):
-  the editor's `DELETE connectors/<id>/` calls django-spec-agents' `delete_connector`,
-  which asks the store's `revoke_all`, so every member's credential and the shared one go
-  with it, not only the caller's.
-- **A connector's URL still cannot change** (CONNECTORS-URL-EDIT): a `PUT` with another
-  `url` stays a `400` on `url`, now documented with its remedy, remove and add again.
+- **The `django-spec-agents` floor is 0.33.0** (the base dependency, the `mcp`, `specs`
+  and `connectors` extras). Its `AbstractConnector` gains `shared_credential`: a
+  consumer's concrete connector model needs a migration. Its `CredentialStore` gains
+  `revoke_all`, which your store implements, and receives `user=None` for a shared
+  credential.
+- **Removing a connector revokes every credential it holds**: the editor's `DELETE
+  connectors/<id>/` calls django-spec-agents' `delete_connector`, which asks the store's
+  `revoke_all`, so every member's credential and the shared one go with it, not only the
+  caller's.
+- **A connector's URL still cannot change**: a `PUT` with another `url` stays a `400` on
+  `url`, now documented with its remedy, remove and add again.
 - **A bridged tool whose spec declares it read only reaches an answer run without being
-  named in `read_only_tools`**: django-spec-agents 0.33.0 bridges the MCP
-  `readOnlyHint` annotation.
+  named in `read_only_tools`**: django-spec-agents 0.33.0 bridges the MCP `readOnlyHint`
+  annotation.
 
 ### Fixed
 
-- **An answer run never waits on an approval** (ANSWER-AGUI-GATED-TOOL). With
-  `TOOL_GUARD` on, `AnswersServer` raises `ImproperlyConfigured` when `read_only_tools`
-  names a tool the guard gates by name (a registry `@tool(destructive=True)` or a
-  `REQUIRE_APPROVAL` name, unless exempt), so a mount that named one now fails at
-  startup. Any other gated call, such as a bridged `ServiceSpec`, returns a denied tool
-  result and the run answers without it, where it used to park on an approval the mount
-  cannot answer.
+- **An answer run never waits on an approval**. With `TOOL_GUARD` on, `AnswersServer`
+  raises `ImproperlyConfigured` when `read_only_tools` names a tool the guard gates by
+  name (a registry `@tool(destructive=True)` or a `REQUIRE_APPROVAL` name, unless exempt),
+  so a mount that named one now fails at startup. Any other gated call, such as a bridged
+  `ServiceSpec`, returns a denied tool result and the run answers without it, where it
+  used to park on an approval the mount cannot answer.
 
 ### Verified
 
-- **A connector tool call approved by a routine or a reviewer model is refused**
-  (CONNECTORS-AGUI-APPROVER-TEST): two tests drive a run through the connector mount with a
-  `GrantedApprovals` and a `ReviewedApprovals` and assert the call fails with "Only the user
-  can approve", so the person-only rule is pinned at the mount, not only in django-spec-agents.
+- **A connector tool call approved by a routine or a reviewer model is refused**: two
+  tests drive a run through the connector mount with a `GrantedApprovals` and a
+  `ReviewedApprovals` and assert the call fails with "Only the user can approve", so the
+  person-only rule is pinned at the mount, not only in django-spec-agents.
 
 ## [0.93.0] — 2026-12-02
 

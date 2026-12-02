@@ -68,6 +68,16 @@ def test_the_list_serves_only_what_can_write_admits() -> None:
     assert b"secret-token" not in response.content
 
 
+def test_an_editors_list_reads_the_shared_credential() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    shared = connector(acme, "Ann Team", ann, shared_credential=True)
+    store = MemoryStore()
+    store.held[(shared.pk, None)] = "team-key"
+    rows = _listing(_call(ann, store=store))["connectors"]
+    assert [(row["id"], row["authorized"]) for row in rows] == [(str(shared.pk), True)]
+
+
 def test_an_admin_lists_the_team_connectors_too() -> None:
     acme = Tenant.objects.create(name="acme")
     boss = member("boss", acme, admin=True)

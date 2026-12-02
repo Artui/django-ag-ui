@@ -41,7 +41,7 @@ dependencies = [
     # policies, audit, user resolution, and the storage contracts. It is the
     # merge of django-pydantic-agent, the host, and djangorestframework-pydantic-ai,
     # which it carries as ``django_spec_agents.spec_tools`` behind ``[specs]``.
-    # Floored at 0.31.0 (its reasons close this note; the older ones run oldest-first).
+    # Floored at 0.33.0 (its reasons close this note; the older ones run oldest-first).
     # 0.20.1 was the first of those, where ``HeadlessFiring`` carries the ``run_id`` a queued
     # start claimed and ``run_to_first_stop`` adopts it, and a child's report is
     # framed on pydantic-ai-harness 0.70 (on 0.20.0 it raised there and was lost).
@@ -138,6 +138,12 @@ dependencies = [
     # ``arguments`` (title, format, choice labels, ``x-hidden``), which ``ToolsView`` serves
     # unchanged; it also carries the connectors (0.30.0) with approval on every call.
     # Held by ``test_an_entry_carries_its_summary_template_and_arguments``.
+    # 0.33.0's ``shared_credential`` and ``credential_user`` key a connector's one shared
+    # credential under ``user=None``, its ``delete_connector`` revokes every credential
+    # through ``revoke_all``, and its MCP bridge carries ``readOnlyHint``. Held by
+    # ``test_an_editor_connects_and_signs_out_a_shared_credential_under_no_user``,
+    # ``test_delete_revokes_every_credential_and_removes_it`` and
+    # ``test_a_bridged_selector_reaches_an_answer_run_by_its_read_only_hint``.
     "django-spec-agents>=0.33.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the
@@ -222,16 +228,16 @@ openai = ["pydantic-ai-slim[openai]>=2,<3"]
 google = ["pydantic-ai-slim[google]>=2,<3"]
 # In-process bridge that exposes a django-spec-mcp server's tools as a
 # Pydantic-AI toolset (``mcp_server=``). Floored with the core dependency
-# above, at 0.31.0, for the reasons given there; its own ``[mcp]`` extra floors
+# above, at 0.33.0, for the reasons given there; its own ``[mcp]`` extra floors
 # django-spec-mcp.
 mcp = ["django-spec-agents[mcp]>=0.33.0"]
 # Expose django-service-specs specs directly as agent tools via django-spec-agents'
 # ``spec_tools.SpecCapability`` -- no MCP server in the path (service_specs=).
-# Floored with the core dependency above, at 0.31.0, for the reasons given there.
+# Floored with the core dependency above, at 0.33.0, for the reasons given there.
 specs = ["django-spec-agents[specs]>=0.33.0"]
 # User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
 # connector models, resolver and OAuth flow, which bring fastmcp's client and
-# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.31.0,
+# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.33.0,
 # where every call asks unless always allowed, and only a person approves it.
 connectors = ["django-spec-agents[connectors]>=0.33.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
