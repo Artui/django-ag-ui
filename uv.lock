@@ -838,7 +838,7 @@ docs = [
 
 [[package]]
 name = "django-service-specs"
-version = "0.39.0"
+version = "0.40.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -846,14 +846,14 @@ dependencies = [
     { name = "django", version = "6.1.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/25/198ca61a4e9c7187a5597ebab12427d0dd1396d3d91f33f308bac5a96122/django_service_specs-0.39.0.tar.gz", hash = "sha256:05b7e842d31f9cff49198f6ed2e0aa8decd75ac4c229e23407862fdba4c1113d", size = 1121203, upload-time = "2026-12-01T09:45:19.056Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d4/6c/a7a7c48db4b9c11824f124d22b49b7732a33b25c45c542c9dd473a2024d8/django_service_specs-0.40.0.tar.gz", hash = "sha256:db6e6296b183206ee055be4781bb1d634feb8aff20323e8a82a8ae7b7606bd58", size = 1128074, upload-time = "2026-12-01T21:17:04.546Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/1a/7aa0697777175eaf3551eaeb65fc33740251dc6ba2f867d5d4710b854555/django_service_specs-0.39.0-py3-none-any.whl", hash = "sha256:6784b7be00297461bd6c868ee3036c619643bdc1b7882fb0c4e723fd9ed076ee", size = 441271, upload-time = "2026-12-01T09:45:17.538Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/ef/96d8353c73f6d86583b29ee70d2e3a67637b5ac1ed59c965fd7de79baf71/django_service_specs-0.40.0-py3-none-any.whl", hash = "sha256:628f3a682c438e7fc2b7fd0bf5a27048da6d3dd9d1fcc9e471cb1f157709ca56", size = 444919, upload-time = "2026-12-01T21:17:02.603Z" },
 ]
 
 [[package]]
 name = "django-spec-agents"
-version = "0.31.0"
+version = "0.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django", version = "5.2.19", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -862,9 +862,9 @@ dependencies = [
     { name = "pydantic-ai-slim" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/47/8b/f2ef7d0e89887f8839fb7947205b8c8d9bdfd6bf528b73a904a482eefe22/django_spec_agents-0.31.0.tar.gz", hash = "sha256:9c6149155c84e3ed00fa0623bcecb768c731c8f7e6404794d4ceef63eb4da70a", size = 907635, upload-time = "2026-12-01T15:33:39.567Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/3e/1e36d225f72d002d587826c87d908943b87cf757792a03356c4b23a63225/django_spec_agents-0.32.0.tar.gz", hash = "sha256:97e5b1393438f892f6446622da6944d37916e35d78928b89b77259623042f3c0", size = 912390, upload-time = "2026-12-02T05:41:15.543Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/95/e972ba68694bbe3687b4a0f21ecb24a1d98a5e920645b5cb9cf9f540f5f3/django_spec_agents-0.31.0-py3-none-any.whl", hash = "sha256:77677dfeba55310e2a428dfc43f5b93f46522808a2e00c5b177f3fcca6896215", size = 317638, upload-time = "2026-12-01T15:33:37.804Z" },
+    { url = "https://files.pythonhosted.org/packages/83/48/2191e39bbab4016ba8c30c4358e6610ebba29996f7b85d5dd4bc65c1edbf/django_spec_agents-0.32.0-py3-none-any.whl", hash = "sha256:d204b7ab7375764305848400fd2d07fbf9ece8d154429e04cb283a2bf963b8a0", size = 317955, upload-time = "2026-12-02T05:41:13.839Z" },
 ]
 
 [package.optional-dependencies]
