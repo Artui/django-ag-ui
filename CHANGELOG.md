@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.95.0] — 2026-12-02
+
 ### Added
 
 - **Shared answers: one stored answer per skill, subject and version, read by every reader
@@ -5393,7 +5395,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.95.0...HEAD
+[0.95.0]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/Artui/django-ag-ui/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/Artui/django-ag-ui/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/Artui/django-ag-ui/compare/v0.91.1...v0.92.0
