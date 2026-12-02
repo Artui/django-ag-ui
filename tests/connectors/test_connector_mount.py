@@ -58,6 +58,35 @@ def test_the_editor_needs_connectors() -> None:
         AGUIServer(ToolRegistry(), model=_IDLE, connector_editor=True, csrf_exempt=False)
 
 
+def test_a_mount_takes_one_callback_origin_and_defaults_to_none() -> None:
+    assert _mount().callback_origin is None
+    mount = ConnectorMount(
+        TenantConnectorPolicy(), MemoryStore(), FakeFlow(), callback_origin="https://a.example:8443"
+    )
+    assert mount.callback_origin == "https://a.example:8443"
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "",
+        "a.example",
+        "//a.example",
+        "ftp://a.example",
+        "https://",
+        "https://a.example/",
+        "https://a.example/path",
+        "https://a.example?q=1",
+        "https://a.example#f",
+        "https://user@a.example",
+    ],
+)
+def test_a_callback_origin_that_is_not_one_origin_is_refused(origin: str) -> None:
+    with pytest.raises(ImproperlyConfigured, match="callback_origin"):
+        ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow(), callback_origin=origin)
+
+
 def _cross_site_json_write(view: Any) -> Any:
     request = RequestFactory().post(
         "/s/", data="{}", content_type="application/json", HTTP_ORIGIN="https://evil.example"

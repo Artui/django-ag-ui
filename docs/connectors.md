@@ -167,12 +167,19 @@ connect or sign it out: anyone else is a `403` on each step.
 
 The connectors panel opens `authorize/` in a popup and waits for that message.
 
-The origin is the callback request's own: `request.scheme` and `request.get_host()`. When
-the page that opened the popup is on another origin, the message is dropped and Connect
-never finishes. That happens behind a dev proxy that rewrites the `Host` header (vite's
-`changeOrigin: true`) and behind TLS termination without `SECURE_PROXY_SSL_HEADER`: serve
-the callback on the origin the browser sees, and set `USE_X_FORWARDED_HOST` or
-`SECURE_PROXY_SSL_HEADER` behind a proxy.
+The origin is `ConnectorMount(callback_origin=)` when you set it, else the callback
+request's own: `request.scheme` and `request.get_host()`. When the page that opened the
+popup is on another origin, the message is dropped and Connect never finishes. That happens
+behind a dev proxy that rewrites the `Host` header (vite's `changeOrigin: true`) and behind
+TLS termination without `SECURE_PROXY_SSL_HEADER`. Name the origin the browser sees:
+
+```python
+ConnectorMount(policy, store, flow, callback_origin="https://app.example")
+```
+
+It is one origin, `http` or `https` with a host and an optional port: `"*"`, a path, a
+query, a fragment or user info is refused with `ImproperlyConfigured` when the mount is
+built. Without it, set `USE_X_FORWARDED_HOST` or `SECURE_PROXY_SSL_HEADER` behind a proxy.
 
 ## Members: the read-only list
 
