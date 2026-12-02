@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests
+
+- **A connector tool call approved by a routine or a reviewer model is refused**
+  (CONNECTORS-AGUI-APPROVER-TEST): two tests drive a run through the connector mount with a
+  `GrantedApprovals` and a `ReviewedApprovals` and assert the call fails with "Only the user
+  can approve", so the person-only rule is pinned at the mount, not only in django-spec-agents.
+
 ### Changed
 
 - **The `django-spec-agents` floor is 0.33.0** (the base dependency, the `mcp`, `specs` and
