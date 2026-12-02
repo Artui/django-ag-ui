@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **One `AuditEvent` per shared run, `tool_name="answers.shared_run"`**, whose
     `arguments_repr` names the skill, canonical subject id, key, the triggering reader,
     `degraded` and the failed tool names; an errored shared run records it with `success=False`.
+  - **A mount with a shared skill refuses** `DjangoSessionConversationStore` (the answer
+    would live in one reader's session) and a host tool named `get_client_context` (a
+    shared run keeps that name without a `readOnlyHint`).
+
+### Fixed
+
+- **An answer whose run timed out is no longer served as done.** The GET answered 200
+  `done` with whatever the run streamed before the timeout, and a POST returned it instead
+  of running again. A run that ended with a reason (timed out, errored, cancelled) now
+  serves no answer, for either kind of skill.
 
 ## [0.94.0] — 2026-12-02
 

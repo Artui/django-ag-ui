@@ -172,6 +172,10 @@ answers = AnswersServer(
 - **The mount needs `id=`**, refused at construction without it (and with a `:` in it).
   The shared rows are owned by `shared:<mount id>`, or `shared:<mount id>:<pk>` with
   `shared_user`. Every store sees that owner: the answer, the run claim and the run log.
+- **The conversation store must be scoped by owner.** `DjangoSessionConversationStore`
+  keeps rows in the first reader's session, where no other reader finds them, and is
+  refused at construction. A store you wrap (`ScopedConversationStore`) is not inspected:
+  scope it by owner, not by session.
 
 ### What a shared run's tools see
 
@@ -188,7 +192,9 @@ has no usable password, so no person can sign in as it.
 A shared run keeps only tools whose `annotations.readOnlyHint` is true. `read_only_tools=`
 names do not reach it: that list is your assertion about per-principal runs only. So
 registry `@tool`s, and toolset functions that declare no hint, never reach a shared run;
-selectors reached through `service_specs=` or `mcp_server=` carry the hint.
+selectors reached through `service_specs=` or `mcp_server=` carry the hint. The run's own
+`get_client_context` tool is kept by name, so a mount with a shared skill refuses a host
+tool of that name at construction.
 
 Spend follows `ctx.deps.user`: a per-user spend limit counts anonymous shared runs under
 its `anonymous` scope, and `shared_user` runs under that account. The throttle applies per
@@ -197,7 +203,8 @@ reader on POST.
 ### Degraded answers
 
 Every shared run that finishes is stored, so each version of each subject costs one run,
-however many of its tool calls fail. A run that errors out or is cancelled stores nothing.
+however many of its tool calls fail. A run that errors out, times out or is cancelled
+serves no answer: whatever it streamed before it stopped is never served as done.
 A tool call fails when it raised, the guard refused it, or it returned an error. Such an
 answer is kept, and every body for it carries `degraded: true`, so a page that cares can
 show a note.

@@ -175,6 +175,8 @@ class AnswersView:
     ) -> JsonResponse | None:
         if state is None or state.status is not ThreadRunStatus.IDLE:
             return None
+        if state.reason is not None:
+            return None
         key, request = resolved.key, resolved.request
         conversation = await self._conversations.load(key, request=request)
         text = None if conversation is None else _last_answer(conversation.messages)

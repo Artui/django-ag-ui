@@ -26,12 +26,15 @@ from django_spec_agents.contrib.store.models import (
     StoredRunLog,
     StoredThreadRun,
 )
+from django_spec_agents.persistence.django_session_conversation_store import (
+    DjangoSessionConversationStore,
+)
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
 from pydantic_ai import RunContext
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.toolsets import CombinedToolset, FunctionToolset
 
 from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
 from django_ag_ui.answers.answer_key import answer_key
@@ -648,3 +651,46 @@ async def test_an_errored_shared_run_is_audited_as_failed_and_stores_nothing() -
     [event] = [e for e in audit.events if e.tool_name == "answers.shared_run"]
     assert (event.success, event.error) == (False, "RuntimeError: the run stored no answer")
     assert (await _get(server)).status_code == 404
+
+
+def _partial_then_hang() -> FunctionModel:
+    async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
+        yield "partial answer"
+        await asyncio.sleep(30)
+
+    return FunctionModel(stream_function=stream_fn)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_timed_out_shared_run_serves_no_partial_answer() -> None:
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=1)
+    server = _server(_partial_then_hang(), config=config)
+
+    await asyncio.wait_for(_drain(await _post(server)), timeout=10)
+
+    assert (await _settled(server, user=2))["status"] == 404
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_timed_out_per_principal_run_serves_no_partial_answer() -> None:
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=1)
+    server = _server(_partial_then_hang(), _skill(shared_subject=None), config=config)
+
+    await asyncio.wait_for(_drain(await _post(server)), timeout=10)
+
+    assert (await _settled(server))["status"] == 404
+
+
+def test_a_shared_skill_refuses_the_session_conversation_store() -> None:
+    with pytest.raises(ImproperlyConfigured, match="scoped by owner"):
+        _server(_Model(), conversation_store=DjangoSessionConversationStore())
+    store = DjangoSessionConversationStore()
+    _server(_Model(), _skill(shared_subject=None), conversation_store=store)
+
+
+def test_a_shared_skill_refuses_a_host_tool_named_like_the_context_tool() -> None:
+    toolset = _toolset("get_client_context", lambda: "ctx", metadata=None)
+    with pytest.raises(ImproperlyConfigured, match="get_client_context"):
+        _server(_Model(), toolsets=[toolset])
+    _server(_Model(), toolsets=[_toolset("other", lambda: "ctx"), CombinedToolset([])])
+    _server(_Model(), _skill(shared_subject=None), toolsets=[toolset])

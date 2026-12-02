@@ -8,12 +8,16 @@ from django.http import HttpRequest
 from django.urls import URLPattern, path
 from django_spec_agents import ToolGuard
 from django_spec_agents.agent.types.agent_deps import AgentDeps
+from django_spec_agents.persistence.django_session_conversation_store import (
+    DjangoSessionConversationStore,
+)
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.utils import AuthorizePredicate, GetUser
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.agui_view import DjangoAGUIView
@@ -112,6 +116,10 @@ class AnswersServer(AGUIServer):
             if id is None:
                 raise ImproperlyConfigured("AnswersServer with a shared skill needs id=")
             sentinel(id)
+            if isinstance(conversation_store, DjangoSessionConversationStore):
+                raise ImproperlyConfigured(
+                    "a shared skill needs a conversation store scoped by owner, not the session"
+                )
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
         self._shared_user = shared_user
@@ -142,7 +150,20 @@ class AnswersServer(AGUIServer):
             description=description,
         )
         self._refuse_gated(registry, named)
+        if any(skill.shared for skill in skills):
+            self._refuse_context_name(toolsets or [])
         self._view.__class__ = _AnswersAGUIView
+
+    def _refuse_context_name(self, toolsets: list[Any]) -> None:
+        """A shared run keeps the context tool by name, so no host tool may take that name."""
+        names = self._view._claimed_names() | set(self._view._service_specs or {})
+        for toolset in toolsets:
+            if isinstance(toolset, FunctionToolset):
+                names.update(toolset.tools)
+        if CLIENT_CONTEXT_TOOL in names:
+            raise ImproperlyConfigured(
+                f"a shared skill refuses a host tool named {CLIENT_CONTEXT_TOOL!r}"
+            )
 
     def _refuse_gated(self, registry: ToolRegistry, named: list[str]) -> None:
         """Refuse a named tool the guard gates by name or registry flag, all it knows here."""
