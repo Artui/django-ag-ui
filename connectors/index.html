@@ -642,6 +642,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#members-the-read-only-list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Members: the read-only list
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1071,6 +1082,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#members-the-read-only-list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Members: the read-only list
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1114,7 +1136,8 @@ browser sees.</p>
   <code>connector_policy()</code> returns your <code>ConnectorPolicy</code> (<code>visible</code>, <code>can_write</code>,
   <code>new_connector</code>, <code>can_always_allow</code>). Personal and team connectors are a policy answer.</li>
 <li><strong>A <code>CredentialStore</code></strong>: <code>get</code>, <code>save</code> and <code>revoke</code> a user's credential for a
-  connector. Nothing ships, not even a development one.</li>
+  connector, and <code>revoke_all</code> of a removed connector's. <code>user</code> is <code>None</code> for a connector's
+  shared credential. Nothing ships, not even a development one.</li>
 <li><strong>An <code>AuthorizationFlow</code></strong>: <code>begin(request, connector)</code> returns the URL to send the user
   to, or <code>None</code> when the credential is a form field (a pasted token);
   <code>complete(request, connector)</code> returns the credential from the callback (or the form).</li>
@@ -1142,16 +1165,22 @@ so the policy may query the database) and offers each one's allowed, approved to
 first: the registry's, the bridge's, the specs', the agent's own toolsets', the client's
 tools, <code>read_attachment</code> and <code>render_a2ui</code>; a connector tool of the same name is left out.</p>
 <p><strong>Every connector call asks.</strong> Each call ends the run on an approval interrupt unless the
-tool is always allowed and the policy's <code>can_always_allow</code> admits it. Only the person
-approves: an approval reviewer's or a routine's answer is refused.</p>
+tool is always allowed and both the policy's <code>can_write</code> and <code>can_always_allow</code> admit the
+caller for that connector. A member who may use but not edit a team connector is asked on
+every call, whatever an editor always-allowed. Only the person approves: an approval
+reviewer's or a routine's answer is refused.</p>
 <p><strong>Where a call came from.</strong> A connector tool's <code>TOOL_CALL_START</code> and its approval
 interrupt carry the connector under the <code>connector</code> metadata key
 (<code>django_ag_ui.connectors.CONNECTOR_FIELD</code>):</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"TOOL_CALL_START"</span><span class="p">,</span><span class="w"> </span><span class="nt">"toolCallId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"toolCallName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"linear__search"</span><span class="p">,</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w"> </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"connector"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">}}}</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w"> </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"connector"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">                            </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}}</span>
 </span></code></pre></div>
 <p>The interrupt in <code>RUN_FINISHED</code>'s outcome carries the same object in its <code>metadata</code>, so
-an approval card can say whose server is asking without a second lookup.</p>
+an approval card can say whose server is asking without a second lookup. <code>editable</code> is
+the caller's <code>can_write</code> for that connector: "your connector" only when it is true, a
+shared connector otherwise, whose card offers no "Always allow". <code>sharedCredential</code> says
+the call connects with the connector's one credential rather than the caller's.</p>
 <p><strong>When connectors change.</strong> A run that saves or deletes a connector sends the
 <code>ag_ui.connectors_changed</code> CUSTOM event (<code>CONNECTORS_CHANGED_EVENT_NAME</code>) with
 <code>{"id", "name"}</code> once the write commits; the page refetches its list on it.</p>
@@ -1172,7 +1201,7 @@ is a <code>404</code>. Errors are <code>{"error": ...}</code>, with <code>"field
 <td><code>{"connectors": [entry, ...]}</code></td>
 </tr>
 <tr>
-<td><code>POST connectors/</code> <code>{"name", "url"}</code></td>
+<td><code>POST connectors/</code> <code>{"name", "url", "sharedCredential"?}</code></td>
 <td>the new entry, <code>201</code>; a refused URL is <code>400</code> on <code>url</code>, a refused scope <code>403</code></td>
 </tr>
 <tr>
@@ -1185,7 +1214,7 @@ is a <code>404</code>. Errors are <code>{"error": ...}</code>, with <code>"field
 </tr>
 <tr>
 <td><code>DELETE connectors/&lt;id&gt;/</code></td>
-<td><code>204</code>; revokes the caller's credential, then deletes</td>
+<td><code>204</code>; revokes every credential it holds (each member's and the shared one), then deletes</td>
 </tr>
 <tr>
 <td><code>POST connectors/&lt;id&gt;/test/</code></td>
@@ -1195,15 +1224,22 @@ is a <code>404</code>. Errors are <code>{"error": ...}</code>, with <code>"field
 </table>
 <p>An entry is:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://mcp.linear.app/mcp"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">],</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">],</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w"> </span><span class="nt">"approvedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"schemaHash"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c..."</span><span class="p">}],</span>
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w"> </span><span class="nt">"alwaysAllowedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[]}</span>
 </span></code></pre></div>
-<p><code>authorized</code> says whether the store holds a credential for the caller; the credential never
-leaves the store.</p>
+<p><code>authorized</code> says whether the store holds a credential for the caller (or the shared one);
+the credential never leaves the store. Removing a connector calls django-spec-agents'
+<code>delete_connector</code>, so your store's <code>revoke_all</code> forgets every member's credential and the
+shared one before the row goes.</p>
 <p><strong>A URL cannot change.</strong> A <code>PUT</code> whose <code>url</code> differs from the stored one is a <code>400</code> on
 <code>url</code>: stored credentials were issued for that server, and a new URL would send them
-somewhere else. Remove the connector and add it again.</p>
+somewhere else. To point a connector at another URL, remove it and add it again; the
+connectors panel offers exactly that.</p>
+<p><strong>Neither can a shared credential.</strong> <code>sharedCredential</code> (default <code>false</code>) is set at create:
+your <code>can_write</code> sees it on the unsaved connector, so a host that forbids shared keys
+refuses the create with a <code>403</code>. A <code>PUT</code> that changes it is a <code>400</code> on <code>sharedCredential</code>,
+because the stored credentials belong to the old scope; remove and add again.</p>
 <p><strong>The test</strong> connects as the caller, through the connector's URL policy and within its call
 deadline, and lists the tools a model would see. It turns nothing on:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"inputSchema"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="err">...</span><span class="p">},</span>
@@ -1225,12 +1261,16 @@ be <code>application/json</code> (else <code>415</code>).</p>
 <h2 id="authorizing">Authorizing<a class="headerlink" href="#authorizing" title="Permanent link">&para;</a></h2>
 <p><code>connectors/&lt;id&gt;/authorize/</code> and <code>connectors/&lt;id&gt;/callback/</code> mount with <code>connectors=</code>, for
 any connector the caller <strong>sees</strong>: a member authorizes a team connector they cannot edit,
-and the credential saved is theirs.</p>
+and the credential saved is theirs. On a connector with a shared credential the credential
+is the connector's, saved under <code>user=None</code>, and only a caller <code>can_write</code> admits may
+connect or sign it out: anyone else is a <code>403</code> on each step.</p>
 <ul>
 <li><code>GET authorize/</code> redirects to <code>flow.begin(...)</code>. When <code>begin</code> returns <code>None</code> it is a <code>400</code>
   saying to post the credential.</li>
 <li><code>POST authorize/</code> hands the request to <code>flow.complete(...)</code> and saves what it returns:
   <code>{"id", "authorized": true}</code>. It is CSRF-checked like the editor.</li>
+<li><code>DELETE authorize/</code> signs out: it revokes the caller's credential (or the shared one) and
+  answers <code>204</code>, deleting nothing else. It is CSRF-checked like the editor.</li>
 <li><code>GET callback/</code> is where your flow's redirect lands: it calls <code>flow.complete(...)</code>, saves
   the credential and answers a page that posts
   <code>{"type": "ag_ui.connector_authorized", "id", "ok"}</code> to its opener on the mount's own
@@ -1238,12 +1278,31 @@ and the credential saved is theirs.</p>
   detail. Checking the OAuth <code>state</code> is the flow's job.</li>
 </ul>
 <p>The connectors panel opens <code>authorize/</code> in a popup and waits for that message.</p>
-<p>The origin is the callback request's own: <code>request.scheme</code> and <code>request.get_host()</code>. When
-the page that opened the popup is on another origin, the message is dropped and Connect
-never finishes. That happens behind a dev proxy that rewrites the <code>Host</code> header (vite's
-<code>changeOrigin: true</code>) and behind TLS termination without <code>SECURE_PROXY_SSL_HEADER</code>: serve
-the callback on the origin the browser sees, and set <code>USE_X_FORWARDED_HOST</code> or
-<code>SECURE_PROXY_SSL_HEADER</code> behind a proxy.</p>
+<p>The origin is <code>ConnectorMount(callback_origin=)</code> when you set it, else the callback
+request's own: <code>request.scheme</code> and <code>request.get_host()</code>. When the page that opened the
+popup is on another origin, the message is dropped and Connect never finishes. That happens
+behind a dev proxy that rewrites the <code>Host</code> header (vite's <code>changeOrigin: true</code>) and behind
+TLS termination without <code>SECURE_PROXY_SSL_HEADER</code>. Name the origin the browser sees:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">ConnectorMount</span><span class="p">(</span><span class="n">policy</span><span class="p">,</span> <span class="n">store</span><span class="p">,</span> <span class="n">flow</span><span class="p">,</span> <span class="n">callback_origin</span><span class="o">=</span><span class="s2">"https://app.example"</span><span class="p">)</span>
+</span></code></pre></div>
+<p>It is one origin, <code>http</code> or <code>https</code> with a host and an optional valid port: <code>"*"</code>, a path, a
+query, a fragment or user info is refused with <code>ImproperlyConfigured</code> when the mount is
+built. Without it, set <code>USE_X_FORWARDED_HOST</code> or <code>SECURE_PROXY_SSL_HEADER</code> behind a proxy.</p>
+<h2 id="members-the-read-only-list">Members: the read-only list<a class="headerlink" href="#members-the-read-only-list" title="Permanent link">&para;</a></h2>
+<p><code>GET connectors/available/</code> mounts with <code>connectors=</code> alone, as <code>authorize/</code> does, so a
+host that sets connectors up itself (<code>connector_editor=False</code>) still lets members connect
+and sign out. It lists every connector the policy's <code>visible</code> returns, disabled ones too:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">   </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">]}</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="p">]}</span>
+</span></code></pre></div>
+<p>A row the caller's <code>can_write</code> admits is the editor's entry with <code>"editable": true</code>. A
+read-only row carries no <code>url</code> (a pasted URL can hold a key in its query string), nothing
+to review, and <code>tools</code>: the names an editor allowed that are in the approved snapshot (a
+run may offer fewer). <code>authorized</code> reads the caller's credential, or the shared one. The
+editor's <code>GET connectors/</code> is unchanged: it lists only what <code>can_write</code> admits.</p>
 
 
 

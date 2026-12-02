@@ -1462,6 +1462,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.ConnectorListView" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ConnectorListView
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.connectors.ConnectorAuthorizationView" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3892,7 +3903,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why build_agent &para; build_agent(registry: ToolRegistry, config: AgentConfig) -&gt; Agent[AgentDeps, Any] Build a Pydantic-AI Agent from a registry and an AgentConfig. Each registry tool is registered as a plain Pydantic-AI tool, and config supplies the model, the toolsets and capabilities composed alongside them, and the policies below. Frontend tools declared in the AG-UI RunAgentInput are merged by the adapter, not registered here. Three capabilities are added from config on request: an AuditCapability that times and records every tool the agent runs — registry tools and composed toolsets alike — a ToolGuard that flips destructive tools to require approval, and a ToolFailurePolicy, on unless turned off, so a raising tool fails its own call rather than the whole run. Each declares its position through get_ordering and pydantic-ai sorts them: audit innermost, so it records the tool's own execution, and the policy outermost, so it converts a failure only after every other capability has seen it. Within a tier list order breaks ties, so audit is appended after config.capabilities and the policy placed before them. What sorts after audit regardless, such as an innermost capability passed to a single run, can still reach the record; AuditCapability states that exception. Two more are composed: config.approval_reviewer's ReviewedApprovals, when set, and always an AnsweredByMetadata, which copies an in-run answerer's answered_by mark onto the call's result. config.loop_detection adds a DetectLoops and config.spend_limits a SpendLimits (both [harness]); DetectLoops sorts outermost. A destructive tool is not confirmed unless a config asks for it. The approval interrupt exists only when config.tool_guard is enabled, and even then it reaches a tool only if that tool's source declares the mutation — a registry @tool(destructive=True), an MCP tool, bridged or carrying its annotations in a toolset's own metadata, whose readOnlyHint is not true and destructiveHint is not false, an x-destructive schema stamp, or an explicit require_approval name. With no tool_guard, every server-side tool here runs the moment the model calls it. The browser's own confirmation card is no substitute: it is driven by a client-registered tool's schema and never sees a tool that executes server-side. A transport describing this agent to the model should say which of the two it configured. The agent is typed Agent[AgentDeps, ...], so every run must be given AgentDeps through deps=. beside the tagged tool calls
+        Why ToolsView &para; A read-only endpoint returning the agent's server-tool catalog (GET, JSON). A callable instance (like DjangoAGUIView) holding the same ToolRegistry the view uses. GET returns the build_tool_catalog list the web component fetches via data-tools-url to label tool-call cards for server-side tools (whose schema never reaches the browser). The catalog names every server tool the agent can wield — an inventory worth gating — so the view carries the same authentication seam as DjangoAGUIView (require_authenticated / get_user, sync or async) and the same closed default: an anonymous GET is a 401 until you pass require_authenticated=False. beside the tagged tool calls
       
     </span>
   </a>
@@ -4613,6 +4624,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.ConnectorListView" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ConnectorListView
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.connectors.ConnectorAuthorizationView" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7043,7 +7065,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why build_agent &para; build_agent(registry: ToolRegistry, config: AgentConfig) -&gt; Agent[AgentDeps, Any] Build a Pydantic-AI Agent from a registry and an AgentConfig. Each registry tool is registered as a plain Pydantic-AI tool, and config supplies the model, the toolsets and capabilities composed alongside them, and the policies below. Frontend tools declared in the AG-UI RunAgentInput are merged by the adapter, not registered here. Three capabilities are added from config on request: an AuditCapability that times and records every tool the agent runs — registry tools and composed toolsets alike — a ToolGuard that flips destructive tools to require approval, and a ToolFailurePolicy, on unless turned off, so a raising tool fails its own call rather than the whole run. Each declares its position through get_ordering and pydantic-ai sorts them: audit innermost, so it records the tool's own execution, and the policy outermost, so it converts a failure only after every other capability has seen it. Within a tier list order breaks ties, so audit is appended after config.capabilities and the policy placed before them. What sorts after audit regardless, such as an innermost capability passed to a single run, can still reach the record; AuditCapability states that exception. Two more are composed: config.approval_reviewer's ReviewedApprovals, when set, and always an AnsweredByMetadata, which copies an in-run answerer's answered_by mark onto the call's result. config.loop_detection adds a DetectLoops and config.spend_limits a SpendLimits (both [harness]); DetectLoops sorts outermost. A destructive tool is not confirmed unless a config asks for it. The approval interrupt exists only when config.tool_guard is enabled, and even then it reaches a tool only if that tool's source declares the mutation — a registry @tool(destructive=True), an MCP tool, bridged or carrying its annotations in a toolset's own metadata, whose readOnlyHint is not true and destructiveHint is not false, an x-destructive schema stamp, or an explicit require_approval name. With no tool_guard, every server-side tool here runs the moment the model calls it. The browser's own confirmation card is no substitute: it is driven by a client-registered tool's schema and never sees a tool that executes server-side. A transport describing this agent to the model should say which of the two it configured. The agent is typed Agent[AgentDeps, ...], so every run must be given AgentDeps through deps=. beside the tagged tool calls
+        Why ToolsView &para; A read-only endpoint returning the agent's server-tool catalog (GET, JSON). A callable instance (like DjangoAGUIView) holding the same ToolRegistry the view uses. GET returns the build_tool_catalog list the web component fetches via data-tools-url to label tool-call cards for server-side tools (whose schema never reaches the browser). The catalog names every server tool the agent can wield — an inventory worth gating — so the view carries the same authentication seam as DjangoAGUIView (require_authenticated / get_user, sync or async) and the same closed default: an anonymous GET is a 401 until you pass require_authenticated=False. beside the tagged tool calls
       
     </span>
   </a>
@@ -8656,7 +8678,8 @@ never a body: the catalog the page refetches is what decides what it may see.</p
 
 
         <p>What <code>AGUIServer(connectors=)</code> takes: who sees and writes which connectors (<code>policy</code>),
-where each user's credential lives (<code>store</code>), and how a user authorizes one (<code>flow</code>).</p>
+where each user's credential lives (<code>store</code>), how a user authorizes one (<code>flow</code>), and the
+one origin the callback page posts to (<code>callback_origin</code>, else the request's own).</p>
 
 
 
@@ -8743,6 +8766,55 @@ page. CSRF-checked unless <code>csrf_exempt=True</code> is passed; a write must 
 
 
 
+<h2 id="django_ag_ui.connectors.ConnectorListView" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">ConnectorListView</span>
+
+
+<a href="#django_ag_ui.connectors.ConnectorListView" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p><code>GET connectors/available/</code>: every connector the caller sees, disabled ones too, each
+marked <code>editable</code> by the policy's <code>can_write</code>, with the caller's own sign-in state.</p>
+<p>Mounted with <code>connectors=</code> alone, as <code>authorize/</code> is. A row the caller cannot edit
+carries no URL. The wire is on the <a href="../connectors/">Connectors</a> page.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="django_ag_ui.connectors.ConnectorAuthorizationView" class="doc doc-heading">
             <span class="doc doc-object-name doc-class-name">ConnectorAuthorizationView</span>
 
@@ -8754,9 +8826,11 @@ page. CSRF-checked unless <code>csrf_exempt=True</code> is passed; a write must 
 
 
 
-        <p><code>connectors/&lt;id&gt;/authorize/</code> and <code>connectors/&lt;id&gt;/callback/</code>, over the mount's
-<code>AuthorizationFlow</code>, for any connector the caller sees: the credential saved is the caller's.</p>
-<p>See the <a href="../connectors/">Connectors</a> page for each step's wire.</p>
+        <p><code>connectors/&lt;id&gt;/authorize/</code> (<code>DELETE</code> signs out) and <code>connectors/&lt;id&gt;/callback/</code>,
+over the mount's <code>AuthorizationFlow</code>, for any connector the caller sees.</p>
+<p>The credential is the caller's, or the connector's own under <code>user=None</code> when it has
+<code>shared_credential</code>, which only a caller <code>can_write</code> admits may set or clear (else
+<code>403</code>). See the <a href="../connectors/">Connectors</a> page for each step's wire.</p>
 
 
 
@@ -8806,7 +8880,9 @@ page. CSRF-checked unless <code>csrf_exempt=True</code> is passed; a write must 
     <div class="doc doc-contents first">
 
         <p>The <code>metadata</code> key a connector tool's <code>TOOL_CALL_START</code> and approval interrupt carry.</p>
-<p>Its value is <code>{"id", "name", "host"}</code>: the connector's primary key, its name and its URL's host.</p>
+<p>Its value is <code>{"id", "name", "host", "editable", "sharedCredential"}</code>: the connector's primary
+key, name and URL host, whether the caller's <code>can_write</code> admits it, and whether it connects with
+one shared credential.</p>
 
     </div>
 
@@ -8978,8 +9054,9 @@ page. CSRF-checked unless <code>csrf_exempt=True</code> is passed; a write must 
 <p>There is no <code>""</code> POST, <code>resume/</code> or <code>fork/</code>: the client never sends a
 <code>RunAgentInput</code>. The server builds each run from the skill's prompt, with no
 client tools, and the run sees only read-only tools: those whose
-<code>annotations.readOnlyHint</code> is true, and the names in <code>read_only_tools</code>. A tool
-reached through <code>mcp_server=</code> carries no annotations, so it needs naming.</p>
+<code>annotations.readOnlyHint</code> is true, and the names in <code>read_only_tools</code>. With
+<code>TOOL_GUARD</code> on, naming a tool the guard gates by name or registry flag is refused
+here; a call the guard gates otherwise fails, since no one can approve it.</p>
 <p>The thread id of an answer is derived on the server from the caller, the skill, its
 prompt's revision, the subject id and the subject's version, so each user has their
 own answers and a changed version or prompt is a new answer. <code>regenerate</code> deletes
@@ -9230,8 +9307,9 @@ The rest mount only when their backend is <em>active</em>:</p>
   <code>routine_model</code> was passed (<code>routines/</code>, <code>routines/&lt;id&gt;/</code>, <code>.../run/</code> and
   <code>.../runs/</code>, see
   <a class="autorefs autorefs-internal" title="RoutineEditorView" href="#django_ag_ui.routines.routine_editor_view.RoutineEditorView"><code>RoutineEditorView</code></a>).</li>
-<li><code>connector_authorize</code> / <code>connector_callback</code> — <code>connectors=</code> was passed
-  (<code>connectors/&lt;id&gt;/authorize/</code> and <code>.../callback/</code>); with <code>connector_editor=True</code>
+<li><code>connectors_available</code> / <code>connector_authorize</code> / <code>connector_callback</code> —
+  <code>connectors=</code> was passed (<code>connectors/available/</code>, <code>connectors/&lt;id&gt;/authorize/</code>
+  and <code>.../callback/</code>); with <code>connector_editor=True</code>
   also <code>connectors</code> / <code>connector</code> / <code>connector_test</code> (<code>connectors/</code>,
   <code>connectors/&lt;id&gt;/</code> and <code>.../test/</code>, see
   <a class="autorefs autorefs-internal" title="ConnectorEditorView" href="#django_ag_ui.connectors.ConnectorEditorView"><code>ConnectorEditorView</code></a>).</li>
