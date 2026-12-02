@@ -193,8 +193,10 @@ A shared run keeps only tools whose `annotations.readOnlyHint` is true. `read_on
 names do not reach it: that list is your assertion about per-principal runs only. So
 registry `@tool`s, and toolset functions that declare no hint, never reach a shared run;
 selectors reached through `service_specs=` or `mcp_server=` carry the hint. The run's own
-`get_client_context` tool is kept by name, so a mount with a shared skill refuses a host
-tool of that name at construction.
+`get_client_context` tool is kept by name, so a mount with a shared skill refuses a
+registry, MCP or spec tool of that name, or a function toolset in `toolsets=` that offers
+one, at construction. A wrapped toolset is not inspected: do not name a host tool
+`get_client_context`.
 
 Spend follows `ctx.deps.user`: a per-user spend limit counts anonymous shared runs under
 its `anonymous` scope, and `shared_user` runs under that account. The throttle applies per
