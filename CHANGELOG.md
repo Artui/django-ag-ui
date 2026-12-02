@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named in `read_only_tools`**: django-spec-agents 0.33.0 bridges the MCP
   `readOnlyHint` annotation.
 
+### Fixed
+
+- **An answer run never waits on an approval** (ANSWER-AGUI-GATED-TOOL). With
+  `TOOL_GUARD` on, `AnswersServer` raises `ImproperlyConfigured` when `read_only_tools`
+  names a tool the guard gates by name (a registry `@tool(destructive=True)` or a
+  `REQUIRE_APPROVAL` name, unless exempt); any other gated call returns a denied tool
+  result and the run answers without it, where it used to park on an approval the mount
+  cannot answer.
+
 ## [0.93.0] — 2026-12-02
 
 ### Added

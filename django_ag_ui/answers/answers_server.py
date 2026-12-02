@@ -5,11 +5,13 @@ from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
 from django.urls import URLPattern, path
+from django_spec_agents import ToolGuard
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.utils import AuthorizePredicate, GetUser
+from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME as CLIENT_CONTEXT_TOOL
@@ -38,8 +40,9 @@ class AnswersServer(AGUIServer):
     There is no ``""`` POST, ``resume/`` or ``fork/``: the client never sends a
     ``RunAgentInput``. The server builds each run from the skill's prompt, with no
     client tools, and the run sees only read-only tools: those whose
-    ``annotations.readOnlyHint`` is true, and the names in ``read_only_tools``. A tool
-    reached through ``mcp_server=`` carries no annotations, so it needs naming.
+    ``annotations.readOnlyHint`` is true, and the names in ``read_only_tools``. With
+    ``TOOL_GUARD`` on, naming a tool the guard gates by name or registry flag is refused
+    here; a call the guard gates otherwise fails, since no one can approve it.
 
     The thread id of an answer is derived on the server from the caller, the skill, its
     prompt's revision, the subject id and the subject's version, so each user has their
@@ -89,7 +92,8 @@ class AnswersServer(AGUIServer):
             raise ImproperlyConfigured(f"AnswersServer skills repeat a name: {names}")
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
-        allowed = ReadOnlyTools([*read_only_tools, CLIENT_CONTEXT_TOOL])
+        named = list(read_only_tools)
+        allowed = ReadOnlyTools([*named, CLIENT_CONTEXT_TOOL])
         super().__init__(
             registry,
             model=model,
@@ -112,6 +116,19 @@ class AnswersServer(AGUIServer):
             name=name,
             description=description,
         )
+        self._refuse_gated(registry, named)
+
+    def _refuse_gated(self, registry: ToolRegistry, named: list[str]) -> None:
+        """Refuse a named tool the guard gates by name or registry flag, all it knows here."""
+        if not self._config.tool_guard.enabled:
+            return
+        guard = ToolGuard(registry, config=self._config.tool_guard)
+        for name in named:
+            if guard.requires_approval(ToolDefinition(name=name)):
+                raise ImproperlyConfigured(
+                    f"AnswersServer read_only_tools names {name!r}, which TOOL_GUARD gates: "
+                    "an answer run has no one to approve it"
+                )
 
     def _build_patterns(self) -> list[URLPattern]:
         answers = AnswersView(
