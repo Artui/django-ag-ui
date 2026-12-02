@@ -30,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A stored "always allow" is honoured only in the runs of callers `can_write` admits**
   (django-spec-agents 0.33.0): a member using a team connector is asked on every call.
-
 - **The `django-spec-agents` floor is 0.33.0** (the base dependency, the `mcp`, `specs` and
   `connectors` extras). Its `AbstractConnector` gains `shared_credential`: a consumer's
   concrete connector model needs a migration. Its `CredentialStore` gains `revoke_all`,
@@ -44,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A bridged tool whose spec declares it read only reaches an answer run without being
   named in `read_only_tools`**: django-spec-agents 0.33.0 bridges the MCP
   `readOnlyHint` annotation.
+
+### Verified
+
+- **A connector tool call approved by a routine or a reviewer model is refused**
+  (CONNECTORS-AGUI-APPROVER-TEST): two tests drive a run through the connector mount with a
+  `GrantedApprovals` and a `ReviewedApprovals` and assert the call fails with "Only the user
+  can approve", so the person-only rule is pinned at the mount, not only in django-spec-agents.
 
 ## [0.93.0] — 2026-12-02
 
