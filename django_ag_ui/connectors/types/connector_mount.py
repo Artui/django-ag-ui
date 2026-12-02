@@ -30,6 +30,10 @@ class ConnectorMount:
 
 def _is_origin(value: str) -> bool:
     parts = urlsplit(value)
+    try:
+        _ = parts.port
+    except ValueError:
+        return False
     bare = not (parts.path or parts.query or parts.fragment or "@" in parts.netloc)
     return parts.scheme in ("http", "https") and bool(parts.hostname) and bare
 

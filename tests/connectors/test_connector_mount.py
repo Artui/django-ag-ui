@@ -80,6 +80,8 @@ def test_a_mount_takes_one_callback_origin_and_defaults_to_none() -> None:
         "https://a.example?q=1",
         "https://a.example#f",
         "https://user@a.example",
+        "https://a.example:abc",
+        "https://a.example:99999",
     ],
 )
 def test_a_callback_origin_that_is_not_one_origin_is_refused(origin: str) -> None:

@@ -177,7 +177,7 @@ TLS termination without `SECURE_PROXY_SSL_HEADER`. Name the origin the browser s
 ConnectorMount(policy, store, flow, callback_origin="https://app.example")
 ```
 
-It is one origin, `http` or `https` with a host and an optional port: `"*"`, a path, a
+It is one origin, `http` or `https` with a host and an optional valid port: `"*"`, a path, a
 query, a fragment or user info is refused with `ImproperlyConfigured` when the mount is
 built. Without it, set `USE_X_FORWARDED_HOST` or `SECURE_PROXY_SSL_HEADER` behind a proxy.
 
