@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An answer run never waits on an approval** (ANSWER-AGUI-GATED-TOOL). With
   `TOOL_GUARD` on, `AnswersServer` raises `ImproperlyConfigured` when `read_only_tools`
   names a tool the guard gates by name (a registry `@tool(destructive=True)` or a
-  `REQUIRE_APPROVAL` name, unless exempt); any other gated call returns a denied tool
+  `REQUIRE_APPROVAL` name, unless exempt), so a mount that named one now fails at
+  startup. Any other gated call, such as a bridged `ServiceSpec`, returns a denied tool
   result and the run answers without it, where it used to park on an approval the mount
   cannot answer.
 

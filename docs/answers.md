@@ -99,7 +99,8 @@ An answer run has no one to approve a call, so with `TOOL_GUARD` on:
   `@tool(destructive=True)`, or a name in `REQUIRE_APPROVAL`, raises
   `ImproperlyConfigured`, unless `EXEMPT` names it.
 - **Any other gated call fails at run time**: a tool whose definition declares a
-  mutation is only known when the run lists it, so its call returns a denied tool
+  mutation, such as a `ServiceSpec` through `mcp_server=` (listed per user, per request),
+  is only known when the run lists it, so its call returns a denied tool
   result ("An answer run cannot ask for approval, so this call did not run.") and the
   run goes on to answer without it. An answer run never waits on an approval.
 
