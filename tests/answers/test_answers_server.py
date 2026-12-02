@@ -18,12 +18,13 @@ from django_service_specs import (
     ServiceSpec,
     Unrestricted,
 )
+from django_spec_agents import ToolGuardConfig, tool
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredConversation, StoredRunEvent
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
@@ -503,6 +504,121 @@ async def test_only_read_only_tools_reach_an_answer_run() -> None:
 
     _, info = model.calls[0]
     assert [tool.name for tool in info.function_tools] == ["lookup"]
+
+
+def _guarded(**guard: Any) -> Any:
+    return build_ag_ui_config(
+        heartbeat_seconds=0,
+        run_timeout_seconds=300,
+        tool_guard=ToolGuardConfig(enabled=True, **guard),
+    )
+
+
+def _destructive_registry() -> ToolRegistry:
+    registry = ToolRegistry()
+
+    @tool(registry, destructive=True)
+    def purge(target: str) -> str:
+        """Purge a thing."""
+        return target
+
+    return registry
+
+
+@pytest.mark.parametrize(
+    ("registry", "guard", "named"),
+    [
+        (_destructive_registry(), {}, "purge"),
+        (ToolRegistry(), {"require_approval": frozenset({"peek"})}, "peek"),
+    ],
+)
+def test_a_gated_tool_named_read_only_is_refused_at_construction(
+    registry: ToolRegistry, guard: dict[str, Any], named: str
+) -> None:
+    with pytest.raises(ImproperlyConfigured, match=f"read_only_tools names {named!r}"):
+        AnswersServer(
+            registry,
+            skills=[AnswerSkill("explain", "Explain {label}.", _Subjects())],
+            conversation_store=DefaultConversationStore(),
+            run_store=DefaultRunStore(),
+            model=_Model().model(),
+            read_only_tools=[named],
+            config=_guarded(**guard),
+        )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [_guarded(exempt=frozenset({"purge"})), build_ag_ui_config()],
+)
+def test_an_exempt_or_unguarded_destructive_tool_may_be_named(config: Any) -> None:
+    AnswersServer(
+        _destructive_registry(),
+        skills=[AnswerSkill("explain", "Explain {label}.", _Subjects())],
+        conversation_store=DefaultConversationStore(),
+        run_store=DefaultRunStore(),
+        model=_Model().model(),
+        read_only_tools=["purge"],
+        config=config,
+    )
+
+
+def _mutate(a: int) -> str:
+    raise AssertionError("a gated call ran")
+
+
+def _calling(name: str, seen: list[Any]) -> FunctionModel:
+    async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
+        returns = [
+            part
+            for message in messages
+            for part in getattr(message, "parts", [])
+            if part.part_kind == "tool-return"
+        ]
+        if returns:
+            seen.extend(returns)
+            yield "answered without it"
+        else:
+            yield {0: DeltaToolCall(name=name, json_args='{"a": 1}', tool_call_id="call-1")}
+
+    return FunctionModel(stream_function=stream_fn)
+
+
+def _mutating_toolset() -> FunctionToolset[Any]:
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    toolset.add_function(_mutate, name="mutate", metadata={"annotations": {"readOnlyHint": False}})
+    return toolset
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [("mutate", {"toolsets": [_mutating_toolset()]}), ("write", {"mcp_server": _bridge()})],
+)
+async def test_a_gated_call_fails_and_the_answer_run_finishes(
+    name: str, source: dict[str, Any]
+) -> None:
+    seen: list[Any] = []
+    server = AnswersServer(
+        ToolRegistry(),
+        skills=[AnswerSkill("explain", "Explain {label}.", _Subjects())],
+        model=_calling(name, seen),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=DefaultRunStore(),
+        read_only_tools=[name],
+        config=_guarded(),
+        **source,
+    )
+
+    response = await _post(server)
+    wire = await asyncio.wait_for(_drain(response), timeout=10)
+    settled = await _settled(server)
+
+    assert (settled["status"], settled.get("text")) == ("done", "answered without it")
+    assert "cannot ask for approval" in seen[0].model_response_str()
+    assert '"type":"interrupt"' not in wire
+    assert "cannot ask for approval" in wire
 
 
 @pytest.mark.django_db(transaction=True)

@@ -89,11 +89,20 @@ Every POST builds its run on the server: one user message from the prompt, no cl
 tools. The run sees only read-only tools: those whose `annotations.readOnlyHint` is true,
 and the names in `read_only_tools=`. Anything that writes belongs in the full chat.
 
-A selector reached through `service_specs=` carries the hint. A tool reached through
-`mcp_server=` does not: the bridge carries no annotations, so it reaches an answer run
-only when named in `read_only_tools=`. Name only tools that read: with
-`TOOL_GUARD` on, a named tool the guard gates (a destructive one) parks the run on an
-approval this mount cannot answer, so every POST is a new paid run that never finishes.
+A selector carries the hint whether it is reached through `service_specs=` or
+`mcp_server=`, so it needs no naming. Name a tool in `read_only_tools=` only when it
+reads and its source declares nothing.
+
+An answer run has no one to approve a call, so with `TOOL_GUARD` on:
+
+- **Naming a tool the guard gates by name is refused at construction**: a registry
+  `@tool(destructive=True)`, or a name in `REQUIRE_APPROVAL`, raises
+  `ImproperlyConfigured`, unless `EXEMPT` names it.
+- **Any other gated call fails at run time**: a tool whose definition declares a
+  mutation, such as a `ServiceSpec` through `mcp_server=` (listed per user, per request),
+  is only known when the run lists it, so its call returns a denied tool
+  result ("An answer run cannot ask for approval, so this call did not run.") and the
+  run goes on to answer without it. An answer run never waits on an approval.
 
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
