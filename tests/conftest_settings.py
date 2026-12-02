@@ -12,6 +12,7 @@ INSTALLED_APPS = [
     "django_spec_agents.contrib.store",
     "tests.skillapp",
     "tests.routineapp",
+    "tests.connectorapp",
 ]
 
 DATABASES = {

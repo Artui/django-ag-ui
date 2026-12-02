@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import json
+from typing import Any, cast
+
+from asgiref.sync import markcoroutinefunction, sync_to_async
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseNotAllowed,
+    HttpResponseRedirect,
+    JsonResponse,
+)
+from django.http.response import HttpResponseBase
+from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
+
+from django_ag_ui.connectors.types.connector_mount import ConnectorMount
+from django_ag_ui.connectors.utils import ConnectorRequestError, find
+
+CONNECTOR_AUTHORIZED_MESSAGE = "ag_ui.connector_authorized"
+"""``type`` of the message the callback page posts to its opener, with ``id`` and ``ok``."""
+
+_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8"><title>{title}</title></head>
+<body><p>{title}. You can close this window.</p>
+<script>
+if (window.opener) {{ window.opener.postMessage({message}, {origin}); }}
+window.close();
+</script></body></html>
+"""
+
+
+class ConnectorAuthorizationView:
+    """``connectors/<id>/authorize/`` and ``connectors/<id>/callback/``, over the mount's
+    `AuthorizationFlow`, for any connector the caller sees: the credential saved is the caller's.
+
+    See the [Connectors](connectors.md) page for each step's wire.
+    """
+
+    def __init__(
+        self,
+        mount: ConnectorMount,
+        *,
+        callback: bool,
+        require_authenticated: bool = True,
+        get_user: GetUser | None = None,
+        authorize: AuthorizePredicate | None = None,
+        csrf_exempt: bool | None = None,
+    ) -> None:
+        self._mount = mount
+        self._callback = callback
+        self._require_authenticated = require_authenticated
+        self._get_user = get_user
+        self._authorize_predicate = authorize
+        self.csrf_exempt = csrf_exempt is True
+        markcoroutinefunction(cast("Any", self))
+
+    async def __call__(self, request: HttpRequest, connector_id: str) -> HttpResponseBase:
+        deny = await aauthorize(
+            request,
+            get_user=self._get_user,
+            require_authenticated=self._require_authenticated,
+            authorize=self._authorize_predicate,
+        )
+        if deny is not None:
+            return auth_error_response(deny)
+        allowed = ["GET"] if self._callback else ["GET", "POST"]
+        if request.method not in allowed:
+            return HttpResponseNotAllowed(allowed)
+        try:
+            connector = await self._visible(request, connector_id)
+        except ConnectorRequestError as error:
+            return JsonResponse(error.body(), status=error.status)
+        if self._callback:
+            return await self._complete_page(request, connector)
+        if request.method == "POST":
+            await self._save(request, connector)
+            return JsonResponse({"id": str(connector.pk), "authorized": True})
+        redirect = await self._mount.flow.begin(request, connector)
+        if redirect is None:
+            body = {"error": "This connector takes its credential in a form: POST it here."}
+            return JsonResponse(body, status=400)
+        return HttpResponseRedirect(redirect)
+
+    async def _visible(self, request: HttpRequest, connector_id: str) -> Any:
+        rows = await sync_to_async(_visible_rows, thread_sensitive=True)(self._mount, request)
+        return find(rows, connector_id)
+
+    async def _save(self, request: HttpRequest, connector: Any) -> None:
+        credential = await self._mount.flow.complete(request, connector)
+        await self._mount.store.save(connector, request.user, credential)
+
+    async def _complete_page(self, request: HttpRequest, connector: Any) -> HttpResponse:
+        try:
+            await self._save(request, connector)
+        except Exception:
+            return _page(request, connector, ok=False)
+        return _page(request, connector, ok=True)
+
+
+def _visible_rows(mount: ConnectorMount, request: HttpRequest) -> list[Any]:
+    return list(mount.policy.visible(request))
+
+
+def _page(request: HttpRequest, connector: Any, *, ok: bool) -> HttpResponse:
+    """The callback's page: it tells only an opener on this mount's own origin how it went."""
+    origin = f"{request.scheme}://{request.get_host()}"
+    message = {"type": CONNECTOR_AUTHORIZED_MESSAGE, "id": str(connector.pk), "ok": ok}
+    page = _PAGE.format(
+        title="Connected" if ok else "Not connected",
+        message=_script_json(message),
+        origin=_script_json(origin),
+    )
+    return HttpResponse(page, status=200 if ok else 400)
+
+
+def _script_json(value: Any) -> str:
+    return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+__all__ = ["CONNECTOR_AUTHORIZED_MESSAGE", "ConnectorAuthorizationView"]

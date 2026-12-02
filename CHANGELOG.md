@@ -7,6 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.93.0] — 2026-12-02
+
+### Added
+
+- **Connectors: remote MCP servers a user connects, in every run and in an editor.**
+  `AGUIServer(connectors=ConnectorMount(policy=, store=, flow=))` takes django-spec-agents'
+  `ConnectorPolicy`, your `CredentialStore` and your `AuthorizationFlow`
+  (`django_ag_ui.connectors`; install `django-ag-ui[connectors]`). What it adds:
+  - **Each run gets the caller's connectors.** They resolve when the run starts, off the
+    event loop, after the MCP bridge, as `<prefix>__<tool>`; every name the run already
+    offers (registry, bridge, specs, the agent's toolsets, the client's tools,
+    `read_attachment`, `render_a2ui`) is claimed first. Every connector call asks the user,
+    as django-spec-agents 0.31.0 enforces, unless the user always-allowed the tool and the
+    policy's `can_always_allow` admits it; only a person's approval runs it.
+  - **A connector tool's call names its connector.** Its `TOOL_CALL_START` and its approval
+    interrupt carry `metadata.connector = {"id", "name", "host"}` (`CONNECTOR_FIELD`).
+  - **`ag_ui.connectors_changed`** (`CONNECTORS_CHANGED_EVENT_NAME`), a CUSTOM event with
+    `{"id", "name"}`, follows a connector saved or deleted during a run, once committed.
+  - **The editor behind `connector_editor=True`**: `connectors/` lists and creates,
+    `connectors/<id>/` updates (name and the reviewed tools: snapshot, allow-list and
+    always-allow), turns off or on, and deletes (revoking the caller's credential), and
+    `connectors/<id>/test/` lists the server's tools against the approved snapshot as
+    `approved`, `changed` or `new`, turning none on. Only what `can_write` admits is
+    listed or touched. A URL cannot change after create. Its writes are CSRF-checked
+    unless the mount passes `csrf_exempt=True`.
+  - **`connectors/<id>/authorize/` and `connectors/<id>/callback/`** delegate to the flow's
+    `begin` and `complete` for any connector the caller sees, save the caller's
+    credential, and end on a page that posts `ag_ui.connector_authorized` to its opener on
+    the mount's own origin only.
+
+  See [Connectors](https://artui.github.io/django-ag-ui/connectors/).
+- **Answers: one-click, per-user answers about a subject, on their own mount.**
+  `AnswersServer(registry, skills=[AnswerSkill(name, prompt, subject)], run_store=,
+  conversation_store=)` serves `answers/<skill>/` and `threads/<id>/events/`, and no
+  free-form endpoint: no `""` POST, `resume/` or `fork/`. See
+  [Answers](https://artui.github.io/django-ag-ui/answers/).
+  - **The server owns the run.** A POST `{subject, regenerate?}` builds the run from the
+    skill's prompt, with `{label}` taken from the subject callable's `AnswerSubject`, no
+    client tools, and the subject's `context` as fenced untrusted context. Tools, messages,
+    state or context in the body change nothing. Only read-only tools reach the run:
+    those whose `annotations.readOnlyHint` is true (a selector through `service_specs=`)
+    and the names in `read_only_tools=`. The `mcp_server=` bridge carries no annotations, so
+    its tools reach the run only when named. Every other tool is dropped.
+  - **The subject callable is the permission check.** `subject(request, subject_id)`
+    returns `AnswerSubject(label, version, context=None)` or `None`, which answers 404.
+  - **The key is derived on the server** from the owner, the skill, its prompt's revision,
+    the subject id and the version, so answers are per user and a changed version or
+    prompt is a new answer. `GET ?subject=` answers `{thread_id, status, text,
+    generated_at}` or 404; a current answer is returned with no run; a POST while it runs
+    answers 409 with the `thread_id` for `events/`; `regenerate` deletes it, then runs.
+  - `throttle=` applies to every POST. `connectors=`, `step_store=` and `firing_queue=`
+    are refused at construction, and requests must be authenticated.
+- **`DjangoAGUIView.serve(request, run_input)`** serves a run from a `RunAgentInput` the
+  server built, and **`DjangoAGUIView.throttled(request)`** applies the mount's
+  `throttle`; the answers mount uses both.
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.31.0**, in the core dependency and the `[mcp]` and
+  `[specs]` extras. The tool catalog `ToolsView` serves (`<prefix>tools/`) now carries a
+  registry tool's `summary_template` (`@tool(summary_template="Search orders for {query}")`)
+  and, per top-level argument, its `title`, `format`, choice labels as
+  `oneOf: [{const, title?}]` and `x-hidden`, so a client can label a tool-call card from the
+  call's arguments and show them readably. An entry with neither is unchanged. The
+  "Tool metadata catalog" section of the concepts page describes every field. 0.31.0 also
+  changes how connectors run (approval on every call, `<prefix>__<tool>` names); this
+  package did not wire connectors before this release.
+
 ## [0.92.0] — 2026-12-01
 
 ### Added
@@ -5223,7 +5291,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.92.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.93.0...HEAD
+[0.93.0]: https://github.com/Artui/django-ag-ui/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/Artui/django-ag-ui/compare/v0.91.1...v0.92.0
 [0.91.1]: https://github.com/Artui/django-ag-ui/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/Artui/django-ag-ui/compare/v0.90.0...v0.91.0

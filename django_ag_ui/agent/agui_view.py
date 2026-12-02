@@ -166,6 +166,7 @@ class DjangoAGUIView:
         inbound_queue: InboundQueue | None = None,
         child_spend: ChildSessionSpend | None = None,
         queued: QueuedBrowserStart | None = None,
+        connectors: Any = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -193,6 +194,7 @@ class DjangoAGUIView:
         self._inbound_queue = inbound_queue
         self._child_spend = child_spend
         self._queued = queued
+        self._connectors = connectors
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -220,7 +222,7 @@ class DjangoAGUIView:
             return auth_error_response(deny)
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
-        throttled = await self._throttled(request)
+        throttled = await self.throttled(request)
         if throttled is not None:
             return throttled
         try:
@@ -230,6 +232,15 @@ class DjangoAGUIView:
                 {"error": "invalid RunAgentInput", "error_count": error.error_count()},
                 status=400,
             )
+        return await self._serve(request, run_input, resume_from)
+
+    async def serve(self, request: HttpRequest, run_input: Any) -> HttpResponseBase:
+        """Serve a run from a server-built ``run_input``; the caller authorized and throttled."""
+        return await self._serve(request, run_input, None)
+
+    async def _serve(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> HttpResponseBase:
         try:
             parked = await self._resume_parked(request, resume_from, run_input.thread_id)
             ready = await self._ready(request, run_input, resume_from, parked=parked)
@@ -418,13 +429,14 @@ class DjangoAGUIView:
         detached: bool = True,
         parent_run_id: str | None = None,
     ) -> AgentSession:
+        connectors = self._run_connectors(request, run_input)
         return AgentSession(
             self._agent(),
             run_input,
             request,
             model=self._run_model(request),
             instructions=self._run_instructions(request),
-            toolsets=[*self._run_toolsets(request), *a2ui],
+            toolsets=[*self._run_toolsets(request), *a2ui, *self._connector_toolsets(connectors)],
             capabilities=[
                 *self._run_capabilities(request, run_input, resume_from),
                 *capabilities,
@@ -440,6 +452,7 @@ class DjangoAGUIView:
             deferred_tool_results=deferred_tool_results,
             park=self._park_run(run_input, detached),
             parent_run_id=resume_from if parent_run_id is None else parent_run_id,
+            connector_calls=None if connectors is None else connectors.calls,
         )
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
@@ -641,6 +654,20 @@ class DjangoAGUIView:
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
 
+    def _run_connectors(self, request: HttpRequest, run_input: Any) -> Any:
+        if self._connectors is None:
+            return None
+        # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
+        from django_ag_ui.connectors.run_connectors import RunConnectors
+
+        claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
+        claimed.update(tool.name for tool in run_input.tools)
+        return RunConnectors(self._connectors, request, claimed)
+
+    @staticmethod
+    def _connector_toolsets(connectors: Any) -> list[Any]:
+        return [] if connectors is None else [connectors.toolset()]
+
     def _run_capabilities(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
     ) -> list[Any]:
@@ -792,7 +819,7 @@ class DjangoAGUIView:
         seen.add("read_attachment")
         return [build_attachment_toolset(store, request, inline=self._config.attachment_inline)]
 
-    async def _throttled(self, request: HttpRequest) -> HttpResponseBase | None:
+    async def throttled(self, request: HttpRequest) -> HttpResponseBase | None:
         """Apply the ``throttle`` hook, or ``None`` when the run may proceed."""
         if self._throttle is None:
             return None
