@@ -37,12 +37,20 @@ def test_no_connector_routes_without_connectors() -> None:
 
 def test_connectors_mount_authorize_and_callback_and_the_editor_on_request() -> None:
     plain = _routes(connectors=_mount(), csrf_exempt=False)
-    assert {"connector_authorize", "connector_callback"} <= set(plain)
+    assert {"connectors_available", "connector_authorize", "connector_callback"} <= set(plain)
     assert "connectors" not in plain
     edited = _routes(connectors=_mount(), connector_editor=True, csrf_exempt=False)
     assert {"connectors", "connector", "connector_test"} <= set(edited)
     assert edited["connector_test"].default_args == {"action": "test"}
     assert str(edited["connector_callback"].pattern) == "connectors/<str:connector_id>/callback/"
+
+
+def test_available_is_never_read_as_a_connector_id() -> None:
+    patterns, _, _ = AGUIServer(
+        ToolRegistry(), model=_IDLE, connectors=_mount(), connector_editor=True, csrf_exempt=False
+    ).urls
+    match = next(m for p in patterns if (m := p.resolve("connectors/available/")) is not None)
+    assert (match.url_name, match.kwargs) == ("connectors_available", {})
 
 
 def test_the_editor_needs_connectors() -> None:

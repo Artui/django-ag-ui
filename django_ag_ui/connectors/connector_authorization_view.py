@@ -12,6 +12,7 @@ from django.http import (
     JsonResponse,
 )
 from django.http.response import HttpResponseBase
+from django_spec_agents.connectors import credential_user
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
@@ -31,10 +32,12 @@ window.close();
 
 
 class ConnectorAuthorizationView:
-    """``connectors/<id>/authorize/`` and ``connectors/<id>/callback/``, over the mount's
-    `AuthorizationFlow`, for any connector the caller sees: the credential saved is the caller's.
+    """``connectors/<id>/authorize/`` (``DELETE`` signs out) and ``connectors/<id>/callback/``,
+    over the mount's `AuthorizationFlow`, for any connector the caller sees.
 
-    See the [Connectors](connectors.md) page for each step's wire.
+    The credential is the caller's, or the connector's own under ``user=None`` when it has
+    ``shared_credential``, which only a caller ``can_write`` admits may set or clear (else
+    ``403``). See the [Connectors](connectors.md) page for each step's wire.
     """
 
     def __init__(
@@ -64,7 +67,7 @@ class ConnectorAuthorizationView:
         )
         if deny is not None:
             return auth_error_response(deny)
-        allowed = ["GET"] if self._callback else ["GET", "POST"]
+        allowed = ["GET"] if self._callback else ["GET", "POST", "DELETE"]
         if request.method not in allowed:
             return HttpResponseNotAllowed(allowed)
         try:
@@ -76,6 +79,9 @@ class ConnectorAuthorizationView:
         if request.method == "POST":
             await self._save(request, connector)
             return JsonResponse({"id": str(connector.pk), "authorized": True})
+        if request.method == "DELETE":
+            await self._mount.store.revoke(connector, credential_user(connector, request.user))
+            return HttpResponse(status=204)
         redirect = await self._mount.flow.begin(request, connector)
         if redirect is None:
             body = {"error": "This connector takes its credential in a form: POST it here."}
@@ -83,12 +89,15 @@ class ConnectorAuthorizationView:
         return HttpResponseRedirect(redirect)
 
     async def _visible(self, request: HttpRequest, connector_id: str) -> Any:
-        rows = await sync_to_async(_visible_rows, thread_sensitive=True)(self._mount, request)
-        return find(rows, connector_id)
+        return await sync_to_async(_connector, thread_sensitive=True)(
+            self._mount, request, connector_id
+        )
 
     async def _save(self, request: HttpRequest, connector: Any) -> None:
         credential = await self._mount.flow.complete(request, connector)
-        await self._mount.store.save(connector, request.user, credential)
+        await self._mount.store.save(
+            connector, credential_user(connector, request.user), credential
+        )
 
     async def _complete_page(self, request: HttpRequest, connector: Any) -> HttpResponse:
         try:
@@ -98,8 +107,12 @@ class ConnectorAuthorizationView:
         return _page(request, connector, ok=True)
 
 
-def _visible_rows(mount: ConnectorMount, request: HttpRequest) -> list[Any]:
-    return list(mount.policy.visible(request))
+def _connector(mount: ConnectorMount, request: HttpRequest, connector_id: str) -> Any:
+    """The visible connector, or a ``403`` on a shared credential ``can_write`` refuses."""
+    connector = find(list(mount.policy.visible(request)), connector_id)
+    if connector.shared_credential and not mount.policy.can_write(request, connector):
+        raise ConnectorRequestError("Only an editor connects a shared credential.", status=403)
+    return connector
 
 
 def _page(request: HttpRequest, connector: Any, *, ok: bool) -> HttpResponse:

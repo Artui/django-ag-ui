@@ -61,6 +61,7 @@ def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
         "url": connector.url,
         "host": urlsplit(connector.url).hostname or "",
         "enabled": connector.enabled,
+        "sharedCredential": connector.shared_credential,
         "authorized": authorized,
         "allowedTools": sorted(connector.get_allowed_tools()),
         "approvedTools": [
@@ -68,6 +69,23 @@ def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
             for tool in connector.get_approved_tools()
         ],
         "alwaysAllowedTools": sorted(connector.get_always_allowed_tools()),
+    }
+
+
+def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict[str, Any]:
+    """A row of ``connectors/available/``: a read-only one carries no URL, which can hold a key."""
+    if editable:
+        return {**editor_entry(connector, authorized=authorized), "editable": True}
+    approved = {tool.name for tool in connector.get_approved_tools()}
+    return {
+        "id": str(connector.pk),
+        "name": connector.name,
+        "host": urlsplit(connector.url).hostname or "",
+        "enabled": connector.enabled,
+        "editable": False,
+        "sharedCredential": connector.shared_credential,
+        "authorized": authorized,
+        "tools": sorted(approved & set(connector.get_allowed_tools())),
     }
 
 

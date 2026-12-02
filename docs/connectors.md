@@ -22,7 +22,8 @@ The libraries hold the shape and the safety; the secrets and the rules are yours
   `connector_policy()` returns your `ConnectorPolicy` (`visible`, `can_write`,
   `new_connector`, `can_always_allow`). Personal and team connectors are a policy answer.
 - **A `CredentialStore`**: `get`, `save` and `revoke` a user's credential for a
-  connector. Nothing ships, not even a development one.
+  connector, and `revoke_all` of a removed connector's. `user` is `None` for a connector's
+  shared credential. Nothing ships, not even a development one.
 - **An `AuthorizationFlow`**: `begin(request, connector)` returns the URL to send the user
   to, or `None` when the credential is a form field (a pasted token);
   `complete(request, connector)` returns the credential from the callback (or the form).
@@ -56,8 +57,10 @@ first: the registry's, the bridge's, the specs', the agent's own toolsets', the 
 tools, `read_attachment` and `render_a2ui`; a connector tool of the same name is left out.
 
 **Every connector call asks.** Each call ends the run on an approval interrupt unless the
-tool is always allowed and the policy's `can_always_allow` admits it. Only the person
-approves: an approval reviewer's or a routine's answer is refused.
+tool is always allowed and both the policy's `can_write` and `can_always_allow` admit the
+caller for that connector. A member who may use but not edit a team connector is asked on
+every call, whatever an editor always-allowed. Only the person approves: an approval
+reviewer's or a routine's answer is refused.
 
 **Where a call came from.** A connector tool's `TOOL_CALL_START` and its approval
 interrupt carry the connector under the `connector` metadata key
@@ -65,11 +68,15 @@ interrupt carry the connector under the `connector` metadata key
 
 ```json
 {"type": "TOOL_CALL_START", "toolCallId": "c1", "toolCallName": "linear__search",
- "metadata": {"connector": {"id": "7", "name": "Linear", "host": "mcp.linear.app"}}}
+ "metadata": {"connector": {"id": "7", "name": "Linear", "host": "mcp.linear.app",
+                            "editable": false, "sharedCredential": false}}}
 ```
 
 The interrupt in `RUN_FINISHED`'s outcome carries the same object in its `metadata`, so
-an approval card can say whose server is asking without a second lookup.
+an approval card can say whose server is asking without a second lookup. `editable` is
+the caller's `can_write` for that connector: "your connector" only when it is true, a
+shared connector otherwise, whose card offers no "Always allow". `sharedCredential` says
+the call connects with the connector's one credential rather than the caller's.
 
 **When connectors change.** A run that saves or deletes a connector sends the
 `ag_ui.connectors_changed` CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`) with
@@ -84,27 +91,35 @@ is a `404`. Errors are `{"error": ...}`, with `"field"` naming the key that brok
 | Request | Answer |
 | --- | --- |
 | `GET connectors/` | `{"connectors": [entry, ...]}` |
-| `POST connectors/` `{"name", "url"}` | the new entry, `201`; a refused URL is `400` on `url`, a refused scope `403` |
+| `POST connectors/` `{"name", "url", "sharedCredential"?}` | the new entry, `201`; a refused URL is `400` on `url`, a refused scope `403` |
 | `PUT connectors/<id>/` `{"name", "tools": [...]}` | the entry; records the reviewed tools |
 | `PATCH connectors/<id>/` `{"enabled": bool}` | the entry; off keeps the sign-in and the tool choices |
-| `DELETE connectors/<id>/` | `204`; revokes the caller's credential, then deletes |
+| `DELETE connectors/<id>/` | `204`; revokes every credential it holds (each member's and the shared one), then deletes |
 | `POST connectors/<id>/test/` | the server's tools against the approved snapshot |
 
 An entry is:
 
 ```json
 {"id": "7", "name": "Linear", "url": "https://mcp.linear.app/mcp", "host": "mcp.linear.app",
- "enabled": true, "authorized": true, "allowedTools": ["search"],
+ "enabled": true, "sharedCredential": false, "authorized": true, "allowedTools": ["search"],
  "approvedTools": [{"name": "search", "schemaHash": "9f2c..."}],
  "alwaysAllowedTools": []}
 ```
 
-`authorized` says whether the store holds a credential for the caller; the credential never
-leaves the store.
+`authorized` says whether the store holds a credential for the caller (or the shared one);
+the credential never leaves the store. Removing a connector calls django-spec-agents'
+`delete_connector`, so your store's `revoke_all` forgets every member's credential and the
+shared one before the row goes.
 
 **A URL cannot change.** A `PUT` whose `url` differs from the stored one is a `400` on
 `url`: stored credentials were issued for that server, and a new URL would send them
-somewhere else. Remove the connector and add it again.
+somewhere else. To point a connector at another URL, remove it and add it again; the
+connectors panel offers exactly that.
+
+**Neither can a shared credential.** `sharedCredential` (default `false`) is set at create:
+your `can_write` sees it on the unsaved connector, so a host that forbids shared keys
+refuses the create with a `403`. A `PUT` that changes it is a `400` on `sharedCredential`,
+because the stored credentials belong to the old scope; remove and add again.
 
 **The test** connects as the caller, through the connector's URL policy and within its call
 deadline, and lists the tools a model would see. It turns nothing on:
@@ -134,12 +149,16 @@ be `application/json` (else `415`).
 
 `connectors/<id>/authorize/` and `connectors/<id>/callback/` mount with `connectors=`, for
 any connector the caller **sees**: a member authorizes a team connector they cannot edit,
-and the credential saved is theirs.
+and the credential saved is theirs. On a connector with a shared credential the credential
+is the connector's, saved under `user=None`, and only a caller `can_write` admits may
+connect or sign it out: anyone else is a `403` on each step.
 
 - `GET authorize/` redirects to `flow.begin(...)`. When `begin` returns `None` it is a `400`
   saying to post the credential.
 - `POST authorize/` hands the request to `flow.complete(...)` and saves what it returns:
   `{"id", "authorized": true}`. It is CSRF-checked like the editor.
+- `DELETE authorize/` signs out: it revokes the caller's credential (or the shared one) and
+  answers `204`, deleting nothing else. It is CSRF-checked like the editor.
 - `GET callback/` is where your flow's redirect lands: it calls `flow.complete(...)`, saves
   the credential and answers a page that posts
   `{"type": "ag_ui.connector_authorized", "id", "ok"}` to its opener on the mount's own
@@ -154,3 +173,23 @@ never finishes. That happens behind a dev proxy that rewrites the `Host` header 
 `changeOrigin: true`) and behind TLS termination without `SECURE_PROXY_SSL_HEADER`: serve
 the callback on the origin the browser sees, and set `USE_X_FORWARDED_HOST` or
 `SECURE_PROXY_SSL_HEADER` behind a proxy.
+
+## Members: the read-only list
+
+`GET connectors/available/` mounts with `connectors=` alone, as `authorize/` does, so a
+host that sets connectors up itself (`connector_editor=False`) still lets members connect
+and sign out. It lists every connector the policy's `visible` returns, disabled ones too:
+
+```json
+{"connectors": [
+  {"id": "7", "name": "Linear", "host": "mcp.linear.app", "enabled": true,
+   "editable": false, "sharedCredential": false, "authorized": false,
+   "tools": ["search", "get_issue"]}
+]}
+```
+
+A row the caller's `can_write` admits is the editor's entry with `"editable": true`. A
+read-only row carries no `url` (a pasted URL can hold a key in its query string), nothing
+to review, and `tools`: the names an editor allowed that are in the approved snapshot (a
+run may offer fewer). `authorized` reads the caller's credential, or the shared one. The
+editor's `GET connectors/` is unchanged: it lists only what `can_write` admits.

@@ -45,6 +45,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.connectors.ConnectorEditorView
 
+::: django_ag_ui.connectors.ConnectorListView
+
 ::: django_ag_ui.connectors.ConnectorAuthorizationView
 
 ::: django_ag_ui.connectors.CONNECTOR_FIELD

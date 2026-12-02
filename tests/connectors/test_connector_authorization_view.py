@@ -8,7 +8,7 @@ from asgiref.sync import async_to_sync
 from django.contrib.auth.models import AnonymousUser
 
 from django_ag_ui.connectors import ConnectorAuthorizationView, ConnectorMount
-from tests.connectorapp.models import TenantConnectorPolicy
+from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
@@ -105,7 +105,7 @@ def test_a_form_credential_is_posted() -> None:
     assert store.held == {(mine.pk, ann.pk): f"token-for-{mine.pk}"}
 
 
-@pytest.mark.parametrize(("callback", "method"), [(True, "post"), (False, "put")])
+@pytest.mark.parametrize(("callback", "method"), [(True, "post"), (True, "delete"), (False, "put")])
 def test_other_methods_are_405(callback: bool, method: str) -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
@@ -116,3 +116,42 @@ def test_other_methods_are_405(callback: bool, method: str) -> None:
 
 def test_an_anonymous_caller_is_401() -> None:
     assert _call(AnonymousUser(), "1", callback=True).status_code == 401
+
+
+def test_delete_signs_the_caller_out_of_a_team_connector() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    bob = member("bob", acme)
+    team = connector(acme, "Team Docs")
+    store = MemoryStore()
+    store.held = {(team.pk, ann.pk): "a", (team.pk, bob.pk): "b"}
+    response = _call(ann, str(team.pk), callback=False, method="delete", store=store)
+    assert response.status_code == 204
+    assert store.held == {(team.pk, bob.pk): "b"}
+    assert TenantConnector.objects.filter(pk=team.pk).exists()
+
+
+@pytest.mark.parametrize(
+    ("callback", "method"), [(False, "get"), (False, "post"), (False, "delete"), (True, "get")]
+)
+def test_a_member_is_403_on_a_shared_credential(callback: bool, method: str) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    team = connector(acme, "Team Docs", shared_credential=True)
+    store = MemoryStore()
+    store.held[(team.pk, None)] = "team-key"
+    body = {} if method == "post" else None
+    response = _call(ann, str(team.pk), callback=callback, method=method, store=store, body=body)
+    assert response.status_code == 403
+    assert store.held == {(team.pk, None): "team-key"}
+
+
+def test_an_editor_connects_and_signs_out_a_shared_credential_under_no_user() -> None:
+    acme = Tenant.objects.create(name="acme")
+    boss = member("boss", acme, admin=True)
+    team = connector(acme, "Team Docs", shared_credential=True)
+    store = MemoryStore()
+    assert _call(boss, str(team.pk), callback=True, store=store).status_code == 200
+    assert store.held == {(team.pk, None): f"token-for-{team.pk}"}
+    response = _call(boss, str(team.pk), callback=False, method="delete", store=store)
+    assert (response.status_code, store.held) == (204, {})

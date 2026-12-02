@@ -106,7 +106,7 @@ class AgentSession:
         deferred_tool_results: DeferredToolResults | None = None,
         park: ParkRun | None = None,
         parent_run_id: str | None = None,
-        connector_calls: Mapping[str, Mapping[str, str]] | None = None,
+        connector_calls: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent

@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Team connectors: members list, connect and sign out; a connector may carry one shared
+  credential** (CONNECTORS-TEAM-AGUI).
+  - **`GET connectors/available/`** (`ConnectorListView`, route `connectors_available`),
+    mounted with `connectors=` alone: every connector the caller sees, disabled ones too,
+    each with `editable` (the policy's `can_write`), `sharedCredential` and the caller's
+    `authorized`. An editable row is the editor's entry; a read-only row carries `id`,
+    `name`, `host`, `enabled` and the allowed, approved `tools`, and never the `url`.
+  - **`DELETE connectors/<id>/authorize/`** signs the caller out (`204`), CSRF-checked.
+  - **`sharedCredential`** on the editor's create and entry: the credential is the
+    connector's, kept under `user=None` through django-spec-agents' `credential_user` on
+    every store call (the editor's entry, Test and remove; authorize, callback, sign out).
+    Only a caller `can_write` admits connects or signs out a shared credential (else
+    `403`). A `PUT` that changes it is a `400` on `sharedCredential`.
+  - **`CONNECTOR_FIELD` gains `editable` and `sharedCredential`** on a connector tool's
+    `TOOL_CALL_START` and approval interrupt, so an approval card knows a team connector
+    without fetching the list.
+
 ### Changed
+
+- **A stored "always allow" is honoured only in the runs of callers `can_write` admits**
+  (django-spec-agents 0.33.0): a member using a team connector is asked on every call.
 
 - **The `django-spec-agents` floor is 0.33.0** (the base dependency, the `mcp`, `specs` and
   `connectors` extras). Its `AbstractConnector` gains `shared_credential`: a consumer's
@@ -17,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the editor's `DELETE connectors/<id>/` calls django-spec-agents' `delete_connector`,
   which asks the store's `revoke_all`, so every member's credential and the shared one go
   with it, not only the caller's.
+- **A connector's URL still cannot change** (CONNECTORS-URL-EDIT): a `PUT` with another
+  `url` stays a `400` on `url`, now documented with its remedy, remove and add again.
 - **A bridged tool whose spec declares it read only reaches an answer run without being
   named in `read_only_tools`**: django-spec-agents 0.33.0 bridges the MCP
   `readOnlyHint` annotation.

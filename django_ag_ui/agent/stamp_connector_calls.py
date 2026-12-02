@@ -8,15 +8,17 @@ from ag_ui.core import BaseEvent, Interrupt, RunFinishedEvent, ToolCallStartEven
 CONNECTOR_FIELD = "connector"
 """The ``metadata`` key a connector tool's ``TOOL_CALL_START`` and approval interrupt carry.
 
-Its value is ``{"id", "name", "host"}``: the connector's primary key, its name and its URL's host.
+Its value is ``{"id", "name", "host", "editable", "sharedCredential"}``: the connector's primary
+key, name and URL host, whether the caller's ``can_write`` admits it, and whether it connects with
+one shared credential.
 """
 
 
 async def stamp_connector_calls(
-    stream: AsyncIterator[BaseEvent], calls: Mapping[str, Mapping[str, str]]
+    stream: AsyncIterator[BaseEvent], calls: Mapping[str, Mapping[str, Any]]
 ) -> AsyncIterator[BaseEvent]:
     """Forward ``stream``, naming the connector on each of its tools' calls and approvals."""
-    by_call: dict[str, Mapping[str, str]] = {}
+    by_call: dict[str, Mapping[str, Any]] = {}
     async for event in stream:
         if isinstance(event, ToolCallStartEvent) and event.tool_call_name in calls:
             by_call[event.tool_call_id] = calls[event.tool_call_name]
@@ -26,13 +28,13 @@ async def stamp_connector_calls(
         yield event
 
 
-def _with(item: Any, connector: Mapping[str, str]) -> Any:
+def _with(item: Any, connector: Mapping[str, Any]) -> Any:
     metadata = {**(item.metadata or {}), CONNECTOR_FIELD: dict(connector)}
     return item.model_copy(update={"metadata": metadata})
 
 
 def _interrupts_stamped(
-    event: RunFinishedEvent, by_call: Mapping[str, Mapping[str, str]]
+    event: RunFinishedEvent, by_call: Mapping[str, Mapping[str, Any]]
 ) -> RunFinishedEvent:
     outcome = event.outcome
     interrupts = getattr(outcome, "interrupts", None)
@@ -42,7 +44,7 @@ def _interrupts_stamped(
     return event.model_copy(update={"outcome": outcome.model_copy(update={"interrupts": stamped})})
 
 
-def _interrupt(interrupt: Interrupt, by_call: Mapping[str, Mapping[str, str]]) -> Interrupt:
+def _interrupt(interrupt: Interrupt, by_call: Mapping[str, Mapping[str, Any]]) -> Interrupt:
     connector = by_call.get(interrupt.tool_call_id or "")
     return interrupt if connector is None else _with(interrupt, connector)
 

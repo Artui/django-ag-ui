@@ -137,6 +137,7 @@ class ConnectorEditorView:
         connector = self._policy.new_connector(request)
         connector.name = _text(body, "name")
         connector.url = _text(body, "url")
+        connector.shared_credential = _shared(body)
         if not self._policy.can_write(request, connector):
             raise ConnectorRequestError("You may not add this connector.", status=403)
         _save(connector)
@@ -147,6 +148,12 @@ class ConnectorEditorView:
         if "url" in body and body["url"] != connector.url:
             raise ConnectorRequestError(
                 "A connector's URL cannot change: remove it and add it again.", field="url"
+            )
+        if "sharedCredential" in body and body["sharedCredential"] != connector.shared_credential:
+            raise ConnectorRequestError(
+                "Whether a connector's credential is shared cannot change: remove it and add it"
+                " again.",
+                field="sharedCredential",
             )
         connector.name = _text(body, "name")
         tools = _tools(body)
@@ -206,6 +213,13 @@ def _text(body: dict[str, Any], key: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConnectorRequestError(f"A connector needs {key!r} as a string.", field=key)
     return value.strip()
+
+
+def _shared(body: dict[str, Any]) -> bool:
+    shared = body.get("sharedCredential", False)
+    if not isinstance(shared, bool):
+        raise ConnectorRequestError("'sharedCredential' is a boolean.", field="sharedCredential")
+    return shared
 
 
 def _tools(body: dict[str, Any]) -> list[dict[str, Any]]:
