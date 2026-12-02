@@ -264,7 +264,7 @@ def test_the_mount_serves_no_free_form_endpoint() -> None:
     for route in ("", "resume/r1/", "fork/r1/", "tools/", "runs/", "threads/"):
         with pytest.raises(Resolver404):
             resolver.resolve(route)
-    assert server.routes() == ("answer", "thread_events")
+    assert server.routes() == ("answer", "answer_events", "thread_events")
 
 
 @pytest.mark.django_db(transaction=True)

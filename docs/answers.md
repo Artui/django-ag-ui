@@ -54,16 +54,26 @@ The mount serves only these, and no free-form endpoint: there is no `""` POST,
 messages, state or context.
 
 - **`GET answers/<skill>/?subject=<id>`** answers
-  `200 {"thread_id", "status", "text", "generated_at"}` for the current answer, or 404.
-  `status` is `"done"` (the last assistant message is `text`; `generated_at` is when the
-  run's last event was logged, `null` once the log is pruned) or `"running"`.
+  `200 {"thread_id", "status", "text", "generated_at", "degraded", "can_regenerate"}` for
+  the current answer, or 404. `status` is `"done"` (the last assistant message is `text`;
+  `generated_at` is when the run's last event was logged, `null` once the log is pruned)
+  or `"running"`. `degraded` is true for a [shared answer](#shared-answers) a failed tool
+  call shaped, and false otherwise. `can_regenerate` says whether this reader may send
+  `regenerate: true`.
 - **`POST answers/<skill>/`** with `{"subject": "<id>", "regenerate": false}` answers the
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
   AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`.
-- **`GET threads/<thread_id>/events/`** follows a running answer, as on an
-  `AGUIServer` (see [Detached and headless runs](detached-runs.md)).
+- **`GET answers/<skill>/events/?subject=<id>&after=<n>`** follows the subject's current
+  run, replayed then tailed, as `threads/<id>/events/` does. It runs the same `subject`
+  check and key derivation as the GET, and answers 404 when there is no run. It serves
+  per-principal and shared answers alike.
+- **`GET threads/<thread_id>/events/`** follows a running per-principal answer, as on an
+  `AGUIServer` (see [Detached and headless runs](detached-runs.md)). It never serves a
+  shared answer.
 
-`regenerate: true` deletes the stored answer and runs it again under the same key.
+`regenerate: true` deletes the stored answer and runs it again under the same key. A
+skill's `can_regenerate(request)` decides who may: when it returns false, the POST answers
+403 and the stored answer stays. Without one, a per-principal skill allows it.
 
 ## The key
 
@@ -117,3 +127,116 @@ throttled.
   mount has no `resume/` route to answer it. A step store exists to resume and fork runs,
   and this mount serves neither. A firing queue hands a run to a worker to start later,
   and an answer is started by its POST. The `events/` replay needs only the run store.
+
+## Shared answers
+
+A per-principal answer is paid for once per reader. A **shared** answer is stored once per
+skill, subject and version, and read by every reader your `subject` admits. A skill is
+shared when it has a `shared_subject`:
+
+```python
+def public_event_subject(subject_id):
+    event = Event.objects.filter(pk=subject_id).first()
+    if event is None:
+        return None
+    return AnswerSubject(
+        event.title, event.updated_at.isoformat(), context=event.agenda, id=f"event:{event.pk}"
+    )
+
+
+answers = AnswersServer(
+    read_only_registry,
+    id="answers",
+    skills=[
+        AnswerSkill(
+            "explain-event",
+            "Explain event {label}.",
+            subject=event_subject,
+            shared_subject=public_event_subject,
+            can_regenerate=lambda request: request.user.has_perm("board.change_event"),
+        )
+    ],
+    conversation_store=store,
+    run_store=run_store,
+)
+```
+
+- **`subject(request, subject_id)` is the gate.** It runs under the reader on every GET,
+  POST and `answers/<skill>/events/` request. `None` answers 404, and nothing else of its
+  result is used.
+- **`shared_subject(subject_id)` is what everyone may be told.** It takes no request, so
+  one reader's view of the subject never reaches another. Its `label`, `version` and
+  `context` build the prompt and the key, and its `id`, the subject's canonical id, takes
+  the client's string's place in the key. It must set `id`: a shared `AnswerSubject`
+  without one answers 500 (`ImproperlyConfigured`). `None` answers 404.
+- **The mount needs `id=`**, refused at construction without it (and with a `:` in it).
+  The shared rows are owned by `shared:<mount id>`, or `shared:<mount id>:<pk>` with
+  `shared_user`. Every store sees that owner: the answer, the run claim and the run log.
+- **The conversation store must be scoped by owner.** `DjangoSessionConversationStore`
+  keeps rows in the first reader's session, where no other reader finds them, and is
+  refused at construction. A store you wrap (`ScopedConversationStore`) is not inspected:
+  scope it by owner, not by session.
+
+### What a shared run's tools see
+
+The run's tools see a fresh request: no session, no cookies, no auth headers, only the
+host, scheme, path and method. Its `user`, and `ctx.deps.user`, is `AnonymousUser`. This
+holds for every tool the run keeps, the `mcp_server=` bridge and `service_specs=` included.
+Running as the reader is what would leak, so a tool that needs a user fails closed.
+
+When your tools need one, pass `shared_user=`, a `callable(request) -> User` resolved per
+request, so it may vary by tenant. Its account replaces `AnonymousUser` for every tool. It
+answers 500 (`ImproperlyConfigured`) unless it is active, not staff, not a superuser and
+has no usable password, so no person can sign in as it.
+
+A shared run keeps only tools whose `annotations.readOnlyHint` is true. `read_only_tools=`
+names do not reach it: that list is your assertion about per-principal runs only. So
+registry `@tool`s, and toolset functions that declare no hint, never reach a shared run;
+selectors reached through `service_specs=` or `mcp_server=` carry the hint. The run's own
+`get_client_context` tool is kept by name, so a mount with a shared skill refuses a
+registry, MCP or spec tool of that name, or a function toolset in `toolsets=` that offers
+one, at construction. A wrapped toolset is not inspected: do not name a host tool
+`get_client_context`.
+
+Spend follows `ctx.deps.user`: a per-user spend limit counts anonymous shared runs under
+its `anonymous` scope, and `shared_user` runs under that account. The throttle applies per
+reader on POST.
+
+### Degraded answers
+
+Every shared run that finishes is stored, so each version of each subject costs one run,
+however many of its tool calls fail. A run that errors out, times out or is cancelled
+serves no answer: whatever it streamed before it stopped is never served as done.
+A tool call fails when it raised, the guard refused it, or it returned an error. Such an
+answer is kept, and every body for it carries `degraded: true`, so a page that cares can
+show a note.
+
+There is no automatic retry, since every retry would be another paid run. A degraded
+answer stays until a new version or a changed prompt replaces it, or until a reader whom
+`can_regenerate` admits regenerates it after you fix the cause. Without `can_regenerate`,
+regenerate on a shared skill answers 403.
+
+A degraded answer usually means a tool that fails under the shared identity. The audit
+entry names it: move that data into `shared_subject`'s `context`, or turn on
+`shared_user`.
+
+### Accounting
+
+Each shared run records one `AuditEvent` with `tool_name="answers.shared_run"`. Its
+`arguments_repr` is JSON naming the `skill`, the canonical `subject_id`, the `key`, the
+`reader` whose request triggered the run, `degraded` and the `failed_tools`. A run that
+finished has `success=True`; one that errored, and so stored no answer, `success=False`. Older
+versions stay until a prune, as per-principal answers do.
+
+### The residual risk
+
+A prompt injection in the subject's own content persists for every reader of that
+version. It is bounded:
+
+- the context reaches the model fenced as untrusted;
+- no tool writes;
+- reads are anonymous, or limited to the service account;
+- the web component's markdown renderer drops images, so an answer cannot beacon its readers, but
+  links remain.
+
+`can_regenerate` lets you clear a bad answer, and a new version replaces it.

@@ -39,8 +39,10 @@ class ReadOnlyTools(AbstractCapability[Any]):
         return DeferredToolResults(approvals=dict(approvals))
 
     def _is_read_only(self, tool: ToolDefinition) -> bool:
-        if tool.name in self.read_only_tools:
-            return True
+        return tool.name in self.read_only_tools or self.declares_read_only(tool)
+
+    @staticmethod
+    def declares_read_only(tool: ToolDefinition) -> bool:
         annotations = (tool.metadata or {}).get("annotations")
         return isinstance(annotations, Mapping) and annotations.get("readOnlyHint") is True
 

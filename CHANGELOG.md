@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.95.0] — 2026-12-02
+
+### Added
+
+- **Shared answers: one stored answer per skill, subject and version, read by every reader
+  the skill's `subject` admits.** Opt in per skill with
+  `AnswerSkill(shared_subject=...)`; per-principal answers and their keys are unchanged.
+  - **`shared_subject(subject_id)`** takes no request and gives the label, version,
+    context and canonical `AnswerSubject.id` (new field) every reader may be told.
+    `subject(request, id)` stays the gate on every GET, POST and events request, and
+    nothing else of its result is used. A shared `AnswerSubject` without `id` answers 500.
+  - **The rows are owned by the mount**, `shared:<id>` (or `shared:<id>:<pk>` with
+    `shared_user`), in the answer, the run claim and the run log. A mount with a shared
+    skill needs `id=`.
+  - **The run's tools are anonymous**: `ctx.deps.user`, `call_context["request"]` and the
+    `mcp_server=` bridge see `AnonymousUser` on a request with no session, cookies or auth
+    headers. **`AnswersServer(shared_user=)`** runs them as a service account instead,
+    refused (500) unless active, not staff, not a superuser and without a usable password.
+  - **A shared run keeps only `readOnlyHint` tools**; `read_only_tools=` names do not
+    reach it.
+  - **A degraded answer is kept and marked**: a finished shared run whose tool call
+    raised, was refused or returned an error is stored, and its bodies carry
+    `degraded: true`. There is no automatic retry.
+  - **`AnswerSkill(can_regenerate=)`**: a predicate on the request. Without it, regenerate
+    on a shared skill answers 403 and a per-principal skill allows it. Every answer body
+    carries `degraded` and `can_regenerate`.
+  - **`answers/<skill>/events/?subject=&after=`** (route `answer_events`) follows an
+    answer's current run for both kinds, gated like the GET. `threads/<id>/events/` never
+    serves a shared answer.
+  - **One `AuditEvent` per shared run, `tool_name="answers.shared_run"`**, whose
+    `arguments_repr` names the skill, canonical subject id, key, the triggering reader,
+    `degraded` and the failed tool names; an errored shared run records it with `success=False`.
+  - **A mount with a shared skill refuses** `DjangoSessionConversationStore` (the answer
+    would live in one reader's session) and a host tool named `get_client_context` (a
+    shared run keeps that name without a `readOnlyHint`).
+
+### Fixed
+
+- **An answer whose run timed out is no longer served as done.** The GET answered 200
+  `done` with whatever the run streamed before the timeout, and a POST returned it instead
+  of running again. A run that ended with a reason (timed out, errored, cancelled) now
+  serves no answer, for either kind of skill.
+
 ## [0.94.0] — 2026-12-02
 
 ### Added
@@ -5352,7 +5395,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.95.0...HEAD
+[0.95.0]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/Artui/django-ag-ui/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/Artui/django-ag-ui/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/Artui/django-ag-ui/compare/v0.91.1...v0.92.0

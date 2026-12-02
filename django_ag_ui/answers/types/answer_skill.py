@@ -21,17 +21,32 @@ class AnswerSkill:
     [`AnswerSubject`][django_ag_ui.AnswerSubject], or ``None``, which answers 404: it is
     the consumer's permission check. A changed prompt changes ``revision``, so every
     stored answer of the skill goes stale.
+
+    A skill with ``shared_subject`` is shared: one stored answer per subject and version,
+    read by every reader ``subject`` admits. ``shared_subject(subject_id)`` takes no
+    request and returns what every such reader may be told: the label, version and
+    context, and the canonical ``id``. ``subject`` stays the gate on every read, and
+    nothing else of its result is used. ``can_regenerate(request)`` decides whether the
+    reader may regenerate; without it a shared skill refuses regenerate with 403 and a
+    per-principal skill allows it. See [Shared answers](answers.md#shared-answers).
     """
 
     name: str
     prompt: str
     subject: Callable[[HttpRequest, str], AnswerSubject | None]
+    shared_subject: Callable[[str], AnswerSubject | None] | None = None
+    can_regenerate: Callable[[HttpRequest], bool] | None = None
 
     def __post_init__(self) -> None:
         if not self.name or "/" in self.name:
             raise ImproperlyConfigured(f"AnswerSkill name {self.name!r} must be one URL segment")
         if LABEL_FIELD not in self.prompt:
             raise ImproperlyConfigured(f"AnswerSkill {self.name!r} prompt has no {LABEL_FIELD}")
+
+    @property
+    def shared(self) -> bool:
+        """Whether every admitted reader reads one stored answer."""
+        return self.shared_subject is not None
 
     @property
     def revision(self) -> str:
