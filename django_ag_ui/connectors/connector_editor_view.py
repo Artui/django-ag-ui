@@ -6,7 +6,13 @@ from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
-from django_spec_agents.connectors import ApprovedTool, ConnectorUrlRefusedError, snapshot_tool
+from django_spec_agents.connectors import (
+    ApprovedTool,
+    ConnectorUrlRefusedError,
+    credential_user,
+    delete_connector,
+    snapshot_tool,
+)
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 from pydantic_ai.tools import ToolDefinition
 
@@ -86,8 +92,7 @@ class ConnectorEditorView:
             return HttpResponseNotAllowed(["PUT", "PATCH", "DELETE"])
         connector = await self._one(request, connector_id)
         if request.method == "DELETE":
-            await self._mount.store.revoke(connector, request.user)
-            await sync_to_async(connector.delete, thread_sensitive=True)()
+            await delete_connector(connector, self._mount.store)
             return HttpResponse(status=204)
         write = self._update if request.method == "PUT" else self._toggle
         await sync_to_async(write, thread_sensitive=True)(request, connector)
@@ -97,7 +102,9 @@ class ConnectorEditorView:
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
         connector = await self._one(request, connector_id)
-        credential = await self._mount.store.get(connector, request.user)
+        credential = await self._mount.store.get(
+            connector, credential_user(connector, request.user)
+        )
         try:
             tools = await list_server_tools(connector, credential)
         except ConnectorUrlRefusedError as error:
@@ -115,7 +122,9 @@ class ConnectorEditorView:
         return find(rows, connector_id)
 
     async def _entry(self, request: HttpRequest, connector: Any) -> dict[str, Any]:
-        credential = await self._mount.store.get(connector, request.user)
+        credential = await self._mount.store.get(
+            connector, credential_user(connector, request.user)
+        )
         return editor_entry(connector, authorized=credential is not None)
 
     def _writable(self, request: HttpRequest) -> list[Any]:

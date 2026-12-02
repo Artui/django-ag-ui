@@ -474,8 +474,8 @@ def _bridge() -> MCPServer:
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize(("named", "offered"), [([], []), (["look"], ["look"])])
-async def test_a_bridged_tool_reaches_an_answer_run_only_when_named(
+@pytest.mark.parametrize(("named", "offered"), [([], ["look"]), (["look"], ["look"])])
+async def test_a_bridged_selector_reaches_an_answer_run_by_its_read_only_hint(
     named: list[str], offered: list[str]
 ) -> None:
     model = _Model()

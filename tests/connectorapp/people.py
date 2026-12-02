@@ -26,11 +26,17 @@ class MemoryStore:
         return self.held.get((connector.pk, getattr(user, "pk", None)))
 
     async def save(self, connector: models.Model, user: Any, credential: Credential) -> None:
-        self.held[(connector.pk, user.pk)] = credential
+        self.held[(connector.pk, getattr(user, "pk", None))] = credential
 
     async def revoke(self, connector: models.Model, user: Any) -> None:
-        self.revoked.append((connector.pk, user.pk))
-        self.held.pop((connector.pk, user.pk), None)
+        key = (connector.pk, getattr(user, "pk", None))
+        self.revoked.append(key)
+        self.held.pop(key, None)
+
+    async def revoke_all(self, connector: models.Model) -> None:
+        for key in [key for key in self.held if key[0] == connector.pk]:
+            self.revoked.append(key)
+            del self.held[key]
 
 
 class FakeFlow:

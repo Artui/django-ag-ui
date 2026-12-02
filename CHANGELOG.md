@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.33.0** (the base dependency, the `mcp`, `specs` and
+  `connectors` extras). Its `AbstractConnector` gains `shared_credential`: a consumer's
+  concrete connector model needs a migration. Its `CredentialStore` gains `revoke_all`,
+  which your store implements, and receives `user=None` for a shared credential.
+- **Removing a connector revokes every credential it holds** (CONNECTORS-DELETE-REVOKE):
+  the editor's `DELETE connectors/<id>/` calls django-spec-agents' `delete_connector`,
+  which asks the store's `revoke_all`, so every member's credential and the shared one go
+  with it, not only the caller's.
+- **A bridged tool whose spec declares it read only reaches an answer run without being
+  named in `read_only_tools`**: django-spec-agents 0.33.0 bridges the MCP
+  `readOnlyHint` annotation.
+
 ## [0.93.0] — 2026-12-02
 
 ### Added
