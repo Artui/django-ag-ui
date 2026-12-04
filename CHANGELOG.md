@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `viewUri` is ignored. A tool the server no longer lists with the reviewed `schemaHash`
   is `409` (`field: "tools"`, test again), and a server that cannot be listed answers as
   the Test does (`422` refused, `502` unreachable).
+- **A failed connector callback is logged.** The callback page caught the token-exchange
+  error and showed the failure page without a trace in the server log; it now logs the
+  exception with its traceback. The page is unchanged.
 - **The connectors editor's Test works with a store that returns a `TokenPair`.** It
   connected with the pair itself and failed; it now reads the credential through
   `connector_credential` (refreshing a pair that is due) and connects through
