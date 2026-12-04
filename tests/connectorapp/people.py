@@ -53,3 +53,16 @@ class FakeFlow:
         if self.fail:
             raise ValueError("the state did not match: secret detail")
         return f"token-for-{connector.pk}"
+
+
+class BrokenStore(MemoryStore):
+    """A store whose read raises for the connectors named in ``broken`` (a rotated key)."""
+
+    def __init__(self, *broken: Any) -> None:
+        super().__init__()
+        self.broken = {row.pk for row in broken}
+
+    async def get(self, connector: models.Model, user: Any) -> Credential | None:
+        if connector.pk in self.broken:
+            raise ValueError("cannot decrypt")
+        return await super().get(connector, user)

@@ -16,7 +16,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
-from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -532,3 +532,43 @@ def test_a_body_that_is_not_json_is_400() -> None:
     request.user = ann
     response = async_to_sync(view)(request)
     assert response.status_code == 400
+
+
+def _errors(caplog: Any) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+
+
+def test_a_store_that_raises_for_one_connector_lists_it_signed_out(caplog: Any) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    bad = connector(acme, "Bad Key", ann)
+    good = connector(acme, "Good Key", ann)
+    store = BrokenStore(bad)
+    store.held[(good.pk, ann.pk)] = "a"
+    rows = _listing(_call(ann, store=store))["connectors"]
+    assert [(row["id"], row["authorized"]) for row in rows] == [
+        (str(bad.pk), False),
+        (str(good.pk), True),
+    ]
+    assert _errors(caplog) == [f"The credential of connector {bad.pk} could not be read."]
+
+
+@pytest.mark.parametrize("method", ["post", "put"])
+def test_a_store_that_raises_makes_the_test_and_an_approval_ask_for_sign_in(
+    monkeypatch: pytest.MonkeyPatch, caplog: Any, method: str
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH])
+    if method == "post":
+        response = _call(ann, "post", {}, str(mine.pk), "test", BrokenStore(mine))
+    else:
+        body = {"name": "Linear", "tools": [_reviewed(_SEARCH)]}
+        response = _call(ann, "put", body, str(mine.pk), store=BrokenStore(mine))
+    assert response.status_code == 401
+    assert _listing(response) == {
+        "error": "Sign in to this connector again.",
+        "status": "needs_sign_in",
+    }
+    assert _errors(caplog) == [f"The credential of connector {mine.pk} could not be read."]
