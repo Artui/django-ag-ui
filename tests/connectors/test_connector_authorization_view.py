@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import pytest
@@ -65,6 +66,21 @@ def test_a_failed_callback_says_so_without_the_error() -> None:
     assert '"ok": false' in page and '"http://testserver"' in page
     assert "secret detail" not in page
     assert store.held == {}
+
+
+def test_a_failed_callback_logs_the_exception_with_its_traceback(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    flow = FakeFlow()
+    flow.fail = True
+    with caplog.at_level(logging.ERROR, logger="django_ag_ui.connectors"):
+        response = _call(ann, str(mine.pk), callback=True, flow=flow)
+    assert response.status_code == 400
+    [record] = [r for r in caplog.records if r.name == "django_ag_ui.connectors"]
+    assert record.exc_info is not None and "secret detail" in str(record.exc_info[1])
 
 
 @pytest.mark.parametrize("fail", [False, True])

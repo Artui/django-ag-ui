@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A failed connector callback is logged.** The callback page caught the token-exchange
+  error and showed the failure page without a trace in the server log; it now logs the
+  exception with its traceback. The page is unchanged.
 - **The connectors editor's Test works with a store that returns a `TokenPair`.** It
   connected with the pair itself and failed; it now reads the credential through
   `connector_credential` (refreshing a pair that is due) and connects through
