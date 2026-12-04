@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`docs/connectors.md` says the authorization popup needs the session.** `authorize/` and
+  `callback/` open as top-level navigations with no `Authorization` header, so a header-only
+  `get_user` answers `401` there; the page now names the two routes and shows a `get_user`
+  that accepts the session on them.
 - **The connectors editor's Test works with a store that returns a `TokenPair`.** It
   connected with the pair itself and failed; it now reads the credential through
   `connector_credential` (refreshing a pair that is due) and connects through
