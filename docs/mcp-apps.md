@@ -50,6 +50,7 @@ a JSON-RPC code:
 | The toolset has no app method for `method` | 200 | `-32601` |
 | The toolset refuses the call (a model-only tool, an unknown URI, a permission) | 200 | the toolset's own code |
 | The toolset fails without a code (a network error) | 200 | `-32603` |
+| A connector's view, and the caller has no credential for it | 200 | `-32001` |
 | The caller is not authenticated | 401 | `-32001` |
 | The `authorize=` predicate refuses the caller | 403 | `-32006` |
 
@@ -120,3 +121,33 @@ its own configured identity (its headers or token), not as `request.user`. Any u
 route admits reaches every tool that server shows to apps, and every resource it serves:
 gate the route with `authorize=`, or give the server an identity that may only do what
 every admitted user may.
+
+### A connector's view
+
+A user-added remote server ([Connectors](connectors.md)) streams its views with a
+`serverId` of `connector-<pk>`. The route answers one only when the mount opts in with
+`ConnectorMount(views=True)`; without it every `connector-` server is `-32602`, and the
+browser keeps the view withheld. With it, each request:
+
+- resolves the connector again through `policy.visible(request)`, and only while it is
+  enabled, so a connector removed, hidden or turned off after its view was drawn answers
+  nothing (`-32602`, as an unknown server);
+- relays `resources/read` only. A `tools/call` is `-32601`: a connector's view is
+  read-only for now;
+- reads as `request.user`, with the credential a run of theirs would use (their own, or
+  the connector's shared one, a token pair refreshed first). Without one it answers
+  `-32001` "Connect &lt;name&gt; to see this view";
+- reads through `ConnectorToolset.read_view`: only the `ui://` URI approved with a tool
+  the connector allows, one `text/html;profile=mcp-app` item, within the connector's
+  `max_view_bytes`, all inside `view_timeout`, refresh included. A refusal is `-32602`
+  with its reason, a timeout `-32603`, the server's own error passes through coded;
+- opens one MCP session, on a client of its own that it closes.
+
+The audit entry adds `"connector": {"id": ..., "host": ...}` to `arguments_repr`.
+
+The run marks the view as the connector's: its `mcp-apps` activity carries
+`content.connector`, the same `{id, name, host, editable, sharedCredential}` the tool
+call's `metadata.connector` carries, and `content.connectDomains`, the origins
+`ConnectorMount(view_connect_domains=)` returns for that connector (none by default).
+The browser draws only stamped connector views; a mount without `views=True` stamps
+nothing.
