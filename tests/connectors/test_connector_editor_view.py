@@ -163,6 +163,11 @@ def test_update_records_the_reviewed_tools_and_keeps_the_url() -> None:
     assert (mine.allowed_tools, mine.always_allowed_tools) == (["search"], ["search"])
 
 
+def _views(found: Any) -> list[tuple[str, str | None]]:
+    """`ApprovedTool.view_uri` is `compare=False`, so views are asserted on their own."""
+    return [(tool.name, tool.view_uri) for tool in found.get_approved_tools()]
+
+
 def _never_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     async def refuse(connector: Any, credential: Any) -> list[ToolDefinition]:
         raise AssertionError("a PUT without viewUri must not list the server")
@@ -176,13 +181,14 @@ def test_a_save_without_view_uri_lists_nothing_and_keeps_the_held_view_of_an_unc
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
-    mine.set_approved_tools([snapshot_tool(_VIEWED)])
+    mine.set_approved_tools([snapshot_tool(_VIEWED), snapshot_tool(_SEND)])
     mine.save()
     _never_listed(monkeypatch)
-    response = _call(ann, "put", {"name": "Linear", "tools": [_reviewed(_VIEWED)]}, str(mine.pk))
-    assert response.status_code == 200
+    tools = [_reviewed(_VIEWED), _reviewed(_SEND)]
+    assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
     mine.refresh_from_db()
-    assert mine.get_approved_tools() == (snapshot_tool(_VIEWED),)
+    assert mine.get_approved_tools() == (snapshot_tool(_VIEWED), snapshot_tool(_SEND))
+    assert _views(mine) == [("search", "ui://linear/search"), ("send", None)]
 
 
 def test_a_save_without_view_uri_drops_the_held_view_when_the_hash_differs() -> None:
@@ -195,18 +201,20 @@ def test_a_save_without_view_uri_drops_the_held_view_when_the_hash_differs() -> 
     assert _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk)).status_code == 200
     mine.refresh_from_db()
     assert mine.get_approved_tools() == (ApprovedTool("search", "another", None),)
+    assert _views(mine) == [("search", None)]
 
 
 def test_a_save_without_view_uri_gives_a_new_tool_no_view_and_never_the_clients() -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
-    mine.set_approved_tools([snapshot_tool(_SEND)])
+    held = snapshot_tool(_SEND).schema_hash
+    mine.set_approved_tools([ApprovedTool("send", held, "ui://held/send")])
     mine.save()
     tools = [_reviewed(_VIEWED), _reviewed(_SEND)]
     assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
     mine.refresh_from_db()
-    assert [t.view_uri for t in mine.get_approved_tools()] == [None, None]
+    assert _views(mine) == [("search", None), ("send", "ui://held/send")]
 
 
 def test_one_tool_echoing_view_uri_lists_the_server_and_a_tool_without_it_keeps_its_held_view(
@@ -225,6 +233,7 @@ def test_one_tool_echoing_view_uri_lists_the_server_and_a_tool_without_it_keeps_
         snapshot_tool(_VIEWED),
         ApprovedTool("send", "sent", "ui://held/send"),
     )
+    assert _views(mine) == [("search", "ui://linear/search"), ("send", "ui://held/send")]
 
 
 @pytest.mark.parametrize("tool", [_VIEWED, _SEARCH])

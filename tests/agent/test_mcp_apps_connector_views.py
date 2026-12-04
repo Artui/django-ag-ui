@@ -360,11 +360,12 @@ def test_the_domains_are_asked_once_and_only_for_a_connector_that_offered_tools(
     asked: list[str] = []
 
     def domains(request: Any, found: Any) -> list[str]:
-        asked.append(found.name)
+        """The query raises SynchronousOnlyOperation if this runs on the event loop."""
+        asked.append(f"{found.name} of {Tenant.objects.get().name}")
         return []
 
     _run(views=True, monkeypatch=monkeypatch, wire=wire, domains=domains, idle=True)
-    assert asked == ["Remote"]
+    assert asked == ["Remote of acme"]
 
 
 def test_a_domains_callable_that_raises_leaves_the_connector_with_none_and_the_run_going(
