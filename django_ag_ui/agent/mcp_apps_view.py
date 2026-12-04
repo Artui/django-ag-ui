@@ -246,43 +246,20 @@ def _visible(mount: Any, request: HttpRequest, connector_id: str) -> Any:
 
 
 async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[str, Any]:
-    """One MCP session on a client it closes; late imports: the app registry, fastmcp's extra."""
-    from django_spec_agents.connectors import (
-        ConnectorToolset,
-        connector_credential,
-        connector_http_client,
-    )
-    from django_spec_agents.connectors.connector_prefix import connector_prefix
-    from pydantic_ai.mcp import MCPToolset
+    """One MCP session on a client the toolset closes; late import: the app registry."""
+    from django_spec_agents.connectors import connector_view_toolset, credential_user
 
     try:
-        credential = await connector_credential(connector, store, user)
+        if await store.get(connector, credential_user(connector, user)) is None:
+            raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view")
+        toolset = await connector_view_toolset(connector, store, user)
+    except _AppCallError:
+        raise
     except Exception as exc:
         message = f"Sign in to {connector.name} again to see this view"
         raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
-    if credential is None:
-        raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view")
-    async with connector_http_client(type(connector).url_policy()) as client:
-        server = MCPToolset(
-            connector.url,
-            id=f"{_CONNECTOR}{connector.pk}",
-            auth=credential,
-            http_client=client,
-            include_instructions=False,
-        )
-        toolset = ConnectorToolset(
-            server,
-            connector_id=str(connector.pk),
-            prefix=connector_prefix(connector, set()),
-            host=urlsplit(connector.url).hostname or "",
-            allowed=connector.get_allowed_tools(),
-            approved=frozenset(connector.get_approved_tools()),
-            always_allowed=frozenset(),
-            claimed=frozenset(),
-            limits=type(connector).connector_limits(),
-        )
-        async with toolset:
-            return await toolset.read_view(uri)
+    async with toolset:
+        return await toolset.read_view(uri)
 
 
 def _parse_body(raw: bytes) -> dict[str, Any]:

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A connector view is read through `connector_view_toolset`.** The `mcp-apps/` route no
+  longer rebuilds the connector's toolset and its HTTP client by hand; django-spec-agents'
+  helper builds them and closes the client when the read ends. A view load still opens one
+  MCP session, and the answers are unchanged: a member with no credential is asked to
+  connect, one whose credential cannot be read or refreshed is asked to sign in again.
+
 ## [0.96.0] — 2026-12-04
 
 ### Changed

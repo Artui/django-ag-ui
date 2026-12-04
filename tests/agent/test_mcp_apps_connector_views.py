@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -12,7 +13,13 @@ from asgiref.sync import async_to_sync
 from django.core.handlers.asgi import ASGIHandler
 from django.urls import clear_url_caches, path
 from django_service_specs import Parameter, Parameters, ServiceSpec, Unrestricted
-from django_spec_agents.connectors import ApprovedTool, ConnectorLimits, TokenPair, snapshot_tool
+from django_spec_agents.connectors import (
+    ApprovedTool,
+    ConnectorLimits,
+    ConnectorToolset,
+    TokenPair,
+    snapshot_tool,
+)
 from django_spec_mcp import MCPServer
 from django_spec_mcp.auth.backends.allow_any_backend import AllowAnyBackend
 from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
@@ -31,6 +38,7 @@ VIEW = "ui://remote/board"
 MISSING = "ui://remote/missing"
 HTML = "<!doctype html><title>board</title>"
 _real_client = connectors_module.connector_http_client
+server_module = importlib.import_module("django_spec_agents.connectors.connector_server_toolset")
 urlpatterns: list[Any] = []
 
 
@@ -73,7 +81,7 @@ def wire(settings: Any, monkeypatch: pytest.MonkeyPatch) -> _Wire:
     settings.ROOT_URLCONF = __name__
     clear_url_caches()
     recorded = _Wire()
-    monkeypatch.setattr(connectors_module, "connector_http_client", recorded.client)
+    monkeypatch.setattr(server_module, "connector_http_client", recorded.client)
     return recorded
 
 
@@ -214,10 +222,10 @@ def test_any_other_failure_names_the_connector_and_keeps_the_detail_in_the_audit
 ) -> None:
     view, ann, row, audit = _setup()
 
-    def broken(url_policy: Any) -> Any:
+    async def broken(self: Any, uri: str) -> Any:
         raise RuntimeError("client failed")
 
-    monkeypatch.setattr(connectors_module, "connector_http_client", broken)
+    monkeypatch.setattr(ConnectorToolset, "read_view", broken)
     error = _ask(view, ann, row)["error"]
     assert error == {"code": -32603, "message": "Remote failed to load the view"}
     assert "client failed" in audit.events[0].error
@@ -294,8 +302,6 @@ def _run(
     domains: Any = _cdn,
     idle: bool = False,
 ) -> list[dict[str, Any]]:
-    import importlib
-
     from django.test import RequestFactory
     from django_spec_agents.registry.tool_registry import ToolRegistry
 
@@ -303,9 +309,6 @@ def _run(
     from django_ag_ui.connectors.utils import list_server_tools
     from tests.agent.test_agui_view import _drain
 
-    server_module = importlib.import_module(
-        "django_spec_agents.connectors.connector_server_toolset"
-    )
     monkeypatch.setattr(server_module, "connector_http_client", wire.client)
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
