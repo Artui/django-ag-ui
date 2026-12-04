@@ -122,7 +122,7 @@ class ConnectorEditorView:
         except Exception:
             _logger.exception("The credential of connector %s could not be read.", connector.pk)
             message = "Sign in to this connector again."
-            raise ConnectorRequestError(message, status=401, kind="needs_sign_in") from None
+            raise ConnectorRequestError(message, status=409, kind="needs_sign_in") from None
         try:
             return await list_server_tools(connector, credential)
         except ConnectorUrlRefusedError as error:

@@ -566,7 +566,7 @@ def test_a_store_that_raises_makes_the_test_and_an_approval_ask_for_sign_in(
     else:
         body = {"name": "Linear", "tools": [_reviewed(_SEARCH)]}
         response = _call(ann, "put", body, str(mine.pk), store=BrokenStore(mine))
-    assert response.status_code == 401
+    assert response.status_code == 409
     assert _listing(response) == {
         "error": "Sign in to this connector again.",
         "status": "needs_sign_in",
