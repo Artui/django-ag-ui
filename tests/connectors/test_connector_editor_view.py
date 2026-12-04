@@ -1,17 +1,23 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync
 from django.test import RequestFactory
-from django_spec_agents.connectors import ApprovedTool, ConnectorUrlRefusedError, snapshot_tool
+from django_spec_agents.connectors import (
+    ApprovedTool,
+    ConnectorUrlRefusedError,
+    TokenPair,
+    snapshot_tool,
+)
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
-from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -127,20 +133,245 @@ def test_create_is_403_when_can_write_refuses_the_new_connector() -> None:
     assert response.status_code == 403
 
 
+_VIEWED = ToolDefinition(
+    name="search",
+    description="Find.",
+    parameters_json_schema={"type": "object"},
+    metadata={"meta": {"ui": {"resourceUri": "ui://linear/search"}}},
+)
+
+
+def _reviewed(tool: ToolDefinition, *, allowed: bool = True, always: bool = False) -> Any:
+    hashed = snapshot_tool(tool).schema_hash
+    return {"name": tool.name, "schemaHash": hashed, "allowed": allowed, "alwaysAllowed": always}
+
+
+def _echoed(tool: ToolDefinition, **changes: Any) -> Any:
+    return {**_reviewed(tool), "viewUri": snapshot_tool(tool).view_uri, **changes}
+
+
 def test_update_records_the_reviewed_tools_and_keeps_the_url() -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
-    tools = [
-        {"name": "search", "schemaHash": "h1", "allowed": True, "alwaysAllowed": True},
-        {"name": "send", "schemaHash": "h2", "allowed": False, "alwaysAllowed": False},
-    ]
+    tools = [_reviewed(_SEARCH, always=True), _reviewed(_SEND, allowed=False)]
     response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
     assert response.status_code == 200
     mine.refresh_from_db()
     assert mine.name == "Linear 2"
-    assert mine.get_approved_tools() == (ApprovedTool("search", "h1"), ApprovedTool("send", "h2"))
+    assert mine.get_approved_tools() == (snapshot_tool(_SEARCH), snapshot_tool(_SEND))
     assert (mine.allowed_tools, mine.always_allowed_tools) == (["search"], ["search"])
+
+
+def _views(found: Any) -> list[tuple[str, str | None]]:
+    """`ApprovedTool.view_uri` is `compare=False`, so views are asserted on their own."""
+    return [(tool.name, tool.view_uri) for tool in found.get_approved_tools()]
+
+
+def _never_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refuse(connector: Any, credential: Any) -> list[ToolDefinition]:
+        raise AssertionError("a PUT without viewUri must not list the server")
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", refuse)
+
+
+def test_a_save_without_view_uri_lists_nothing_and_keeps_the_held_view_of_an_unchanged_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([snapshot_tool(_VIEWED), snapshot_tool(_SEND)])
+    mine.save()
+    _never_listed(monkeypatch)
+    tools = [_reviewed(_VIEWED), _reviewed(_SEND)]
+    assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
+    mine.refresh_from_db()
+    assert mine.get_approved_tools() == (snapshot_tool(_VIEWED), snapshot_tool(_SEND))
+    assert _views(mine) == [("search", "ui://linear/search"), ("send", None)]
+
+
+def test_a_save_without_view_uri_drops_the_held_view_when_the_hash_differs() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([snapshot_tool(_VIEWED)])
+    mine.save()
+    tool = {**_reviewed(_VIEWED), "schemaHash": "another"}
+    assert _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk)).status_code == 200
+    mine.refresh_from_db()
+    assert mine.get_approved_tools() == (ApprovedTool("search", "another", None),)
+    assert _views(mine) == [("search", None)]
+
+
+def test_a_save_without_view_uri_gives_a_new_tool_no_view_and_never_the_clients() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    held = snapshot_tool(_SEND).schema_hash
+    mine.set_approved_tools([ApprovedTool("send", held, "ui://held/send")])
+    mine.save()
+    tools = [_reviewed(_VIEWED), _reviewed(_SEND)]
+    assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
+    mine.refresh_from_db()
+    assert _views(mine) == [("search", None), ("send", "ui://held/send")]
+
+
+def test_one_tool_echoing_view_uri_lists_the_server_and_a_tool_without_it_keeps_its_held_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([ApprovedTool("send", "sent", "ui://held/send")])
+    mine.save()
+    _serving(monkeypatch, [_VIEWED, _SEND])
+    tools = [_echoed(_VIEWED), {**_reviewed(_SEND), "schemaHash": "sent"}]
+    assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
+    mine.refresh_from_db()
+    assert mine.get_approved_tools() == (
+        snapshot_tool(_VIEWED),
+        ApprovedTool("send", "sent", "ui://held/send"),
+    )
+    assert _views(mine) == [("search", "ui://linear/search"), ("send", "ui://held/send")]
+
+
+@pytest.mark.parametrize("tool", [_VIEWED, _SEARCH])
+def test_an_echo_equal_to_the_live_view_stores_the_live_view(
+    monkeypatch: pytest.MonkeyPatch, tool: ToolDefinition
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [tool])
+    response = _call(ann, "put", {"name": "Linear", "tools": [_echoed(tool)]}, str(mine.pk))
+    assert response.status_code == 200
+    mine.refresh_from_db()
+    assert mine.get_approved_tools() == (snapshot_tool(tool),)
+    assert mine.get_approved_tools()[0].view_uri == snapshot_tool(tool).view_uri
+
+
+@pytest.mark.parametrize("echo", ["ui://evil/view", None])
+def test_an_echo_that_differs_from_the_live_view_is_409_and_saves_nothing(
+    monkeypatch: pytest.MonkeyPatch, echo: str | None
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_VIEWED])
+    tools = [_echoed(_VIEWED, viewUri=echo)]
+    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (409, "tools")
+    assert "changed on the server since it was reviewed" in _listing(response)["error"]
+    mine.refresh_from_db()
+    assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
+
+
+def test_an_echo_of_a_view_the_server_dropped_is_409(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH])
+    tools = [_echoed(_SEARCH, viewUri="ui://linear/search")]
+    response = _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk))
+    assert response.status_code == 409
+
+
+def test_an_echoed_tool_the_server_no_longer_lists_is_409_with_its_own_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEND])
+    tools = [_echoed(_SEARCH)]
+    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (409, "tools")
+    assert _listing(response)["error"] == "search is no longer listed by the server: test again."
+    mine.refresh_from_db()
+    assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
+
+
+def test_an_echo_with_a_stale_hash_is_409_and_saves_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH])
+    tools = [_echoed(_SEARCH, schemaHash="stale")]
+    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (409, "tools")
+    assert "changed on the server since it was reviewed" in _listing(response)["error"]
+    mine.refresh_from_db()
+    assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
+
+
+def test_a_failing_echoed_tool_saves_the_others_not_either(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH, _SEND])
+    tools = [_reviewed(_SEND), _echoed(_SEARCH, schemaHash="stale")]
+    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    assert response.status_code == 409
+    mine.refresh_from_db()
+    assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
+
+
+def test_an_approval_the_server_cannot_list_for_is_502(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+
+    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+        raise OSError("internal detail")
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
+    body = {"name": "Linear", "tools": [_echoed(_SEARCH)]}
+    response = _call(ann, "put", body, str(mine.pk))
+    assert response.status_code == 502
+    assert _listing(response) == {
+        "error": "The server did not list its tools.",
+        "status": "unreachable",
+    }
+
+
+def test_the_test_shows_each_view_and_whether_it_changed_since_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([snapshot_tool(_SEARCH), snapshot_tool(_SEND)])
+    mine.save()
+    _serving(monkeypatch, [_VIEWED, _SEND])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    views = {t["name"]: (t["status"], t["viewUri"], t["viewChanged"]) for t in body["tools"]}
+    assert views == {
+        "search": ("approved", "ui://linear/search", True),
+        "send": ("approved", None, False),
+    }
+    reworded = ToolDefinition(name="search", description="Find more.", metadata=_VIEWED.metadata)
+    hashed = snapshot_tool(_SEND).schema_hash
+    mine.set_approved_tools([snapshot_tool(_SEARCH), ApprovedTool("send", hashed, "ui://old")])
+    mine.save()
+    _serving(monkeypatch, [reworded, _SEND])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    assert [(t["status"], t["viewChanged"]) for t in body["tools"]] == [
+        ("changed", False),
+        ("approved", False),
+    ]
+    mine.set_approved_tools([snapshot_tool(_VIEWED)])
+    mine.save()
+    _serving(monkeypatch, [_VIEWED, _SEND])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    assert [(t["status"], t["viewChanged"]) for t in body["tools"]] == [
+        ("approved", False),
+        ("new", False),
+    ]
 
 
 def test_update_refuses_a_new_url() -> None:
@@ -230,6 +461,7 @@ def test_always_allow_is_403_where_the_policy_refuses_it() -> None:
         [{"name": "s", "allowed": True, "alwaysAllowed": False}],
         [{"name": "s", "schemaHash": "h", "alwaysAllowed": False}],
         [{"name": "s", "schemaHash": "h", "allowed": True}],
+        [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": False, "viewUri": 5}],
     ],
 )
 def test_malformed_tools_are_400(tools: Any) -> None:
@@ -379,6 +611,20 @@ def test_an_editors_test_on_a_shared_connector_connects_with_the_shared_credenti
     assert [(e["sharedCredential"], e["authorized"]) for e in listed] == [(True, True)]
 
 
+def test_the_test_connects_with_a_token_pairs_access_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    seen = _serving(monkeypatch, [_SEARCH])
+    store = MemoryStore()
+    store.held[(mine.pk, ann.pk)] = TokenPair(access_token="ann-access")
+    response = _call(ann, "post", {}, str(mine.pk), "test", store=store)
+    assert response.status_code == 200
+    assert seen == ["ann-access"]
+
+
 def test_the_test_names_a_url_policy_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
@@ -418,3 +664,62 @@ def test_a_body_that_is_not_json_is_400() -> None:
     request.user = ann
     response = async_to_sync(view)(request)
     assert response.status_code == 400
+
+
+def _errors(caplog: Any) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+
+
+def test_a_store_that_raises_for_one_connector_lists_it_signed_out(caplog: Any) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    bad = connector(acme, "Bad Key", ann)
+    good = connector(acme, "Good Key", ann)
+    store = BrokenStore(bad)
+    store.held[(good.pk, ann.pk)] = "a"
+    rows = _listing(_call(ann, store=store))["connectors"]
+    assert [(row["id"], row["authorized"]) for row in rows] == [
+        (str(bad.pk), False),
+        (str(good.pk), True),
+    ]
+    assert _errors(caplog) == [f"The credential of connector {bad.pk} could not be read."]
+
+
+@pytest.mark.parametrize("method", ["post", "put"])
+def test_a_store_that_raises_makes_the_test_and_an_approval_ask_for_sign_in(
+    monkeypatch: pytest.MonkeyPatch, caplog: Any, method: str
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH])
+    if method == "post":
+        response = _call(ann, "post", {}, str(mine.pk), "test", BrokenStore(mine))
+    else:
+        body = {"name": "Linear", "tools": [_echoed(_SEARCH)]}
+        response = _call(ann, "put", body, str(mine.pk), store=BrokenStore(mine))
+    assert response.status_code == 409
+    assert _listing(response) == {
+        "error": "Sign in to this connector again.",
+        "status": "needs_sign_in",
+    }
+    assert _errors(caplog) == [f"The credential of connector {mine.pk} could not be read."]
+
+
+def test_a_token_pair_whose_refresh_fails_makes_an_approval_ask_for_sign_in(
+    monkeypatch: pytest.MonkeyPatch, caplog: Any
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH])
+    store = MemoryStore()
+    expired = datetime.now(UTC) - timedelta(hours=1)
+    store.held[(mine.pk, ann.pk)] = TokenPair(
+        access_token="old", refresh_token="refresh", expires_at=expired
+    )
+    body = {"name": "Linear", "tools": [_echoed(_SEARCH)]}
+    response = _call(ann, "put", body, str(mine.pk), store=store)
+    assert response.status_code == 409
+    assert _listing(response)["status"] == "needs_sign_in"
+    assert _errors(caplog) == [f"The credential of connector {mine.pk} could not be read."]

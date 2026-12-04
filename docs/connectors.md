@@ -82,6 +82,17 @@ the call connects with the connector's one credential rather than the caller's.
 `ag_ui.connectors_changed` CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`) with
 `{"id", "name"}` once the write commits; the page refetches its list on it.
 
+**A connector's view.** With `ConnectorMount(views=True)`, a connector tool whose approved
+snapshot names a `ui://` view renders it as an MCP App, as the bridge's tools do. The
+`mcp-apps` ACTIVITY_SNAPSHOT of such a call carries the `connector` object above and
+`connectDomains`, the origins `view_connect_domains(request, connector)` returns for the
+view's sandbox (none by default). The page reads the view back through the mount's
+`mcp-apps/` route, which serves only `resources/read` of the URI the connector's approved
+snapshot names, for a connector the caller still sees and has enabled, connecting as the
+caller within the connector's `view_timeout`. A caller with no credential gets `-32001`, so
+the frame can say "Connect Linear"; [MCP Apps](mcp-apps.md#a-connectors-view) has the rest.
+Views are off by default: a connector tool's view is never read without `views=True`.
+
 ## The editor
 
 With `connector_editor=True` the mount serves the editor at `connectors/`. It lists and
@@ -127,20 +138,39 @@ deadline, and lists the tools a model would see. It turns nothing on:
 ```json
 {"tools": [{"name": "search", "description": "...", "inputSchema": {...},
             "schemaHash": "9f2c...", "status": "approved", "allowed": true,
-            "alwaysAllowed": false, "canAlwaysAllow": true}],
+            "alwaysAllowed": false, "canAlwaysAllow": true,
+            "viewUri": "ui://linear/search", "viewChanged": false}],
  "removed": ["archive"]}
 ```
 
 `status` is `approved` (in the snapshot as listed), `changed` (in the snapshot under another
-hash) or `new`; `removed` names approved tools the server no longer lists. A URL the policy
-refuses at connect time is `422` with `"status": "refused"` and the reason; a server that
-does not answer is `502` with `"status": "unreachable"` and no detail.
+hash) or `new`; `removed` names approved tools the server no longer lists. `viewUri` is the
+`ui://` view the server declares for the tool, or `null`; `viewChanged` is `true` when the
+tool is `approved` but the server now names another view than the one approved, so a
+review can show it before the view is served. A URL the policy refuses at connect time is
+`422` with `"status": "refused"` and the reason; a server that does not answer is `502`
+with `"status": "unreachable"` and no detail; a credential the store cannot read, or one
+that fails to refresh, is `409` with `"status": "needs_sign_in"`: sign in again.
 
 **Recording a review.** A `PUT` takes every tool the user reviewed as
-`{"name", "schemaHash", "allowed", "alwaysAllowed"}`: each becomes the approved snapshot
-(as the test hashed it), `allowed` ones the allow-list and `alwaysAllowed` ones the stored
-always-allow answer. An `alwaysAllowed` tool the policy's `can_always_allow` refuses is a
-`403` on `tools`. A tool left out of the review leaves the run.
+`{"name", "schemaHash", "allowed", "alwaysAllowed"}` and, to approve its view, the Test
+row's `"viewUri"` (a string or `null`): `allowed` ones become the allow-list and
+`alwaysAllowed` ones the stored always-allow answer. An `alwaysAllowed` tool the policy's
+`can_always_allow` refuses is a `403` on `tools`. A `viewUri` that is neither a string nor
+`null` is a `400` on `tools`. A tool left out of the review leaves the run.
+
+The snapshot is the server's, not the browser's, and a view is approved only when the editor
+sends it back. A `PUT` with no `viewUri` on any tool lists nothing: each tool is recorded
+with the `schemaHash` sent, and keeps the view already held only when it is held under the
+same name and `schemaHash`, else it has none. That is the shape of the panel's "always
+allow" save, so it approves no view. A `PUT` where any tool carries `viewUri` lists the
+server again, as the test does, and a tool that carries it is approved as listed now, its
+view included, only when its `schemaHash` and `viewUri` both equal the listing's. It is a
+`409` on `tools` when the tool is no longer listed (test again), or when it is listed under
+another `schemaHash` or another view than the one reviewed (test again and review what
+changed). A tool in that `PUT` without `viewUri` is recorded as above. The listing fails
+as the test's does (`409` `needs_sign_in`, `422` `refused`, `502` `unreachable`), and
+nothing is saved when any check fails.
 
 The editor's writes are CSRF-checked unless the mount passes `csrf_exempt=True`, and must
 be `application/json` (else `415`).
@@ -166,6 +196,28 @@ connect or sign it out: anyone else is a `403` on each step.
   detail. Checking the OAuth `state` is the flow's job.
 
 The connectors panel opens `authorize/` in a popup and waits for that message.
+
+**The popup carries the session, not a header.** The panel opens `authorize/`, and the
+provider redirects to `callback/`, as top-level navigations: the browser sends cookies and
+no `Authorization` header. Both routes run the mount's own `require_authenticated` and
+`get_user`, so an app that authenticates the agent endpoint by header alone answers `401`
+there and Connect never finishes. `POST authorize/` and `DELETE authorize/` are fetches
+that do carry the header. Have `get_user` try the header first and fall back to the session
+only on those two routes, when the header gave no user:
+
+```python
+def get_user(request):
+    user = token_user(request)
+    if user is None and request.path.endswith(("/authorize/", "/callback/")):
+        return request.user if request.user.is_authenticated else None
+    return user
+
+
+agent = AGUIServer(registry, connectors=ConnectorMount(...), get_user=get_user)
+```
+
+`token_user` is your header check; `request.user` is the session's, set by
+`AuthenticationMiddleware`. The editor and the list stay on the header.
 
 The origin is `ConnectorMount(callback_origin=)` when you set it, else the callback
 request's own: `request.scheme` and `request.get_host()`. When the page that opened the

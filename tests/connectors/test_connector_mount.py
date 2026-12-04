@@ -147,3 +147,8 @@ def test_a_save_and_a_delete_are_announced_once_committed(commits: bool) -> None
         (CONNECTORS_CHANGED_EVENT_NAME, {"id": pk, "name": "Linear"}),
         (CONNECTORS_CHANGED_EVENT_NAME, {"id": pk, "name": "Linear"}),
     ]
+
+
+def test_views_are_off_and_allow_no_domains_by_default() -> None:
+    mount = _mount()
+    assert (mount.views, mount.view_connect_domains(RequestFactory().get("/"), None)) == (False, [])

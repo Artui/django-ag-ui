@@ -1008,6 +1008,7 @@ class AGUIServer:
                     lambda: self._view._agent().toolsets,
                     mcp_server=self._mcp_server,
                     claimed_names=self._view._registry_names,
+                    connectors=self._connectors,
                     audit_logger=self._view._resolve_audit_logger(),
                     throttle=self._mcp_apps_throttle,
                     **self._policy,

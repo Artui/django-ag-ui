@@ -13,7 +13,7 @@ from pydantic_ai.models.function import FunctionModel
 from django_ag_ui import AGUIServer
 from django_ag_ui.connectors import ConnectorListView, ConnectorMount
 from tests.connectorapp.models import TenantConnectorPolicy
-from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -118,3 +118,20 @@ def test_without_the_editor_a_member_lists_connects_and_signs_out() -> None:
     assert store.held == {(team.pk, ann.pk): f"token-for-{team.pk}"}
     assert _through(patterns, ann, "delete", f"{item}authorize/").status_code == 204
     assert store.held == {}
+
+
+def test_a_store_that_raises_for_one_connector_lists_it_signed_out(caplog: Any) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    bad = connector(acme, "Bad Key", ann)
+    good = connector(acme, "Good Key", ann)
+    store = BrokenStore(bad)
+    store.held[(good.pk, ann.pk)] = "a"
+    rows = json.loads(_list(ann, store).content)["connectors"]
+    assert [(row["id"], row["authorized"]) for row in rows] == [
+        (str(bad.pk), False),
+        (str(good.pk), True),
+    ]
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
+        f"The credential of connector {bad.pk} could not be read."
+    ]

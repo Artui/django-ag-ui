@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -17,6 +18,8 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import ConnectorRequestError, find
+
+_logger = logging.getLogger("django_ag_ui.connectors")
 
 CONNECTOR_AUTHORIZED_MESSAGE = "ag_ui.connector_authorized"
 """``type`` of the message the callback page posts to its opener, with ``id`` and ``ok``."""
@@ -103,6 +106,7 @@ class ConnectorAuthorizationView:
         try:
             await self._save(request, connector)
         except Exception:
+            _logger.exception("Connector %s callback failed", connector.pk)
             return _page(request, self._mount, connector, ok=False)
         return _page(request, self._mount, connector, ok=True)
 

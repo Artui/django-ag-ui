@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import Callable, Sequence, Set
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
@@ -27,6 +29,7 @@ _RATE_LIMITED = -32005
 _FORBIDDEN = -32006
 
 _APP_METHODS = {"tools/call": "call_tool_for_app", "resources/read": "read_resource_for_app"}
+_CONNECTOR = "connector-"
 
 
 class _AppCallError(Exception):
@@ -46,6 +49,7 @@ class MCPAppsView:
         *,
         mcp_server: Any = None,
         claimed_names: Callable[[], Set[str]] = frozenset,
+        connectors: Any = None,
         audit_logger: AuditLogger | None = None,
         throttle: Throttle | None = None,
         require_authenticated: bool = True,
@@ -56,6 +60,7 @@ class MCPAppsView:
         self._agent_toolsets = agent_toolsets
         self._mcp_server = mcp_server
         self._claimed_names = claimed_names
+        self._connectors = connectors
         self._audit_logger: AuditLogger = (
             audit_logger if audit_logger is not None else NullAuditLogger()
         )
@@ -88,17 +93,20 @@ class MCPAppsView:
             return throttled
         started = time.perf_counter()
         body: Any = None
+        reached: dict[str, str] = {}
         try:
             body = _parse_body(request.body)
-            result = await self._dispatch(request, body)
+            result = await self._dispatch(request, body, reached)
         except _AppCallError as error:
             audited = f"{error.code}: {error.detail or error.message}"
-            self._audit(request, body, started, error=audited)
+            self._audit(request, body, started, error=audited, reached=reached)
             return _error(error.code, error.message)
-        self._audit(request, body, started, error=None)
+        self._audit(request, body, started, error=None, reached=reached)
         return JsonResponse({"result": result})
 
-    async def _dispatch(self, request: HttpRequest, body: dict[str, Any]) -> Any:
+    async def _dispatch(
+        self, request: HttpRequest, body: dict[str, Any], reached: dict[str, str]
+    ) -> Any:
         """Find the toolset named by ``serverId`` and call its app method."""
         method = body.get("method")
         if not isinstance(method, str) or method not in _APP_METHODS:
@@ -106,6 +114,8 @@ class MCPAppsView:
         server_id, params = body.get("serverId"), body.get("params", {})
         if not isinstance(server_id, str) or not isinstance(params, dict):
             raise _AppCallError(_INVALID_PARAMS, "serverId must be a string, params an object")
+        if server_id.startswith(_CONNECTOR):
+            return await self._connector_view(request, server_id, method, params, reached)
         toolset = await self._find_toolset(request, server_id)
         call = getattr(toolset, _APP_METHODS[method], None)
         if not callable(call):
@@ -119,6 +129,54 @@ class MCPAppsView:
         if not isinstance(uri, str):
             raise _AppCallError(_INVALID_PARAMS, "params.uri must be a string")
         return await _answer(call(uri))
+
+    async def _connector_view(
+        self,
+        request: HttpRequest,
+        server_id: str,
+        method: str,
+        params: dict[str, Any],
+        reached: dict[str, str],
+    ) -> Any:
+        # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
+        from django_spec_agents.connectors import (
+            ConnectorUrlRefusedError,
+            ConnectorViewRefusedError,
+        )
+
+        mount = self._connectors
+        if mount is None or not mount.views:
+            raise _AppCallError(_INVALID_PARAMS, f"The agent has no server {server_id!r}")
+        if method != "resources/read":
+            raise _AppCallError(_METHOD_NOT_FOUND, f"A connector's view may not {method}")
+        uri = params.get("uri")
+        if not isinstance(uri, str):
+            raise _AppCallError(_INVALID_PARAMS, "params.uri must be a string")
+        wanted = server_id.removeprefix(_CONNECTOR)
+        visible = await sync_to_async(_visible, thread_sensitive=True)(mount, request, wanted)
+        if visible is None:
+            raise _AppCallError(_INVALID_PARAMS, f"The agent has no server {server_id!r}")
+        reached.update(id=wanted, host=urlsplit(visible.url).hostname or "")
+        limits = type(visible).connector_limits()
+        try:
+            async with asyncio.timeout(limits.view_timeout):
+                return await _read_view(visible, mount.store, request.user, uri)
+        except _AppCallError:
+            raise
+        except (ConnectorViewRefusedError, ConnectorUrlRefusedError) as error:
+            raise _AppCallError(_INVALID_PARAMS, str(error)) from None
+        except TimeoutError:
+            message = f"{visible.name} did not answer within {limits.view_timeout:g} seconds"
+            raise _AppCallError(_INTERNAL_ERROR, message) from None
+        except Exception as exc:
+            coded = _coded(exc)
+            if coded is not None:
+                raise coded from exc
+            refused = _cause(exc, ConnectorUrlRefusedError)
+            if refused is not None:
+                raise _AppCallError(_INVALID_PARAMS, str(refused)) from exc
+            message = f"{visible.name} failed to load the view"
+            raise _AppCallError(_INTERNAL_ERROR, message, repr(exc)) from exc
 
     async def _find_toolset(self, request: HttpRequest, server_id: str) -> Any:
         """The one leaf toolset whose ``id`` is ``server_id``, unwrapping wrapper toolsets."""
@@ -146,11 +204,21 @@ class MCPAppsView:
         response["Retry-After"] = str(retry_after)
         return response
 
-    def _audit(self, request: HttpRequest, body: Any, started: float, *, error: str | None) -> None:
+    def _audit(
+        self,
+        request: HttpRequest,
+        body: Any,
+        started: float,
+        *,
+        error: str | None,
+        reached: dict[str, str],
+    ) -> None:
         method = body.get("method") if isinstance(body, dict) else None
         known = isinstance(method, str) and method in _APP_METHODS
         name = f"mcp_apps.{method}" if known else "mcp_apps"
         shown = {k: body.get(k) for k in ("serverId", "params")} if isinstance(body, dict) else {}
+        if reached:
+            shown["connector"] = reached
         self._audit_logger.record(
             AuditEvent(
                 tool_name=name,
@@ -161,6 +229,60 @@ class MCPAppsView:
                 ip_address=request.META.get("REMOTE_ADDR"),
             )
         )
+
+
+def _cause(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
+    """The first ``kind`` in ``exc``'s chain: the MCP client wraps a refused connection."""
+    seen: BaseException | None = exc
+    while seen is not None and not isinstance(seen, kind):
+        seen = seen.__cause__ or seen.__context__
+    return seen
+
+
+def _visible(mount: Any, request: HttpRequest, connector_id: str) -> Any:
+    """The enabled connector ``policy.visible`` lists under this id now, or ``None``."""
+    rows = mount.policy.visible(request)
+    return next((r for r in rows if str(r.pk) == connector_id and r.enabled), None)
+
+
+async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[str, Any]:
+    """One MCP session on a client it closes; late imports: the app registry, fastmcp's extra."""
+    from django_spec_agents.connectors import (
+        ConnectorToolset,
+        connector_credential,
+        connector_http_client,
+    )
+    from django_spec_agents.connectors.connector_prefix import connector_prefix
+    from pydantic_ai.mcp import MCPToolset
+
+    try:
+        credential = await connector_credential(connector, store, user)
+    except Exception as exc:
+        message = f"Sign in to {connector.name} again to see this view"
+        raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
+    if credential is None:
+        raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view")
+    async with connector_http_client(type(connector).url_policy()) as client:
+        server = MCPToolset(
+            connector.url,
+            id=f"{_CONNECTOR}{connector.pk}",
+            auth=credential,
+            http_client=client,
+            include_instructions=False,
+        )
+        toolset = ConnectorToolset(
+            server,
+            connector_id=str(connector.pk),
+            prefix=connector_prefix(connector, set()),
+            host=urlsplit(connector.url).hostname or "",
+            allowed=connector.get_allowed_tools(),
+            approved=frozenset(connector.get_approved_tools()),
+            always_allowed=frozenset(),
+            claimed=frozenset(),
+            limits=type(connector).connector_limits(),
+        )
+        async with toolset:
+            return await toolset.read_view(uri)
 
 
 def _parse_body(raw: bytes) -> dict[str, Any]:

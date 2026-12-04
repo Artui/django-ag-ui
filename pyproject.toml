@@ -41,7 +41,7 @@ dependencies = [
     # policies, audit, user resolution, and the storage contracts. It is the
     # merge of django-pydantic-agent, the host, and djangorestframework-pydantic-ai,
     # which it carries as ``django_spec_agents.spec_tools`` behind ``[specs]``.
-    # Floored at 0.33.0 (its reasons close this note; the older ones run oldest-first).
+    # Floored at 0.34.0 (its reasons close this note; the older ones run oldest-first).
     # 0.20.1 was the first of those, where ``HeadlessFiring`` carries the ``run_id`` a queued
     # start claimed and ``run_to_first_stop`` adopts it, and a child's report is
     # framed on pydantic-ai-harness 0.70 (on 0.20.0 it raised there and was lost).
@@ -144,7 +144,12 @@ dependencies = [
     # ``test_an_editor_connects_and_signs_out_a_shared_credential_under_no_user``,
     # ``test_delete_revokes_every_credential_and_removes_it`` and
     # ``test_a_bridged_selector_reaches_an_answer_run_by_its_read_only_hint``.
-    "django-spec-agents>=0.33.0",
+    # 0.34.0's ``connector_credential`` (a ``TokenPair`` refreshed, the route's own read),
+    # ``connector_server_toolset``, ``snapshot_tool`` and ``ApprovedTool.view_uri`` (the view a
+    # review approved) and ``ConnectorToolset.read_view`` serve a connector's MCP Apps view.
+    # Held by ``tests/agent/test_mcp_apps_connector_views.py`` and
+    # ``tests/connectors/test_connector_editor_view.py``.
+    "django-spec-agents>=0.34.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the
     # extras below (or install the provider lib yourself).
@@ -228,18 +233,18 @@ openai = ["pydantic-ai-slim[openai]>=2,<3"]
 google = ["pydantic-ai-slim[google]>=2,<3"]
 # In-process bridge that exposes a django-spec-mcp server's tools as a
 # Pydantic-AI toolset (``mcp_server=``). Floored with the core dependency
-# above, at 0.33.0, for the reasons given there; its own ``[mcp]`` extra floors
+# above, at 0.34.0, for the reasons given there; its own ``[mcp]`` extra floors
 # django-spec-mcp.
-mcp = ["django-spec-agents[mcp]>=0.33.0"]
+mcp = ["django-spec-agents[mcp]>=0.34.0"]
 # Expose django-service-specs specs directly as agent tools via django-spec-agents'
 # ``spec_tools.SpecCapability`` -- no MCP server in the path (service_specs=).
-# Floored with the core dependency above, at 0.33.0, for the reasons given there.
-specs = ["django-spec-agents[specs]>=0.33.0"]
+# Floored with the core dependency above, at 0.34.0, for the reasons given there.
+specs = ["django-spec-agents[specs]>=0.34.0"]
 # User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
 # connector models, resolver and OAuth flow, which bring fastmcp's client and
-# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.33.0,
+# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.34.0,
 # where every call asks unless always allowed, and only a person approves it.
-connectors = ["django-spec-agents[connectors]>=0.33.0"]
+connectors = ["django-spec-agents[connectors]>=0.34.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
 # persistence, compaction, subagents, and the rest of the graduated set. Attach
 # via capabilities=. Floored at 0.69: ``RelevanceCompaction`` first ships in
@@ -282,7 +287,7 @@ dev = [
     "django-stubs>=5.0",
     # The [specs], [mcp] and [connectors] extras' backing package, so the spec
     # capability, the spec-mcp bridge, the connectors and their tests run in dev.
-    "django-spec-agents[specs,mcp,connectors]>=0.33.0",
+    "django-spec-agents[specs,mcp,connectors]>=0.34.0",
     # The [harness] extra's backing package, so the CodeMode recipe test runs in dev.
     "pydantic-ai-harness[code-mode]>=0.69",
     # The [a2ui] extra's backing package, so the render tool's validation runs in dev.
@@ -378,7 +383,7 @@ root = ["./django_ag_ui"]
 # django_ag_ui/version.py and promotes the CHANGELOG [Unreleased] block
 # under a new dated heading.
 [tool.bumpversion]
-current_version = "0.95.0"
+current_version = "0.96.0"
 allow_dirty = false
 commit = false
 tag = false

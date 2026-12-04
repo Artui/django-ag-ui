@@ -5,16 +5,12 @@ import json
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+import httpx2
 from django.db import transaction
 from django.http import HttpRequest
-from django_spec_agents.connectors import (
-    AbstractConnector,
-    Credential,
-    connector_http_client,
-)
+from django_spec_agents.connectors import AbstractConnector, connector_server_toolset
 from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.usage import RunUsage
 
 from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
@@ -22,16 +18,23 @@ from django_ag_ui.connectors.connectors_changed import connectors_changed
 
 
 class ConnectorRequestError(Exception):
-    """A write the editor refuses with ``status``, naming the wire ``field`` that broke a rule."""
+    """A refusal with HTTP ``status``, the wire ``field`` that broke a rule, and a wire ``kind``."""
 
-    def __init__(self, message: str, *, status: int = 400, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, *, status: int = 400, field: str | None = None, kind: str | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.field = field
+        self.kind = kind
 
     def body(self) -> dict[str, str]:
         body = {"error": str(self)}
-        return body if self.field is None else {**body, "field": self.field}
+        if self.field is not None:
+            body["field"] = self.field
+        if self.kind is not None:
+            body["status"] = self.kind
+        return body
 
 
 def json_object(request: HttpRequest) -> dict[str, Any]:
@@ -89,21 +92,11 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
     }
 
 
-def server_toolset(connector: Any, credential: Credential | None) -> AbstractToolset[Any]:
-    # Optional dependency: `pydantic_ai.mcp` needs fastmcp, which only the extra installs.
-    from pydantic_ai.mcp import MCPToolset
-
-    return MCPToolset(
-        connector.url,
-        auth=credential,
-        http_client=connector_http_client(type(connector).url_policy()),
-        include_instructions=False,
-    )
-
-
-async def list_server_tools(connector: Any, credential: Credential | None) -> list[ToolDefinition]:
+async def list_server_tools(
+    connector: Any, credential: httpx2.Auth | str | None
+) -> list[ToolDefinition]:
     """Every tool the server offers a model now, within the connector's call deadline."""
-    toolset = server_toolset(connector, credential)
+    toolset = connector_server_toolset(connector, credential)
     ctx = cast("RunContext[Any]", RunContext(deps=None, model=cast("Any", None), usage=RunUsage()))
     async with asyncio.timeout(type(connector).connector_limits().call_timeout):
         async with toolset:
