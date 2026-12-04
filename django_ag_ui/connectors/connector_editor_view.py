@@ -9,6 +9,7 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import (
     ApprovedTool,
     ConnectorUrlRefusedError,
+    connector_credential,
     credential_user,
     delete_connector,
     snapshot_tool,
@@ -102,9 +103,7 @@ class ConnectorEditorView:
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
         connector = await self._one(request, connector_id)
-        credential = await self._mount.store.get(
-            connector, credential_user(connector, request.user)
-        )
+        credential = await connector_credential(connector, self._mount.store, request.user)
         try:
             tools = await list_server_tools(connector, credential)
         except ConnectorUrlRefusedError as error:

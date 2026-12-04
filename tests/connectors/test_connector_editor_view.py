@@ -6,7 +6,12 @@ from typing import Any
 import pytest
 from asgiref.sync import async_to_sync
 from django.test import RequestFactory
-from django_spec_agents.connectors import ApprovedTool, ConnectorUrlRefusedError, snapshot_tool
+from django_spec_agents.connectors import (
+    ApprovedTool,
+    ConnectorUrlRefusedError,
+    TokenPair,
+    snapshot_tool,
+)
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
@@ -377,6 +382,20 @@ def test_an_editors_test_on_a_shared_connector_connects_with_the_shared_credenti
     assert seen == ["team-key"]
     listed = _listing(_call(boss, store=store))["connectors"]
     assert [(e["sharedCredential"], e["authorized"]) for e in listed] == [(True, True)]
+
+
+def test_the_test_connects_with_a_token_pairs_access_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    seen = _serving(monkeypatch, [_SEARCH])
+    store = MemoryStore()
+    store.held[(mine.pk, ann.pk)] = TokenPair(access_token="ann-access")
+    response = _call(ann, "post", {}, str(mine.pk), "test", store=store)
+    assert response.status_code == 200
+    assert seen == ["ann-access"]
 
 
 def test_the_test_names_a_url_policy_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`django-spec-agents` floor raised to 0.34.0** (core and the `[mcp]`, `[specs]` and
+  `[connectors]` extras).
+
+### Fixed
+
+- **The connectors editor's Test works with a store that returns a `TokenPair`.** It
+  connected with the pair itself and failed; it now reads the credential through
+  `connector_credential` (refreshing a pair that is due) and connects through
+  `connector_server_toolset`.
+
 ## [0.95.0] — 2026-12-02
 
 ### Added
