@@ -38,7 +38,7 @@ VIEW = "ui://remote/board"
 MISSING = "ui://remote/missing"
 HTML = "<!doctype html><title>board</title>"
 _real_client = connectors_module.connector_http_client
-server_module = importlib.import_module("django_spec_agents.connectors.connector_server_toolset")
+server_module = importlib.import_module("django_spec_agents.connectors.utils")
 urlpatterns: list[Any] = []
 
 
