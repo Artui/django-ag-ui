@@ -255,7 +255,11 @@ async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[st
     from django_spec_agents.connectors.connector_prefix import connector_prefix
     from pydantic_ai.mcp import MCPToolset
 
-    credential = await connector_credential(connector, store, user)
+    try:
+        credential = await connector_credential(connector, store, user)
+    except Exception as exc:
+        message = f"Sign in to {connector.name} again to see this view"
+        raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
     if credential is None:
         raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view")
     async with connector_http_client(type(connector).url_policy()) as client:

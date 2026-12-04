@@ -20,7 +20,7 @@ from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.connectors import ConnectorMount
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
-from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -89,7 +89,8 @@ def _setup(*, views: bool = True, store: MemoryStore | None = None, **fields: An
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     fields.setdefault("url", URL)
-    row = connector(acme, "Remote", ann, allowed_tools=["board"], **fields)
+    fields.setdefault("allowed_tools", ["board"])
+    row = connector(acme, "Remote", ann, **fields)
     row.set_approved_tools([ApprovedTool("board", "h", view_uri=VIEW)])
     row.save()
     store = store or MemoryStore()
@@ -208,16 +209,59 @@ def test_the_view_deadline_bounds_the_credential_refresh(
     assert error == {"code": -32603, "message": "Remote did not answer within 0.05 seconds"}
 
 
-class _Broken(MemoryStore):
-    async def get(self, connector: Any, user: Any) -> Any:
-        raise RuntimeError("decrypt failed")
+def test_any_other_failure_names_the_connector_and_keeps_the_detail_in_the_audit(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view, ann, row, audit = _setup()
 
+    def broken(url_policy: Any) -> Any:
+        raise RuntimeError("client failed")
 
-def test_any_other_failure_names_the_connector_and_keeps_the_detail_in_the_audit() -> None:
-    view, ann, row, audit = _setup(store=_Broken())
+    monkeypatch.setattr(connectors_module, "connector_http_client", broken)
     error = _ask(view, ann, row)["error"]
     assert error == {"code": -32603, "message": "Remote failed to load the view"}
-    assert "decrypt failed" in audit.events[0].error
+    assert "client failed" in audit.events[0].error
+
+
+@pytest.mark.parametrize("failure", ["store", "refresh"])
+def test_a_credential_that_cannot_be_read_or_refreshed_asks_to_sign_in_again(
+    wire: _Wire, failure: str
+) -> None:
+    store = BrokenStore()
+    view, ann, row, audit = _setup(store=store)
+    if failure == "store":
+        store.broken.add(row.pk)
+    else:
+        due = datetime(2000, 1, 1, tzinfo=UTC)
+        store.held[(row.pk, ann.pk)] = TokenPair(
+            access_token="a", refresh_token="r", expires_at=due
+        )
+    error = _ask(view, ann, row)["error"]
+    assert error == {"code": -32001, "message": "Sign in to Remote again to see this view"}
+    assert audit.events[0].success is False
+    assert wire.methods == []
+
+
+def test_the_view_asked_for_is_the_one_of_the_connector_named_not_another_visible_one(
+    wire: _Wire,
+) -> None:
+    store = MemoryStore()
+    view, ann, row, audit = _setup(store=store)
+    other = connector(row.tenant, "Two", ann, url="https://two.example.com/mcp/")
+    other.set_approved_tools([ApprovedTool("board", "h", view_uri=VIEW)])
+    other.allowed_tools = ["board"]
+    other.save()
+    store.held[(other.pk, ann.pk)] = "token-two"
+    assert "result" in _ask(view, ann, other)
+    shown = json.loads(audit.events[0].arguments_repr)
+    assert shown["connector"] == {"id": str(other.pk), "host": "two.example.com"}
+
+
+def test_a_view_of_a_tool_the_connector_does_not_allow_is_refused(wire: _Wire) -> None:
+    view, ann, row, _ = _setup(allowed_tools=[])
+    error = _ask(view, ann, row)["error"]
+    assert error["code"] == -32602
+    assert "not the view of a tool this connector allows" in error["message"]
 
 
 def _model() -> Any:
@@ -238,7 +282,18 @@ def _model() -> Any:
     return FunctionModel(stream_function=stream)
 
 
-def _run(*, views: bool, monkeypatch: pytest.MonkeyPatch, wire: _Wire) -> list[dict[str, Any]]:
+def _cdn(request: Any, found: Any) -> list[str]:
+    return [f"https://cdn.{found.pk}.example"]
+
+
+def _run(
+    *,
+    views: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    wire: _Wire,
+    domains: Any = _cdn,
+    idle: bool = False,
+) -> list[dict[str, Any]]:
     import importlib
 
     from django.test import RequestFactory
@@ -259,14 +314,12 @@ def _run(*, views: bool, monkeypatch: pytest.MonkeyPatch, wire: _Wire) -> list[d
     listed = async_to_sync(list_server_tools)(row, "token")
     row.set_approved_tools([snapshot_tool(tool) for tool in listed])
     row.save()
+    if idle:
+        connector(acme, "Idle", ann, url="https://idle.example.com/mcp/")
     store = MemoryStore()
     store.held[(row.pk, ann.pk)] = "token"
     mount = ConnectorMount(
-        TenantConnectorPolicy(),
-        store,
-        FakeFlow(),
-        views=views,
-        view_connect_domains=lambda request, found: [f"https://cdn.{found.pk}.example"],
+        TenantConnectorPolicy(), store, FakeFlow(), views=views, view_connect_domains=domains
     )
     view = DjangoAGUIView(ToolRegistry(), model=_model(), connectors=mount, csrf_exempt=False)
     body = {
@@ -299,6 +352,36 @@ def test_the_view_activity_carries_the_tool_calls_connector_and_its_domains_on_t
     assert content["connector"] == start["metadata"]["connector"]
     assert set(content["connector"]) == {"id", "name", "host", "editable", "sharedCredential"}
     assert content["connectDomains"] == [f"https://cdn.{content['connector']['id']}.example"]
+
+
+def test_the_domains_are_asked_once_and_only_for_a_connector_that_offered_tools(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    asked: list[str] = []
+
+    def domains(request: Any, found: Any) -> list[str]:
+        asked.append(found.name)
+        return []
+
+    _run(views=True, monkeypatch=monkeypatch, wire=wire, domains=domains, idle=True)
+    assert asked == ["Remote"]
+
+
+def test_a_domains_callable_that_raises_leaves_the_connector_with_none_and_the_run_going(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire, caplog: Any
+) -> None:
+    def domains(request: Any, found: Any) -> list[str]:
+        raise RuntimeError("policy broke")
+
+    frames = _run(views=True, monkeypatch=monkeypatch, wire=wire, domains=domains)
+    start = next(frame for frame in frames if frame["type"] == "TOOL_CALL_START")
+    activity = next(frame for frame in frames if frame["type"] == "ACTIVITY_SNAPSHOT")
+    assert start["metadata"]["connector"]["name"] == "Remote"
+    assert activity["content"]["connectDomains"] == []
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
+        f"The view domains of connector {start['metadata']['connector']['id']} could not be read."
+    ]
 
 
 def test_with_views_off_the_view_activity_is_not_stamped(

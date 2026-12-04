@@ -87,6 +87,7 @@ async def test_a_connector_view_is_stamped_only_with_views_and_a_known_connector
         _activity("mcp"),
         _activity(None),
         _activity("connector-7", "chart"),
+        _activity("7"),
         views=views,
     )
     assert stamped.content == {
@@ -95,7 +96,7 @@ async def test_a_connector_view_is_stamped_only_with_views_and_a_known_connector
         CONNECTOR_FIELD: _LINEAR,
         "connectDomains": ["https://cdn.example"],
     }
-    assert [event.content.get(CONNECTOR_FIELD) for event in untouched] == [None] * 4
+    assert [event.content.get(CONNECTOR_FIELD) for event in untouched] == [None] * 5
     (off,) = await _viewed(_activity("connector-7"), views=None)
     assert CONNECTOR_FIELD not in off.content
     (unlisted,) = await _viewed(_activity("connector-7"), views={})

@@ -25,8 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     caller with their own or the shared credential; `tools/call` is `-32601`. Each read
     opens one MCP session on a client it closes, and `view_timeout` bounds the whole read,
     a token refresh included. An unconnected credential answers `-32001` "Connect
-    <name> to see this view"; a refused URL or view is `-32602` with its reason; a server's
-    own error passes through coded. The audit entry names the connector's `id` and `host`.
+    <name> to see this view", and a store that raises or a token pair whose refresh fails
+    `-32001` "Sign in to <name> again to see this view"; a refused URL or view is `-32602`
+    with its reason; a server's own error passes through coded. The audit entry names the
+    connector's `id` and `host`.
   - **The `mcp-apps` activity of a connector tool is stamped** with `content.connector`
     (the tool call's `{id, name, host, editable, sharedCredential}`) and
     `content.connectDomains`, the origins `ConnectorMount(view_connect_domains=)`
@@ -34,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The connectors editor's Test shows each tool's view**: every listed tool carries
   `viewUri` (its `_meta.ui.resourceUri`, or `null`) and `viewChanged`, true when the tool
   is approved but its view is not the one approved with it (including a tool approved
-  before views). Saving the tool again approves its current view.
+  before views). Sending a tool's `viewUri` back on the save approves it.
 
 ### Fixed
 
@@ -42,19 +44,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   store that raises for a connector (a rotated Fernet key, a decrypt error) is logged and that
   connector lists as signed out; the editor's Test and an approval answer `409` with
   `status: "needs_sign_in"` for it.
-- **Approving a tool keeps its view.** A `PUT` to `connectors/<id>/` rebuilt the snapshot
-  from the browser's `{name, schemaHash}`, so every approval stored no view. It now lists
-  the server's tools and stores each one as the server lists it, view included; a client
-  `viewUri` is ignored. A tool the server no longer lists with the reviewed `schemaHash`
-  is `409` (`field: "tools"`, test again), and a server that cannot be listed answers as
-  the Test does (`422` refused, `502` unreachable).
+- **Approving a tool keeps its view, and only the editor approves one.** A `PUT` to
+  `connectors/<id>/` rebuilt the snapshot from the browser's `{name, schemaHash}`, so every
+  approval stored no view. A `PUT` with no `viewUri` on any tool lists nothing and keeps a
+  held view only for a tool unchanged by name and `schemaHash`, so the panel's "always
+  allow" save approves no view. A `PUT` where a tool echoes the Test row's `viewUri` lists
+  the server and stores that tool as listed, view included, when its `schemaHash` and
+  `viewUri` match. A tool no longer listed, or listed under another `schemaHash` or view,
+  is `409` (`field: "tools"`, test again), a `viewUri` that is not a string or `null` is
+  `400`, and a server that cannot be listed answers as the Test does (`422` refused, `502`
+  unreachable). Nothing is saved when any check fails.
+- **A view that cannot read its credential asks to sign in again.** On the view route a
+  store that raises, or a token pair whose refresh fails, answered `-32603` "failed to
+  load the view"; it is now `-32001` "Sign in to <name> again to see this view", as the
+  editor's `409` `needs_sign_in`. A slow refresh is still `-32603`.
+- **A raising `view_connect_domains` no longer fails the run's connectors.** It was called
+  for every visible connector when the run began; it is now called once for each connector
+  that offered tools, and one that raises is logged and gives that connector no domains.
 - **A failed connector callback is logged.** The callback page caught the token-exchange
   error and showed the failure page without a trace in the server log; it now logs the
   exception with its traceback. The page is unchanged.
 - **`docs/connectors.md` says the authorization popup needs the session.** `authorize/` and
   `callback/` open as top-level navigations with no `Authorization` header, so a header-only
   `get_user` answers `401` there; the page now names the two routes and shows a `get_user`
-  that accepts the session on them.
+  that tries the header first and accepts the session on them only when it gave no user.
 - **The connectors editor's Test works with a store that returns a `TokenPair`.** It
   connected with the pair itself and failed; it now reads the credential through
   `connector_credential` (refreshing a pair that is due) and connects through

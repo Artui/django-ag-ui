@@ -50,7 +50,7 @@ a JSON-RPC code:
 | The toolset has no app method for `method` | 200 | `-32601` |
 | The toolset refuses the call (a model-only tool, an unknown URI, a permission) | 200 | the toolset's own code |
 | The toolset fails without a code (a network error) | 200 | `-32603` |
-| A connector's view, and the caller has no credential for it | 200 | `-32001` |
+| A connector's view, and the caller has no credential for it, or it cannot be read or refreshed | 200 | `-32001` |
 | The caller is not authenticated | 401 | `-32001` |
 | The `authorize=` predicate refuses the caller | 403 | `-32006` |
 
@@ -136,12 +136,17 @@ browser keeps the view withheld. With it, each request:
   read-only for now;
 - reads as `request.user`, with the credential a run of theirs would use (their own, or
   the connector's shared one, a token pair refreshed first). Without one it answers
-  `-32001` "Connect &lt;name&gt; to see this view";
+  `-32001` "Connect &lt;name&gt; to see this view". A store that raises, or a token pair
+  whose refresh fails, is `-32001` "Sign in to &lt;name&gt; again to see this view", as the
+  editor's `needs_sign_in`; a refresh slower than `view_timeout` is still `-32603`;
 - reads through `ConnectorToolset.read_view`: only the `ui://` URI approved with a tool
   the connector allows, one `text/html;profile=mcp-app` item, within the connector's
   `max_view_bytes`, all inside `view_timeout`, refresh included. A refusal is `-32602`
   with its reason, a timeout `-32603`, the server's own error passes through coded;
 - opens one MCP session, on a client of its own that it closes.
+
+The `connector-` server id prefix is reserved for connectors: a host toolset's `id` must
+not start with it, or the route and the browser would take its views for a connector's.
 
 The audit entry adds `"connector": {"id": ..., "host": ...}` to `arguments_repr`.
 

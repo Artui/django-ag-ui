@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+import logging
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,6 +20,8 @@ from pydantic_ai.toolsets import (
 
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 
+_logger = logging.getLogger("django_ag_ui.connectors")
+
 
 @dataclass
 class RunConnectors:
@@ -31,6 +34,7 @@ class RunConnectors:
     claimed: Collection[str]
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
     views: dict[str, list[str]] | None = None
+    _rows: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.mount.views:
@@ -42,18 +46,29 @@ class RunConnectors:
 
     async def _build(self, ctx: RunContext[Any]) -> AbstractToolset[Any]:
         built, names = await sync_to_async(self._resolve, thread_sensitive=True)()
-        recording = _Recording(CombinedToolset(built), names=names, calls=self.calls)
+        recording = _Recording(
+            CombinedToolset(built),
+            names=names,
+            calls=self.calls,
+            views=self.views,
+            domains=self._domains,
+        )
         return await recording.for_run(ctx)
 
     def _resolve(self) -> tuple[list[AbstractToolset[Any]], dict[str, dict[str, Any]]]:
         rows = list(self.mount.policy.visible(self.request))
         listed = _Listed(self.mount.policy, rows)
         built = connector_toolsets(listed, self.request, self.mount.store, claimed=self.claimed)
-        if self.views is not None:
-            for row in rows:
-                domains = self.mount.view_connect_domains(self.request, row)
-                self.views[str(row.pk)] = list(domains)
+        self._rows = {str(row.pk): row for row in rows}
         return built, {str(row.pk): self._provenance(row) for row in rows}
+
+    def _domains(self, connector_id: str) -> list[str]:
+        """The `connectDomains` of an offering connector; a callable that raises gives none."""
+        try:
+            return list(self.mount.view_connect_domains(self.request, self._rows[connector_id]))
+        except Exception:
+            _logger.exception("The view domains of connector %s could not be read.", connector_id)
+            return []
 
     def _provenance(self, row: Any) -> dict[str, Any]:
         return {
@@ -67,6 +82,8 @@ class RunConnectors:
 class _Recording(WrapperToolset[Any]):
     names: dict[str, dict[str, Any]] = field(default_factory=dict)
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    views: dict[str, list[str]] | None = None
+    domains: Callable[[str], list[str]] = field(kw_only=True)
 
     async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
         tools = await self.wrapped.get_tools(ctx)
@@ -80,6 +97,10 @@ class _Recording(WrapperToolset[Any]):
                 "editable": known["editable"],
                 "sharedCredential": known["sharedCredential"],
             }
+            if self.views is not None and marker["id"] not in self.views:
+                self.views[marker["id"]] = await sync_to_async(self.domains, thread_sensitive=True)(
+                    marker["id"]
+                )
         return tools
 
 
