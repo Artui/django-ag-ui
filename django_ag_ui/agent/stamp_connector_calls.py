@@ -3,7 +3,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
-from ag_ui.core import BaseEvent, Interrupt, RunFinishedEvent, ToolCallStartEvent
+from ag_ui.core import (
+    ActivitySnapshotEvent,
+    BaseEvent,
+    Interrupt,
+    RunFinishedEvent,
+    ToolCallStartEvent,
+)
 
 CONNECTOR_FIELD = "connector"
 """The ``metadata`` key a connector tool's ``TOOL_CALL_START`` and approval interrupt carry.
@@ -14,10 +20,16 @@ one shared credential.
 """
 
 
+_MCP_APPS = "mcp-apps"
+_SERVER_PREFIX = "connector-"
+
+
 async def stamp_connector_calls(
-    stream: AsyncIterator[BaseEvent], calls: Mapping[str, Mapping[str, Any]]
+    stream: AsyncIterator[BaseEvent],
+    calls: Mapping[str, Mapping[str, Any]],
+    views: Mapping[str, list[str]] | None = None,
 ) -> AsyncIterator[BaseEvent]:
-    """Forward ``stream``, naming the connector on each of its tools' calls and approvals."""
+    """Name the connector on its tools' calls, approvals and, given ``views``, their views."""
     by_call: dict[str, Mapping[str, Any]] = {}
     async for event in stream:
         if isinstance(event, ToolCallStartEvent) and event.tool_call_name in calls:
@@ -25,7 +37,26 @@ async def stamp_connector_calls(
             event = _with(event, by_call[event.tool_call_id])
         elif isinstance(event, RunFinishedEvent) and by_call:
             event = _interrupts_stamped(event, by_call)
+        elif isinstance(event, ActivitySnapshotEvent) and views is not None:
+            event = _view_stamped(event, calls, views)
         yield event
+
+
+def _view_stamped(
+    event: ActivitySnapshotEvent,
+    calls: Mapping[str, Mapping[str, Any]],
+    views: Mapping[str, list[str]],
+) -> ActivitySnapshotEvent:
+    content = event.content
+    server_id = content.get("serverId") if isinstance(content, dict) else None
+    if event.activity_type != _MCP_APPS or not str(server_id).startswith(_SERVER_PREFIX):
+        return event
+    connector_id = str(server_id).removeprefix(_SERVER_PREFIX)
+    connector = next((c for c in calls.values() if c["id"] == connector_id), None)
+    if connector is None or connector_id not in views:
+        return event
+    stamp = {CONNECTOR_FIELD: dict(connector), "connectDomains": list(views[connector_id])}
+    return event.model_copy(update={"content": {**content, **stamp}})
 
 
 def _with(item: Any, connector: Mapping[str, Any]) -> Any:

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from ag_ui.core import (
+    ActivitySnapshotEvent,
     BaseEvent,
     Interrupt,
     RunFinishedEvent,
@@ -66,3 +67,36 @@ async def test_a_finished_run_without_interrupts_passes_through() -> None:
     out = await _stamped(_start("c1", "linear__search"), success, bare)
     assert out[1] is success
     assert out[2] is bare
+
+
+def _activity(server_id: Any, activity_type: str = "mcp-apps") -> ActivitySnapshotEvent:
+    content = {"resourceUri": "ui://v", "serverId": server_id}
+    return ActivitySnapshotEvent(message_id="m", activity_type=activity_type, content=content)
+
+
+async def _viewed(*events: BaseEvent, views: Any) -> list[Any]:
+    calls = {"linear__search": _LINEAR}
+    return [e async for e in stamp_connector_calls(_stream(*events), calls, views)]
+
+
+async def test_a_connector_view_is_stamped_only_with_views_and_a_known_connector() -> None:
+    views = {"7": ["https://cdn.example"]}
+    stamped, *untouched = await _viewed(
+        _activity("connector-7"),
+        _activity("connector-8"),
+        _activity("mcp"),
+        _activity(None),
+        _activity("connector-7", "chart"),
+        views=views,
+    )
+    assert stamped.content == {
+        "resourceUri": "ui://v",
+        "serverId": "connector-7",
+        CONNECTOR_FIELD: _LINEAR,
+        "connectDomains": ["https://cdn.example"],
+    }
+    assert [event.content.get(CONNECTOR_FIELD) for event in untouched] == [None] * 4
+    (off,) = await _viewed(_activity("connector-7"), views=None)
+    assert CONNECTOR_FIELD not in off.content
+    (unlisted,) = await _viewed(_activity("connector-7"), views={})
+    assert CONNECTOR_FIELD not in unlisted.content

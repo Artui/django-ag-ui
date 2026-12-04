@@ -22,12 +22,19 @@ from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 
 @dataclass
 class RunConnectors:
-    """One run's connector toolsets, and the connector each offered tool name came from."""
+    """One run's connector toolsets, the connector each offered tool came from, and with
+    `views=True` each connector's view `connectDomains` by id (else `views` stays `None`).
+    """
 
     mount: ConnectorMount
     request: HttpRequest
     claimed: Collection[str]
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    views: dict[str, list[str]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.mount.views:
+            self.views = {}
 
     def toolset(self) -> AbstractToolset[Any]:
         """A toolset resolving the caller's connectors when the run starts, off the event loop."""
@@ -42,6 +49,10 @@ class RunConnectors:
         rows = list(self.mount.policy.visible(self.request))
         listed = _Listed(self.mount.policy, rows)
         built = connector_toolsets(listed, self.request, self.mount.store, claimed=self.claimed)
+        if self.views is not None:
+            for row in rows:
+                domains = self.mount.view_connect_domains(self.request, row)
+                self.views[str(row.pk)] = list(domains)
         return built, {str(row.pk): self._provenance(row) for row in rows}
 
     def _provenance(self, row: Any) -> dict[str, Any]:

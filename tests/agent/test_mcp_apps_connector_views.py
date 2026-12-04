@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+import django_spec_agents.connectors as connectors_module
+import httpx2
+import pytest
+from asgiref.sync import async_to_sync
+from django.core.handlers.asgi import ASGIHandler
+from django.urls import clear_url_caches, path
+from django_service_specs import Parameter, Parameters, ServiceSpec, Unrestricted
+from django_spec_agents.connectors import ApprovedTool, ConnectorLimits, TokenPair, snapshot_tool
+from django_spec_mcp import MCPServer
+from django_spec_mcp.auth.backends.allow_any_backend import AllowAnyBackend
+from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
+
+from django_ag_ui.agent.mcp_apps_view import MCPAppsView
+from django_ag_ui.connectors import ConnectorMount
+from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
+from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.skillapp.models import Tenant
+from tests.skillapp.people import member, request_as
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+URL = "https://mcp.example.com/mcp/"
+VIEW = "ui://remote/board"
+MISSING = "ui://remote/missing"
+HTML = "<!doctype html><title>board</title>"
+_real_client = connectors_module.connector_http_client
+urlpatterns: list[Any] = []
+
+
+def _board(*, word: str) -> dict[str, Any]:
+    return {"word": word}
+
+
+class _Wire:
+    def __init__(self) -> None:
+        self.clients: list[httpx2.AsyncClient] = []
+        self.methods: list[str] = []
+
+    def client(self, url_policy: Any) -> httpx2.AsyncClient:
+        inner = httpx2.ASGITransport(app=ASGIHandler())
+        wire = self
+
+        class _Counting(httpx2.AsyncBaseTransport):
+            async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+                if request.method == "POST":
+                    wire.methods.append(json.loads(await request.aread()).get("method", ""))
+                return await inner.handle_async_request(request)
+
+        made = _real_client(url_policy, lambda: _Counting())
+        self.clients.append(made)
+        return made
+
+
+@pytest.fixture(autouse=True)
+def wire(settings: Any, monkeypatch: pytest.MonkeyPatch) -> _Wire:
+    server = MCPServer(name="remote", auth_backend=AllowAnyBackend())
+    server.register_ui_resource(name="board", uri=VIEW, html=HTML)
+    spec = ServiceSpec(
+        service=_board,
+        reads=Parameters.of(Parameter("word", "string", required=True)),
+        permissions=[Unrestricted()],
+        atomic=False,
+    )
+    server.register_tool(spec, name="board", description="b.", ui=UIToolMeta(resource_uri=VIEW))
+    urlpatterns[:] = [path("mcp/", server.async_urls)]
+    settings.ROOT_URLCONF = __name__
+    clear_url_caches()
+    recorded = _Wire()
+    monkeypatch.setattr(connectors_module, "connector_http_client", recorded.client)
+    return recorded
+
+
+class _Audit:
+    def __init__(self) -> None:
+        self.events: list[Any] = []
+
+    def record(self, event: Any) -> None:
+        self.events.append(event)
+
+
+def _setup(*, views: bool = True, store: MemoryStore | None = None, **fields: Any) -> Any:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    fields.setdefault("url", URL)
+    row = connector(acme, "Remote", ann, allowed_tools=["board"], **fields)
+    row.set_approved_tools([ApprovedTool("board", "h", view_uri=VIEW)])
+    row.save()
+    store = store or MemoryStore()
+    store.held.setdefault((row.pk, ann.pk), "token")
+    audit = _Audit()
+    mount = ConnectorMount(TenantConnectorPolicy(), store, FakeFlow(), views=views)
+    view = MCPAppsView(lambda: [], connectors=mount, audit_logger=audit, csrf_exempt=True)
+    return view, ann, row, audit
+
+
+def _ask(view: Any, user: Any, row: Any, uri: str = VIEW, method: str = "resources/read") -> Any:
+    params = {"uri": uri} if method == "resources/read" else {"name": "board", "arguments": {}}
+    body = {"serverId": f"connector-{row.pk}", "method": method, "params": params}
+    return json.loads(async_to_sync(view)(request_as(user, "post", body)).content)
+
+
+def test_an_approved_view_is_read_as_the_caller_and_audited_with_the_connector(
+    wire: _Wire,
+) -> None:
+    view, ann, row, audit = _setup()
+    answer = _ask(view, ann, row)
+    (item,) = answer["result"]["contents"]
+    assert (item["uri"], item["text"]) == (VIEW, HTML)
+    shown = json.loads(audit.events[0].arguments_repr)
+    assert shown["connector"] == {"id": str(row.pk), "host": "mcp.example.com"}
+    assert (audit.events[0].tool_name, audit.events[0].success) == ("mcp_apps.resources/read", True)
+
+
+def test_a_view_load_opens_one_mcp_session_and_closes_its_client(wire: _Wire) -> None:
+    view, ann, row, _ = _setup()
+    assert "result" in _ask(view, ann, row)
+    assert wire.methods.count("server/discover") == 1
+    assert [client.is_closed for client in wire.clients] == [True]
+
+
+def test_with_views_off_a_connector_server_is_refused(wire: _Wire) -> None:
+    view, ann, row, _ = _setup(views=False)
+    assert _ask(view, ann, row)["error"]["code"] == -32602
+    assert wire.methods == []
+
+
+def test_a_view_route_without_connectors_refuses_a_connector_server() -> None:
+    _, ann, row, _ = _setup()
+    bare = MCPAppsView(lambda: [], csrf_exempt=True)
+    assert _ask(bare, ann, row)["error"]["code"] == -32602
+
+
+def test_a_uri_other_than_an_approved_view_is_refused_by_the_toolset(wire: _Wire) -> None:
+    view, ann, row, audit = _setup()
+    error = _ask(view, ann, row, uri="ui://remote/other")["error"]
+    assert error["code"] == -32602
+    assert "not the view of a tool this connector allows" in error["message"]
+    assert audit.events[0].success is False
+
+
+def test_tools_call_on_a_connector_is_refused(wire: _Wire) -> None:
+    view, ann, row, _ = _setup()
+    assert _ask(view, ann, row, method="tools/call")["error"]["code"] == -32601
+    assert wire.methods == []
+
+
+@pytest.mark.parametrize("change", ["disable", "delete", "hide"])
+def test_a_connector_turned_off_removed_or_hidden_answers_nothing(wire: _Wire, change: str) -> None:
+    view, ann, row, _ = _setup()
+    assert "result" in _ask(view, ann, row)
+    if change == "disable":
+        TenantConnector.objects.filter(pk=row.pk).update(enabled=False)
+    elif change == "delete":
+        TenantConnector.objects.filter(pk=row.pk).delete()
+    else:
+        TenantConnector.objects.filter(pk=row.pk).update(tenant=Tenant.objects.create(name="o"))
+    assert _ask(view, ann, row)["error"]["code"] == -32602
+    assert wire.methods.count("server/discover") == 1
+
+
+def test_an_unconnected_credential_names_the_connector(wire: _Wire) -> None:
+    store = MemoryStore()
+    view, ann, row, _ = _setup(store=store)
+    store.held.clear()
+    error = _ask(view, ann, row)["error"]
+    assert error == {"code": -32001, "message": "Connect Remote to see this view"}
+    assert wire.methods == []
+
+
+def test_a_server_error_passes_through_coded(wire: _Wire) -> None:
+    view, ann, row, _ = _setup()
+    row.set_approved_tools([ApprovedTool("board", "h", view_uri=MISSING)])
+    row.save()
+    error = _ask(view, ann, row, uri=MISSING)["error"]
+    assert error == {"code": -32602, "message": f"Unknown resource: '{MISSING}'"}
+
+
+def test_a_url_the_policy_refuses_is_refused(wire: _Wire) -> None:
+    view, ann, row, _ = _setup()
+    TenantConnector.objects.filter(pk=row.pk).update(url="https://inside.example/mcp/")
+    error = _ask(view, ann, row)["error"]
+    assert (error["code"], "10.0.0.7" in error["message"]) == (-32602, True)
+
+
+class _SlowPair(TokenPair):
+    async def refresh(self, client: httpx2.AsyncClient) -> TokenPair:
+        await asyncio.sleep(5)
+        raise AssertionError("the view deadline did not bound the refresh")
+
+
+def test_the_view_deadline_bounds_the_credential_refresh(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = MemoryStore()
+    view, ann, row, audit = _setup(store=store)
+    due = datetime(2000, 1, 1, tzinfo=UTC)
+    store.held[(row.pk, ann.pk)] = _SlowPair(access_token="a", refresh_token="r", expires_at=due)
+    limited = classmethod(lambda cls: ConnectorLimits(view_timeout=0.05))
+    monkeypatch.setattr(TenantConnector, "connector_limits", limited)
+    error = _ask(view, ann, row)["error"]
+    assert error == {"code": -32603, "message": "Remote did not answer within 0.05 seconds"}
+
+
+class _Broken(MemoryStore):
+    async def get(self, connector: Any, user: Any) -> Any:
+        raise RuntimeError("decrypt failed")
+
+
+def test_any_other_failure_names_the_connector_and_keeps_the_detail_in_the_audit() -> None:
+    view, ann, row, audit = _setup(store=_Broken())
+    error = _ask(view, ann, row)["error"]
+    assert error == {"code": -32603, "message": "Remote failed to load the view"}
+    assert "decrypt failed" in audit.events[0].error
+
+
+def _model() -> Any:
+    from pydantic_ai.messages import ModelRequest, ToolReturnPart
+    from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+
+    async def stream(messages: list[Any], info: AgentInfo) -> Any:
+        last = messages[-1]
+        if isinstance(last, ModelRequest) and any(
+            isinstance(part, ToolReturnPart) for part in last.parts
+        ):
+            yield "done"
+            return
+        yield {
+            0: DeltaToolCall(name="remote__board", json_args='{"word": "hi"}', tool_call_id="c1")
+        }
+
+    return FunctionModel(stream_function=stream)
+
+
+def _run(*, views: bool, monkeypatch: pytest.MonkeyPatch, wire: _Wire) -> list[dict[str, Any]]:
+    import importlib
+
+    from django.test import RequestFactory
+    from django_spec_agents.registry.tool_registry import ToolRegistry
+
+    from django_ag_ui.agent.agui_view import DjangoAGUIView
+    from django_ag_ui.connectors.utils import list_server_tools
+    from tests.agent.test_agui_view import _drain
+
+    server_module = importlib.import_module(
+        "django_spec_agents.connectors.connector_server_toolset"
+    )
+    monkeypatch.setattr(server_module, "connector_http_client", wire.client)
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    row = connector(acme, "Remote", ann, url=URL, allowed_tools=["board"])
+    row.always_allowed_tools = ["board"]
+    listed = async_to_sync(list_server_tools)(row, "token")
+    row.set_approved_tools([snapshot_tool(tool) for tool in listed])
+    row.save()
+    store = MemoryStore()
+    store.held[(row.pk, ann.pk)] = "token"
+    mount = ConnectorMount(
+        TenantConnectorPolicy(),
+        store,
+        FakeFlow(),
+        views=views,
+        view_connect_domains=lambda request, found: [f"https://cdn.{found.pk}.example"],
+    )
+    view = DjangoAGUIView(ToolRegistry(), model=_model(), connectors=mount, csrf_exempt=False)
+    body = {
+        "threadId": "t1",
+        "runId": "r1",
+        "state": {},
+        "messages": [{"id": "u1", "role": "user", "content": "show the board"}],
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
+    }
+    request = RequestFactory().post("/agent/", data=body, content_type="application/json")
+    request.user = ann
+
+    async def drained() -> str:
+        return await _drain(await view(request))
+
+    frames = async_to_sync(drained)()
+    return [json.loads(line[6:]) for line in frames.splitlines() if line.startswith("data: ")]
+
+
+def test_the_view_activity_carries_the_tool_calls_connector_and_its_domains_on_the_wire(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    frames = _run(views=True, monkeypatch=monkeypatch, wire=wire)
+    start = next(frame for frame in frames if frame["type"] == "TOOL_CALL_START")
+    activity = next(frame for frame in frames if frame["type"] == "ACTIVITY_SNAPSHOT")
+    content = activity["content"]
+    assert content["serverId"] == f"connector-{start['metadata']['connector']['id']}"
+    assert content["connector"] == start["metadata"]["connector"]
+    assert set(content["connector"]) == {"id", "name", "host", "editable", "sharedCredential"}
+    assert content["connectDomains"] == [f"https://cdn.{content['connector']['id']}.example"]
+
+
+def test_with_views_off_the_view_activity_is_not_stamped(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    frames = _run(views=False, monkeypatch=monkeypatch, wire=wire)
+    activity = next(frame for frame in frames if frame["type"] == "ACTIVITY_SNAPSHOT")
+    assert activity["content"]["resourceUri"] == VIEW
+    assert not {"connector", "connectDomains"} & set(activity["content"])
+
+
+def test_a_uri_that_is_not_a_string_is_invalid(wire: _Wire) -> None:
+    view, ann, row, _ = _setup()
+    body = {"serverId": f"connector-{row.pk}", "method": "resources/read", "params": {"uri": 1}}
+    answer = json.loads(async_to_sync(view)(request_as(ann, "post", body)).content)
+    assert answer["error"] == {"code": -32602, "message": "params.uri must be a string"}
+    assert wire.methods == []

@@ -14,6 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Connector MCP Apps views, opt-in with `ConnectorMount(views=True)`.** Off by default:
+  a mount that does not set it refuses every `connector-<pk>` server on `mcp-apps/` and
+  stamps nothing, so its views stay withheld as before.
+  - **`mcp-apps/` reads a connector's view** for a `serverId` of `connector-<pk>`: the
+    connector is resolved through `policy.visible(request)` and must be enabled on every
+    call, so one removed, hidden or turned off since the view was drawn answers nothing.
+    Only `resources/read` is relayed, through `ConnectorToolset.read_view` (the approved
+    `view_uri` only, `text/html;profile=mcp-app`, the view size and time limits), as the
+    caller with their own or the shared credential; `tools/call` is `-32601`. Each read
+    opens one MCP session on a client it closes, and `view_timeout` bounds the whole read,
+    a token refresh included. An unconnected credential answers `-32001` "Connect
+    <name> to see this view"; a refused URL or view is `-32602` with its reason; a server's
+    own error passes through coded. The audit entry names the connector's `id` and `host`.
+  - **The `mcp-apps` activity of a connector tool is stamped** with `content.connector`
+    (the tool call's `{id, name, host, editable, sharedCredential}`) and
+    `content.connectDomains`, the origins `ConnectorMount(view_connect_domains=)`
+    (`(request, connector) -> list[str]`, default none) allows that connector's view.
 - **The connectors editor's Test shows each tool's view**: every listed tool carries
   `viewUri` (its `_meta.ui.resourceUri`, or `null`) and `viewChanged`, true when the tool
   is approved but its view is not the one approved with it (including a tool approved
