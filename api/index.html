@@ -8699,9 +8699,9 @@ never a body: the catalog the page refetches is what decides what it may see.</p
 
 
 
-        <p>What <code>AGUIServer(connectors=)</code> takes: who sees and writes which connectors (<code>policy</code>),
-where each user's credential lives (<code>store</code>), how a user authorizes one (<code>flow</code>), and the
-one origin the callback page posts to (<code>callback_origin</code>, else the request's own).</p>
+        <p>What <code>AGUIServer(connectors=)</code> takes: the <code>policy</code>, credential <code>store</code>, authorization <code>flow</code>
+and callback page origin; <code>views=True</code> shows connectors' MCP Apps views, each allowed to
+fetch only the origins <code>view_connect_domains(request, connector)</code> lists. See Connectors.</p>
 
 
 

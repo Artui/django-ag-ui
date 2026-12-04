@@ -1184,6 +1184,16 @@ the call connects with the connector's one credential rather than the caller's.<
 <p><strong>When connectors change.</strong> A run that saves or deletes a connector sends the
 <code>ag_ui.connectors_changed</code> CUSTOM event (<code>CONNECTORS_CHANGED_EVENT_NAME</code>) with
 <code>{"id", "name"}</code> once the write commits; the page refetches its list on it.</p>
+<p><strong>A connector's view.</strong> With <code>ConnectorMount(views=True)</code>, a connector tool whose approved
+snapshot names a <code>ui://</code> view renders it as an MCP App, as the bridge's tools do. The
+<code>mcp-apps</code> ACTIVITY_SNAPSHOT of such a call carries the <code>connector</code> object above and
+<code>connectDomains</code>, the origins <code>view_connect_domains(request, connector)</code> returns for the
+view's sandbox (none by default). The page reads the view back through the mount's
+<code>mcp-apps/</code> route, which serves only <code>resources/read</code> of the URI the connector's approved
+snapshot names, for a connector the caller still sees and has enabled, connecting as the
+caller within the connector's <code>view_timeout</code>. A caller with no credential gets <code>-32001</code>, so
+the frame can say "Connect Linear"; <a href="../mcp-apps/#a-connectors-view">MCP Apps</a> has the rest.
+Views are off by default: a connector tool's view is never read without <code>views=True</code>.</p>
 <h2 id="the-editor">The editor<a class="headerlink" href="#the-editor" title="Permanent link">&para;</a></h2>
 <p>With <code>connector_editor=True</code> the mount serves the editor at <code>connectors/</code>. It lists and
 touches only the connectors the caller sees <strong>and</strong> <code>can_write</code> admits; any other <code>&lt;id&gt;</code>
@@ -1244,18 +1254,36 @@ because the stored credentials belong to the old scope; remove and add again.</p
 deadline, and lists the tools a model would see. It turns nothing on:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"inputSchema"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="err">...</span><span class="p">},</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">            </span><span class="nt">"schemaHash"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"approved"</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">            </span><span class="nt">"alwaysAllowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}],</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w"> </span><span class="nt">"removed"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"archive"</span><span class="p">]}</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">            </span><span class="nt">"alwaysAllowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">            </span><span class="nt">"viewUri"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ui://linear/search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"viewChanged"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}],</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w"> </span><span class="nt">"removed"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"archive"</span><span class="p">]}</span>
 </span></code></pre></div>
 <p><code>status</code> is <code>approved</code> (in the snapshot as listed), <code>changed</code> (in the snapshot under another
-hash) or <code>new</code>; <code>removed</code> names approved tools the server no longer lists. A URL the policy
-refuses at connect time is <code>422</code> with <code>"status": "refused"</code> and the reason; a server that
-does not answer is <code>502</code> with <code>"status": "unreachable"</code> and no detail.</p>
+hash) or <code>new</code>; <code>removed</code> names approved tools the server no longer lists. <code>viewUri</code> is the
+<code>ui://</code> view the server declares for the tool, or <code>null</code>; <code>viewChanged</code> is <code>true</code> when the
+tool is <code>approved</code> but the server now names another view than the one approved, so a
+review can show it before the view is served. A URL the policy refuses at connect time is
+<code>422</code> with <code>"status": "refused"</code> and the reason; a server that does not answer is <code>502</code>
+with <code>"status": "unreachable"</code> and no detail; a credential the store cannot read, or one
+that fails to refresh, is <code>409</code> with <code>"status": "needs_sign_in"</code>: sign in again.</p>
 <p><strong>Recording a review.</strong> A <code>PUT</code> takes every tool the user reviewed as
-<code>{"name", "schemaHash", "allowed", "alwaysAllowed"}</code>: each becomes the approved snapshot
-(as the test hashed it), <code>allowed</code> ones the allow-list and <code>alwaysAllowed</code> ones the stored
-always-allow answer. An <code>alwaysAllowed</code> tool the policy's <code>can_always_allow</code> refuses is a
-<code>403</code> on <code>tools</code>. A tool left out of the review leaves the run.</p>
+<code>{"name", "schemaHash", "allowed", "alwaysAllowed"}</code> and, to approve its view, the Test
+row's <code>"viewUri"</code> (a string or <code>null</code>): <code>allowed</code> ones become the allow-list and
+<code>alwaysAllowed</code> ones the stored always-allow answer. An <code>alwaysAllowed</code> tool the policy's
+<code>can_always_allow</code> refuses is a <code>403</code> on <code>tools</code>. A <code>viewUri</code> that is neither a string nor
+<code>null</code> is a <code>400</code> on <code>tools</code>. A tool left out of the review leaves the run.</p>
+<p>The snapshot is the server's, not the browser's, and a view is approved only when the editor
+sends it back. A <code>PUT</code> with no <code>viewUri</code> on any tool lists nothing: each tool is recorded
+with the <code>schemaHash</code> sent, and keeps the view already held only when it is held under the
+same name and <code>schemaHash</code>, else it has none. That is the shape of the panel's "always
+allow" save, so it approves no view. A <code>PUT</code> where any tool carries <code>viewUri</code> lists the
+server again, as the test does, and a tool that carries it is approved as listed now, its
+view included, only when its <code>schemaHash</code> and <code>viewUri</code> both equal the listing's. It is a
+<code>409</code> on <code>tools</code> when the tool is no longer listed (test again), or when it is listed under
+another <code>schemaHash</code> or another view than the one reviewed (test again and review what
+changed). A tool in that <code>PUT</code> without <code>viewUri</code> is recorded as above. The listing fails
+as the test's does (<code>409</code> <code>needs_sign_in</code>, <code>422</code> <code>refused</code>, <code>502</code> <code>unreachable</code>), and
+nothing is saved when any check fails.</p>
 <p>The editor's writes are CSRF-checked unless the mount passes <code>csrf_exempt=True</code>, and must
 be <code>application/json</code> (else <code>415</code>).</p>
 <h2 id="authorizing">Authorizing<a class="headerlink" href="#authorizing" title="Permanent link">&para;</a></h2>
@@ -1278,12 +1306,30 @@ connect or sign it out: anyone else is a <code>403</code> on each step.</p>
   detail. Checking the OAuth <code>state</code> is the flow's job.</li>
 </ul>
 <p>The connectors panel opens <code>authorize/</code> in a popup and waits for that message.</p>
+<p><strong>The popup carries the session, not a header.</strong> The panel opens <code>authorize/</code>, and the
+provider redirects to <code>callback/</code>, as top-level navigations: the browser sends cookies and
+no <code>Authorization</code> header. Both routes run the mount's own <code>require_authenticated</code> and
+<code>get_user</code>, so an app that authenticates the agent endpoint by header alone answers <code>401</code>
+there and Connect never finishes. <code>POST authorize/</code> and <code>DELETE authorize/</code> are fetches
+that do carry the header. Have <code>get_user</code> try the header first and fall back to the session
+only on those two routes, when the header gave no user:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">get_user</span><span class="p">(</span><span class="n">request</span><span class="p">):</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">user</span> <span class="o">=</span> <span class="n">token_user</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">request</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">endswith</span><span class="p">((</span><span class="s2">"/authorize/"</span><span class="p">,</span> <span class="s2">"/callback/"</span><span class="p">)):</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>        <span class="k">return</span> <span class="n">request</span><span class="o">.</span><span class="n">user</span> <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">is_authenticated</span> <span class="k">else</span> <span class="kc">None</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="k">return</span> <span class="n">user</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">connectors</span><span class="o">=</span><span class="n">ConnectorMount</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="n">get_user</span><span class="o">=</span><span class="n">get_user</span><span class="p">)</span>
+</span></code></pre></div>
+<p><code>token_user</code> is your header check; <code>request.user</code> is the session's, set by
+<code>AuthenticationMiddleware</code>. The editor and the list stay on the header.</p>
 <p>The origin is <code>ConnectorMount(callback_origin=)</code> when you set it, else the callback
 request's own: <code>request.scheme</code> and <code>request.get_host()</code>. When the page that opened the
 popup is on another origin, the message is dropped and Connect never finishes. That happens
 behind a dev proxy that rewrites the <code>Host</code> header (vite's <code>changeOrigin: true</code>) and behind
 TLS termination without <code>SECURE_PROXY_SSL_HEADER</code>. Name the origin the browser sees:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">ConnectorMount</span><span class="p">(</span><span class="n">policy</span><span class="p">,</span> <span class="n">store</span><span class="p">,</span> <span class="n">flow</span><span class="p">,</span> <span class="n">callback_origin</span><span class="o">=</span><span class="s2">"https://app.example"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">ConnectorMount</span><span class="p">(</span><span class="n">policy</span><span class="p">,</span> <span class="n">store</span><span class="p">,</span> <span class="n">flow</span><span class="p">,</span> <span class="n">callback_origin</span><span class="o">=</span><span class="s2">"https://app.example"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>It is one origin, <code>http</code> or <code>https</code> with a host and an optional valid port: <code>"*"</code>, a path, a
 query, a fragment or user info is refused with <code>ImproperlyConfigured</code> when the mount is
@@ -1292,11 +1338,11 @@ built. Without it, set <code>USE_X_FORWARDED_HOST</code> or <code>SECURE_PROXY_S
 <p><code>GET connectors/available/</code> mounts with <code>connectors=</code> alone, as <code>authorize/</code> does, so a
 host that sets connectors up itself (<code>connector_editor=False</code>) still lets members connect
 and sign out. It lists every connector the policy's <code>visible</code> returns, disabled ones too:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">   </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">]}</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="p">]}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">   </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">]}</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="p">]}</span>
 </span></code></pre></div>
 <p>A row the caller's <code>can_write</code> admits is the editor's entry with <code>"editable": true</code>. A
 read-only row carries no <code>url</code> (a pasted URL can hold a key in its query string), nothing

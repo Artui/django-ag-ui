@@ -962,6 +962,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a-connectors-view" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A connector's view
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1122,6 +1133,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a-connectors-view" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A connector's view
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1225,6 +1247,11 @@ a JSON-RPC code:</p>
 <td><code>-32603</code></td>
 </tr>
 <tr>
+<td>A connector's view, and the caller has no credential for it, or it cannot be read or refreshed</td>
+<td>200</td>
+<td><code>-32001</code></td>
+</tr>
+<tr>
 <td>The caller is not authenticated</td>
 <td>401</td>
 <td><code>-32001</code></td>
@@ -1287,6 +1314,37 @@ its own configured identity (its headers or token), not as <code>request.user</c
 route admits reaches every tool that server shows to apps, and every resource it serves:
 gate the route with <code>authorize=</code>, or give the server an identity that may only do what
 every admitted user may.</p>
+<h3 id="a-connectors-view">A connector's view<a class="headerlink" href="#a-connectors-view" title="Permanent link">&para;</a></h3>
+<p>A user-added remote server (<a href="../connectors/">Connectors</a>) streams its views with a
+<code>serverId</code> of <code>connector-&lt;pk&gt;</code>. The route answers one only when the mount opts in with
+<code>ConnectorMount(views=True)</code>; without it every <code>connector-</code> server is <code>-32602</code>, and the
+browser keeps the view withheld. With it, each request:</p>
+<ul>
+<li>resolves the connector again through <code>policy.visible(request)</code>, and only while it is
+  enabled, so a connector removed, hidden or turned off after its view was drawn answers
+  nothing (<code>-32602</code>, as an unknown server);</li>
+<li>relays <code>resources/read</code> only. A <code>tools/call</code> is <code>-32601</code>: a connector's view is
+  read-only for now;</li>
+<li>reads as <code>request.user</code>, with the credential a run of theirs would use (their own, or
+  the connector's shared one, a token pair refreshed first). Without one it answers
+  <code>-32001</code> "Connect &lt;name&gt; to see this view". A store that raises, or a token pair
+  whose refresh fails, is <code>-32001</code> "Sign in to &lt;name&gt; again to see this view", as the
+  editor's <code>needs_sign_in</code>; a refresh slower than <code>view_timeout</code> is still <code>-32603</code>;</li>
+<li>reads through <code>ConnectorToolset.read_view</code>: only the <code>ui://</code> URI approved with a tool
+  the connector allows, one <code>text/html;profile=mcp-app</code> item, within the connector's
+  <code>max_view_bytes</code>, all inside <code>view_timeout</code>, refresh included. A refusal is <code>-32602</code>
+  with its reason, a timeout <code>-32603</code>, the server's own error passes through coded;</li>
+<li>opens one MCP session, on a client of its own that it closes.</li>
+</ul>
+<p>The <code>connector-</code> server id prefix is reserved for connectors: a host toolset's <code>id</code> must
+not start with it, or the route and the browser would take its views for a connector's.</p>
+<p>The audit entry adds <code>"connector": {"id": ..., "host": ...}</code> to <code>arguments_repr</code>.</p>
+<p>The run marks the view as the connector's: its <code>mcp-apps</code> activity carries
+<code>content.connector</code>, the same <code>{id, name, host, editable, sharedCredential}</code> the tool
+call's <code>metadata.connector</code> carries, and <code>content.connectDomains</code>, the origins
+<code>ConnectorMount(view_connect_domains=)</code> returns for that connector (none by default).
+The browser draws only stamped connector views; a mount without <code>views=True</code> stamps
+nothing.</p>
 
 
 
