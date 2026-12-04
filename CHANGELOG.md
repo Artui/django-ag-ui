@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One unreadable connector credential no longer fails the connector list or the editor**: a
+  store that raises for a connector (a rotated Fernet key, a decrypt error) is logged and that
+  connector lists as signed out; the editor's Test and an approval answer `401` with
+  `status: "needs_sign_in"` for it.
 - **Approving a tool keeps its view.** A `PUT` to `connectors/<id>/` rebuilt the snapshot
   from the browser's `{name, schemaHash}`, so every approval stored no view. It now lists
   the server's tools and stores each one as the server lists it, view included; a client

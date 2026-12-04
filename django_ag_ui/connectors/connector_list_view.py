@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -10,6 +11,8 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import available_entry
+
+_logger = logging.getLogger("django_ag_ui.connectors")
 
 
 class ConnectorListView:
@@ -51,7 +54,11 @@ class ConnectorListView:
         listed = []
         for connector, editable in rows:
             user = credential_user(connector, request.user)
-            authorized = await self._mount.store.get(connector, user) is not None
+            try:
+                authorized = await self._mount.store.get(connector, user) is not None
+            except Exception:
+                _logger.exception("The credential of connector %s could not be read.", connector.pk)
+                authorized = False
             listed.append(available_entry(connector, editable=editable, authorized=authorized))
         return JsonResponse({"connectors": listed})
 

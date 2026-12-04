@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -26,6 +27,7 @@ from django_ag_ui.connectors.utils import (
     list_server_tools,
 )
 
+_logger = logging.getLogger("django_ag_ui.connectors")
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 
 
@@ -115,7 +117,12 @@ class ConnectorEditorView:
         return JsonResponse(listing)
 
     async def _server_tools(self, request: HttpRequest, connector: Any) -> list[ToolDefinition]:
-        credential = await connector_credential(connector, self._mount.store, request.user)
+        try:
+            credential = await connector_credential(connector, self._mount.store, request.user)
+        except Exception:
+            _logger.exception("The credential of connector %s could not be read.", connector.pk)
+            message = "Sign in to this connector again."
+            raise ConnectorRequestError(message, status=401, kind="needs_sign_in") from None
         try:
             return await list_server_tools(connector, credential)
         except ConnectorUrlRefusedError as error:
@@ -129,10 +136,12 @@ class ConnectorEditorView:
         return find(rows, connector_id)
 
     async def _entry(self, request: HttpRequest, connector: Any) -> dict[str, Any]:
-        credential = await self._mount.store.get(
-            connector, credential_user(connector, request.user)
-        )
-        return editor_entry(connector, authorized=credential is not None)
+        try:
+            held = await self._mount.store.get(connector, credential_user(connector, request.user))
+        except Exception:
+            _logger.exception("The credential of connector %s could not be read.", connector.pk)
+            held = None
+        return editor_entry(connector, authorized=held is not None)
 
     def _writable(self, request: HttpRequest) -> list[Any]:
         """Every connector the caller sees that ``can_write`` admits: the only ones it may touch."""
