@@ -167,6 +167,25 @@ connect or sign it out: anyone else is a `403` on each step.
 
 The connectors panel opens `authorize/` in a popup and waits for that message.
 
+**The popup carries the session, not a header.** The panel opens `authorize/`, and the
+provider redirects to `callback/`, as top-level navigations: the browser sends cookies and
+no `Authorization` header. Both routes run the mount's own `require_authenticated` and
+`get_user`, so an app that authenticates the agent endpoint by header alone answers `401`
+there and Connect never finishes. Have `get_user` accept the session on those two routes:
+
+```python
+def get_user(request):
+    if request.path.endswith(("/authorize/", "/callback/")):
+        return request.user if request.user.is_authenticated else None
+    return token_user(request)
+
+
+agent = AGUIServer(registry, connectors=ConnectorMount(...), get_user=get_user)
+```
+
+`token_user` is your header check; `request.user` is the session's, set by
+`AuthenticationMiddleware`. The editor and the list stay on the header.
+
 The origin is `ConnectorMount(callback_origin=)` when you set it, else the callback
 request's own: `request.scheme` and `request.get_host()`. When the page that opened the
 popup is on another origin, the message is dropped and Connect never finishes. That happens
