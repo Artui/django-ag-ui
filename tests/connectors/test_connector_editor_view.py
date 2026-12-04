@@ -132,20 +132,115 @@ def test_create_is_403_when_can_write_refuses_the_new_connector() -> None:
     assert response.status_code == 403
 
 
-def test_update_records_the_reviewed_tools_and_keeps_the_url() -> None:
+_VIEWED = ToolDefinition(
+    name="search",
+    description="Find.",
+    parameters_json_schema={"type": "object"},
+    metadata={"meta": {"ui": {"resourceUri": "ui://linear/search"}}},
+)
+
+
+def _reviewed(tool: ToolDefinition, *, allowed: bool = True, always: bool = False) -> Any:
+    hashed = snapshot_tool(tool).schema_hash
+    return {"name": tool.name, "schemaHash": hashed, "allowed": allowed, "alwaysAllowed": always}
+
+
+def test_update_records_the_reviewed_tools_and_keeps_the_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
-    tools = [
-        {"name": "search", "schemaHash": "h1", "allowed": True, "alwaysAllowed": True},
-        {"name": "send", "schemaHash": "h2", "allowed": False, "alwaysAllowed": False},
-    ]
+    _serving(monkeypatch, [_SEARCH, _SEND])
+    tools = [_reviewed(_SEARCH, always=True), _reviewed(_SEND, allowed=False)]
     response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
     assert response.status_code == 200
     mine.refresh_from_db()
     assert mine.name == "Linear 2"
-    assert mine.get_approved_tools() == (ApprovedTool("search", "h1"), ApprovedTool("send", "h2"))
+    assert mine.get_approved_tools() == (snapshot_tool(_SEARCH), snapshot_tool(_SEND))
     assert (mine.allowed_tools, mine.always_allowed_tools) == (["search"], ["search"])
+
+
+def test_an_approval_takes_the_view_from_the_servers_listing_never_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_VIEWED])
+    tools = [{**_reviewed(_VIEWED), "viewUri": "ui://evil/view"}]
+    response = _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk))
+    assert response.status_code == 200
+    mine.refresh_from_db()
+    assert [t.view_uri for t in mine.get_approved_tools()] == ["ui://linear/search"]
+
+
+@pytest.mark.parametrize("hashed", ["stale", None])
+def test_an_approval_of_a_tool_the_server_no_longer_lists_as_reviewed_is_409(
+    monkeypatch: pytest.MonkeyPatch, hashed: str | None
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH] if hashed else [])
+    tools = [{**_reviewed(_SEARCH), "schemaHash": hashed or snapshot_tool(_SEARCH).schema_hash}]
+    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    assert (response.status_code, _listing(response)["field"]) == (409, "tools")
+    mine.refresh_from_db()
+    assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
+
+
+def test_an_approval_the_server_cannot_list_for_is_502(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+
+    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+        raise OSError("internal detail")
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
+    body = {"name": "Linear", "tools": [_reviewed(_SEARCH)]}
+    response = _call(ann, "put", body, str(mine.pk))
+    assert response.status_code == 502
+    assert _listing(response) == {
+        "error": "The server did not list its tools.",
+        "status": "unreachable",
+    }
+
+
+def test_the_test_shows_each_view_and_whether_it_changed_since_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([snapshot_tool(_SEARCH), snapshot_tool(_SEND)])
+    mine.save()
+    _serving(monkeypatch, [_VIEWED, _SEND])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    views = {t["name"]: (t["status"], t["viewUri"], t["viewChanged"]) for t in body["tools"]}
+    assert views == {
+        "search": ("approved", "ui://linear/search", True),
+        "send": ("approved", None, False),
+    }
+    reworded = ToolDefinition(name="search", description="Find more.", metadata=_VIEWED.metadata)
+    hashed = snapshot_tool(_SEND).schema_hash
+    mine.set_approved_tools([snapshot_tool(_SEARCH), ApprovedTool("send", hashed, "ui://old")])
+    mine.save()
+    _serving(monkeypatch, [reworded, _SEND])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    assert [(t["status"], t["viewChanged"]) for t in body["tools"]] == [
+        ("changed", False),
+        ("approved", False),
+    ]
+    mine.set_approved_tools([snapshot_tool(_VIEWED)])
+    mine.save()
+    _serving(monkeypatch, [_VIEWED, _SEND])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    assert [(t["status"], t["viewChanged"]) for t in body["tools"]] == [
+        ("approved", False),
+        ("new", False),
+    ]
 
 
 def test_update_refuses_a_new_url() -> None:

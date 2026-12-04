@@ -18,16 +18,23 @@ from django_ag_ui.connectors.connectors_changed import connectors_changed
 
 
 class ConnectorRequestError(Exception):
-    """A write the editor refuses with ``status``, naming the wire ``field`` that broke a rule."""
+    """A refusal with HTTP ``status``, the wire ``field`` that broke a rule, and a wire ``kind``."""
 
-    def __init__(self, message: str, *, status: int = 400, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, *, status: int = 400, field: str | None = None, kind: str | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.field = field
+        self.kind = kind
 
     def body(self) -> dict[str, str]:
         body = {"error": str(self)}
-        return body if self.field is None else {**body, "field": self.field}
+        if self.field is not None:
+            body["field"] = self.field
+        if self.kind is not None:
+            body["status"] = self.kind
+        return body
 
 
 def json_object(request: HttpRequest) -> dict[str, Any]:

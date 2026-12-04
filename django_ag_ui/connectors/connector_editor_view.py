@@ -95,26 +95,34 @@ class ConnectorEditorView:
         if request.method == "DELETE":
             await delete_connector(connector, self._mount.store)
             return HttpResponse(status=204)
-        write = self._update if request.method == "PUT" else self._toggle
-        await sync_to_async(write, thread_sensitive=True)(request, connector)
+        if request.method == "PATCH":
+            await sync_to_async(self._toggle, thread_sensitive=True)(request, connector)
+            return JsonResponse(await self._entry(request, connector))
+        body = json_object(request)
+        tools = await sync_to_async(self._reviewed, thread_sensitive=True)(request, connector, body)
+        live = await self._server_tools(request, connector) if tools else []
+        await sync_to_async(self._update, thread_sensitive=True)(connector, body, tools, live)
         return JsonResponse(await self._entry(request, connector))
 
     async def _test(self, request: HttpRequest, connector_id: str) -> HttpResponseBase:
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
         connector = await self._one(request, connector_id)
-        credential = await connector_credential(connector, self._mount.store, request.user)
-        try:
-            tools = await list_server_tools(connector, credential)
-        except ConnectorUrlRefusedError as error:
-            return JsonResponse({"error": str(error), "status": "refused"}, status=422)
-        except Exception:
-            body = {"error": "The server did not list its tools.", "status": "unreachable"}
-            return JsonResponse(body, status=502)
+        tools = await self._server_tools(request, connector)
         listing = await sync_to_async(self._listing, thread_sensitive=True)(
             request, connector, tools
         )
         return JsonResponse(listing)
+
+    async def _server_tools(self, request: HttpRequest, connector: Any) -> list[ToolDefinition]:
+        credential = await connector_credential(connector, self._mount.store, request.user)
+        try:
+            return await list_server_tools(connector, credential)
+        except ConnectorUrlRefusedError as error:
+            raise ConnectorRequestError(str(error), status=422, kind="refused") from None
+        except Exception:
+            message = "The server did not list its tools."
+            raise ConnectorRequestError(message, status=502, kind="unreachable") from None
 
     async def _one(self, request: HttpRequest, connector_id: str) -> Any:
         rows = await sync_to_async(self._writable, thread_sensitive=True)(request)
@@ -142,8 +150,10 @@ class ConnectorEditorView:
         _save(connector)
         return connector
 
-    def _update(self, request: HttpRequest, connector: Any) -> None:
-        body = json_object(request)
+    def _reviewed(
+        self, request: HttpRequest, connector: Any, body: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """The PUT's tools, once every rule that needs no server has passed."""
         if "url" in body and body["url"] != connector.url:
             raise ConnectorRequestError(
                 "A connector's URL cannot change: remove it and add it again.", field="url"
@@ -154,7 +164,7 @@ class ConnectorEditorView:
                 " again.",
                 field="sharedCredential",
             )
-        connector.name = _text(body, "name")
+        _text(body, "name")
         tools = _tools(body)
         for tool in tools:
             if tool["alwaysAllowed"] and not self._policy.can_always_allow(
@@ -163,7 +173,17 @@ class ConnectorEditorView:
                 raise ConnectorRequestError(
                     f"You may not always allow {tool['name']}.", status=403, field="tools"
                 )
-        connector.set_approved_tools(ApprovedTool(t["name"], t["schemaHash"]) for t in tools)
+        return tools
+
+    def _update(
+        self,
+        connector: Any,
+        body: dict[str, Any],
+        tools: list[dict[str, Any]],
+        live: list[ToolDefinition],
+    ) -> None:
+        connector.name = _text(body, "name")
+        connector.set_approved_tools(_approve(tools, live))
         connector.allowed_tools = sorted(t["name"] for t in tools if t["allowed"])
         connector.always_allowed_tools = sorted(t["name"] for t in tools if t["alwaysAllowed"])
         _save(connector)
@@ -191,6 +211,8 @@ class ConnectorEditorView:
             status = "new" if held is None else "approved" if held == snapshot else "changed"
             listed.append(
                 {
+                    "viewUri": snapshot.view_uri,
+                    "viewChanged": _view_changed(held, snapshot),
                     "name": tool_def.name,
                     "description": tool_def.description or "",
                     "inputSchema": tool_def.parameters_json_schema,
@@ -205,6 +227,32 @@ class ConnectorEditorView:
             )
         offered = {tool_def.name for tool_def in tools}
         return {"tools": listed, "removed": sorted(set(approved) - offered)}
+
+
+def _view_changed(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:
+    """`held is not None` only narrows; each other conjunct fails a case in the Test view test."""
+    return (
+        held is not None
+        and held == snapshot
+        and snapshot.view_uri is not None
+        and held.view_uri != snapshot.view_uri
+    )
+
+
+def _approve(tools: list[dict[str, Any]], live: list[ToolDefinition]) -> list[ApprovedTool]:
+    """Each reviewed tool as the server lists it now, view included, if its hash still matches."""
+    offered = {tool_def.name: snapshot_tool(tool_def) for tool_def in live}
+    approved = []
+    for tool in tools:
+        snapshot = offered.get(tool["name"])
+        if snapshot is None or snapshot.schema_hash != tool["schemaHash"]:
+            raise ConnectorRequestError(
+                f"{tool['name']} changed on the server since it was reviewed: test again.",
+                status=409,
+                field="tools",
+            )
+        approved.append(snapshot)
+    return approved
 
 
 def _text(body: dict[str, Any], key: str) -> str:

@@ -12,8 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`django-spec-agents` floor raised to 0.34.0** (core and the `[mcp]`, `[specs]` and
   `[connectors]` extras).
 
+### Added
+
+- **The connectors editor's Test shows each tool's view**: every listed tool carries
+  `viewUri` (its `_meta.ui.resourceUri`, or `null`) and `viewChanged`, true when the tool
+  is approved but its view is not the one approved with it (including a tool approved
+  before views). Saving the tool again approves its current view.
+
 ### Fixed
 
+- **Approving a tool keeps its view.** A `PUT` to `connectors/<id>/` rebuilt the snapshot
+  from the browser's `{name, schemaHash}`, so every approval stored no view. It now lists
+  the server's tools and stores each one as the server lists it, view included; a client
+  `viewUri` is ignored. A tool the server no longer lists with the reviewed `schemaHash`
+  is `409` (`field: "tools"`, test again), and a server that cannot be listed answers as
+  the Test does (`422` refused, `502` unreachable).
 - **The connectors editor's Test works with a store that returns a `TokenPair`.** It
   connected with the pair itself and failed; it now reads the credential through
   `connector_credential` (refreshing a pair that is due) and connects through
