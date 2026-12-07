@@ -176,7 +176,11 @@ class ConnectorEditorView:
             )
         _text(body, "name")
         tools = _tools(body)
+        app_only = {entry.name for entry in connector.get_approved_tools() if entry.app_only}
         for tool in tools:
+            if tool["alwaysAllowed"] and tool["name"] in app_only:
+                message = f"{tool['name']} is only for a view to call: it cannot be always allowed."
+                raise ConnectorRequestError(message, field="tools")
             if tool["alwaysAllowed"] and not self._policy.can_always_allow(
                 request, connector, tool["name"]
             ):

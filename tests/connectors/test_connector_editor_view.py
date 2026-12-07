@@ -841,3 +841,17 @@ def test_an_app_only_tool_without_a_view_is_saved_from_the_listing_without_a_vie
     mine.refresh_from_db()
     (saved,) = mine.get_approved_tools()
     assert (saved, saved.app_only, saved.view_uri) == (snapshot_tool(_BARE_APP), True, None)
+
+
+def test_a_held_app_only_tool_is_not_always_allowed_by_a_put_that_omits_the_marker() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([snapshot_tool(_APP)])
+    mine.save()
+    tools = [_reviewed(_APP, always=True)]
+    response = _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk))
+    assert response.status_code == 400
+    assert json.loads(response.content)["field"] == "tools"
+    mine.refresh_from_db()
+    assert mine.get_always_allowed_tools() == frozenset()
