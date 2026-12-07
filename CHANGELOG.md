@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.97.1] — 2026-12-07
+
+### Fixed
+
+- **A stored connector view keeps its connector stamp.** The `connector` and
+  `connectDomains` a `ConnectorMount(views=True)` run adds to a connector's `mcp-apps`
+  activity reached the stream only: the stored message was the adapter's own, without the
+  stamp and under an id the stream never announced, so a reopened thread drew no connector
+  view for anyone and sent no `mcp-apps/` read. The stored activity now carries the stamp
+  and the id it streamed with, and a resumed run keeps both on the views stored before it.
+  Views are paired with their stored copies by content, so a view that finishes
+  streaming after a later call's view keeps its own. The stamp is the connector and its
+  `connectDomains` as they were when the run ran, so narrowing `view_connect_domains`
+  later does not reach a stored view; the `mcp-apps/` route still decides every read as
+  the caller. A first-party view, and a connector view on a mount
+  without `views=True`, are stored as before. Threads stored by 0.96.0 or 0.97.0 keep
+  their unstamped views.
+
 ## [0.97.0] — 2026-12-07
 
 ### Changed
@@ -5486,7 +5504,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...HEAD
+[0.97.1]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...v0.97.1
 [0.97.0]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...v0.97.0
 [0.96.0]: https://github.com/Artui/django-ag-ui/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...v0.95.0

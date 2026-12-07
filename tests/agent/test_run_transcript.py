@@ -418,6 +418,34 @@ def test_activities_pair_by_position_within_their_type() -> None:
     assert _ids(restamped) == ["s1", "file", "s2"]
 
 
+_STAMP: dict[str, Any] = {"connector": {"id": "7"}, "connectDomains": ["https://cdn.example"]}
+
+
+def test_a_view_is_lent_the_id_and_the_connector_stamp_it_streamed_with() -> None:
+    transcript = RunTranscript()
+    transcript.add(_snapshot("s1", "mcp-apps", serverId="connector-7", **_STAMP))
+
+    restamped = transcript.with_streamed_ids([_activity("d1", "mcp-apps", serverId="connector-7")])
+
+    assert restamped == [_activity("s1", "mcp-apps", serverId="connector-7", **_STAMP)]
+
+
+def test_a_stamped_view_of_another_server_lends_nothing() -> None:
+    transcript = RunTranscript()
+    transcript.add(_snapshot("s1", "mcp-apps", serverId="connector-7", **_STAMP))
+    dumped = [_activity("d1", "mcp-apps", serverId="connector-8")]
+
+    assert transcript.with_streamed_ids(dumped) == dumped
+
+
+def test_only_a_view_has_a_connector_stamp_to_set_aside() -> None:
+    transcript = RunTranscript()
+    transcript.add(_snapshot("s1", "pydantic_ai_compaction", content="first", **_STAMP))
+    dumped = [_activity("d1", "pydantic_ai_compaction", content="first")]
+
+    assert transcript.with_streamed_ids(dumped) == dumped
+
+
 def test_activities_whose_counts_disagree_keep_the_dumped_ids() -> None:
     # The first pair holds the same content, so only the count refuses it.
     transcript = RunTranscript()

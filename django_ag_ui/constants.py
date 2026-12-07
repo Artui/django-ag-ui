@@ -11,6 +11,12 @@ A client that renders A2UI matches on it; one that does not ignores the event.
 ENQUEUED_MESSAGES_ACTIVITY_TYPE = "pydantic_ai_enqueued_messages"
 """``activity_type`` pydantic-ai streams a ``RunContext.enqueue`` delivery under."""
 
+MCP_APPS_ACTIVITY_TYPE = "mcp-apps"
+"""``activity_type`` of the activity a tool's MCP Apps view streams and is stored under."""
+
+CONNECT_DOMAINS_FIELD = "connectDomains"
+"""The key of a connector view activity's content that lists the origins its view may reach."""
+
 A2UI_RENDER_TOOL_NAME = "render_a2ui"
 """The name the server's A2UI tool is offered under, the middleware's own."""
 
@@ -147,8 +153,10 @@ __all__ = [
     "A2UI_RENDER_GUIDE_1_0",
     "A2UI_RENDER_GUIDE_V0_9",
     "A2UI_RENDER_TOOL_NAME",
+    "CONNECT_DOMAINS_FIELD",
     "DETACH_PROP",
     "ENQUEUED_MESSAGES_ACTIVITY_TYPE",
+    "MCP_APPS_ACTIVITY_TYPE",
     "QUEUED_INPUT_EVENT",
     "QUEUED_RUN_LEASE",
     "RUN_HEADLESS_SPEC",

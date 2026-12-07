@@ -27,6 +27,8 @@ from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.connectors import ConnectorMount
 from django_ag_ui.connectors import utils as ag_ui_utils
+from tests.agent.test_mcp_apps_route import _apps_server
+from tests.agent.test_stored_ids_match_the_stream import _Store
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
@@ -277,7 +279,9 @@ def test_a_view_of_a_tool_the_connector_does_not_allow_is_refused(wire: _Wire) -
     assert "not the view of a tool this connector allows" in error["message"]
 
 
-def _model() -> Any:
+def _model(
+    tool: str = "remote__board", args: str = '{"word": "hi"}', seen: list[Any] | None = None
+) -> Any:
     from pydantic_ai.messages import ModelRequest, ToolReturnPart
     from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
@@ -286,11 +290,11 @@ def _model() -> Any:
         if isinstance(last, ModelRequest) and any(
             isinstance(part, ToolReturnPart) for part in last.parts
         ):
+            if seen is not None:
+                seen.append(list(messages))
             yield "done"
             return
-        yield {
-            0: DeltaToolCall(name="remote__board", json_args='{"word": "hi"}', tool_call_id="c1")
-        }
+        yield {0: DeltaToolCall(name=tool, json_args=args, tool_call_id="c1")}
 
     return FunctionModel(stream_function=stream)
 
@@ -306,6 +310,7 @@ def _run(
     wire: _Wire,
     domains: Any = _cdn,
     idle: bool = False,
+    **mounted: Any,
 ) -> list[dict[str, Any]]:
     from django.test import RequestFactory
     from django_spec_agents.registry.tool_registry import ToolRegistry
@@ -329,7 +334,8 @@ def _run(
     mount = ConnectorMount(
         TenantConnectorPolicy(), store, FakeFlow(), views=views, view_connect_domains=domains
     )
-    view = DjangoAGUIView(ToolRegistry(), model=_model(), connectors=mount, csrf_exempt=False)
+    mounted.setdefault("model", _model())
+    view = DjangoAGUIView(ToolRegistry(), connectors=mount, csrf_exempt=False, **mounted)
     body = {
         "threadId": "t1",
         "runId": "r1",
@@ -400,6 +406,143 @@ def test_with_views_off_the_view_activity_is_not_stamped(
     activity = next(frame for frame in frames if frame["type"] == "ACTIVITY_SNAPSHOT")
     assert activity["content"]["resourceUri"] == VIEW
     assert not {"connector", "connectDomains"} & set(activity["content"])
+
+
+def _stored_view(store: Any) -> dict[str, Any]:
+    (conversation,) = store.saved
+    (activity,) = [m for m in conversation.messages if m["role"] == "activity"]
+    return activity
+
+
+def _streamed_view(frames: list[dict[str, Any]]) -> dict[str, Any]:
+    frame = next(frame for frame in frames if frame["type"] == "ACTIVITY_SNAPSHOT")
+    return {
+        "id": frame["messageId"],
+        "role": "activity",
+        "activityType": "mcp-apps",
+        "content": frame["content"],
+    }
+
+
+def test_a_stored_connector_view_keeps_the_stamp_and_the_id_it_streamed(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    store = _Store()
+    frames = _run(views=True, monkeypatch=monkeypatch, wire=wire, conversation_store=store)
+    stored = _stored_view(store)
+    assert stored["content"]["connector"]["name"] == "Remote"
+    assert stored["content"]["connectDomains"] == [
+        f"https://cdn.{stored['content']['connector']['id']}.example"
+    ]
+    assert stored == _streamed_view(frames)
+
+
+def test_a_resumed_run_keeps_the_stamp_and_the_id_of_a_view_stored_before_it(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    from django.test import RequestFactory
+    from django_spec_agents.agent.types.agent_deps import AgentDeps
+    from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
+    from pydantic_ai import Agent
+    from pydantic_ai.models.test import TestModel
+    from pydantic_ai.ui.ag_ui import AGUIAdapter
+
+    from django_ag_ui.agent.agent_session import AgentSession
+    from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+    from django_ag_ui.persistence.utils import messages_from_jsonable
+
+    store, seen = _Store(), []
+    model = _model(seen=seen)
+    _run(views=True, monkeypatch=monkeypatch, wire=wire, conversation_store=store, model=model)
+    turn = {"id": "u2", "role": "user", "content": "and now?"}
+    payload = {"threadId": "t1", "runId": "r2", "messages": [turn], "tools": [], "context": []}
+    resumed = _Store()
+    session = AgentSession(
+        Agent(TestModel()),
+        AGUIAdapter.build_run_input(json.dumps(payload).encode()),
+        RequestFactory().post("/agent/"),
+        deps=AgentDeps(user=None),
+        audit_logger=NullAuditLogger(),
+        config=build_ag_ui_config(),
+        conversation_store=resumed,
+        message_history=seen[-1],
+        source_messages=messages_from_jsonable(store.saved[0].messages),
+    )
+
+    async def drained() -> None:
+        async for _ in session.stream():
+            ...
+
+    async_to_sync(drained)()
+    assert "connector" in _stored_view(store)["content"]
+    assert _stored_view(resumed) == _stored_view(store)
+
+
+def _both_views() -> Any:
+    from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+
+    async def stream(messages: list[Any], info: AgentInfo) -> Any:
+        if len(messages) > 1:
+            yield "done"
+            return
+        yield {
+            0: DeltaToolCall(name="remote__board", json_args='{"word": "hi"}', tool_call_id="c0"),
+            1: DeltaToolCall(name="model_bump", json_args='{"n": 1}', tool_call_id="c1"),
+        }
+
+    return FunctionModel(stream_function=stream)
+
+
+def test_a_connector_view_that_streams_after_a_later_calls_view_is_stored_as_it_streamed(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    store = _Store()
+    frames = _run(
+        views=True,
+        monkeypatch=monkeypatch,
+        wire=wire,
+        conversation_store=store,
+        mcp_server=_apps_server(),
+        model=_both_views(),
+    )
+    streamed = {
+        frame["messageId"]: frame["content"]
+        for frame in frames
+        if frame["type"] == "ACTIVITY_SNAPSHOT"
+    }
+    (conversation,) = store.saved
+    stored = {m["id"]: m["content"] for m in conversation.messages if m["role"] == "activity"}
+    assert [content["serverId"] for content in streamed.values()][0] == "mcp"
+    assert sorted("connector" in content for content in stored.values()) == [False, True]
+    assert stored == streamed
+
+
+def test_with_views_off_the_stored_view_has_no_stamp(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    store = _Store()
+    frames = _run(views=False, monkeypatch=monkeypatch, wire=wire, conversation_store=store)
+    stored = _stored_view(store)
+    assert not {"connector", "connectDomains"} & set(stored["content"])
+    assert stored == _streamed_view(frames)
+
+
+def test_a_first_party_view_is_stored_unstamped_beside_a_views_mount(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    store = _Store()
+    frames = _run(
+        views=True,
+        monkeypatch=monkeypatch,
+        wire=wire,
+        conversation_store=store,
+        mcp_server=_apps_server(),
+        model=_model("model_bump", '{"n": 1}'),
+    )
+    stored = _stored_view(store)
+    assert stored["content"]["serverId"] == "mcp"
+    assert not {"connector", "connectDomains"} & set(stored["content"])
+    assert stored == _streamed_view(frames)
 
 
 def test_a_uri_that_is_not_a_string_is_invalid(wire: _Wire) -> None:

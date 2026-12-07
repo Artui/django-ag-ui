@@ -27,6 +27,7 @@ from ag_ui.core import (
 )
 
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
+from django_ag_ui.agent.view_stamp import view_stamp
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 _TOOL_EVENTS = (ToolCallStartEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCallResultEvent)
@@ -169,8 +170,17 @@ class RunTranscript:
                 out.append(message)
                 continue
             claimed.add(streamed)
-            out.append(message.model_copy(update={"id": streamed}))
+            out.append(
+                message.model_copy(update={"id": streamed, **self._stamp(message, streamed)})
+            )
         return out
+
+    def _stamp(self, message: Message, streamed: str) -> dict[str, Any]:
+        """The content update lending ``message`` the connector stamp its activity streamed with."""
+        if not isinstance(message, ActivityMessage):
+            return {}
+        stamp = view_stamp(message.activity_type, self._activities[streamed].content or {})
+        return {"content": {**message.content, **stamp}} if stamp else {}
 
     def with_streamed_steps(self, messages: Sequence[Message]) -> list[Message]:
         """``messages`` under streamed ids, with the streamed steps a compaction cut from them."""
@@ -253,14 +263,13 @@ class RunTranscript:
             if isinstance(message, ActivityMessage):
                 dumped.setdefault(message.activity_type, []).append(message.content)
         return {
-            activity_type: _by_position(
+            activity_type: _by_content(
                 [
-                    (message_id, activity.content)
+                    (message_id, _unstamped(activity_type, activity.content))
                     for message_id, activity in self._activities.items()
                     if activity.activity_type == activity_type
                 ],
-                contents,
-                _same_content,
+                [_unstamped(activity_type, content) for content in contents],
             )
             for activity_type, contents in dumped.items()
         }
@@ -328,6 +337,20 @@ def _by_position(
     return iter([message_id for message_id, _ in streamed])
 
 
+def _by_content(
+    streamed: list[tuple[str, dict[str, Any] | None]], dumped: list[dict[str, Any] | None]
+) -> Iterator[str]:
+    """For each of ``dumped``, the id of the first unclaimed ``streamed`` it equals: all or none."""
+    pool = list(streamed)
+    out: list[str] = []
+    for content in dumped:
+        at = next((i for i, (_, seen) in enumerate(pool) if _same_content(seen, content)), None)
+        if at is None:
+            return iter(())
+        out.append(pool.pop(at)[0])
+    return iter(() if pool else out)
+
+
 def _without_id(message: Any) -> Any:
     """A dumped message as JSON without its id, which each dump mints afresh."""
     if isinstance(message, dict):
@@ -351,14 +374,17 @@ def _same_text(streamed: str, dumped: str | None) -> bool:
     return streamed.replace("\n", "") == (dumped or "").replace("\n", "")
 
 
-def _same_content(streamed: dict[str, Any] | None, dumped: dict[str, Any]) -> bool:
-    """Whether two activity contents match, either side's ``canonical_system`` stamp aside."""
-    return streamed is not None and _unstamped(streamed) == _unstamped(dumped)
+def _same_content(streamed: dict[str, Any] | None, dumped: dict[str, Any] | None) -> bool:
+    """Whether a streamed activity's content, which a delta leaves unknown, is the dumped one."""
+    return streamed is not None and streamed == dumped
 
 
-def _unstamped(content: dict[str, Any]) -> dict[str, Any]:
-    """``content`` without the ``canonical_system`` stamp pydantic-ai may add to it."""
-    return {key: value for key, value in content.items() if key != "canonical_system"}
+def _unstamped(activity_type: str, content: dict[str, Any] | None) -> dict[str, Any] | None:
+    """``content`` without what only one side adds: ``canonical_system``, a connector stamp."""
+    if content is None:
+        return None
+    dropped = {"canonical_system", *view_stamp(activity_type, content)}
+    return {key: value for key, value in content.items() if key not in dropped}
 
 
 def _take(queues: dict[str, deque[_T]], key: str) -> _T | None:
