@@ -257,12 +257,13 @@ and sign out. It lists every connector the policy's `visible` returns, disabled 
 {"connectors": [
   {"id": "7", "name": "Linear", "host": "mcp.linear.app", "enabled": true,
    "editable": false, "sharedCredential": false, "authorized": false,
-   "tools": ["search", "get_issue"]}
+   "tools": ["search", "get_issue"], "appTools": []}
 ]}
 ```
 
 A row the caller's `can_write` admits is the editor's entry with `"editable": true`. A
 read-only row carries no `url` (a pasted URL can hold a key in its query string), nothing
-to review, and `tools`: the names an editor allowed that are in the approved snapshot (a
-run may offer fewer). `authorized` reads the caller's credential, or the shared one. The
+to review, `tools`: the names an editor allowed that are in the approved snapshot (a
+run may offer fewer), and `appTools`: the allowed, approved names only a view may call,
+never mixed into `tools`. `authorized` reads the caller's credential, or the shared one. The
 editor's `GET connectors/` is unchanged: it lists only what `can_write` admits.

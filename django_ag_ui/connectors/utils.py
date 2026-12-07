@@ -83,7 +83,8 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
     """A row of ``connectors/available/``: a read-only one carries no URL, which can hold a key."""
     if editable:
         return {**editor_entry(connector, authorized=authorized), "editable": True}
-    approved = {tool.name for tool in connector.get_approved_tools()}
+    allowed = set(connector.get_allowed_tools())
+    held = [tool for tool in connector.get_approved_tools() if tool.name in allowed]
     return {
         "id": str(connector.pk),
         "name": connector.name,
@@ -92,7 +93,8 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
         "editable": False,
         "sharedCredential": connector.shared_credential,
         "authorized": authorized,
-        "tools": sorted(approved & set(connector.get_allowed_tools())),
+        "tools": sorted(tool.name for tool in held if not tool.app_only),
+        "appTools": sorted(tool.name for tool in held if tool.app_only),
     }
 
 
