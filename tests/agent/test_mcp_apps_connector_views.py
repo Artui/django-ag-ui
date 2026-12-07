@@ -26,6 +26,7 @@ from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
 
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.connectors import ConnectorMount
+from django_ag_ui.connectors import utils as ag_ui_utils
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
@@ -50,13 +51,16 @@ class _Wire:
     def __init__(self) -> None:
         self.clients: list[httpx2.AsyncClient] = []
         self.methods: list[str] = []
+        self.used: set[int] = set()
 
     def client(self, url_policy: Any) -> httpx2.AsyncClient:
         inner = httpx2.ASGITransport(app=ASGIHandler())
         wire = self
+        index = len(self.clients)
 
         class _Counting(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+                wire.used.add(index)
                 if request.method == "POST":
                     wire.methods.append(json.loads(await request.aread()).get("method", ""))
                 return await inner.handle_async_request(request)
@@ -82,6 +86,7 @@ def wire(settings: Any, monkeypatch: pytest.MonkeyPatch) -> _Wire:
     clear_url_caches()
     recorded = _Wire()
     monkeypatch.setattr(server_module, "connector_http_client", recorded.client)
+    monkeypatch.setattr(ag_ui_utils, "connector_http_client", recorded.client)
     return recorded
 
 
@@ -403,3 +408,23 @@ def test_a_uri_that_is_not_a_string_is_invalid(wire: _Wire) -> None:
     answer = json.loads(async_to_sync(view)(request_as(ann, "post", body)).content)
     assert answer["error"] == {"code": -32602, "message": "params.uri must be a string"}
     assert wire.methods == []
+
+
+def test_listing_a_servers_tools_closes_the_client_it_connected_with(wire: _Wire) -> None:
+    from django_ag_ui.connectors.utils import list_server_tools
+
+    _, _, row, _ = _setup()
+    tools = async_to_sync(list_server_tools)(row, "token")
+    assert [tool.name for tool in tools] == ["board"]
+    assert wire.used == {0}
+    assert [client.is_closed for client in wire.clients] == [True]
+
+
+def test_a_run_and_its_setup_close_every_client_they_connected_with(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    frames = _run(views=True, monkeypatch=monkeypatch, wire=wire)
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert "tools/call" in wire.methods
+    assert len(wire.used) == 2
+    assert [wire.clients[index].is_closed for index in sorted(wire.used)] == [True, True]

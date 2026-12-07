@@ -17,7 +17,7 @@ def _lookup(query: str) -> str:
 async def test_listing_returns_the_tools_a_model_would_see(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[Any] = []
 
-    def server(connector: Any, credential: Any) -> FunctionToolset[Any]:
+    def server(connector: Any, credential: Any, *, http_client: Any) -> FunctionToolset[Any]:
         seen.append(credential)
         return FunctionToolset([_lookup])
 

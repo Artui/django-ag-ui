@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MCP session, and the answers are unchanged: a member with no credential is asked to
   connect, one whose credential cannot be read or refreshed is asked to sign in again.
 
+### Fixed
+
+- **Listing a connector server's tools closes the HTTP client it connected with.** The
+  connector editor's listing built the connector's `MCPToolset` on a client the toolset
+  borrows and never closes, so every listing left one client open. It now opens its own
+  guarded client with `connector_http_client` and closes it when the listing ends,
+  through django-spec-agents' `connector_server_toolset(http_client=)`.
+
 ## [0.96.0] — 2026-12-04
 
 ### Changed
