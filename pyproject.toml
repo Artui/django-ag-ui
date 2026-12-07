@@ -241,17 +241,18 @@ openai = ["pydantic-ai-slim[openai]>=2,<3"]
 google = ["pydantic-ai-slim[google]>=2,<3"]
 # In-process bridge that exposes a django-spec-mcp server's tools as a
 # Pydantic-AI toolset (``mcp_server=``). Floored with the core dependency
-# above, at 0.34.0, for the reasons given there; its own ``[mcp]`` extra floors
+# above, at 0.35.0, for the reasons given there; its own ``[mcp]`` extra floors
 # django-spec-mcp.
 mcp = ["django-spec-agents[mcp]>=0.35.0"]
 # Expose django-service-specs specs directly as agent tools via django-spec-agents'
 # ``spec_tools.SpecCapability`` -- no MCP server in the path (service_specs=).
-# Floored with the core dependency above, at 0.34.0, for the reasons given there.
+# Floored with the core dependency above, at 0.35.0, for the reasons given there.
 specs = ["django-spec-agents[specs]>=0.35.0"]
 # User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
 # connector models, resolver and OAuth flow, which bring fastmcp's client and
-# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.34.0,
-# where every call asks unless always allowed, and only a person approves it.
+# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.35.0, for
+# the reasons given there (from 0.34.0 every call asks unless always allowed, and only
+# a person approves it).
 connectors = ["django-spec-agents[connectors]>=0.35.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
 # persistence, compaction, subagents, and the rest of the graduated set. Attach
