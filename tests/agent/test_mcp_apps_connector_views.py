@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -817,3 +818,26 @@ def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_ro
     assert "second deadline" in error["message"]
     (called,) = [event for event in audit.events if event.started_by == "view"]
     assert called.success is False
+
+
+def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from pydantic_ai.mcp import MCPToolset as LeafServer
+
+    view, ann, row, _ = _setup()
+    _approve_move(row)
+    closing = LeafServer.__aexit__
+
+    async def slow_exit(self: Any, *exc: Any) -> Any:
+        await asyncio.sleep(2 if self._running_count == 1 else 0)
+        return await closing(self, *exc)
+
+    monkeypatch.setattr(LeafServer, "__aexit__", slow_exit)
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.2))
+    monkeypatch.setattr(TenantConnector, "connector_limits", limited)
+    started = time.monotonic()
+    answer = _call(view, ann, row)
+    assert answer["result"]["structuredContent"] == {"moved": "c1"}
+    assert time.monotonic() - started < 0.7
+    assert "timed out" in caplog.text

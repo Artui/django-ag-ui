@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Callable, Sequence, Set
 from typing import Any, cast
@@ -20,6 +21,7 @@ from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 
+_logger = logging.getLogger(__name__)
 _PARSE_ERROR = -32700
 _METHOD_NOT_FOUND = -32601
 _INVALID_PARAMS = -32602
@@ -269,10 +271,11 @@ async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[st
 async def _call_view_tool(
     connector: Any, store: Any, request: HttpRequest, name: str, arguments: Any, audit: AuditLogger
 ) -> dict[str, Any]:
-    """Connecting is bounded here; the call bounds and audits itself. Late import: app registry."""
+    """Connecting and closing are bounded here, the call bounds and audits itself."""
     from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset
 
-    async with asyncio.timeout(type(connector).connector_limits().call_timeout) as connecting:
+    limit = type(connector).connector_limits().call_timeout
+    async with asyncio.timeout(limit):
         try:
             toolset = await connector_view_toolset(connector, store, request.user)
         except ConnectorNotConnectedError:
@@ -281,11 +284,17 @@ async def _call_view_tool(
         except Exception as exc:
             message = f"Sign in to {connector.name} again to use this view"
             raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
-        async with toolset:
-            connecting.reschedule(None)
-            return await toolset.call_tool_for_view(
-                name, arguments, audit_logger=audit, ip_address=request.META.get("REMOTE_ADDR")
-            )
+        await toolset.__aenter__()
+    try:
+        return await toolset.call_tool_for_view(
+            name, arguments, audit_logger=audit, ip_address=request.META.get("REMOTE_ADDR")
+        )
+    finally:
+        try:
+            async with asyncio.timeout(limit):
+                await toolset.__aexit__(None, None, None)
+        except TimeoutError:
+            _logger.warning("Closing the MCP session of %s timed out", connector.name)
 
 
 def _parse_body(raw: bytes) -> dict[str, Any]:
