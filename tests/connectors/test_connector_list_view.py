@@ -67,8 +67,8 @@ def test_an_editor_lists_the_team_connector_as_the_editor_serves_it() -> None:
     row = json.loads(_list(boss, store).content)["connectors"][0]
     assert (row["editable"], row["sharedCredential"], row["authorized"]) == (True, True, False)
     assert row["approvedTools"] == [
-        {"name": "search", "schemaHash": "h1"},
-        {"name": "send", "schemaHash": "h2"},
+        {"name": "search", "schemaHash": "h1", "appOnly": False},
+        {"name": "send", "schemaHash": "h2", "appOnly": False},
     ]
 
 

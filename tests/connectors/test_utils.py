@@ -5,28 +5,42 @@ from typing import Any
 import anyio
 import httpx2
 import pytest
+from mcp.types import Tool
 from pydantic_ai.toolsets.function import FunctionToolset
 
 from django_ag_ui.connectors import utils
 from tests.connectorapp.models import TenantConnector
 
 
-def _lookup(query: str) -> str:
-    """Look a thing up."""
-    return query
+class _Listed:
+    async def __aenter__(self) -> _Listed:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+    async def list_tools(self) -> list[Tool]:
+        schema = {"type": "object"}
+        return [
+            Tool(name="app", inputSchema=schema, _meta={"ui": {"visibility": ["app"]}}),
+            Tool(name="lookup", inputSchema=schema),
+            Tool(name="nobody", inputSchema=schema, _meta={"ui": {"visibility": []}}),
+        ]
 
 
-async def test_listing_returns_the_tools_a_model_would_see(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_listing_returns_the_model_tools_then_the_app_only_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     seen: list[Any] = []
 
-    def server(connector: Any, credential: Any, *, http_client: Any) -> FunctionToolset[Any]:
+    def server(connector: Any, credential: Any, *, http_client: Any) -> _Listed:
         seen.append(credential)
-        return FunctionToolset([_lookup])
+        return _Listed()
 
     monkeypatch.setattr(utils, "connector_server_toolset", server)
     row = TenantConnector(name="Linear", url="https://linear.example/mcp")
     tools = await utils.list_server_tools(row, "token")
-    assert [tool.name for tool in tools] == ["_lookup"]
+    assert [tool.name for tool in tools] == ["lookup", "app"]
     assert seen == ["token"]
 
 

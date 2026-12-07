@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A connector's view may call its own connector's tools.** With
+  `ConnectorMount(views=True)`, the `mcp-apps/` route answers `tools/call` for a
+  `connector-<pk>` server: it resolves the connector through `policy.visible` on every
+  call, as a read does, and calls through django-spec-agents'
+  `ConnectorToolset.call_tool_for_view`, so the tool must be allowed, approved as listed
+  now and visible to apps. A refusal is -32602 with its reason; an always-allow never
+  covers a view's call. The editor's Test lists the tools only a view may call in
+  `appTools`, off by default, and a `PUT` approves one sent back with `"appOnly": true`
+  as the server lists it, never with the client's hash or view. `approvedTools` rows carry
+  `appOnly`. Requires django-spec-agents 0.36.0.
+
 ### Fixed
 
 - **A cancelled or failed run keeps the views it had shown.** The partial exchange a

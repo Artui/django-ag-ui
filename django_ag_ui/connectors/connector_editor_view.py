@@ -102,7 +102,7 @@ class ConnectorEditorView:
             return JsonResponse(await self._entry(request, connector))
         body = json_object(request)
         tools = await sync_to_async(self._reviewed, thread_sensitive=True)(request, connector, body)
-        viewed = any("viewUri" in tool for tool in tools)
+        viewed = any("viewUri" in tool or tool.get("appOnly") for tool in tools)
         live = await self._server_tools(request, connector) if viewed else []
         await sync_to_async(self._update, thread_sensitive=True)(connector, body, tools, live)
         return JsonResponse(await self._entry(request, connector))
@@ -214,12 +214,13 @@ class ConnectorEditorView:
         approved = {entry.name: entry for entry in connector.get_approved_tools()}
         allowed = connector.get_allowed_tools()
         always = connector.get_always_allowed_tools()
-        listed = []
+        listed: list[dict[str, Any]] = []
+        app_tools: list[dict[str, Any]] = []
         for tool_def in tools:
             snapshot = snapshot_tool(tool_def)
             held = approved.get(tool_def.name)
             status = "new" if held is None else "approved" if held == snapshot else "changed"
-            listed.append(
+            (app_tools if snapshot.app_only else listed).append(
                 {
                     "viewUri": snapshot.view_uri,
                     "viewChanged": _view_changed(held, snapshot),
@@ -230,13 +231,13 @@ class ConnectorEditorView:
                     "status": status,
                     "allowed": tool_def.name in allowed,
                     "alwaysAllowed": tool_def.name in always,
-                    "canAlwaysAllow": self._policy.can_always_allow(
-                        request, connector, tool_def.name
-                    ),
+                    "canAlwaysAllow": not snapshot.app_only
+                    and self._policy.can_always_allow(request, connector, tool_def.name),
                 }
             )
         offered = {tool_def.name for tool_def in tools}
-        return {"tools": listed, "removed": sorted(set(approved) - offered)}
+        removed = sorted(set(approved) - offered)
+        return {"tools": listed, "appTools": app_tools, "removed": removed}
 
 
 def _view_changed(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:
@@ -252,26 +253,31 @@ def _view_changed(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:
 def _approve(
     held: tuple[ApprovedTool, ...], tools: list[dict[str, Any]], live: list[ToolDefinition]
 ) -> list[ApprovedTool]:
-    """A tool echoing `viewUri` is checked against the listing; the rest keep what is held."""
+    """A tool echoing `viewUri` or `appOnly` is checked against the listing; the rest keep held."""
     offered = {tool_def.name: snapshot_tool(tool_def) for tool_def in live}
     kept = {entry.name: entry for entry in held}
     approved = []
     for tool in tools:
-        if "viewUri" in tool:
+        if "viewUri" in tool or tool.get("appOnly"):
             approved.append(_confirmed(tool, offered.get(tool["name"])))
             continue
         old = kept.get(tool["name"])
-        view = old.view_uri if old is not None and old.schema_hash == tool["schemaHash"] else None
-        approved.append(ApprovedTool(tool["name"], tool["schemaHash"], view))
+        same = old if old is not None and old.schema_hash == tool["schemaHash"] else None
+        view, app_only = (same.view_uri, same.app_only) if same is not None else (None, False)
+        approved.append(ApprovedTool(tool["name"], tool["schemaHash"], view, app_only))
     return approved
 
 
 def _confirmed(tool: dict[str, Any], snapshot: ApprovedTool | None) -> ApprovedTool:
-    """The live snapshot, only when the editor's echoed hash and view are the live ones."""
+    """The live snapshot if hash, view and audience match: the misdescribes and audience tests."""
     if snapshot is None:
         message = f"{tool['name']} is no longer listed by the server: test again."
         raise ConnectorRequestError(message, status=409, field="tools")
-    if snapshot.schema_hash != tool["schemaHash"] or snapshot.view_uri != tool["viewUri"]:
+    if (
+        snapshot.schema_hash != tool["schemaHash"]
+        or snapshot.view_uri != tool.get("viewUri")
+        or snapshot.app_only != tool.get("appOnly", False)
+    ):
         raise ConnectorRequestError(
             f"{tool['name']} changed on the server since it was reviewed: test again.",
             status=409,
@@ -298,7 +304,7 @@ def _tools(body: dict[str, Any]) -> list[dict[str, Any]]:
     tools = body.get("tools")
     if not isinstance(tools, list) or not all(_is_tool(tool) for tool in tools):
         raise ConnectorRequestError(
-            "'tools' is a list of {name, schemaHash, allowed, alwaysAllowed[, viewUri]}.",
+            "'tools' is a list of {name, schemaHash, allowed, alwaysAllowed[, viewUri, appOnly]}.",
             field="tools",
         )
     return tools
@@ -313,6 +319,8 @@ def _is_tool(tool: Any) -> bool:
         and isinstance(tool.get("allowed"), bool)
         and isinstance(tool.get("alwaysAllowed"), bool)
         and isinstance(tool.get("viewUri", ""), str | None)
+        and isinstance(tool.get("appOnly", False), bool)
+        and not (tool.get("appOnly") and tool.get("alwaysAllowed"))
     )
 
 
