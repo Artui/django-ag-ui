@@ -190,6 +190,44 @@ def test_an_unconnected_credential_names_the_connector(wire: _Wire) -> None:
     assert wire.methods == []
 
 
+class _ForgettingStore(MemoryStore):
+    """Holds the credential for its first read only: one revoked between two reads."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    async def get(self, connector: Any, user: Any) -> Any:
+        self.reads += 1
+        held = await super().get(connector, user)
+        self.held.clear()
+        return held
+
+
+def test_a_credential_gone_after_the_first_read_is_read_once_and_loads(wire: _Wire) -> None:
+    store = _ForgettingStore()
+    view, ann, row, _ = _setup(store=store)
+    assert "result" in _ask(view, ann, row)
+    assert store.reads == 1
+
+
+def test_a_credential_revoked_before_the_load_answers_the_connect_notice(wire: _Wire) -> None:
+    store = _ForgettingStore()
+    view, ann, row, _ = _setup(store=store)
+    store.held.clear()
+    error = _ask(view, ann, row)["error"]
+    assert error == {"code": -32001, "message": "Connect Remote to see this view"}
+    assert (store.reads, wire.methods) == (1, [])
+
+
+def test_a_shared_credential_connector_loads_with_no_member_credential(wire: _Wire) -> None:
+    store = MemoryStore()
+    view, ann, row, _ = _setup(store=store, shared_credential=True)
+    store.held.clear()
+    (item,) = _ask(view, ann, row)["result"]["contents"]
+    assert item["text"] == HTML
+
+
 def test_a_server_error_passes_through_coded(wire: _Wire) -> None:
     view, ann, row, _ = _setup()
     row.set_approved_tools([ApprovedTool("board", "h", view_uri=MISSING)])

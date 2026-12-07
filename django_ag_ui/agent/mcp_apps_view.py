@@ -247,14 +247,12 @@ def _visible(mount: Any, request: HttpRequest, connector_id: str) -> Any:
 
 async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[str, Any]:
     """One MCP session on a client the toolset closes; late import: the app registry."""
-    from django_spec_agents.connectors import connector_view_toolset, credential_user
+    from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset
 
     try:
-        if await store.get(connector, credential_user(connector, user)) is None:
-            raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view")
         toolset = await connector_view_toolset(connector, store, user)
-    except _AppCallError:
-        raise
+    except ConnectorNotConnectedError:
+        raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view") from None
     except Exception as exc:
         message = f"Sign in to {connector.name} again to see this view"
         raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc

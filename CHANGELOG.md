@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A connector view load reads the member's credential once.** The `mcp-apps/` route
+  read the credential store itself, then `connector_view_toolset` read it again, so a
+  credential revoked between the two reads connected without one, and a connector with
+  `shared_credential` and no stored credential (a public server) was refused. The route
+  now leaves the read to django-spec-agents and answers its `ConnectorNotConnectedError`
+  with -32001 "Connect X to see this view". A shared-credential connector loads with no
+  member credential. Requires django-spec-agents 0.36.0.
+
 ## [0.97.1] — 2026-12-07
 
 ### Fixed
