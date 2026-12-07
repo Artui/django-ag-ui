@@ -1344,7 +1344,9 @@ not start with it, or the route and the browser would take its views for a conne
 call's <code>metadata.connector</code> carries, and <code>content.connectDomains</code>, the origins
 <code>ConnectorMount(view_connect_domains=)</code> returns for that connector (none by default).
 The browser draws only stamped connector views; a mount without <code>views=True</code> stamps
-nothing.</p>
+nothing. The stored activity keeps the stamp, as the connector and its <code>connectDomains</code>
+were when the run ran, so a reopened thread draws the view; the route still decides every
+read as the caller. Narrowing <code>view_connect_domains</code> later does not reach a stored view.</p>
 
 
 
