@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`django-spec-agents` floor raised to 0.35.0** (core and the `[mcp]`, `[specs]` and
+  `[connectors]` extras, and the dev group): its `connector_view_toolset` closes the client
+  a view load connects with, and its `connector_server_toolset` takes the `http_client=` the
+  tool listing passes. `anyio>=4.7` is declared, which pydantic-ai-slim already requires.
 - **A connector view is read through `connector_view_toolset`.** The `mcp-apps/` route no
   longer rebuilds the connector's toolset and its HTTP client by hand; django-spec-agents'
   helper builds them and closes the client when the read ends. A view load still opens one
