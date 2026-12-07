@@ -400,7 +400,7 @@ root = ["./django_ag_ui"]
 # django_ag_ui/version.py and promotes the CHANGELOG [Unreleased] block
 # under a new dated heading.
 [tool.bumpversion]
-current_version = "0.97.1"
+current_version = "0.98.0"
 allow_dirty = false
 commit = false
 tag = false
