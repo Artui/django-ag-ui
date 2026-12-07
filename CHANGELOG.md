@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.97.1] — 2026-12-07
+
 ### Fixed
 
 - **A stored connector view keeps its connector stamp.** The `connector` and
@@ -5502,7 +5504,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...HEAD
+[0.97.1]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...v0.97.1
 [0.97.0]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...v0.97.0
 [0.96.0]: https://github.com/Artui/django-ag-ui/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...v0.95.0
