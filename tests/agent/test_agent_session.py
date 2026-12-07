@@ -16,6 +16,7 @@ from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
+    BinaryContent,
     ModelRequest,
     ModelResponse,
     TextPart,
@@ -873,7 +874,7 @@ PASTED_IMAGE: list[dict[str, Any]] = [
 
 def _inlining_agent() -> Agent[Any, Any]:
     """Calls a tool that returns a file's bytes, the way ``read_attachment`` does."""
-    from pydantic_ai.messages import BinaryContent, ToolReturn
+    from pydantic_ai.messages import ToolReturn
     from pydantic_ai.models.function import DeltaToolCall
 
     calls: list[int] = []
@@ -924,8 +925,9 @@ async def test_a_client_posted_inline_image_still_reaches_the_model() -> None:
 
     await _events(session)
 
-    parts = [type(part).__name__ for part in seen["messages"][0].parts[0].content]
-    assert parts == ["str", "BinaryContent"]
+    text, image = seen["messages"][0].parts[0].content
+    assert isinstance(text, str)
+    assert isinstance(image, BinaryContent) and image.is_image
 
 
 async def test_a_client_posted_inline_image_is_stored_exactly_as_sent() -> None:
@@ -943,7 +945,6 @@ async def test_a_client_posted_inline_image_is_stored_exactly_as_sent() -> None:
 
 async def test_a_resumed_runs_server_history_is_dumped_without_its_bytes() -> None:
     # The step store holds pydantic-ai's own types, bytes included; dumping re-inlines base64.
-    from pydantic_ai.messages import BinaryContent
 
     store = _RecordingStore()
     history = [
