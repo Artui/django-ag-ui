@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +24,7 @@ from django_spec_agents.connectors import (
 from django_spec_mcp import MCPServer
 from django_spec_mcp.auth.backends.allow_any_backend import AllowAnyBackend
 from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
+from django_spec_mcp.types.ui_visibility import UIVisibility
 
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.connectors import ConnectorMount
@@ -47,6 +49,10 @@ urlpatterns: list[Any] = []
 
 def _board(*, word: str) -> dict[str, Any]:
     return {"word": word}
+
+
+def _move(*, card: str) -> dict[str, Any]:
+    return {"moved": card}
 
 
 class _Wire:
@@ -83,6 +89,14 @@ def wire(settings: Any, monkeypatch: pytest.MonkeyPatch) -> _Wire:
         atomic=False,
     )
     server.register_tool(spec, name="board", description="b.", ui=UIToolMeta(resource_uri=VIEW))
+    move = ServiceSpec(
+        service=_move,
+        reads=Parameters.of(Parameter("card", "string", required=True)),
+        permissions=[Unrestricted()],
+        atomic=False,
+    )
+    app_only = UIToolMeta(resource_uri=VIEW, visibility=(UIVisibility.APP,))
+    server.register_tool(move, name="move", description="Move a card.", ui=app_only)
     urlpatterns[:] = [path("mcp/", server.async_urls)]
     settings.ROOT_URLCONF = __name__
     clear_url_caches()
@@ -161,23 +175,176 @@ def test_a_uri_other_than_an_approved_view_is_refused_by_the_toolset(wire: _Wire
     assert audit.events[0].success is False
 
 
-def test_tools_call_on_a_connector_is_refused(wire: _Wire) -> None:
+def _approve_move(row: Any, *, allowed: bool = True) -> None:
+    from django_ag_ui.connectors.utils import list_server_tools
+
+    (move,) = [t for t in async_to_sync(list_server_tools)(row, "token") if t.name == "move"]
+    row.set_approved_tools([*row.get_approved_tools(), snapshot_tool(move)])
+    row.allowed_tools = [*row.allowed_tools, "move"] if allowed else row.allowed_tools
+    row.save()
+
+
+def _call(view: Any, user: Any, row: Any, server_id: str | None = None, **params: Any) -> Any:
+    params = {"name": "move", "arguments": {"card": "c1"}} | params
+    body = {"serverId": server_id or f"connector-{row.pk}", "method": "tools/call"}
+    return json.loads(
+        async_to_sync(view)(request_as(user, "post", {**body, "params": params})).content
+    )
+
+
+def test_an_approved_app_only_tool_is_called_through_the_connector_and_audited(
+    wire: _Wire,
+) -> None:
+    view, ann, row, audit = _setup()
+    _approve_move(row)
+    result = _call(view, ann, row)["result"]
+    assert result["structuredContent"] == {"moved": "c1"}
+    assert result["isError"] is False
+    assert wire.methods.count("tools/call") == 1
+    by_name = {event.tool_name: event for event in audit.events}
+    shown = json.loads(by_name["mcp_apps.tools/call"].arguments_repr)
+    assert shown["connector"] == {"id": str(row.pk), "host": "mcp.example.com"}
+    called = by_name["remote__move"]
+    assert (called.started_by, called.connector_id, called.success) == ("view", str(row.pk), True)
+    assert called.connector_host == "mcp.example.com"
+
+
+def test_a_tool_call_goes_through_call_tool_for_view(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
     view, ann, row, _ = _setup()
-    assert _ask(view, ann, row, method="tools/call")["error"]["code"] == -32601
+    seen: list[Any] = []
+
+    async def recorded(self: Any, name: str, arguments: Any, **kwargs: Any) -> Any:
+        seen.append((type(self), name, arguments, kwargs["ip_address"]))
+        return {"content": [], "isError": False}
+
+    monkeypatch.setattr(ConnectorToolset, "call_tool_for_view", recorded)
+    assert _call(view, ann, row)["result"] == {"content": [], "isError": False}
+    ((kind, name, arguments, ip),) = seen
+    assert issubclass(kind, ConnectorToolset)
+    assert (name, arguments, ip) == ("move", {"card": "c1"}, "127.0.0.1")
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_a_tool_the_connector_does_not_allow_or_approve_is_refused_by_the_toolset(
+    wire: _Wire, allowed: bool
+) -> None:
+    view, ann, row, audit = _setup()
+    if allowed:
+        row.allowed_tools = [*row.allowed_tools, "move"]
+        row.save()
+    else:
+        _approve_move(row, allowed=False)
+    error = _call(view, ann, row)["error"]
+    assert error["code"] == -32602
+    assert ("not approved" if allowed else "not one this connector allows") in error["message"]
+    assert "tools/call" not in wire.methods
+
+
+def test_with_views_off_a_tool_call_is_refused(wire: _Wire) -> None:
+    view, ann, row, _ = _setup(views=False)
+    _approve_move(row)
+    methods = list(wire.methods)
+    assert _call(view, ann, row)["error"]["code"] == -32602
+    assert wire.methods == methods
+
+
+def test_a_tool_call_needs_a_name(wire: _Wire) -> None:
+    view, ann, row, _ = _setup()
+    error = _call(view, ann, row, name=5)["error"]
+    assert error == {"code": -32602, "message": "params.name must be a string"}
     assert wire.methods == []
 
 
+class _FirstParty:
+    id = "connector-99"
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def apply(self, visitor: Any) -> None:
+        visitor(self)
+
+    async def call_tool_for_app(self, name: str, arguments: Any) -> Any:
+        self.calls.append(name)
+        return {"content": []}
+
+
+def test_a_connector_server_id_no_connector_stamped_never_reaches_a_first_party_toolset(
+    wire: _Wire,
+) -> None:
+    _, ann, row, audit = _setup()
+    first_party = _FirstParty()
+    mount = ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow(), views=True)
+    view = MCPAppsView(lambda: [first_party], connectors=mount, csrf_exempt=True)
+    assert _call(view, ann, row, server_id="connector-99")["error"]["code"] == -32602
+    assert first_party.calls == []
+
+
+def test_an_unconnected_credential_names_the_connector_on_a_call(wire: _Wire) -> None:
+    store = MemoryStore()
+    view, ann, row, _ = _setup(store=store)
+    _approve_move(row)
+    store.held.clear()
+    error = _call(view, ann, row)["error"]
+    assert error == {"code": -32001, "message": "Connect Remote to use this view"}
+
+
+def test_a_credential_that_cannot_be_read_asks_to_sign_in_again_on_a_call(wire: _Wire) -> None:
+    store = BrokenStore()
+    view, ann, row, _ = _setup(store=store)
+    _approve_move(row)
+    store.broken.add(row.pk)
+    error = _call(view, ann, row)["error"]
+    assert error == {"code": -32001, "message": "Sign in to Remote again to use this view"}
+
+
+def test_the_call_deadline_bounds_the_credential_refresh_of_a_call(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = MemoryStore()
+    view, ann, row, _ = _setup(store=store)
+    _approve_move(row)
+    due = datetime(2000, 1, 1, tzinfo=UTC)
+    store.held[(row.pk, ann.pk)] = _SlowPair(access_token="a", refresh_token="r", expires_at=due)
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.05))
+    monkeypatch.setattr(TenantConnector, "connector_limits", limited)
+    error = _call(view, ann, row)["error"]
+    assert error == {"code": -32603, "message": "Remote did not answer within 0.05 seconds"}
+
+
+def test_any_other_call_failure_names_the_connector_and_the_tool(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view, ann, row, audit = _setup()
+
+    async def broken(self: Any, name: str, arguments: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("client failed")
+
+    monkeypatch.setattr(ConnectorToolset, "call_tool_for_view", broken)
+    error = _call(view, ann, row)["error"]
+    assert error == {"code": -32603, "message": "Remote failed to run move"}
+    assert "client failed" in audit.events[-1].error
+
+
+@pytest.mark.parametrize("method", ["resources/read", "tools/call"])
 @pytest.mark.parametrize("change", ["disable", "delete", "hide"])
-def test_a_connector_turned_off_removed_or_hidden_answers_nothing(wire: _Wire, change: str) -> None:
+def test_a_connector_turned_off_removed_or_hidden_answers_nothing(
+    wire: _Wire, change: str, method: str
+) -> None:
     view, ann, row, _ = _setup()
-    assert "result" in _ask(view, ann, row)
+    _approve_move(row)
+    wire.methods.clear()
+    ask = _ask if method == "resources/read" else _call
+    assert "result" in ask(view, ann, row)
     if change == "disable":
         TenantConnector.objects.filter(pk=row.pk).update(enabled=False)
     elif change == "delete":
         TenantConnector.objects.filter(pk=row.pk).delete()
     else:
         TenantConnector.objects.filter(pk=row.pk).update(tenant=Tenant.objects.create(name="o"))
-    assert _ask(view, ann, row)["error"]["code"] == -32602
+    assert ask(view, ann, row)["error"]["code"] == -32602
     assert wire.methods.count("server/discover") == 1
 
 
@@ -188,6 +355,44 @@ def test_an_unconnected_credential_names_the_connector(wire: _Wire) -> None:
     error = _ask(view, ann, row)["error"]
     assert error == {"code": -32001, "message": "Connect Remote to see this view"}
     assert wire.methods == []
+
+
+class _ForgettingStore(MemoryStore):
+    """Holds the credential for its first read only: one revoked between two reads."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    async def get(self, connector: Any, user: Any) -> Any:
+        self.reads += 1
+        held = await super().get(connector, user)
+        self.held.clear()
+        return held
+
+
+def test_a_credential_gone_after_the_first_read_is_read_once_and_loads(wire: _Wire) -> None:
+    store = _ForgettingStore()
+    view, ann, row, _ = _setup(store=store)
+    assert "result" in _ask(view, ann, row)
+    assert store.reads == 1
+
+
+def test_a_credential_revoked_before_the_load_answers_the_connect_notice(wire: _Wire) -> None:
+    store = _ForgettingStore()
+    view, ann, row, _ = _setup(store=store)
+    store.held.clear()
+    error = _ask(view, ann, row)["error"]
+    assert error == {"code": -32001, "message": "Connect Remote to see this view"}
+    assert (store.reads, wire.methods) == (1, [])
+
+
+def test_a_shared_credential_connector_loads_with_no_member_credential(wire: _Wire) -> None:
+    store = MemoryStore()
+    view, ann, row, _ = _setup(store=store, shared_credential=True)
+    store.held.clear()
+    (item,) = _ask(view, ann, row)["result"]["contents"]
+    assert item["text"] == HTML
 
 
 def test_a_server_error_passes_through_coded(wire: _Wire) -> None:
@@ -558,7 +763,7 @@ def test_listing_a_servers_tools_closes_the_client_it_connected_with(wire: _Wire
 
     _, _, row, _ = _setup()
     tools = async_to_sync(list_server_tools)(row, "token")
-    assert [tool.name for tool in tools] == ["board"]
+    assert [tool.name for tool in tools] == ["board", "move"]
     assert wire.used == {0}
     assert [client.is_closed for client in wire.clients] == [True]
 
@@ -571,3 +776,68 @@ def test_a_run_and_its_setup_close_every_client_they_connected_with(
     assert "tools/call" in wire.methods
     assert len(wire.used) == 2
     assert [wire.clients[index].is_closed for index in sorted(wire.used)] == [True, True]
+
+
+def test_an_app_only_tool_tested_and_saved_in_the_editor_is_callable_from_its_view(
+    wire: _Wire,
+) -> None:
+    from django_ag_ui.connectors import ConnectorEditorView
+
+    store = MemoryStore()
+    view, ann, row, _ = _setup(store=store)
+    row.set_approved_tools([])
+    row.save()
+    mount = ConnectorMount(TenantConnectorPolicy(), store, FakeFlow(), views=True)
+    editor = ConnectorEditorView(mount, csrf_exempt=True)
+    tested = async_to_sync(editor)(request_as(ann, "post", {}), str(row.pk), "test")
+    (app,) = json.loads(tested.content)["appTools"]
+    assert app["name"] == "move"
+    reviewed = {k: app[k] for k in ("name", "schemaHash", "viewUri")}
+    tool = {**reviewed, "allowed": True, "alwaysAllowed": False, "appOnly": True}
+    body = {"name": "Remote", "tools": [tool]}
+    assert async_to_sync(editor)(request_as(ann, "put", body), str(row.pk)).status_code == 200
+    assert _call(view, ann, row)["result"]["structuredContent"] == {"moved": "c1"}
+
+
+def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_route(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pydantic_ai.mcp import MCPToolset as LeafServer
+
+    view, ann, row, audit = _setup()
+    _approve_move(row)
+
+    async def slow(self: Any, name: str, arguments: Any) -> Any:
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(LeafServer, "call_tool_for_app", slow, raising=False)
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.2))
+    monkeypatch.setattr(TenantConnector, "connector_limits", limited)
+    error = _call(view, ann, row)["error"]
+    assert error["code"] == -32602
+    assert "second deadline" in error["message"]
+    (called,) = [event for event in audit.events if event.started_by == "view"]
+    assert called.success is False
+
+
+def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from pydantic_ai.mcp import MCPToolset as LeafServer
+
+    view, ann, row, _ = _setup()
+    _approve_move(row)
+    closing = LeafServer.__aexit__
+
+    async def slow_exit(self: Any, *exc: Any) -> Any:
+        await asyncio.sleep(2 if self._running_count == 1 else 0)
+        return await closing(self, *exc)
+
+    monkeypatch.setattr(LeafServer, "__aexit__", slow_exit)
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.2))
+    monkeypatch.setattr(TenantConnector, "connector_limits", limited)
+    started = time.monotonic()
+    answer = _call(view, ann, row)
+    assert answer["result"]["structuredContent"] == {"moved": "c1"}
+    assert time.monotonic() - started < 0.7
+    assert "timed out" in caplog.text

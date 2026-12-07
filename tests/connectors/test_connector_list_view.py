@@ -54,8 +54,26 @@ def test_a_member_lists_every_visible_connector_and_a_team_one_without_its_url()
         "sharedCredential": False,
         "authorized": True,
         "tools": ["search"],
+        "appTools": [],
     }
     assert b"s3cret" not in response.content
+
+
+def test_a_read_only_row_lists_an_allowed_app_only_tool_apart_from_the_models_tools() -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    team = _team(acme)
+    team.set_approved_tools(
+        [
+            ApprovedTool("search", "h1"),
+            ApprovedTool("move", "h3", None, True),
+            ApprovedTool("drag", "h4", None, True),
+        ]
+    )
+    team.allowed_tools = ["search", "move"]
+    team.save()
+    (row,) = json.loads(_list(ann, MemoryStore()).content)["connectors"]
+    assert (row["tools"], row["appTools"]) == (["search"], ["move"])
 
 
 def test_an_editor_lists_the_team_connector_as_the_editor_serves_it() -> None:
@@ -67,8 +85,8 @@ def test_an_editor_lists_the_team_connector_as_the_editor_serves_it() -> None:
     row = json.loads(_list(boss, store).content)["connectors"][0]
     assert (row["editable"], row["sharedCredential"], row["authorized"]) == (True, True, False)
     assert row["approvedTools"] == [
-        {"name": "search", "schemaHash": "h1"},
-        {"name": "send", "schemaHash": "h2"},
+        {"name": "search", "schemaHash": "h1", "appOnly": False},
+        {"name": "send", "schemaHash": "h2", "appOnly": False},
     ]
 
 

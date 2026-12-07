@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlsplit
 
 import anyio
@@ -13,10 +13,9 @@ from django_spec_agents.connectors import (
     AbstractConnector,
     connector_http_client,
     connector_server_toolset,
+    list_connector_tools,
 )
-from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.usage import RunUsage
 
 from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
 from django_ag_ui.connectors.connectors_changed import connectors_changed
@@ -73,7 +72,7 @@ def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
         "authorized": authorized,
         "allowedTools": sorted(connector.get_allowed_tools()),
         "approvedTools": [
-            {"name": tool.name, "schemaHash": tool.schema_hash}
+            {"name": tool.name, "schemaHash": tool.schema_hash, "appOnly": tool.app_only}
             for tool in connector.get_approved_tools()
         ],
         "alwaysAllowedTools": sorted(connector.get_always_allowed_tools()),
@@ -84,7 +83,8 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
     """A row of ``connectors/available/``: a read-only one carries no URL, which can hold a key."""
     if editable:
         return {**editor_entry(connector, authorized=authorized), "editable": True}
-    approved = {tool.name for tool in connector.get_approved_tools()}
+    allowed = set(connector.get_allowed_tools())
+    held = [tool for tool in connector.get_approved_tools() if tool.name in allowed]
     return {
         "id": str(connector.pk),
         "name": connector.name,
@@ -93,25 +93,25 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
         "editable": False,
         "sharedCredential": connector.shared_credential,
         "authorized": authorized,
-        "tools": sorted(approved & set(connector.get_allowed_tools())),
+        "tools": sorted(tool.name for tool in held if not tool.app_only),
+        "appTools": sorted(tool.name for tool in held if tool.app_only),
     }
 
 
 async def list_server_tools(
     connector: Any, credential: httpx2.Auth | str | None
 ) -> list[ToolDefinition]:
-    """Every tool the server offers a model now, within the call deadline, on a client it closes."""
-    ctx = cast("RunContext[Any]", RunContext(deps=None, model=cast("Any", None), usage=RunUsage()))
+    """The server's model tools, then its app-only ones, within the call deadline, client closed."""
     client = connector_http_client(type(connector).url_policy())
     try:
         toolset = connector_server_toolset(connector, credential, http_client=client)
         async with asyncio.timeout(type(connector).connector_limits().call_timeout):
             async with toolset:
-                tools = await toolset.get_tools(ctx)
+                model, app_only = await list_connector_tools(toolset)
     finally:
         with anyio.CancelScope(shield=True):
             await client.aclose()
-    return [tool.tool_def for tool in tools.values()]
+    return [*model, *app_only]
 
 
 def announce_connector_changed(sender: Any, instance: Any, **kwargs: Any) -> None:

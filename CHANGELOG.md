@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.98.0] — 2026-12-07
+
+### Added
+
+- **A connector's view may call its own connector's tools.** With
+  `ConnectorMount(views=True)`, the `mcp-apps/` route answers `tools/call` for a
+  `connector-<pk>` server: it resolves the connector through `policy.visible` on every
+  call, as a read does, and calls through django-spec-agents'
+  `ConnectorToolset.call_tool_for_view`, so the tool must be allowed, approved as listed
+  now and visible to apps. A refusal is -32602 with its reason; an always-allow never
+  covers a view's call. The editor's Test lists the tools only a view may call in
+  `appTools`, off by default, and a `PUT` approves one sent back with `"appOnly": true`
+  as the server lists it, never with the client's hash or view. `approvedTools` rows carry
+  `appOnly`. A view call bounds the closing of its MCP session too, and a server slow to
+  close no longer holds a finished call's result. A `PUT` refuses to always allow a tool
+  held as app-only, even without `appOnly` (400 on `tools`). A read-only row of
+  `connectors/available/` lists an allowed app-only tool in `appTools`, never in `tools`.
+  Requires django-spec-agents 0.36.0.
+
+### Fixed
+
+- **A cancelled or failed run keeps the views it had shown.** The partial exchange a
+  cancel, timeout or `RUN_ERROR` stores left out every `mcp-apps` activity, so a reopened
+  thread lost views the reader saw live, first-party and connector alike. They are stored
+  now, with the stamp and id they streamed under, where they streamed.
+
+- **A connector view load reads the member's credential once.** The `mcp-apps/` route
+  read the credential store itself, then `connector_view_toolset` read it again, so a
+  credential revoked between the two reads connected without one, and a connector with
+  `shared_credential` and no stored credential (a public server) was refused. The route
+  now leaves the read to django-spec-agents and answers its `ConnectorNotConnectedError`
+  with -32001 "Connect X to see this view". A shared-credential connector loads with no
+  member credential. Requires django-spec-agents 0.36.0.
+
 ## [0.97.1] — 2026-12-07
 
 ### Fixed
@@ -5504,7 +5538,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...HEAD
+[0.98.0]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...v0.98.0
 [0.97.1]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...v0.97.1
 [0.97.0]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...v0.97.0
 [0.96.0]: https://github.com/Artui/django-ag-ui/compare/v0.95.0...v0.96.0
