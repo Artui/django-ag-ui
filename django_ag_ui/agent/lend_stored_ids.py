@@ -12,6 +12,8 @@ from ag_ui.core import (
     UserMessage,
 )
 
+from django_ag_ui.agent.view_stamp import view_stamp
+
 
 def lend_stored_ids(
     messages: Sequence[Message], stored: Sequence[Message], *, reserved: Collection[str] = ()
@@ -23,7 +25,8 @@ def lend_stored_ids(
         if keyed is not None:
             rows.setdefault(keyed[0], []).append((keyed[1], message.id, position))
     cursors: Counter[str] = Counter()
-    activities = _paired_activities(messages, stored)
+    rows_held = _paired_activities(messages, stored)
+    activities = {position: found.id for position, found in rows_held.items()}
     taken = set(reserved)
     carried = {message.id for message in messages} - _freed(messages, activities, taken)
     held = {message.id for message in stored}
@@ -41,8 +44,15 @@ def lend_stored_ids(
             out.append(message)
             continue
         taken.add(lent)
-        out.append(message.model_copy(update={"id": lent}))
+        out.append(message.model_copy(update={"id": lent, **_stamp(rows_held.get(position))}))
     return out
+
+
+def _stamp(found: ActivityMessage | None) -> dict[str, object]:
+    """The content update that keeps the connector stamp the stored activity ``found`` carries."""
+    if found is None or not view_stamp(found.activity_type, found.content):
+        return {}
+    return {"content": found.content}
 
 
 _ANCHORED = frozenset({"tool", "calls"})
@@ -73,8 +83,10 @@ def _kind_and_key(message: Message) -> tuple[str, object] | None:
     return None
 
 
-def _paired_activities(messages: Sequence[Message], stored: Sequence[Message]) -> dict[int, str]:
-    """The row's id for each dumped activity, by its index in ``messages``."""
+def _paired_activities(
+    messages: Sequence[Message], stored: Sequence[Message]
+) -> dict[int, ActivityMessage]:
+    """The stored activity each dumped one pairs with, by the dumped one's index in ``messages``."""
     dumped: dict[str, list[tuple[int, ActivityMessage]]] = {}
     for position, message in enumerate(messages):
         if isinstance(message, ActivityMessage):
@@ -83,15 +95,21 @@ def _paired_activities(messages: Sequence[Message], stored: Sequence[Message]) -
     for message in stored:
         if isinstance(message, ActivityMessage):
             held.setdefault(message.activity_type, []).append(message)
-    paired: dict[int, str] = {}
+    paired: dict[int, ActivityMessage] = {}
     for activity_type, wanted in dumped.items():
         row = held.get(activity_type, [])[: len(wanted)]
         if len(row) < len(wanted):
             continue
         pairs = list(zip(wanted, row, strict=True))
-        if all(found.content == message.content for (_, message), found in pairs):
-            paired.update({position: found.id for (position, _), found in pairs})
+        if all(_unstamped(found) == message.content for (_, message), found in pairs):
+            paired.update({position: found for (position, _), found in pairs})
     return paired
+
+
+def _unstamped(found: ActivityMessage) -> dict[str, object]:
+    """A stored activity's content without its connector stamp, which a dump never carries."""
+    stamp = view_stamp(found.activity_type, found.content)
+    return {key: value for key, value in found.content.items() if key not in stamp}
 
 
 def _user_match(

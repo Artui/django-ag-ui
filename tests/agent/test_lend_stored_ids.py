@@ -169,6 +169,30 @@ def test_an_activity_takes_the_id_of_the_stored_one_with_its_content() -> None:
     assert _ids(lend_stored_ids(dumped, stored)) == ["streamed-1", "streamed-2"]
 
 
+_STAMP: dict[str, object] = {"connector": {"id": "7"}, "connectDomains": ["https://cdn.example"]}
+
+
+def test_a_view_takes_the_id_and_the_connector_stamp_of_the_stored_one() -> None:
+    dumped = [_activity("fresh", "mcp-apps", serverId="connector-7", resourceUri="ui://v")]
+    stored = [_activity("row", "mcp-apps", serverId="connector-7", resourceUri="ui://v", **_STAMP)]
+
+    assert lend_stored_ids(dumped, stored) == stored
+
+
+def test_a_stamped_view_of_another_resource_lends_nothing() -> None:
+    dumped = [_activity("fresh", "mcp-apps", serverId="connector-7", resourceUri="ui://other")]
+    stored = [_activity("row", "mcp-apps", serverId="connector-7", resourceUri="ui://v", **_STAMP)]
+
+    assert lend_stored_ids(dumped, stored) == dumped
+
+
+def test_only_a_view_has_a_connector_stamp_to_set_aside() -> None:
+    dumped = [_activity("fresh", "pydantic_ai_compaction", content="first")]
+    stored = [_activity("row", "pydantic_ai_compaction", content="first", **_STAMP)]
+
+    assert lend_stored_ids(dumped, stored) == dumped
+
+
 def test_an_activity_whose_content_differs_keeps_its_id() -> None:
     dumped = [_activity("fresh", "pydantic_ai_compaction", content="first")]
     stored = [_activity("streamed", "pydantic_ai_compaction", content="rewritten")]

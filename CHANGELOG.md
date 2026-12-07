@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A stored connector view keeps its connector stamp.** The `connector` and
+  `connectDomains` a `ConnectorMount(views=True)` run adds to a connector's `mcp-apps`
+  activity reached the stream only: the stored message was the adapter's own, without the
+  stamp and under an id the stream never announced, so a reopened thread drew no connector
+  view for anyone and sent no `mcp-apps/` read. The stored activity now carries the stamp
+  and the id it streamed with, and a resumed run keeps both on the views stored before it.
+  The stamp is the connector as it was when the run ran; the `mcp-apps/` route still
+  decides every read as the caller. A first-party view, and a connector view on a mount
+  without `views=True`, are stored as before. Threads stored by 0.96.0 or 0.97.0 keep
+  their unstamped views.
+
 ## [0.97.0] — 2026-12-07
 
 ### Changed

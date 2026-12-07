@@ -11,6 +11,8 @@ from ag_ui.core import (
     ToolCallStartEvent,
 )
 
+from django_ag_ui.constants import CONNECT_DOMAINS_FIELD, MCP_APPS_ACTIVITY_TYPE
+
 CONNECTOR_FIELD = "connector"
 """The ``metadata`` key a connector tool's ``TOOL_CALL_START`` and approval interrupt carry.
 
@@ -20,7 +22,6 @@ one shared credential.
 """
 
 
-_MCP_APPS = "mcp-apps"
 _SERVER_PREFIX = "connector-"
 
 
@@ -49,13 +50,15 @@ def _view_stamped(
 ) -> ActivitySnapshotEvent:
     content = event.content
     server_id = content.get("serverId") if isinstance(content, dict) else None
-    if event.activity_type != _MCP_APPS or not str(server_id).startswith(_SERVER_PREFIX):
+    if event.activity_type != MCP_APPS_ACTIVITY_TYPE or not str(server_id).startswith(
+        _SERVER_PREFIX
+    ):
         return event
     connector_id = str(server_id).removeprefix(_SERVER_PREFIX)
     connector = next((c for c in calls.values() if c["id"] == connector_id), None)
     if connector is None or connector_id not in views:
         return event
-    stamp = {CONNECTOR_FIELD: dict(connector), "connectDomains": list(views[connector_id])}
+    stamp = {CONNECTOR_FIELD: dict(connector), CONNECT_DOMAINS_FIELD: list(views[connector_id])}
     return event.model_copy(update={"content": {**content, **stamp}})
 
 
