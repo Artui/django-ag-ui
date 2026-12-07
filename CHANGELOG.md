@@ -15,8 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stamp and under an id the stream never announced, so a reopened thread drew no connector
   view for anyone and sent no `mcp-apps/` read. The stored activity now carries the stamp
   and the id it streamed with, and a resumed run keeps both on the views stored before it.
-  The stamp is the connector as it was when the run ran; the `mcp-apps/` route still
-  decides every read as the caller. A first-party view, and a connector view on a mount
+  Views are paired with their stored copies by content, so a view that finishes
+  streaming after a later call's view keeps its own. The stamp is the connector and its
+  `connectDomains` as they were when the run ran, so narrowing `view_connect_domains`
+  later does not reach a stored view; the `mcp-apps/` route still decides every read as
+  the caller. A first-party view, and a connector view on a mount
   without `views=True`, are stored as before. Threads stored by 0.96.0 or 0.97.0 keep
   their unstamped views.
 

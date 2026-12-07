@@ -155,5 +155,6 @@ The run marks the view as the connector's: its `mcp-apps` activity carries
 call's `metadata.connector` carries, and `content.connectDomains`, the origins
 `ConnectorMount(view_connect_domains=)` returns for that connector (none by default).
 The browser draws only stamped connector views; a mount without `views=True` stamps
-nothing. The stored activity keeps the stamp, as the connector was when the run ran, so a
-reopened thread draws the view; the route still decides every read as the caller.
+nothing. The stored activity keeps the stamp, as the connector and its `connectDomains`
+were when the run ran, so a reopened thread draws the view; the route still decides every
+read as the caller. Narrowing `view_connect_domains` later does not reach a stored view.

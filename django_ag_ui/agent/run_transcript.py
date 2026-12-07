@@ -263,14 +263,13 @@ class RunTranscript:
             if isinstance(message, ActivityMessage):
                 dumped.setdefault(message.activity_type, []).append(message.content)
         return {
-            activity_type: _by_position(
+            activity_type: _by_content(
                 [
                     (message_id, _unstamped(activity_type, activity.content))
                     for message_id, activity in self._activities.items()
                     if activity.activity_type == activity_type
                 ],
                 [_unstamped(activity_type, content) for content in contents],
-                _same_content,
             )
             for activity_type, contents in dumped.items()
         }
@@ -336,6 +335,20 @@ def _by_position(
     if not all(same(text, content) for (_, text), content in zip(streamed, dumped, strict=False)):
         return iter(())
     return iter([message_id for message_id, _ in streamed])
+
+
+def _by_content(
+    streamed: list[tuple[str, dict[str, Any] | None]], dumped: list[dict[str, Any] | None]
+) -> Iterator[str]:
+    """For each of ``dumped``, the id of the first unclaimed ``streamed`` it equals: all or none."""
+    pool = list(streamed)
+    out: list[str] = []
+    for content in dumped:
+        at = next((i for i, (_, seen) in enumerate(pool) if _same_content(seen, content)), None)
+        if at is None:
+            return iter(())
+        out.append(pool.pop(at)[0])
+    return iter(() if pool else out)
 
 
 def _without_id(message: Any) -> Any:

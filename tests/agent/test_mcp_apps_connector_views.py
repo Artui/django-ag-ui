@@ -478,6 +478,45 @@ def test_a_resumed_run_keeps_the_stamp_and_the_id_of_a_view_stored_before_it(
     assert _stored_view(resumed) == _stored_view(store)
 
 
+def _both_views() -> Any:
+    from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+
+    async def stream(messages: list[Any], info: AgentInfo) -> Any:
+        if len(messages) > 1:
+            yield "done"
+            return
+        yield {
+            0: DeltaToolCall(name="remote__board", json_args='{"word": "hi"}', tool_call_id="c0"),
+            1: DeltaToolCall(name="model_bump", json_args='{"n": 1}', tool_call_id="c1"),
+        }
+
+    return FunctionModel(stream_function=stream)
+
+
+def test_a_connector_view_that_streams_after_a_later_calls_view_is_stored_as_it_streamed(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    store = _Store()
+    frames = _run(
+        views=True,
+        monkeypatch=monkeypatch,
+        wire=wire,
+        conversation_store=store,
+        mcp_server=_apps_server(),
+        model=_both_views(),
+    )
+    streamed = {
+        frame["messageId"]: frame["content"]
+        for frame in frames
+        if frame["type"] == "ACTIVITY_SNAPSHOT"
+    }
+    (conversation,) = store.saved
+    stored = {m["id"]: m["content"] for m in conversation.messages if m["role"] == "activity"}
+    assert [content["serverId"] for content in streamed.values()][0] == "mcp"
+    assert sorted("connector" in content for content in stored.values()) == [False, True]
+    assert stored == streamed
+
+
 def test_with_views_off_the_stored_view_has_no_stamp(
     monkeypatch: pytest.MonkeyPatch, wire: _Wire
 ) -> None:
