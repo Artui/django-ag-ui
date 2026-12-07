@@ -5,6 +5,7 @@ import json
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+import anyio
 import httpx2
 from django.db import transaction
 from django.http import HttpRequest
@@ -101,11 +102,15 @@ async def list_server_tools(
 ) -> list[ToolDefinition]:
     """Every tool the server offers a model now, within the call deadline, on a client it closes."""
     ctx = cast("RunContext[Any]", RunContext(deps=None, model=cast("Any", None), usage=RunUsage()))
-    async with connector_http_client(type(connector).url_policy()) as client:
+    client = connector_http_client(type(connector).url_policy())
+    try:
         toolset = connector_server_toolset(connector, credential, http_client=client)
         async with asyncio.timeout(type(connector).connector_limits().call_timeout):
             async with toolset:
                 tools = await toolset.get_tools(ctx)
+    finally:
+        with anyio.CancelScope(shield=True):
+            await client.aclose()
     return [tool.tool_def for tool in tools.values()]
 
 

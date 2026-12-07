@@ -218,6 +218,9 @@ dependencies = [
     # the observer imports at module level) is all inside 1.0. pydantic-ai-slim
     # only floors the distribution at >=0.1.10, so this floor is ours to state.
     "ag-ui-protocol>=1.0",
+    # Listing a server's tools shields its client's close from a cancellation with an
+    # anyio scope; the floor is the one pydantic-ai-slim 2.69 requires.
+    "anyio>=4.7",
 ]
 
 [project.optional-dependencies]
