@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A cancelled or failed run keeps the views it had shown.** The partial exchange a
+  cancel, timeout or `RUN_ERROR` stores left out every `mcp-apps` activity, so a reopened
+  thread lost views the reader saw live, first-party and connector alike. They are stored
+  now, with the stamp and id they streamed under, where they streamed.
+
 - **A connector view load reads the member's credential once.** The `mcp-apps/` route
   read the credential store itself, then `connector_view_toolset` read it again, so a
   credential revoked between the two reads connected without one, and a connector with

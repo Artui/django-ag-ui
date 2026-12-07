@@ -622,8 +622,7 @@ def test_a_two_activity_type_with_a_delta_on_one_keeps_both_dumped_ids() -> None
     assert _ids(restamped) == ["d1", "d2"]
 
 
-def test_a_failed_or_cancelled_run_stores_no_activities() -> None:
-    # messages() is what failed and cancelled exits store; an announced activity is not among them.
+def test_a_failed_or_cancelled_run_stores_no_compaction_activity() -> None:
     transcript = RunTranscript()
     _streamed_text(transcript, "s1", "partial answer")
     transcript.add(_snapshot("a1", "pydantic_ai_compaction", content="summary"))
@@ -632,6 +631,21 @@ def test_a_failed_or_cancelled_run_stores_no_activities() -> None:
 
     assert [type(message) for message in stored] == [AssistantMessage]
     assert not any(isinstance(message, ActivityMessage) for message in stored)
+
+
+def test_a_failed_or_cancelled_run_keeps_its_views_where_they_streamed() -> None:
+    transcript = RunTranscript()
+    _streamed_call(transcript, "c1", "a1")
+    transcript.add(ToolCallResultEvent(message_id="t1", tool_call_id="c1", content="ok"))
+    transcript.add(_snapshot("v1", "mcp-apps", resourceUri="ui://x"))
+    transcript.add(_snapshot("v2", "mcp-apps", resourceUri="ui://y"))
+    transcript.add(ActivityDeltaEvent(message_id="v2", activity_type="mcp-apps", patch=[]))
+
+    stored = transcript.messages()
+
+    assert [type(message) for message in stored] == [AssistantMessage, ToolMessage, ActivityMessage]
+    assert stored[2].id == "v1"
+    assert stored[2].content == {"resourceUri": "ui://x"}
 
 
 def _streamed_thought(transcript: RunTranscript, message_id: str, text: str) -> None:
