@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.97.0] — 2026-12-07
+
+### Changed
+
+- **`django-spec-agents` floor raised to 0.35.0** (core and the `[mcp]`, `[specs]` and
+  `[connectors]` extras, and the dev group): its `connector_view_toolset` closes the client
+  a view load connects with, and its `connector_server_toolset` takes the `http_client=` the
+  tool listing passes. `anyio>=4.7` is declared, which pydantic-ai-slim already requires.
+- **A connector view is read through `connector_view_toolset`.** The `mcp-apps/` route no
+  longer rebuilds the connector's toolset and its HTTP client by hand; django-spec-agents'
+  helper builds them and closes the client when the read ends. A view load still opens one
+  MCP session, and the answers are unchanged: a member with no credential is asked to
+  connect, one whose credential cannot be read or refreshed is asked to sign in again.
+
+### Fixed
+
+- **Listing a connector server's tools closes the HTTP client it connected with.** The
+  connector editor's listing built the connector's `MCPToolset` on a client the toolset
+  borrows and never closes, so every listing left one client open. It now opens its own
+  guarded client with `connector_http_client` and closes it when the listing ends, also
+  when the listing is cancelled, through django-spec-agents'
+  `connector_server_toolset(http_client=)`.
+
 ## [0.96.0] — 2026-12-04
 
 ### Changed
@@ -5463,7 +5486,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...HEAD
+[0.97.0]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...v0.97.0
 [0.96.0]: https://github.com/Artui/django-ag-ui/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/Artui/django-ag-ui/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/Artui/django-ag-ui/compare/v0.93.0...v0.94.0

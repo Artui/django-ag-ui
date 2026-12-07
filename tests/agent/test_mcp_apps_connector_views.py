@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -12,13 +13,20 @@ from asgiref.sync import async_to_sync
 from django.core.handlers.asgi import ASGIHandler
 from django.urls import clear_url_caches, path
 from django_service_specs import Parameter, Parameters, ServiceSpec, Unrestricted
-from django_spec_agents.connectors import ApprovedTool, ConnectorLimits, TokenPair, snapshot_tool
+from django_spec_agents.connectors import (
+    ApprovedTool,
+    ConnectorLimits,
+    ConnectorToolset,
+    TokenPair,
+    snapshot_tool,
+)
 from django_spec_mcp import MCPServer
 from django_spec_mcp.auth.backends.allow_any_backend import AllowAnyBackend
 from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
 
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.connectors import ConnectorMount
+from django_ag_ui.connectors import utils as ag_ui_utils
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
@@ -31,6 +39,7 @@ VIEW = "ui://remote/board"
 MISSING = "ui://remote/missing"
 HTML = "<!doctype html><title>board</title>"
 _real_client = connectors_module.connector_http_client
+server_module = importlib.import_module("django_spec_agents.connectors.utils")
 urlpatterns: list[Any] = []
 
 
@@ -42,13 +51,16 @@ class _Wire:
     def __init__(self) -> None:
         self.clients: list[httpx2.AsyncClient] = []
         self.methods: list[str] = []
+        self.used: set[int] = set()
 
     def client(self, url_policy: Any) -> httpx2.AsyncClient:
         inner = httpx2.ASGITransport(app=ASGIHandler())
         wire = self
+        index = len(self.clients)
 
         class _Counting(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+                wire.used.add(index)
                 if request.method == "POST":
                     wire.methods.append(json.loads(await request.aread()).get("method", ""))
                 return await inner.handle_async_request(request)
@@ -73,7 +85,8 @@ def wire(settings: Any, monkeypatch: pytest.MonkeyPatch) -> _Wire:
     settings.ROOT_URLCONF = __name__
     clear_url_caches()
     recorded = _Wire()
-    monkeypatch.setattr(connectors_module, "connector_http_client", recorded.client)
+    monkeypatch.setattr(server_module, "connector_http_client", recorded.client)
+    monkeypatch.setattr(ag_ui_utils, "connector_http_client", recorded.client)
     return recorded
 
 
@@ -214,10 +227,10 @@ def test_any_other_failure_names_the_connector_and_keeps_the_detail_in_the_audit
 ) -> None:
     view, ann, row, audit = _setup()
 
-    def broken(url_policy: Any) -> Any:
+    async def broken(self: Any, uri: str) -> Any:
         raise RuntimeError("client failed")
 
-    monkeypatch.setattr(connectors_module, "connector_http_client", broken)
+    monkeypatch.setattr(ConnectorToolset, "read_view", broken)
     error = _ask(view, ann, row)["error"]
     assert error == {"code": -32603, "message": "Remote failed to load the view"}
     assert "client failed" in audit.events[0].error
@@ -294,8 +307,6 @@ def _run(
     domains: Any = _cdn,
     idle: bool = False,
 ) -> list[dict[str, Any]]:
-    import importlib
-
     from django.test import RequestFactory
     from django_spec_agents.registry.tool_registry import ToolRegistry
 
@@ -303,9 +314,6 @@ def _run(
     from django_ag_ui.connectors.utils import list_server_tools
     from tests.agent.test_agui_view import _drain
 
-    server_module = importlib.import_module(
-        "django_spec_agents.connectors.connector_server_toolset"
-    )
     monkeypatch.setattr(server_module, "connector_http_client", wire.client)
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
@@ -400,3 +408,23 @@ def test_a_uri_that_is_not_a_string_is_invalid(wire: _Wire) -> None:
     answer = json.loads(async_to_sync(view)(request_as(ann, "post", body)).content)
     assert answer["error"] == {"code": -32602, "message": "params.uri must be a string"}
     assert wire.methods == []
+
+
+def test_listing_a_servers_tools_closes_the_client_it_connected_with(wire: _Wire) -> None:
+    from django_ag_ui.connectors.utils import list_server_tools
+
+    _, _, row, _ = _setup()
+    tools = async_to_sync(list_server_tools)(row, "token")
+    assert [tool.name for tool in tools] == ["board"]
+    assert wire.used == {0}
+    assert [client.is_closed for client in wire.clients] == [True]
+
+
+def test_a_run_and_its_setup_close_every_client_they_connected_with(
+    monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    frames = _run(views=True, monkeypatch=monkeypatch, wire=wire)
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert "tools/call" in wire.methods
+    assert len(wire.used) == 2
+    assert [wire.clients[index].is_closed for index in sorted(wire.used)] == [True, True]

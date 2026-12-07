@@ -5,10 +5,15 @@ import json
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+import anyio
 import httpx2
 from django.db import transaction
 from django.http import HttpRequest
-from django_spec_agents.connectors import AbstractConnector, connector_server_toolset
+from django_spec_agents.connectors import (
+    AbstractConnector,
+    connector_http_client,
+    connector_server_toolset,
+)
 from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RunUsage
@@ -95,12 +100,17 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
 async def list_server_tools(
     connector: Any, credential: httpx2.Auth | str | None
 ) -> list[ToolDefinition]:
-    """Every tool the server offers a model now, within the connector's call deadline."""
-    toolset = connector_server_toolset(connector, credential)
+    """Every tool the server offers a model now, within the call deadline, on a client it closes."""
     ctx = cast("RunContext[Any]", RunContext(deps=None, model=cast("Any", None), usage=RunUsage()))
-    async with asyncio.timeout(type(connector).connector_limits().call_timeout):
-        async with toolset:
-            tools = await toolset.get_tools(ctx)
+    client = connector_http_client(type(connector).url_policy())
+    try:
+        toolset = connector_server_toolset(connector, credential, http_client=client)
+        async with asyncio.timeout(type(connector).connector_limits().call_timeout):
+            async with toolset:
+                tools = await toolset.get_tools(ctx)
+    finally:
+        with anyio.CancelScope(shield=True):
+            await client.aclose()
     return [tool.tool_def for tool in tools.values()]
 
 
