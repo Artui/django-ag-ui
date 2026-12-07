@@ -160,17 +160,13 @@ class MCPAppsView:
         reading = method == "resources/read"
         deadline = limits.view_timeout if reading else limits.call_timeout
         try:
-            async with asyncio.timeout(deadline):
-                if reading:
+            if reading:
+                async with asyncio.timeout(deadline):
                     return await _read_view(visible, mount.store, request.user, target)
-                return await _call_view_tool(
-                    visible,
-                    mount.store,
-                    request,
-                    target,
-                    params.get("arguments"),
-                    self._audit_logger,
-                )
+            arguments = params.get("arguments")
+            return await _call_view_tool(
+                visible, mount.store, request, target, arguments, self._audit_logger
+            )
         except _AppCallError:
             raise
         except (ConnectorViewRefusedError, ConnectorUrlRefusedError) as error:
@@ -273,20 +269,23 @@ async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[st
 async def _call_view_tool(
     connector: Any, store: Any, request: HttpRequest, name: str, arguments: Any, audit: AuditLogger
 ) -> dict[str, Any]:
-    """Call through `call_tool_for_view`, never the leaf; late import: the app registry."""
+    """Connecting is bounded here; the call bounds and audits itself. Late import: app registry."""
     from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset
 
-    try:
-        toolset = await connector_view_toolset(connector, store, request.user)
-    except ConnectorNotConnectedError:
-        raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to use this view") from None
-    except Exception as exc:
-        message = f"Sign in to {connector.name} again to use this view"
-        raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
-    async with toolset:
-        return await toolset.call_tool_for_view(
-            name, arguments, audit_logger=audit, ip_address=request.META.get("REMOTE_ADDR")
-        )
+    async with asyncio.timeout(type(connector).connector_limits().call_timeout) as connecting:
+        try:
+            toolset = await connector_view_toolset(connector, store, request.user)
+        except ConnectorNotConnectedError:
+            message = f"Connect {connector.name} to use this view"
+            raise _AppCallError(_UNAUTHORIZED, message) from None
+        except Exception as exc:
+            message = f"Sign in to {connector.name} again to use this view"
+            raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
+        async with toolset:
+            connecting.reschedule(None)
+            return await toolset.call_tool_for_view(
+                name, arguments, audit_logger=audit, ip_address=request.META.get("REMOTE_ADDR")
+            )
 
 
 def _parse_body(raw: bytes) -> dict[str, Any]:

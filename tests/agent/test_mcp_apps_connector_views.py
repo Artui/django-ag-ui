@@ -796,3 +796,24 @@ def test_an_app_only_tool_tested_and_saved_in_the_editor_is_callable_from_its_vi
     body = {"name": "Remote", "tools": [tool]}
     assert async_to_sync(editor)(request_as(ann, "put", body), str(row.pk)).status_code == 200
     assert _call(view, ann, row)["result"]["structuredContent"] == {"moved": "c1"}
+
+
+def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_route(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pydantic_ai.mcp import MCPToolset as LeafServer
+
+    view, ann, row, audit = _setup()
+    _approve_move(row)
+
+    async def slow(self: Any, name: str, arguments: Any) -> Any:
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(LeafServer, "call_tool_for_app", slow, raising=False)
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.2))
+    monkeypatch.setattr(TenantConnector, "connector_limits", limited)
+    error = _call(view, ann, row)["error"]
+    assert error["code"] == -32602
+    assert "second deadline" in error["message"]
+    (called,) = [event for event in audit.events if event.started_by == "view"]
+    assert called.success is False
