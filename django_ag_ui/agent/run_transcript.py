@@ -28,7 +28,7 @@ from ag_ui.core import (
 
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
 from django_ag_ui.agent.view_stamp import view_stamp
-from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, MCP_APPS_ACTIVITY_TYPE
 
 _TOOL_EVENTS = (ToolCallStartEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCallResultEvent)
 
@@ -74,6 +74,7 @@ class RunTranscript:
         self._reasoning: dict[str, list[str]] = {}
         self._reasoning_slots: dict[str, int] = {}
         self._activities: dict[str, _Activity] = {}
+        self._view_slots: dict[str, int] = {}
 
     async def observe(self, stream: AsyncIterator[BaseEvent]) -> AsyncIterator[BaseEvent]:
         """Pass ``stream`` through unchanged, recording every event."""
@@ -121,8 +122,24 @@ class RunTranscript:
             ).content = None
 
     def messages(self) -> list[Message]:
-        """The reconstructed messages, in stream order."""
-        return [message for item in self._items if (message := _message(item)) is not None]
+        """The reconstructed messages, in stream order, with the views the run showed."""
+        views: dict[int, list[Message]] = {}
+        for message_id, slot in self._view_slots.items():
+            if (content := self._activities[message_id].content) is not None:
+                views.setdefault(slot, []).append(
+                    ActivityMessage(
+                        id=message_id,
+                        role="activity",
+                        activity_type=MCP_APPS_ACTIVITY_TYPE,
+                        content=content,
+                    )
+                )
+        out: list[Message] = []
+        for slot in range(len(self._items) + 1):
+            out.extend(views.get(slot, []))
+            if slot < len(self._items) and (message := _message(self._items[slot])) is not None:
+                out.append(message)
+        return out
 
     def with_streamed_ids(self, messages: Sequence[Message]) -> list[Message]:
         """``messages``, each under the id the stream announced for it."""
@@ -228,6 +245,8 @@ class RunTranscript:
     def _snapshot(self, event: ActivitySnapshotEvent) -> None:
         """Record an ``ACTIVITY_SNAPSHOT``, the way the client applies one."""
         known = self._activities.get(event.message_id)
+        if known is None and event.activity_type == MCP_APPS_ACTIVITY_TYPE:
+            self._view_slots[event.message_id] = len(self._items)
         if known is None:
             self._activities[event.message_id] = _Activity(event.activity_type, event.content)
         elif event.replace is not False:
