@@ -51,6 +51,7 @@ a JSON-RPC code:
 | The toolset refuses the call (a model-only tool, an unknown URI, a permission) | 200 | the toolset's own code |
 | The toolset fails without a code (a network error) | 200 | `-32603` |
 | A connector's view, and the caller has no credential for it, or it cannot be read or refreshed | 200 | `-32001` |
+| A connector's view calls a tool its connector refuses (not allowed, not approved, changed, not visible to apps, too slow or too large) | 200 | `-32602` |
 | The caller is not authenticated | 401 | `-32001` |
 | The `authorize=` predicate refuses the caller | 403 | `-32006` |
 
@@ -132,23 +133,34 @@ browser keeps the view withheld. With it, each request:
 - resolves the connector again through `policy.visible(request)`, and only while it is
   enabled, so a connector removed, hidden or turned off after its view was drawn answers
   nothing (`-32602`, as an unknown server);
-- relays `resources/read` only. A `tools/call` is `-32601`: a connector's view is
-  read-only for now;
-- reads as `request.user`, with the credential a run of theirs would use (their own, or
-  the connector's shared one, a token pair refreshed first). Without one it answers
-  `-32001` "Connect &lt;name&gt; to see this view". A store that raises, or a token pair
-  whose refresh fails, is `-32001` "Sign in to &lt;name&gt; again to see this view", as the
-  editor's `needs_sign_in`; a refresh slower than `view_timeout` is still `-32603`;
+- relays `resources/read` and `tools/call`, each only to the connector the `serverId`
+  names: a view never reaches another connector, nor a host toolset whose `id` happens to
+  start with `connector-`;
+- reads and calls as `request.user`, with the credential a run of theirs would use (their
+  own, or the connector's shared one, a token pair refreshed first). Without one it answers
+  `-32001` "Connect &lt;name&gt; to see this view" ("to use this view" on a call). A store
+  that raises, or a token pair whose refresh fails, is `-32001` "Sign in to &lt;name&gt;
+  again to see this view" ("to use", on a call), as the editor's `needs_sign_in`; a
+  refresh slower than `view_timeout` (`call_timeout` on a call) is still `-32603`;
 - reads through `ConnectorToolset.read_view`: only the `ui://` URI approved with a tool
   the connector allows, one `text/html;profile=mcp-app` item, within the connector's
   `max_view_bytes`, all inside `view_timeout`, refresh included. A refusal is `-32602`
   with its reason, a timeout `-32603`, the server's own error passes through coded;
+- calls through `ConnectorToolset.call_tool_for_view`, never the server's toolset itself:
+  only a tool the connector allows, approved as the server lists it now, and visible to
+  apps, within `call_timeout` and `max_result_bytes`. The editor approves a view's
+  app-only tools apart from the model's ([Connectors](connectors.md#the-editor)). A stored
+  always-allow never covers a view's call: the browser asks the person on every call, and
+  the route accepts it because it is authenticated and CSRF-checked. A refusal is
+  `-32602` with its reason, which the bridge relays to the view as an error;
 - opens one MCP session, on a client of its own that it closes.
 
 The `connector-` server id prefix is reserved for connectors: a host toolset's `id` must
 not start with it, or the route and the browser would take its views for a connector's.
 
-The audit entry adds `"connector": {"id": ..., "host": ...}` to `arguments_repr`.
+The audit entry adds `"connector": {"id": ..., "host": ...}` to `arguments_repr`. A call
+records a second event, the toolset's own: the connector's tool name, `started_by="view"`,
+`connector_id`, `connector_host` and the caller's `ip_address`.
 
 The run marks the view as the connector's: its `mcp-apps` activity carries
 `content.connector`, the same `{id, name, host, editable, sharedCredential}` the tool

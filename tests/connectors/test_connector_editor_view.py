@@ -462,6 +462,8 @@ def test_always_allow_is_403_where_the_policy_refuses_it() -> None:
         [{"name": "s", "schemaHash": "h", "alwaysAllowed": False}],
         [{"name": "s", "schemaHash": "h", "allowed": True}],
         [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": False, "viewUri": 5}],
+        [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": False, "appOnly": 1}],
+        [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": True, "appOnly": True}],
     ],
 )
 def test_malformed_tools_are_400(tools: Any) -> None:
@@ -723,3 +725,119 @@ def test_a_token_pair_whose_refresh_fails_makes_an_approval_ask_for_sign_in(
     assert response.status_code == 409
     assert _listing(response)["status"] == "needs_sign_in"
     assert _errors(caplog) == [f"The credential of connector {mine.pk} could not be read."]
+
+
+_APP = ToolDefinition(
+    name="move",
+    description="Move a card.",
+    parameters_json_schema={"type": "object"},
+    metadata={"meta": {"ui": {"resourceUri": "ui://linear/board", "visibility": ["app"]}}},
+)
+
+
+def _app_echo(tool: ToolDefinition = _APP, **changes: Any) -> Any:
+    return {**_echoed(tool), "appOnly": True, **changes}
+
+
+def test_the_test_lists_app_only_tools_apart_and_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann, allowed_tools=["search"])
+    mine.set_approved_tools([snapshot_tool(_APP)])
+    mine.save()
+    _serving(monkeypatch, [_SEARCH, _APP])
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    assert [tool["name"] for tool in body["tools"]] == ["search"]
+    (app,) = body["appTools"]
+    assert (app["name"], app["status"], app["allowed"]) == ("move", "approved", False)
+    assert (app["viewUri"], app["canAlwaysAllow"]) == ("ui://linear/board", False)
+    assert body["removed"] == []
+
+
+def test_an_app_only_tool_is_saved_as_the_live_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_APP])
+    response = _call(ann, "put", {"name": "Linear", "tools": [_app_echo()]}, str(mine.pk))
+    assert response.status_code == 200
+    mine.refresh_from_db()
+    (saved,) = mine.get_approved_tools()
+    assert (saved, saved.app_only, saved.view_uri) == (
+        snapshot_tool(_APP),
+        True,
+        "ui://linear/board",
+    )
+    assert mine.allowed_tools == ["move"]
+    assert _listing(response)["approvedTools"][0]["appOnly"] is True
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"schemaHash": "forged"}, {"viewUri": "ui://evil/view"}, {"viewUri": None}, {"name": "gone"}],
+)
+def test_an_app_only_tool_the_client_misdescribes_saves_nothing(
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, Any]
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_APP])
+    tool = {k: v for k, v in _app_echo(**changes).items() if v is not None or k != "viewUri"}
+    response = _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    assert response.status_code == 409
+    mine.refresh_from_db()
+    assert mine.get_approved_tools() == ()
+
+
+@pytest.mark.parametrize("app_only", [True, False])
+def test_an_echo_whose_audience_differs_from_the_live_one_is_409(
+    monkeypatch: pytest.MonkeyPatch, app_only: bool
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    live = _VIEWED if app_only else _APP
+    _serving(monkeypatch, [live])
+    tool = {**_echoed(live), "appOnly": app_only}
+    response = _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    assert response.status_code == 409
+
+
+def test_a_later_save_without_the_marker_keeps_a_held_app_only_tool_app_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    mine.set_approved_tools([snapshot_tool(_APP)])
+    mine.save()
+    _never_listed(monkeypatch)
+    tools = [_reviewed(_APP), _reviewed(_SEND)]
+    assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
+    mine.refresh_from_db()
+    assert mine.get_approved_tools() == (snapshot_tool(_APP), snapshot_tool(_SEND))
+    assert [tool.app_only for tool in mine.get_approved_tools()] == [True, False]
+
+
+_BARE_APP = ToolDefinition(
+    name="move",
+    description="Move a card.",
+    parameters_json_schema={"type": "object"},
+    metadata={"meta": {"ui": {"visibility": ["app"]}}},
+)
+
+
+def test_an_app_only_tool_without_a_view_is_saved_from_the_listing_without_a_view_uri(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_BARE_APP])
+    tool = {**_reviewed(_BARE_APP), "appOnly": True}
+    response = _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    assert response.status_code == 200
+    mine.refresh_from_db()
+    (saved,) = mine.get_approved_tools()
+    assert (saved, saved.app_only, saved.view_uri) == (snapshot_tool(_BARE_APP), True, None)

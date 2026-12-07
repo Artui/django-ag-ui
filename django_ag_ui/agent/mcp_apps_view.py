@@ -147,26 +147,36 @@ class MCPAppsView:
         mount = self._connectors
         if mount is None or not mount.views:
             raise _AppCallError(_INVALID_PARAMS, f"The agent has no server {server_id!r}")
-        if method != "resources/read":
-            raise _AppCallError(_METHOD_NOT_FOUND, f"A connector's view may not {method}")
-        uri = params.get("uri")
-        if not isinstance(uri, str):
-            raise _AppCallError(_INVALID_PARAMS, "params.uri must be a string")
+        key = "uri" if method == "resources/read" else "name"
+        target = params.get(key)
+        if not isinstance(target, str):
+            raise _AppCallError(_INVALID_PARAMS, f"params.{key} must be a string")
         wanted = server_id.removeprefix(_CONNECTOR)
         visible = await sync_to_async(_visible, thread_sensitive=True)(mount, request, wanted)
         if visible is None:
             raise _AppCallError(_INVALID_PARAMS, f"The agent has no server {server_id!r}")
         reached.update(id=wanted, host=urlsplit(visible.url).hostname or "")
         limits = type(visible).connector_limits()
+        reading = method == "resources/read"
+        deadline = limits.view_timeout if reading else limits.call_timeout
         try:
-            async with asyncio.timeout(limits.view_timeout):
-                return await _read_view(visible, mount.store, request.user, uri)
+            async with asyncio.timeout(deadline):
+                if reading:
+                    return await _read_view(visible, mount.store, request.user, target)
+                return await _call_view_tool(
+                    visible,
+                    mount.store,
+                    request,
+                    target,
+                    params.get("arguments"),
+                    self._audit_logger,
+                )
         except _AppCallError:
             raise
         except (ConnectorViewRefusedError, ConnectorUrlRefusedError) as error:
             raise _AppCallError(_INVALID_PARAMS, str(error)) from None
         except TimeoutError:
-            message = f"{visible.name} did not answer within {limits.view_timeout:g} seconds"
+            message = f"{visible.name} did not answer within {deadline:g} seconds"
             raise _AppCallError(_INTERNAL_ERROR, message) from None
         except Exception as exc:
             coded = _coded(exc)
@@ -175,7 +185,7 @@ class MCPAppsView:
             refused = _cause(exc, ConnectorUrlRefusedError)
             if refused is not None:
                 raise _AppCallError(_INVALID_PARAMS, str(refused)) from exc
-            message = f"{visible.name} failed to load the view"
+            message = f"{visible.name} failed to {'load the view' if reading else 'run ' + target}"
             raise _AppCallError(_INTERNAL_ERROR, message, repr(exc)) from exc
 
     async def _find_toolset(self, request: HttpRequest, server_id: str) -> Any:
@@ -258,6 +268,25 @@ async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[st
         raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
     async with toolset:
         return await toolset.read_view(uri)
+
+
+async def _call_view_tool(
+    connector: Any, store: Any, request: HttpRequest, name: str, arguments: Any, audit: AuditLogger
+) -> dict[str, Any]:
+    """Call through `call_tool_for_view`, never the leaf; late import: the app registry."""
+    from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset
+
+    try:
+        toolset = await connector_view_toolset(connector, store, request.user)
+    except ConnectorNotConnectedError:
+        raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to use this view") from None
+    except Exception as exc:
+        message = f"Sign in to {connector.name} again to use this view"
+        raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
+    async with toolset:
+        return await toolset.call_tool_for_view(
+            name, arguments, audit_logger=audit, ip_address=request.META.get("REMOTE_ADDR")
+        )
 
 
 def _parse_body(raw: bytes) -> dict[str, Any]:

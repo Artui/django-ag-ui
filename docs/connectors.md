@@ -113,7 +113,7 @@ An entry is:
 ```json
 {"id": "7", "name": "Linear", "url": "https://mcp.linear.app/mcp", "host": "mcp.linear.app",
  "enabled": true, "sharedCredential": false, "authorized": true, "allowedTools": ["search"],
- "approvedTools": [{"name": "search", "schemaHash": "9f2c..."}],
+ "approvedTools": [{"name": "search", "schemaHash": "9f2c...", "appOnly": false}],
  "alwaysAllowedTools": []}
 ```
 
@@ -133,13 +133,16 @@ refuses the create with a `403`. A `PUT` that changes it is a `400` on `sharedCr
 because the stored credentials belong to the old scope; remove and add again.
 
 **The test** connects as the caller, through the connector's URL policy and within its call
-deadline, and lists the tools a model would see. It turns nothing on:
+deadline, and lists the tools a model would see, then, apart, the tools only the server's
+views may call. It turns nothing on:
 
 ```json
 {"tools": [{"name": "search", "description": "...", "inputSchema": {...},
             "schemaHash": "9f2c...", "status": "approved", "allowed": true,
             "alwaysAllowed": false, "canAlwaysAllow": true,
             "viewUri": "ui://linear/search", "viewChanged": false}],
+ "appTools": [{"name": "move_card", "status": "new", "allowed": false,
+               "canAlwaysAllow": false, "viewUri": "ui://linear/board", ...}],
  "removed": ["archive"]}
 ```
 
@@ -147,7 +150,10 @@ deadline, and lists the tools a model would see. It turns nothing on:
 hash) or `new`; `removed` names approved tools the server no longer lists. `viewUri` is the
 `ui://` view the server declares for the tool, or `null`; `viewChanged` is `true` when the
 tool is `approved` but the server now names another view than the one approved, so a
-review can show it before the view is served. A URL the policy refuses at connect time is
+review can show it before the view is served. `appTools` are the tools whose
+`_meta.ui.visibility` names the app and not the model ("Used by this connector's view"):
+the same row, never offered to a model, `canAlwaysAllow` always `false`, and off until
+allowed, as every new tool is. A URL the policy refuses at connect time is
 `422` with `"status": "refused"` and the reason; a server that does not answer is `502`
 with `"status": "unreachable"` and no detail; a credential the store cannot read, or one
 that fails to refresh, is `409` with `"status": "needs_sign_in"`: sign in again.
@@ -158,6 +164,8 @@ row's `"viewUri"` (a string or `null`): `allowed` ones become the allow-list and
 `alwaysAllowed` ones the stored always-allow answer. An `alwaysAllowed` tool the policy's
 `can_always_allow` refuses is a `403` on `tools`. A `viewUri` that is neither a string nor
 `null` is a `400` on `tools`. A tool left out of the review leaves the run.
+An `appTools` row is sent back with `"appOnly": true` and its `viewUri`; `appOnly` is a
+boolean, and an `appOnly` tool with `alwaysAllowed` is a `400` on `tools`.
 
 The snapshot is the server's, not the browser's, and a view is approved only when the editor
 sends it back. A `PUT` with no `viewUri` on any tool lists nothing: each tool is recorded
@@ -168,7 +176,13 @@ server again, as the test does, and a tool that carries it is approved as listed
 view included, only when its `schemaHash` and `viewUri` both equal the listing's. It is a
 `409` on `tools` when the tool is no longer listed (test again), or when it is listed under
 another `schemaHash` or another view than the one reviewed (test again and review what
-changed). A tool in that `PUT` without `viewUri` is recorded as above. The listing fails
+changed). A tool marked `appOnly` is approved the same way: the listing is read again,
+and the entry stored is the server's snapshot, never the client's `schemaHash` or
+`viewUri`; it is a `409` unless the tool is still app-only with the hash and view
+reviewed, and a tool echoed without `appOnly` that is now app-only is a `409` too. A tool
+in that `PUT` without `viewUri` or `appOnly` is recorded as above, keeping the view and
+audience held under the same `schemaHash`, so an "always allow" save never demotes an
+approved app-only tool. The listing fails
 as the test's does (`409` `needs_sign_in`, `422` `refused`, `502` `unreachable`), and
 nothing is saved when any check fails.
 
