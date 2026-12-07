@@ -3008,6 +3008,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.started_by" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        started_by
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -6175,6 +6186,17 @@
     <span class="md-ellipsis">
       
         connector_host
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.started_by" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        started_by
       
     </span>
   </a>
@@ -13542,6 +13564,32 @@ call that needed no approval or that a person approved.</p>
     <div class="doc doc-contents ">
 
         <p>The host of that connector's URL when the run was built, <code>None</code> for any other tool.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="django_ag_ui.AuditEvent.started_by" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">started_by</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.AuditEvent.started_by" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">started_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>"view"</code> for a call a connector's MCP Apps view started through
+<code>call_tool_for_view</code>, <code>None</code> for a model's call.</p>
 
     </div>
 

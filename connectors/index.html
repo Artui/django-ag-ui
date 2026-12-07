@@ -1235,7 +1235,7 @@ is a <code>404</code>. Errors are <code>{"error": ...}</code>, with <code>"field
 <p>An entry is:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://mcp.linear.app/mcp"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">],</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w"> </span><span class="nt">"approvedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"schemaHash"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c..."</span><span class="p">}],</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w"> </span><span class="nt">"approvedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"schemaHash"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"appOnly"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}],</span>
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w"> </span><span class="nt">"alwaysAllowedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[]}</span>
 </span></code></pre></div>
 <p><code>authorized</code> says whether the store holds a credential for the caller (or the shared one);
@@ -1251,18 +1251,24 @@ your <code>can_write</code> sees it on the unsaved connector, so a host that for
 refuses the create with a <code>403</code>. A <code>PUT</code> that changes it is a <code>400</code> on <code>sharedCredential</code>,
 because the stored credentials belong to the old scope; remove and add again.</p>
 <p><strong>The test</strong> connects as the caller, through the connector's URL policy and within its call
-deadline, and lists the tools a model would see. It turns nothing on:</p>
+deadline, and lists the tools a model would see, then, apart, the tools only the server's
+views may call. It turns nothing on:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"inputSchema"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="err">...</span><span class="p">},</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">            </span><span class="nt">"schemaHash"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"approved"</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">            </span><span class="nt">"alwaysAllowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">            </span><span class="nt">"viewUri"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ui://linear/search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"viewChanged"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}],</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w"> </span><span class="nt">"removed"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"archive"</span><span class="p">]}</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w"> </span><span class="nt">"appTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"move_card"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"new"</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">               </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"viewUri"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ui://linear/board"</span><span class="p">,</span><span class="w"> </span><span class="err">...</span><span class="p">}],</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w"> </span><span class="nt">"removed"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"archive"</span><span class="p">]}</span>
 </span></code></pre></div>
 <p><code>status</code> is <code>approved</code> (in the snapshot as listed), <code>changed</code> (in the snapshot under another
 hash) or <code>new</code>; <code>removed</code> names approved tools the server no longer lists. <code>viewUri</code> is the
 <code>ui://</code> view the server declares for the tool, or <code>null</code>; <code>viewChanged</code> is <code>true</code> when the
 tool is <code>approved</code> but the server now names another view than the one approved, so a
-review can show it before the view is served. A URL the policy refuses at connect time is
+review can show it before the view is served. <code>appTools</code> are the tools whose
+<code>_meta.ui.visibility</code> names the app and not the model ("Used by this connector's view"):
+the same row, never offered to a model, <code>canAlwaysAllow</code> always <code>false</code>, and off until
+allowed, as every new tool is. A URL the policy refuses at connect time is
 <code>422</code> with <code>"status": "refused"</code> and the reason; a server that does not answer is <code>502</code>
 with <code>"status": "unreachable"</code> and no detail; a credential the store cannot read, or one
 that fails to refresh, is <code>409</code> with <code>"status": "needs_sign_in"</code>: sign in again.</p>
@@ -1271,7 +1277,9 @@ that fails to refresh, is <code>409</code> with <code>"status": "needs_sign_in"<
 row's <code>"viewUri"</code> (a string or <code>null</code>): <code>allowed</code> ones become the allow-list and
 <code>alwaysAllowed</code> ones the stored always-allow answer. An <code>alwaysAllowed</code> tool the policy's
 <code>can_always_allow</code> refuses is a <code>403</code> on <code>tools</code>. A <code>viewUri</code> that is neither a string nor
-<code>null</code> is a <code>400</code> on <code>tools</code>. A tool left out of the review leaves the run.</p>
+<code>null</code> is a <code>400</code> on <code>tools</code>. A tool left out of the review leaves the run.
+An <code>appTools</code> row is sent back with <code>"appOnly": true</code> and its <code>viewUri</code>; <code>appOnly</code> is a
+boolean, and an <code>appOnly</code> tool with <code>alwaysAllowed</code> is a <code>400</code> on <code>tools</code>.</p>
 <p>The snapshot is the server's, not the browser's, and a view is approved only when the editor
 sends it back. A <code>PUT</code> with no <code>viewUri</code> on any tool lists nothing: each tool is recorded
 with the <code>schemaHash</code> sent, and keeps the view already held only when it is held under the
@@ -1281,7 +1289,13 @@ server again, as the test does, and a tool that carries it is approved as listed
 view included, only when its <code>schemaHash</code> and <code>viewUri</code> both equal the listing's. It is a
 <code>409</code> on <code>tools</code> when the tool is no longer listed (test again), or when it is listed under
 another <code>schemaHash</code> or another view than the one reviewed (test again and review what
-changed). A tool in that <code>PUT</code> without <code>viewUri</code> is recorded as above. The listing fails
+changed). A tool marked <code>appOnly</code> is approved the same way: the listing is read again,
+and the entry stored is the server's snapshot, never the client's <code>schemaHash</code> or
+<code>viewUri</code>; it is a <code>409</code> unless the tool is still app-only with the hash and view
+reviewed, and a tool echoed without <code>appOnly</code> that is now app-only is a <code>409</code> too. A tool
+in that <code>PUT</code> without <code>viewUri</code> or <code>appOnly</code> is recorded as above, keeping the view and
+audience held under the same <code>schemaHash</code>, so an "always allow" save never demotes an
+approved app-only tool. The listing fails
 as the test's does (<code>409</code> <code>needs_sign_in</code>, <code>422</code> <code>refused</code>, <code>502</code> <code>unreachable</code>), and
 nothing is saved when any check fails.</p>
 <p>The editor's writes are CSRF-checked unless the mount passes <code>csrf_exempt=True</code>, and must
@@ -1341,13 +1355,14 @@ and sign out. It lists every connector the policy's <code>visible</code> returns
 <div class="language-json highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 </span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">   </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">]}</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">],</span><span class="w"> </span><span class="nt">"appTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[]}</span>
 </span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="p">]}</span>
 </span></code></pre></div>
 <p>A row the caller's <code>can_write</code> admits is the editor's entry with <code>"editable": true</code>. A
 read-only row carries no <code>url</code> (a pasted URL can hold a key in its query string), nothing
-to review, and <code>tools</code>: the names an editor allowed that are in the approved snapshot (a
-run may offer fewer). <code>authorized</code> reads the caller's credential, or the shared one. The
+to review, <code>tools</code>: the names an editor allowed that are in the approved snapshot (a
+run may offer fewer), and <code>appTools</code>: the allowed, approved names only a view may call,
+never mixed into <code>tools</code>. <code>authorized</code> reads the caller's credential, or the shared one. The
 editor's <code>GET connectors/</code> is unchanged: it lists only what <code>can_write</code> admits.</p>
 
 

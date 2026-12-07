@@ -1252,6 +1252,11 @@ a JSON-RPC code:</p>
 <td><code>-32001</code></td>
 </tr>
 <tr>
+<td>A connector's view calls a tool its connector refuses (not allowed, not approved, changed, not visible to apps, too slow or too large)</td>
+<td>200</td>
+<td><code>-32602</code></td>
+</tr>
+<tr>
 <td>The caller is not authenticated</td>
 <td>401</td>
 <td><code>-32001</code></td>
@@ -1323,22 +1328,35 @@ browser keeps the view withheld. With it, each request:</p>
 <li>resolves the connector again through <code>policy.visible(request)</code>, and only while it is
   enabled, so a connector removed, hidden or turned off after its view was drawn answers
   nothing (<code>-32602</code>, as an unknown server);</li>
-<li>relays <code>resources/read</code> only. A <code>tools/call</code> is <code>-32601</code>: a connector's view is
-  read-only for now;</li>
-<li>reads as <code>request.user</code>, with the credential a run of theirs would use (their own, or
-  the connector's shared one, a token pair refreshed first). Without one it answers
-  <code>-32001</code> "Connect &lt;name&gt; to see this view". A store that raises, or a token pair
-  whose refresh fails, is <code>-32001</code> "Sign in to &lt;name&gt; again to see this view", as the
-  editor's <code>needs_sign_in</code>; a refresh slower than <code>view_timeout</code> is still <code>-32603</code>;</li>
+<li>relays <code>resources/read</code> and <code>tools/call</code>, each only to the connector the <code>serverId</code>
+  names: a view never reaches another connector, nor a host toolset whose <code>id</code> happens to
+  start with <code>connector-</code>;</li>
+<li>reads and calls as <code>request.user</code>, with the credential a run of theirs would use (their
+  own, or the connector's shared one, a token pair refreshed first). Without one it answers
+  <code>-32001</code> "Connect &lt;name&gt; to see this view" ("to use this view" on a call). A store
+  that raises, or a token pair whose refresh fails, is <code>-32001</code> "Sign in to &lt;name&gt;
+  again to see this view" ("to use", on a call), as the editor's <code>needs_sign_in</code>; a
+  refresh slower than <code>view_timeout</code> (<code>call_timeout</code> on a call) is still <code>-32603</code>;</li>
 <li>reads through <code>ConnectorToolset.read_view</code>: only the <code>ui://</code> URI approved with a tool
   the connector allows, one <code>text/html;profile=mcp-app</code> item, within the connector's
   <code>max_view_bytes</code>, all inside <code>view_timeout</code>, refresh included. A refusal is <code>-32602</code>
   with its reason, a timeout <code>-32603</code>, the server's own error passes through coded;</li>
+<li>calls through <code>ConnectorToolset.call_tool_for_view</code>, never the server's toolset itself:
+  only a tool the connector allows, approved as the server lists it now, and visible to
+  apps, within <code>call_timeout</code> and <code>max_result_bytes</code>. The editor approves a view's
+  app-only tools apart from the model's (<a href="../connectors/#the-editor">Connectors</a>). A stored
+  always-allow never covers a view's call: the browser asks the person on every call, and
+  the route accepts it because it is authenticated and CSRF-checked. The published
+  agents-web-components bridge still refuses a connector view's tool calls, until the
+  release that opens them. A refusal is
+  <code>-32602</code> with its reason, which the bridge relays to the view as an error;</li>
 <li>opens one MCP session, on a client of its own that it closes.</li>
 </ul>
 <p>The <code>connector-</code> server id prefix is reserved for connectors: a host toolset's <code>id</code> must
 not start with it, or the route and the browser would take its views for a connector's.</p>
-<p>The audit entry adds <code>"connector": {"id": ..., "host": ...}</code> to <code>arguments_repr</code>.</p>
+<p>The audit entry adds <code>"connector": {"id": ..., "host": ...}</code> to <code>arguments_repr</code>. A call
+records a second event, the toolset's own: the connector's tool name, <code>started_by="view"</code>,
+<code>connector_id</code>, <code>connector_host</code> and the caller's <code>ip_address</code>.</p>
 <p>The run marks the view as the connector's: its <code>mcp-apps</code> activity carries
 <code>content.connector</code>, the same <code>{id, name, host, editable, sharedCredential}</code> the tool
 call's <code>metadata.connector</code> carries, and <code>content.connectDomains</code>, the origins
