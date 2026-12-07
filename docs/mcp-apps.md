@@ -151,7 +151,9 @@ browser keeps the view withheld. With it, each request:
   apps, within `call_timeout` and `max_result_bytes`. The editor approves a view's
   app-only tools apart from the model's ([Connectors](connectors.md#the-editor)). A stored
   always-allow never covers a view's call: the browser asks the person on every call, and
-  the route accepts it because it is authenticated and CSRF-checked. A refusal is
+  the route accepts it because it is authenticated and CSRF-checked. The published
+  agents-web-components bridge still refuses a connector view's tool calls, until the
+  release that opens them. A refusal is
   `-32602` with its reason, which the bridge relays to the view as an error;
 - opens one MCP session, on a client of its own that it closes.
 
