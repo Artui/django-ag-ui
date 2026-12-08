@@ -82,7 +82,7 @@ jobs:
       # One copy for every repo, pinned like any action.
       - name: Check no direct dependency is held back
         id: held-back
-        uses: Artui/held-back-check@b64bbb88fd63c9c96675caba477cce13714de93e # v0.1.0
+        uses: Artui/held-back-check@6c8c49df13402dbc83a8e1db3cfe9b5b52cd0d25 # v0.2.0
 
       # Runs whether or not the check above failed: they answer different
       # questions, and a hold is no reason to stop measuring what did resolve.
