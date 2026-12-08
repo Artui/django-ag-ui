@@ -510,6 +510,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../guides/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../routines/" class="md-nav__link">
         
   
@@ -1556,6 +1583,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.CONNECTORS_NEED_CONNECT_EVENT_NAME" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CONNECTORS_NEED_CONNECT_EVENT_NAME
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.connectors_need_connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        connectors_need_connect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#answers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1699,6 +1748,17 @@
     <span class="md-ellipsis">
       
         headless_request
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AGUIServer.check_guides" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check_guides
       
     </span>
   </a>
@@ -3925,7 +3985,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why ToolsView &para; A read-only endpoint returning the agent's server-tool catalog (GET, JSON). A callable instance (like DjangoAGUIView) holding the same ToolRegistry the view uses. GET returns the build_tool_catalog list the web component fetches via data-tools-url to label tool-call cards for server-side tools (whose schema never reaches the browser). The catalog names every server tool the agent can wield — an inventory worth gating — so the view carries the same authentication seam as DjangoAGUIView (require_authenticated / get_user, sync or async) and the same closed default: an anonymous GET is a 401 until you pass require_authenticated=False. beside the tagged tool calls
+        Why RUN_HEADLESS_SPEC module-attribute &para; RUN_HEADLESS_SPEC = 'run_headless' The name a queued headless start enqueues its spec under, unless the runner says. beside the tagged tool calls
       
     </span>
   </a>
@@ -4740,6 +4800,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.CONNECTORS_NEED_CONNECT_EVENT_NAME" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CONNECTORS_NEED_CONNECT_EVENT_NAME
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.connectors_need_connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        connectors_need_connect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#answers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4883,6 +4965,17 @@
     <span class="md-ellipsis">
       
         headless_request
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AGUIServer.check_guides" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check_guides
       
     </span>
   </a>
@@ -7109,7 +7202,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why ToolsView &para; A read-only endpoint returning the agent's server-tool catalog (GET, JSON). A callable instance (like DjangoAGUIView) holding the same ToolRegistry the view uses. GET returns the build_tool_catalog list the web component fetches via data-tools-url to label tool-call cards for server-side tools (whose schema never reaches the browser). The catalog names every server tool the agent can wield — an inventory worth gating — so the view carries the same authentication seam as DjangoAGUIView (require_authenticated / get_user, sync or async) and the same closed default: an anonymous GET is a 401 until you pass require_authenticated=False. beside the tagged tool calls
+        Why RUN_HEADLESS_SPEC module-attribute &para; RUN_HEADLESS_SPEC = 'run_headless' The name a queued headless start enqueues its spec under, unless the runner says. beside the tagged tool calls
       
     </span>
   </a>
@@ -9064,6 +9157,52 @@ one shared credential.</p>
 
     </div>
 
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="django_ag_ui.connectors.CONNECTORS_NEED_CONNECT_EVENT_NAME" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">CONNECTORS_NEED_CONNECT_EVENT_NAME</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.connectors.CONNECTORS_NEED_CONNECT_EVENT_NAME" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">CONNECTORS_NEED_CONNECT_EVENT_NAME</span> <span class="o">=</span> <span class="s1">'ag_ui.connectors_need_connect'</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p><code>name</code> of the <code>CUSTOM</code> event a run sends when connectors left it for want of a credential.</p>
+<p>The value is <code>{"connectors": [...]}</code>, each entry the object a connector tool call's
+<code>CONNECTOR_FIELD</code> carries. The page offers Connect for each; it is never stored with the thread.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="django_ag_ui.connectors.connectors_need_connect" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">connectors_need_connect</span>
+
+
+<a href="#django_ag_ui.connectors.connectors_need_connect" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">connectors_need_connect</span><span class="p">(</span><span class="n">connectors</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="n">CustomEvent</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The event naming each connector this run could not connect for the caller.</p>
+
+
+    </div>
+
 </div><h2 id="answers">Answers<a class="headerlink" href="#answers" title="Permanent link">&para;</a></h2>
 
 
@@ -9572,6 +9711,13 @@ run that saves a stored skill sends the <code>ag_ui.skills_changed</code> CUSTOM
 The policy is wrapped so the registry's skill names are reserved. An
 <code>agent_factory</code> builds its own agent and gets none of this. See
 <a href="../user-skills/">User skills</a>.</p>
+<p><strong>Guides.</strong> <code>guides</code> takes django-spec-agents <code>Guide</code>s: every run offers those whose
+routes match the <code>route_id</code> of the request's <code>place</code> context entry and whose tools the
+run has, by exact name, and loads the route-matched auto-load ones into its instructions,
+after the operator text, within <code>guide_budget</code> characters. <code>check_guides()</code> returns
+the Django check errors for a guide naming a tool the mount cannot offer, counting
+<code>guide_client_tools</code> as offered. A guide's name is reserved against stored skills. See
+<a href="../guides/">Guides</a>.</p>
 <p><strong>Routines.</strong> <code>routine_model</code> takes a django-spec-agents <code>AbstractRoutine</code>
 subclass: the <code>routines/</code> editor serves the caller's routines on this mount's <code>id</code>,
 and a run that saves one sends <code>ag_ui.invalidate</code> with the <code>routines</code> key. See
@@ -9713,6 +9859,28 @@ under "What gets mounted" reverses within the namespace, as
 <p>Every per-run seam (the stores, <code>deps_factory</code>, the MCP bridge, <code>step_store</code>)
 takes a request, so a run started on the server gets this one. Override it when
 a hook reads state your middleware sets.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_ag_ui.AGUIServer.check_guides" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">check_guides</span>
+
+
+<a href="#django_ag_ui.AGUIServer.check_guides" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">check_guides</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The <code>check_guides</code> errors for this mount's guides; register it as a Django check.</p>
+<p>A guide may name the host's registry, MCP and spec tools, <code>read_attachment</code> with an
+attachment store, the A2UI tool when enabled, and <code>guide_client_tools</code>.</p>
 
 
     </div>
