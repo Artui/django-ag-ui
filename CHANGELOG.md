@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.99.0] — 2026-12-08
+
 ### Added
 
 - **Guides: operator procedures offered per page and per tool.** `AGUIServer(guides=,
@@ -5566,7 +5568,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.99.0...HEAD
+[0.99.0]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...v0.99.0
 [0.98.0]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...v0.98.0
 [0.97.1]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...v0.97.1
 [0.97.0]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...v0.97.0
