@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.99.0] — 2026-12-08
+
+### Added
+
+- **Guides: operator procedures offered per page and per tool.** `AGUIServer(guides=,
+  guide_budget=, guide_client_tools=)` takes django-spec-agents' `Guide`s (for example
+  `load_app_guides()`). Each run offers a guide when its routes match the `route_id` of
+  the request's `place` context entry (sent by agents-web-components 0.25.0) and the run has
+  every tool it names, by exact name: the host's own tools, `read_attachment` only with an
+  attachment store, `render_a2ui` only when the run renders A2UI, and the request's client
+  tools. The route claim is read whatever `CLIENT_CONTEXT` says and only narrows. A
+  route-matched auto-load guide is loaded into the instructions within `guide_budget`
+  characters, after the operator text (`instructions_for_request` included) and before the
+  fenced client context; the rest are deferred capabilities the model loads. No guide text
+  reaches the event stream or a stored thread. Two guides of one name, or a guide named as
+  a `SkillRegistry` skill or `create-skill`, raise `ImproperlyConfigured`; with
+  `skill_policy=` a guide's name is reserved and a stored skill of that name is left out of
+  the run. `server.check_guides()` returns the `check_guides` errors for the mount, for the
+  host to register; it builds no model, so it runs without a provider key. Requires
+  django-spec-agents 0.37.0.
+- **The `ag_ui.connectors_need_connect` CUSTOM event names the connectors a run could not
+  connect.** A connector that left the run for want of the caller's credential (a
+  per-member connector never connected, or a shared one whose keyless connection failed)
+  is announced once, after `RUN_STARTED` and before `RUN_FINISHED`, as
+  `{"connectors": [...]}`, each entry the `connector` object a tool call carries, so the
+  page can offer Connect. An unreachable connector is not named. Sent on every mount with
+  `connectors=`; never stored with the thread. Exported as
+  `django_ag_ui.connectors.CONNECTORS_NEED_CONNECT_EVENT_NAME` and
+  `connectors_need_connect`.
+
 ## [0.98.0] — 2026-12-07
 
 ### Added
@@ -5538,7 +5568,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.99.0...HEAD
+[0.99.0]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...v0.99.0
 [0.98.0]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...v0.98.0
 [0.97.1]: https://github.com/Artui/django-ag-ui/compare/v0.97.0...v0.97.1
 [0.97.0]: https://github.com/Artui/django-ag-ui/compare/v0.96.0...v0.97.0

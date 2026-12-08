@@ -60,6 +60,7 @@ from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.park_run import ParkRun
+from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
@@ -167,6 +168,8 @@ class DjangoAGUIView:
         child_spend: ChildSessionSpend | None = None,
         queued: QueuedBrowserStart | None = None,
         connectors: Any = None,
+        guides: Sequence[Any] = (),
+        guide_budget: int | None = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -195,6 +198,8 @@ class DjangoAGUIView:
         self._child_spend = child_spend
         self._queued = queued
         self._connectors = connectors
+        self._guides = tuple(guides)
+        self._guide_budget = guide_budget
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -430,6 +435,7 @@ class DjangoAGUIView:
         parent_run_id: str | None = None,
     ) -> AgentSession:
         connectors = self._run_connectors(request, run_input)
+        guides = self._run_guides(request, run_input, a2ui)
         return AgentSession(
             self._agent(),
             run_input,
@@ -440,6 +446,7 @@ class DjangoAGUIView:
             capabilities=[
                 *self._run_capabilities(request, run_input, resume_from),
                 *capabilities,
+                *([] if guides is None else [guides]),
             ],
             deps=self._build_deps(request),
             audit_logger=self._resolve_audit_logger(),
@@ -454,6 +461,8 @@ class DjangoAGUIView:
             parent_run_id=resume_from if parent_run_id is None else parent_run_id,
             connector_calls=None if connectors is None else connectors.calls,
             connector_views=None if connectors is None else connectors.views,
+            connector_needs_connect=None if connectors is None else connectors.needs_connect,
+            guide_instructions="" if guides is None else guides.loaded_instructions(),
         )
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
@@ -637,6 +646,16 @@ class DjangoAGUIView:
                 names.update(toolset.tools)
         return names
 
+    def _declared_tool_names(self) -> set[str]:
+        """``_host_tool_names`` without building the agent (and its model) unless a factory must."""
+        if self._agent_factory is not None:
+            return self._host_tool_names()
+        names = self._claimed_names() | set(self._service_specs or {})
+        for toolset in self._toolsets or ():
+            if isinstance(toolset, FunctionToolset):
+                names.update(toolset.tools)
+        return names
+
     def _a2ui_run(self, run_input: Any) -> tuple[Any, list[Any]]:
         """The run's ``render_a2ui`` toolset, and the input without a client tool it replaces."""
         if not self._config.a2ui_enabled or A2UI_RENDER_TOOL_NAME in self._host_tool_names():
@@ -664,6 +683,26 @@ class DjangoAGUIView:
         claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
         claimed.update(tool.name for tool in run_input.tools)
         return RunConnectors(self._connectors, request, claimed)
+
+    def _run_guides(self, request: HttpRequest, run_input: Any, a2ui: Sequence[Any]) -> Any:
+        if not self._guides:
+            return None
+        # Imported late: django_spec_agents.guides reaches a model, so needs the app registry.
+        from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, Guides
+
+        names = self._host_tool_names() | {tool.name for tool in run_input.tools}
+        if not isinstance(self._attachment_store, NullAttachmentStore | None):
+            names.add("read_attachment")
+        if a2ui:
+            names.add(A2UI_RENDER_TOOL_NAME)
+        budget = DEFAULT_GUIDE_BUDGET if self._guide_budget is None else self._guide_budget
+        return Guides(
+            self._guides,
+            request,
+            tool_names=names,
+            route=place_route_id(run_input),
+            budget=budget,
+        )
 
     @staticmethod
     def _connector_toolsets(connectors: Any) -> list[Any]:

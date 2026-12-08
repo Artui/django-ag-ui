@@ -10,6 +10,7 @@ from ag_ui.core import (
     RunFinishedEvent,
     RunFinishedInterruptOutcome,
     RunFinishedSuccessOutcome,
+    RunStartedEvent,
     ToolCallStartEvent,
 )
 
@@ -101,3 +102,12 @@ async def test_a_connector_view_is_stamped_only_with_views_and_a_known_connector
     assert CONNECTOR_FIELD not in off.content
     (unlisted,) = await _viewed(_activity("connector-7"), views={})
     assert CONNECTOR_FIELD not in unlisted.content
+
+
+async def test_a_need_to_connect_known_before_the_run_starts_follows_run_started() -> None:
+    started = RunStartedEvent(thread_id="t1", run_id="r1")
+    finished = RunFinishedEvent(thread_id="t1", run_id="r1")
+    stream = stamp_connector_calls(_stream(started, finished), {}, None, {"7": _LINEAR})
+    events = [event async for event in stream]
+    assert [event.type for event in events] == ["RUN_STARTED", "CUSTOM", "RUN_FINISHED"]
+    assert events[1].value == {"connectors": [_LINEAR]}

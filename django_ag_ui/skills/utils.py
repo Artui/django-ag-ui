@@ -58,9 +58,12 @@ class ReservingPolicy:
 class StoredSkillsForRun(AbstractCapability[Any]):
     """``StoredSkills`` for the request a run's deps carry, so one agent serves every caller."""
 
-    def __init__(self, policy: SkillPolicy[Any], *, authoring: bool) -> None:
+    def __init__(
+        self, policy: SkillPolicy[Any], *, authoring: bool, exclude: Collection[str] = ()
+    ) -> None:
         self.policy = policy
         self.authoring = authoring
+        self.exclude = frozenset(exclude)
         post_save.connect(announce_skill_saved, weak=False, dispatch_uid=_RECEIVER_UID)
 
     async def for_run(self, ctx: RunContext[Any]) -> AbstractCapability[Any]:
@@ -70,10 +73,10 @@ class StoredSkillsForRun(AbstractCapability[Any]):
                 "AGUIServer(skill_policy=) reads the run's request from "
                 "deps.call_context['request']; a deps_factory must put it there"
             )
-        stored = StoredSkills(self.policy, request, authoring=self.authoring)
+        stored = StoredSkills(self.policy, request, authoring=self.authoring, exclude=self.exclude)
         offered = await stored.for_run(ctx)
         name = _picked_name(ctx)
-        if name is None:
+        if name is None or name in self.exclude:
             return offered
         body = await sync_to_async(_user_only_body, thread_sensitive=True)(
             self.policy, request, name

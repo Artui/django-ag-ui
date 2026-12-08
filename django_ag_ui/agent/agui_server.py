@@ -74,7 +74,7 @@ from django_ag_ui.check_no_dotted_paths import check_no_dotted_paths
 from django_ag_ui.check_removed_settings import check_removed_settings
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
-from django_ag_ui.constants import RUN_LEASE
+from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, RUN_LEASE
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
 from django_ag_ui.persistence.thread_read_view import ThreadReadView
@@ -324,6 +324,14 @@ class AGUIServer:
     ``agent_factory`` builds its own agent and gets none of this. See
     [User skills](user-skills.md).
 
+    **Guides.** ``guides`` takes django-spec-agents ``Guide``s: every run offers those whose
+    routes match the ``route_id`` of the request's ``place`` context entry and whose tools the
+    run has, by exact name, and loads the route-matched auto-load ones into its instructions,
+    after the operator text, within ``guide_budget`` characters. ``check_guides()`` returns
+    the Django check errors for a guide naming a tool the mount cannot offer, counting
+    ``guide_client_tools`` as offered. A guide's name is reserved against stored skills. See
+    [Guides](guides.md).
+
     **Routines.** ``routine_model`` takes a django-spec-agents ``AbstractRoutine``
     subclass: the ``routines/`` editor serves the caller's routines on this mount's ``id``,
     and a run that saves one sends ``ag_ui.invalidate`` with the ``routines`` key. See
@@ -394,6 +402,9 @@ class AGUIServer:
         child_threads: Callable[[], ChildThreads] | None = None,
         connectors: Any = None,
         connector_editor: bool = False,
+        guides: Sequence[Any] = (),
+        guide_budget: int | None = None,
+        guide_client_tools: Collection[str] = (),
     ) -> None:
         check_removed_settings()
         # The same mistake in its constructor-shaped form: a name where an object belongs.
@@ -454,6 +465,9 @@ class AGUIServer:
             "authorize": authorize,
             "csrf_exempt": csrf_exempt,
         }
+        self._guides = _checked_guides(guides, skills)
+        self._guide_budget = guide_budget
+        self._guide_client_tools = frozenset(guide_client_tools)
         self._skill_policy: Any = None
         self._skill_editor: Any = None
         if skill_policy is not None:
@@ -549,6 +563,8 @@ class AGUIServer:
             child_spend=child_spend,
             queued=self._queued,
             connectors=connectors,
+            guides=self._guides,
+            guide_budget=guide_budget,
             **self._policy,
         )
 
@@ -559,10 +575,12 @@ class AGUIServer:
         from django_ag_ui.skills.skill_editor_view import SkillEditorView
         from django_ag_ui.skills.utils import ReservingPolicy, StoredSkillsForRun
 
-        self._skill_policy = ReservingPolicy(policy, (spec.name for spec in self._skills or ()))
+        guide_names = [guide.name for guide in self._guides]
+        registered = [spec.name for spec in self._skills or ()]
+        self._skill_policy = ReservingPolicy(policy, [*registered, *guide_names])
         if editor:
             self._skill_editor = SkillEditorView(self._skill_policy, **self._policy)
-        stored = StoredSkillsForRun(self._skill_policy, authoring=authoring)
+        stored = StoredSkillsForRun(self._skill_policy, authoring=authoring, exclude=guide_names)
         return [stored, *(capabilities or [])]
 
     def _mount_routines(self, model: Any) -> Any:
@@ -634,6 +652,28 @@ class AGUIServer:
         request.user = principal
         request.META["REMOTE_ADDR"] = None
         return request
+
+    def check_guides(self) -> list[Any]:
+        """The ``check_guides`` errors for this mount's guides; register it as a Django check.
+
+        A guide may name the host's registry, MCP and spec tools, ``read_attachment`` with an
+        attachment store, the A2UI tool when enabled, and ``guide_client_tools``.
+        """
+        # Imported late: django_spec_agents.guides reaches a model, so needs the app registry.
+        from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, check_guides
+
+        names = self._view._declared_tool_names() | self._guide_client_tools
+        if not isinstance(self._attachment_store, NullAttachmentStore):
+            names |= {"read_attachment"}
+        if self._config.a2ui_enabled:
+            names |= {A2UI_RENDER_TOOL_NAME}
+        budget = DEFAULT_GUIDE_BUDGET if self._guide_budget is None else self._guide_budget
+        return check_guides(
+            self._guides,
+            tool_names=names,
+            reserved_names=[spec.name for spec in self._skills or ()],
+            budget=budget,
+        )
 
     def check_headless(self) -> None:
         """Refuse, at startup, a mount a headless run cannot be owned through."""
@@ -1143,6 +1183,24 @@ class AGUIServer:
             patterns.append(path(item, editor, name="connector"))
             patterns.append(path(f"{item}test/", editor, {"action": "test"}, name="connector_test"))
         return patterns
+
+
+def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tuple[Any, ...]:
+    if not guides:
+        return ()
+    # Imported late: django_spec_agents.skills defines a model, so needs the app registry.
+    from django_spec_agents.skills.types.create_skill_name import CREATE_SKILL_NAME
+
+    taken = {CREATE_SKILL_NAME, *(spec.name for spec in skills or ())}
+    seen: set[str] = set()
+    for guide in guides:
+        if guide.name in seen or guide.name in taken:
+            raise ImproperlyConfigured(
+                f"AGUIServer(guides=): the guide {guide.name!r} shares its name with another "
+                "guide or a code-registered skill; two capabilities of one id cannot share a run"
+            )
+        seen.add(guide.name)
+    return tuple(guides)
 
 
 def _announce_connector_changes() -> None:

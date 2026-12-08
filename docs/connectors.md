@@ -82,6 +82,23 @@ the call connects with the connector's one credential rather than the caller's.
 `ag_ui.connectors_changed` CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`) with
 `{"id", "name"}` once the write commits; the page refetches its list on it.
 
+**When a connector needs Connect.** A connector that left the run for want of the caller's
+credential (a per-member connector they never connected, or a shared one whose keyless
+connection failed) offers no tools, so no call names it. The run says so once, after
+`RUN_STARTED` and before `RUN_FINISHED`, with the `ag_ui.connectors_need_connect` CUSTOM
+event (`CONNECTORS_NEED_CONNECT_EVENT_NAME`), each entry the `connector` object above:
+
+```json
+{"type": "CUSTOM", "name": "ag_ui.connectors_need_connect",
+ "value": {"connectors": [{"id": "7", "name": "Linear", "host": "mcp.linear.app",
+                           "editable": true, "sharedCredential": false}]}}
+```
+
+A connector that could not be reached, or whose stored credential could not be read, is
+not named: Connect would not help. Every mount with `connectors=` sends it, `views=True` or
+not. It is never stored with the thread, though a reattach through `events/` during the run
+may replay it.
+
 **A connector's view.** With `ConnectorMount(views=True)`, a connector tool whose approved
 snapshot names a `ui://` view renders it as an MCP App, as the bridge's tools do. The
 `mcp-apps` ACTIVITY_SNAPSHOT of such a call carries the `connector` object above and

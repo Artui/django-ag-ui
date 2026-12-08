@@ -1,3 +1,7 @@
+from django_ag_ui.agent.connectors_need_connect import (
+    CONNECTORS_NEED_CONNECT_EVENT_NAME,
+    connectors_need_connect,
+)
 from django_ag_ui.agent.stamp_connector_calls import CONNECTOR_FIELD
 from django_ag_ui.connectors.connector_authorization_view import (
     CONNECTOR_AUTHORIZED_MESSAGE,
@@ -13,6 +17,7 @@ from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 
 __all__ = [
     "CONNECTORS_CHANGED_EVENT_NAME",
+    "CONNECTORS_NEED_CONNECT_EVENT_NAME",
     "CONNECTOR_AUTHORIZED_MESSAGE",
     "CONNECTOR_FIELD",
     "ConnectorAuthorizationView",
@@ -20,4 +25,5 @@ __all__ = [
     "ConnectorListView",
     "ConnectorMount",
     "connectors_changed",
+    "connectors_need_connect",
 ]

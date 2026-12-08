@@ -108,6 +108,8 @@ class AgentSession:
         parent_run_id: str | None = None,
         connector_calls: Mapping[str, Mapping[str, Any]] | None = None,
         connector_views: Mapping[str, list[str]] | None = None,
+        connector_needs_connect: Mapping[str, Mapping[str, Any]] | None = None,
+        guide_instructions: str = "",
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -120,6 +122,8 @@ class AgentSession:
         self._toolsets = toolsets
         self._connector_calls = connector_calls
         self._connector_views = connector_views
+        self._connector_needs_connect = connector_needs_connect
+        self._guide_instructions = guide_instructions
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
@@ -203,7 +207,9 @@ class AgentSession:
         if self._config.approval_prompts:
             events = stamp_approval_prompts(events, prompts=self._config.approval_prompts)
         if self._connector_calls is not None:
-            events = stamp_connector_calls(events, self._connector_calls, self._connector_views)
+            events = stamp_connector_calls(
+                events, self._connector_calls, self._connector_views, self._connector_needs_connect
+            )
         if self._persists():
             events = transcript.observe(events)
         return RunOwner(
@@ -246,15 +252,14 @@ class AgentSession:
         return build_untrusted_context(self._run_input, config=self._config.run_context)
 
     def _run_instructions(self) -> list[Any] | str | None:
-        """The operator instructions, plus this run's client context when it rides here."""
-        if self._config.run_context.delivery != "instructions":
-            return self._instructions
-        block = self._client_context_block()
-        if block is None:
-            return self._instructions
-        if self._instructions is None:
-            return cast("Any", lambda _ctx: block)
-        return [self._instructions, cast("Any", lambda _ctx: block)]
+        """The operator instructions and loaded guides, then client context when it rides here."""
+        parts: list[Any] = [text for text in (self._instructions, self._guide_instructions) if text]
+        block = None
+        if self._config.run_context.delivery == "instructions":
+            block = self._client_context_block()
+        if block is not None:
+            parts.append(cast("Any", lambda _ctx: block))
+        return parts if block is not None or self._guide_instructions else self._instructions
 
     def _run_toolsets(self) -> list[Any] | None:
         """The session's toolsets, plus the client-context tool when this run has one."""

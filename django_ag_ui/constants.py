@@ -20,6 +20,10 @@ CONNECT_DOMAINS_FIELD = "connectDomains"
 A2UI_RENDER_TOOL_NAME = "render_a2ui"
 """The name the server's A2UI tool is offered under, the middleware's own."""
 
+PLACE_CONTEXT = "place"
+"""The ``RunAgentInput.context`` description of the page the user is on; its JSON may name
+a ``route_id``, which picks the guides a run offers and loads."""
+
 DETACH_PROP = "detach"
 """The ``RunAgentInput.forwardedProps`` key by which a client asks its run to outlive it."""
 
@@ -157,6 +161,7 @@ __all__ = [
     "DETACH_PROP",
     "ENQUEUED_MESSAGES_ACTIVITY_TYPE",
     "MCP_APPS_ACTIVITY_TYPE",
+    "PLACE_CONTEXT",
     "QUEUED_INPUT_EVENT",
     "QUEUED_RUN_LEASE",
     "RUN_HEADLESS_SPEC",
