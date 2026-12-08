@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Guides: operator procedures offered per page and per tool.** `AGUIServer(guides=,
+  guide_budget=, guide_client_tools=)` takes django-spec-agents' `Guide`s (for example
+  `load_app_guides()`). Each run offers a guide when its routes match the `route_id` of
+  the request's `place` context entry (sent by agents-web-components 0.25.0) and the run has
+  every tool it names, by exact name: the host's own tools, `read_attachment` only with an
+  attachment store, `render_a2ui` only when the run renders A2UI, and the request's client
+  tools. The route claim is read whatever `CLIENT_CONTEXT` says and only narrows. A
+  route-matched auto-load guide is loaded into the instructions within `guide_budget`
+  characters, after the operator text (`instructions_for_request` included) and before the
+  fenced client context; the rest are deferred capabilities the model loads. No guide text
+  reaches the event stream or a stored thread. Two guides of one name, or a guide named as
+  a `SkillRegistry` skill or `create-skill`, raise `ImproperlyConfigured`; with
+  `skill_policy=` a guide's name is reserved and a stored skill of that name is left out of
+  the run. `server.check_guides()` returns the `check_guides` errors for the mount, for the
+  host to register. Requires django-spec-agents 0.37.0.
+
 ## [0.98.0] — 2026-12-07
 
 ### Added

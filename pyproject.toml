@@ -162,6 +162,9 @@ dependencies = [
     # ``test_a_credential_gone_after_the_first_read_is_read_once_and_loads``,
     # ``test_a_tool_call_goes_through_call_tool_for_view`` and
     # ``test_listing_returns_the_model_tools_then_the_app_only_ones``.
+    # 0.37.0's ``django_spec_agents.guides`` (``Guides``, ``check_guides``) and
+    # ``StoredSkills(exclude=)``, which ``AGUIServer(guides=)`` offers and checks guides with.
+    # Held by ``tests/guides/``.
     "django-spec-agents>=0.37.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the
