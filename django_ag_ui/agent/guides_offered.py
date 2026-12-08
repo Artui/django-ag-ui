@@ -11,7 +11,8 @@ GUIDES_OFFERED_EVENT_NAME = "ag_ui.guides_offered"
 
 The value is ``{"names": [...]}``: every guide the run offers or loaded, kept guides included,
 in declared order. A guide withheld from the run is never named, and no guide text is sent.
-The run's event log keeps it; it is never stored with the thread.
+The run's event log keeps it, and the thread keeps an activity of this type naming every
+guide its runs offered, which the thread read returns as ``guides_offered``.
 """
 
 

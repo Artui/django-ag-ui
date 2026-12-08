@@ -21,7 +21,14 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
-from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.agui_view import DjangoAGUIView, _log_selection
+from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
+from tests.agent.test_queued_browser_start import _body as queued_body
+from tests.agent.test_queued_browser_start import _Model as queued_model
+from tests.agent.test_queued_browser_start import _post as queued_post
+from tests.agent.test_queued_browser_start import _route as queued_route
+from tests.agent.test_queued_browser_start import _server as queued_server
+from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, AuthedRequestFactory
 from tests.guides.test_guides_through_the_view import (
     _AGENDA,
@@ -124,12 +131,10 @@ async def test_the_selection_is_logged_by_name_without_guide_text(
     assert "Open the week first." not in line and "Answer in one line." not in line
 
 
-async def test_the_selection_is_not_built_when_debug_is_off(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_the_selection_is_not_read_when_debug_is_off(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO, logger="django_ag_ui.agent"):
-        await _run(_server(_Seen(), _WEEK), _body("week"))
-    assert not [r for r in caplog.records if r.getMessage().startswith("guides")]
+        _log_selection(RunAgentInput.model_validate_json(_body("week")), object())
+    assert not caplog.records
 
 
 async def test_a_guide_loaded_on_one_route_stays_offered_on_the_next() -> None:
@@ -206,3 +211,22 @@ async def test_a_resumed_runs_server_history_keeps_what_it_loaded() -> None:
     request = AuthedRequestFactory().post("/agent/")
     session = server._view._session(request, run_input, message_history=history)
     assert [guide.name for guide in session.guide_selection.catalog] == ["agenda-tips"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_guide_visible_runs_once_per_guide_on_a_queued_run() -> None:
+    calls: list[str] = []
+
+    def visible(request: HttpRequest, guide: Guide) -> bool:
+        calls.append(guide.name)
+        return True
+
+    class _Late:
+        def enqueue(self, spec_name: str, params: Any, *, actor: Any) -> str:
+            return queue.enqueue(spec_name, params, actor=actor)
+
+    server = queued_server(queued_model(), _Late(), guides=[_TIPS], guide_visible=visible)
+    queue = WorkerQueue(AGUIHeadlessRunner(server))
+    await queued_route(server, "endpoint")(queued_post(queued_body("r1")))
+    await queue.work()
+    assert calls == ["tips"]

@@ -30,8 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`GET threads/<id>/` has a new `guides_offered` field**, the union of the guides the thread's
   runs offered, first seen first (`[]` when none), so a page rebuilding a thread after a
   reload can tell a guide load from a skill load. Each save keeps one names-only record
-  with the thread, as an `ag_ui.guides_offered` activity message that the read takes out of
-  `messages`.
+  with the thread, as an `ag_ui.guides_offered` activity message that the read and the
+  reconnect snapshot take out of `messages`. Only the server writes it: a record a client
+  posts is dropped, never believed.
 - **The run's guide selection is readable.** `AgentSession.guide_selection` is the run's
   `GuideSelection`, withheld guides and their reasons included, and the
   `django_ag_ui.agent` logger writes one `DEBUG` line of guide names and reasons per run,

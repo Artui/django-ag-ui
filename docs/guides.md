@@ -106,7 +106,8 @@ log is kept.
 The names are also stored with the thread, for a page that rebuilds it after a reload.
 With a conversation store, each save keeps one record of every guide the thread's runs
 offered, and `GET threads/<id>/` returns their union, first seen first, beside the
-messages, which never include the record:
+messages. Neither those messages nor the snapshot a reconnect to `threads/<id>/events/`
+opens with include the record:
 
 ```json
 {"thread_id": "t1", "messages": [...], "guides_offered": ["agenda-tips", "week-first"]}
@@ -114,7 +115,8 @@ messages, which never include the record:
 
 A thread whose runs offered none reads `[]`. The record carries names only, never a
 withheld guide's name or guide text, and it survives a client that re-posts its own
-activities.
+activities. Only the server writes it: a record a client posts is dropped, and its names
+are never believed.
 
 ## Names
 

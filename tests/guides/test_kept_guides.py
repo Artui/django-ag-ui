@@ -70,3 +70,18 @@ def test_a_result_without_its_call_and_other_tools_are_ignored() -> None:
         ModelRequest(parts=[orphan]),
     ]
     assert kept_guides(history, _GUIDES) == ()
+
+
+def test_another_tools_call_or_result_sharing_a_load_id_is_ignored() -> None:
+    load, loaded = _plain('{"id": "tips"}', '{"message": "x"}', "c1")
+    other = ToolCallPart(tool_name="search", args='{"id": "agenda-tips"}', tool_call_id="c1")
+    pending = _plain('{"id": "agenda-tips"}', "unused", "c2")[0]
+    other_back = ToolReturnPart(tool_name="search", content={}, tool_call_id="c2")
+    history = [
+        load,
+        ModelResponse(parts=[other]),
+        loaded,
+        pending,
+        ModelRequest(parts=[other_back]),
+    ]
+    assert kept_guides(history, _GUIDES) == ("tips",)

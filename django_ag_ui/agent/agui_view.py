@@ -83,6 +83,7 @@ from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
+from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
@@ -268,7 +269,10 @@ class DjangoAGUIView:
             body = json.loads(request.body)
             stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=parked)
             return await self._enqueue(request, run_input, stored)
-        session = self._session(request, ready.run_input, detached=detached, **ready.options)
+        hidden = await self._hidden_guides(request)
+        session = self._session(
+            request, ready.run_input, detached=detached, hidden_guides=hidden, **ready.options
+        )
         owner = session.own(
             None if refuses else self._owning_store(request), live_runs=self._live_runs
         )
@@ -303,7 +307,12 @@ class DjangoAGUIView:
             if isinstance(ready, HttpResponseBase):
                 raise LookupError(f"run {run_input.run_id!r} resumes {stored.resume_from!r}")
             session = self._session(
-                request, ready.run_input, timeout=timeout, detached=True, **ready.options
+                request,
+                ready.run_input,
+                timeout=timeout,
+                detached=True,
+                hidden_guides=await self._hidden_guides(request),
+                **ready.options,
             )
             refuses = ready.refusal is not None
             owner = session.own(None if refuses else store, live_runs=self._live_runs)
@@ -349,7 +358,7 @@ class DjangoAGUIView:
             "source_messages": source_messages,
             "stored_messages": stored_messages,
             "capabilities": lineage,
-            "hidden_guides": await self._hidden_guides(request),
+            "offered_before": _stored_offered(stored),
         }
         return _Ready(run_input, options)
 
@@ -415,6 +424,7 @@ class DjangoAGUIView:
             run_input, prepared = await prepare(run_input)
             capabilities = [*prepared, *capabilities]
             hidden = await self._hidden_guides(request)
+            stored = await self._stored_conversation(request, thread_id)
             deferred = None if answers is None else DeferredToolResults(calls=dict(answers))
             session = self._session(
                 request,
@@ -424,6 +434,7 @@ class DjangoAGUIView:
                 deferred_tool_results=deferred,
                 parent_run_id=parent_run_id,
                 hidden_guides=hidden,
+                offered_before=_stored_offered(stored),
             )
             owner = session.own(store, live_runs=self._live_runs)
             if after_finish is not None:
@@ -454,6 +465,7 @@ class DjangoAGUIView:
         detached: bool = True,
         parent_run_id: str | None = None,
         hidden_guides: frozenset[str] = frozenset(),
+        offered_before: Sequence[str] = (),
     ) -> AgentSession:
         connectors = self._run_connectors(request, run_input)
         guides = self._run_guides(request, run_input, a2ui, message_history, hidden_guides)
@@ -486,6 +498,7 @@ class DjangoAGUIView:
             guide_instructions="" if guides is None else guides.loaded_instructions(),
             guide_selection=None if guides is None else guides.selection,
             guides_offered=self._offered_names(guides),
+            offered_before=offered_before,
         )
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
@@ -977,6 +990,14 @@ class _Ready:
         options = self.options
         history, source = options["message_history"], options["source_messages"]
         return compacted_away_turn(history, source, self.run_input.messages)
+
+
+def _stored_offered(stored: Conversation | None) -> list[str]:
+    try:
+        messages = [] if stored is None else messages_from_jsonable(stored.messages)
+    except ValidationError:
+        return []
+    return split_guides_offered(messages)[1]
 
 
 def _log_selection(run_input: Any, selection: Any) -> None:

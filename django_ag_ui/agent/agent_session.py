@@ -118,6 +118,7 @@ class AgentSession:
         guide_instructions: str = "",
         guide_selection: Any = None,
         guides_offered: Sequence[str] = (),
+        offered_before: Sequence[str] = (),
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -134,6 +135,7 @@ class AgentSession:
         self._guide_instructions = guide_instructions
         self.guide_selection = guide_selection
         self._guides_offered = tuple(guides_offered)
+        self._offered_before = tuple(offered_before)
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
@@ -334,9 +336,8 @@ class AgentSession:
 
     def _with_offered(self, prior: list[Message], new: list[Message]) -> list[Message]:
         """``prior`` then ``new``, with one record of every guide the thread's runs offered."""
-        stored = self._stored_messages or self._source_messages or []
-        prior, names = split_guides_offered(prior)
-        names = [*names, *split_guides_offered(stored)[1], *self._guides_offered]
+        prior = split_guides_offered(prior)[0]
+        names = [*self._offered_before, *self._guides_offered]
         if not names:
             return [*prior, *new]
         record = ActivityMessage(
