@@ -175,3 +175,26 @@ async def test_a_client_that_posts_its_own_activities_keeps_the_threads_offered_
     second = await _run(server, _body("agenda", messages=posted, run_id="r2"))
     assert not _offered(second)
     assert (await _thread(server))["guides_offered"] == ["week-first"]
+
+
+async def _raw(request_path: str = "/agent/") -> list[dict[str, Any]]:
+    request = AuthedAsyncRequestFactory().get(request_path)
+    stored = await DefaultConversationStore().load("t1", request=request)
+    assert stored is not None
+    return stored.messages
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_stored_record_never_holds_a_withheld_name_and_never_reaches_the_model() -> None:
+    seen = _Seen()
+    server = _stored_server(seen, _WEEK, _SECRET, guide_visible=lambda _r, g: g is not _SECRET)
+    await _run(server, _body("week"))
+    stored = await _raw()
+    (record,) = [m for m in stored if m.get("activityType") == GUIDES_OFFERED_EVENT_NAME]
+    assert record["content"] == {"names": ["week-first"]}
+    assert "secret" not in json.dumps(stored) and "Never say this." not in json.dumps(stored)
+    asked = {"id": "u2", "role": "user", "content": "Now?"}
+    await _run(server, _body("week", messages=[*stored, asked], run_id="r2"))
+    parts = repr([message.parts for message in seen.messages[-1]])
+    assert "Now?" in parts
+    assert GUIDES_OFFERED_EVENT_NAME not in parts and "'names'" not in parts

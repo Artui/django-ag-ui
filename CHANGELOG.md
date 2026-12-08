@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guide's name and never guide text. `GUIDES_OFFERED_EVENT_NAME` and `guides_offered` are
   exported from `django_ag_ui`. Like `ag_ui.connectors_need_connect`, it is in the run's
   event log, replayed by `threads/<id>/events/`.
-- **`GET threads/<id>/` returns `guides_offered`**, the union of the guides the thread's
+- **`GET threads/<id>/` has a new `guides_offered` field**, the union of the guides the thread's
   runs offered, first seen first (`[]` when none), so a page rebuilding a thread after a
   reload can tell a guide load from a skill load. Each save keeps one names-only record
   with the thread, as an `ag_ui.guides_offered` activity message that the read takes out of
