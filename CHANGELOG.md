@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps nothing, and an auto-loaded guide still drops on a route change. On a run whose
   history the client sends, the guide is back in the catalog (the client holds no guide
   body); on a resumed run's server-held history its loaded body is kept.
+- **The `ag_ui.guides_offered` CUSTOM event names a run's guides.** Sent once, right
+  after `RUN_STARTED` and before any text, when the run offers any guide: `{"names": [...]}`,
+  every guide offered or loaded (kept ones included) in declared order, never a withheld
+  guide's name and never guide text. `GUIDES_OFFERED_EVENT_NAME` and `guides_offered` are
+  exported from `django_ag_ui`. Like `ag_ui.connectors_need_connect`, it is in the run's
+  event log, replayed by `threads/<id>/events/`, and never stored with the thread.
 - **The run's guide selection is readable.** `AgentSession.guide_selection` is the run's
   `GuideSelection`, withheld guides and their reasons included, and the
   `django_ag_ui.agent` logger writes one `DEBUG` line of guide names and reasons per run,

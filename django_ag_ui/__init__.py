@@ -46,6 +46,7 @@ from django_ag_ui.agent.chart_points_delta import chart_points_delta
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
 from django_ag_ui.agent.compaction_observer import CompactionObserver
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
+from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME, guides_offered
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.inject_compaction_events import COMPACTION_ACTIVITY_TYPE
 from django_ag_ui.agent.park_run import ParkRun
@@ -112,6 +113,8 @@ __all__ = [
     "INVALIDATE_EVENT_NAME",
     "ROUTINES_KEY",
     "SKILLS_CHANGED_EVENT_NAME",
+    "GUIDES_OFFERED_EVENT_NAME",
+    "guides_offered",
     "INVALIDATION_SINK",
     "MAX_LABELS",
     "MAX_MAGNITUDE",

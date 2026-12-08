@@ -485,6 +485,7 @@ class DjangoAGUIView:
             connector_needs_connect=None if connectors is None else connectors.needs_connect,
             guide_instructions="" if guides is None else guides.loaded_instructions(),
             guide_selection=None if guides is None else guides.selection,
+            guides_offered=self._offered_names(guides),
         )
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
@@ -738,6 +739,12 @@ class DjangoAGUIView:
         )
         _log_selection(run_input, guides.selection)
         return guides
+
+    def _offered_names(self, guides: Any) -> list[str]:
+        if guides is None:
+            return []
+        offered = {g.name for g in [*guides.selection.loaded, *guides.selection.catalog]}
+        return [guide.name for guide in self._guides if guide.name in offered]
 
     @staticmethod
     def _connector_toolsets(connectors: Any) -> list[Any]:

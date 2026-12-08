@@ -85,6 +85,25 @@ once loaded, rides the model request too. Neither reaches the browser: no event 
 guide's body, and a stored thread read back through `threads/` holds none, since the
 conversation store keeps AG-UI messages, which have no instructions.
 
+## The `ag_ui.guides_offered` event
+
+A run that offers any guide sends one `ag_ui.guides_offered` CUSTOM event
+(`GUIDES_OFFERED_EVENT_NAME`) right after `RUN_STARTED`, before any text. It names every
+guide the run offers or loaded, kept guides included, in declared order, so a page can tell
+a guide load from a skill load:
+
+```json
+{"type": "CUSTOM", "name": "ag_ui.guides_offered", "value": {"names": ["week-first", "tips"]}}
+```
+
+A withheld guide is never named, whether `guide_visible`, a missing tool or the route
+withheld it, and no guide text rides the event. A run that offers none sends no event.
+
+Like `ag_ui.connectors_need_connect`, the event is in the run's event log, so
+`threads/<id>/events/` replays it on a reconnect to that run, live or finished while its
+log is kept. It is never stored with the thread: a page that rebuilds a thread from
+`threads/<id>/` does not learn which guides its earlier runs offered.
+
 ## Names
 
 Guide names share a namespace with skills, so:

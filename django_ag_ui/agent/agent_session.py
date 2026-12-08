@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
 
 from ag_ui.core import BaseEvent, Message, RunErrorEvent, RunStartedEvent
@@ -24,6 +24,7 @@ from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import ModelMessage, ModelResponse
 
+from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
@@ -114,6 +115,7 @@ class AgentSession:
         connector_needs_connect: Mapping[str, Mapping[str, Any]] | None = None,
         guide_instructions: str = "",
         guide_selection: Any = None,
+        guides_offered: Sequence[str] = (),
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -129,6 +131,7 @@ class AgentSession:
         self._connector_needs_connect = connector_needs_connect
         self._guide_instructions = guide_instructions
         self.guide_selection = guide_selection
+        self._guides_offered = tuple(guides_offered)
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
@@ -215,6 +218,7 @@ class AgentSession:
             events = stamp_connector_calls(
                 events, self._connector_calls, self._connector_views, self._connector_needs_connect
             )
+        events = announce_guides_offered(events, self._guides_offered)
         if self._persists():
             events = transcript.observe(events)
         return RunOwner(

@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+from ag_ui.core import BaseEvent, CustomEvent, EventType, RunStartedEvent
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.guides import Guide
+from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+
+from django_ag_ui import GUIDES_OFFERED_EVENT_NAME, AGUIServer
+from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
+from tests.authed_request_factory import AuthedAsyncRequestFactory
+from tests.guides.test_guide_visible_and_kept import _events, _load, _resent
+from tests.guides.test_guides_through_the_view import (
+    _AGENDA,
+    _DRAG,
+    _WEEK,
+    _body,
+    _run,
+    _Seen,
+    _server,
+)
+from tests.persistence.test_thread_status import _route
+
+_TIPS = Guide("tips", "General tips.", "Answer in one line.")
+_SECRET = Guide("secret", "Hidden from this caller.", "Never say this.")
+
+
+def _offered(stream: str) -> list[dict[str, Any]]:
+    return [
+        event
+        for event in _events(stream)
+        if event["type"] == "CUSTOM" and event["name"] == GUIDES_OFFERED_EVENT_NAME
+    ]
+
+
+async def test_one_event_right_after_run_started_names_loaded_and_catalog_in_order() -> None:
+    stream = await _run(_server(_Seen(), _TIPS, _WEEK), _body("week"))
+    types = [event["type"] for event in _events(stream)]
+    (event,) = _offered(stream)
+    assert event["value"] == {"names": ["tips", "week-first"]}
+    assert types[:2] == ["RUN_STARTED", "CUSTOM"]
+    assert types.index("CUSTOM") < types.index("TEXT_MESSAGE_START")
+
+
+async def test_a_guide_withheld_by_caller_tool_or_route_is_not_named() -> None:
+    server = _server(
+        _Seen(), _AGENDA, _DRAG, _SECRET, _TIPS, guide_visible=lambda _r, g: g is not _SECRET
+    )
+    stream = await _run(server, _body("week"))
+    (event,) = _offered(stream)
+    assert event["value"] == {"names": ["tips"]}
+    assert "secret" not in stream and "Never say this." not in stream
+
+
+async def test_a_kept_guide_is_named_on_the_next_route() -> None:
+    seen = _Seen(_load("agenda-tips"))
+    server = _server(seen, _WEEK, _AGENDA)
+    first = await _run(server, _body("agenda"))
+    second = await _run(server, _body("week", messages=_resent(first, "Now?"), run_id="r2"))
+    assert _offered(second)[0]["value"] == {"names": ["week-first", "agenda-tips"]}
+
+
+@pytest.mark.parametrize("guides", [(), (_AGENDA, _DRAG)], ids=["no-guides", "all-withheld"])
+async def test_no_event_when_no_guide_is_offered(guides: tuple[Guide, ...]) -> None:
+    stream = await _run(_server(_Seen(), *guides), _body("week"))
+    assert "RUN_FINISHED" in stream
+    assert not _offered(stream)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_run_log_replays_the_event_and_the_stored_thread_never_holds_it() -> None:
+    seen = _Seen(DeltaToolCall(name="load_capability", json_args='{"id": "tips"}'))
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=seen),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=DefaultRunStore(),
+        guides=[_WEEK, _TIPS],
+    )
+    await _run(server, _body("week"))
+    request = AuthedAsyncRequestFactory().get("/agent/threads/t1/events/")
+    page = json.loads((await _route(server, "thread_events")(request, thread_id="t1")).content)
+    replayed = [e["event"] for e in page["events"] if e["event"]["type"] == "CUSTOM"]
+    assert [e["value"] for e in replayed if e["name"] == GUIDES_OFFERED_EVENT_NAME] == [
+        {"names": ["week-first", "tips"]}
+    ]
+    thread = AuthedAsyncRequestFactory().get("/agent/threads/t1/")
+    history = (await _route(server, "thread")(thread, thread_id="t1")).content.decode()
+    assert "Capability 'tips' loaded" in history
+    assert GUIDES_OFFERED_EVENT_NAME not in history
+    assert "Answer in one line." not in json.dumps(page)
+
+
+async def test_the_stage_announces_after_run_started_not_after_the_first_event() -> None:
+    async def stream() -> AsyncIterator[BaseEvent]:
+        yield CustomEvent(name="earlier", value=None)
+        yield RunStartedEvent(thread_id="t1", run_id="r1")
+        yield RunStartedEvent(thread_id="t1", run_id="r1")
+
+    seen = [event async for event in announce_guides_offered(stream(), ["tips"])]
+    assert [getattr(e, "name", e.type) for e in seen] == [
+        "earlier",
+        EventType.RUN_STARTED,
+        GUIDES_OFFERED_EVENT_NAME,
+        EventType.RUN_STARTED,
+    ]
