@@ -690,7 +690,7 @@ component's `data-threads-url`:
 | Route | Method | Action |
 | --- | --- | --- |
 | `<prefix>threads/` | `GET` | list the user's threads (metadata only) |
-| `<prefix>threads/<id>/` | `GET` | that thread's messages (server-side rehydration) |
+| `<prefix>threads/<id>/` | `GET` | that thread's messages (server-side rehydration) and `guides_offered` ([Guides](guides.md)) |
 | `<prefix>threads/<id>/` | `PATCH` | rename (`{"title": "..."}`) |
 | `<prefix>threads/<id>/` | `DELETE` | delete the thread |
 | `<prefix>threads/<id>/read/` | `POST` | mark the thread read (with a run store; see [Thread status](detached-runs.md#thread-status)) |

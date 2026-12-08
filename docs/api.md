@@ -39,6 +39,10 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.SKILLS_CHANGED_EVENT_NAME
 
+::: django_ag_ui.GUIDES_OFFERED_EVENT_NAME
+
+::: django_ag_ui.guides_offered
+
 ## Connectors
 
 ::: django_ag_ui.connectors.ConnectorMount

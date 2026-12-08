@@ -23,6 +23,7 @@ from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.persistence.types.watchable_run_store import WatchableRunStore
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
+from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
@@ -129,7 +130,7 @@ class EventsView:
     ) -> HttpResponseBase:
         # The transcript first: a run that ends between the reads is then still in its log.
         stored = await self._conversations.load(thread_id, request=request)
-        messages = [] if stored is None else stored.messages
+        messages = [] if stored is None else [m for m in stored.messages if not _is_record(m)]
         feed = None if self._live is None else self._live.find(request, thread_id, run_id)
         if feed is not None:
             frames = self._followed(request, thread_id, run_id, messages, after, feed)
@@ -267,6 +268,10 @@ def _run_error(state: ThreadRunState | None) -> dict[str, Any]:
 def _frame(event: dict[str, Any], *, seq: int | None = None) -> str:
     data = json.dumps(event, separators=(",", ":"))
     return f"data: {data}\n\n" if seq is None else f"id: {seq}\ndata: {data}\n\n"
+
+
+def _is_record(message: Any) -> bool:
+    return isinstance(message, dict) and message.get("activityType") == GUIDES_OFFERED_EVENT_NAME
 
 
 __all__ = ["EventsView"]

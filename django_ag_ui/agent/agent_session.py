@@ -3,10 +3,10 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
 
-from ag_ui.core import BaseEvent, Message, RunErrorEvent, RunStartedEvent
+from ag_ui.core import ActivityMessage, BaseEvent, Message, RunErrorEvent, RunStartedEvent
 from django.http import HttpRequest
 from django_spec_agents import IdentifierTooLongError
 from django_spec_agents.agent.types.agent_deps import AgentDeps
@@ -24,12 +24,14 @@ from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import ModelMessage, ModelResponse
 
+from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.guarded_stream import guarded_stream
+from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
@@ -52,6 +54,7 @@ from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_to_jsonable
 
 
@@ -83,6 +86,9 @@ class AgentSession:
     posted, as far as the posted turns agree with the stored ones.
 
     With ``park``, a run that ends on deferred calls it names finishes ``WAITING``.
+
+    ``guide_selection`` is the run's django-spec-agents ``GuideSelection`` when the mount
+    has guides, else ``None``: what the run loads, offers and withholds, with each reason.
     """
 
     def __init__(
@@ -110,6 +116,9 @@ class AgentSession:
         connector_views: Mapping[str, list[str]] | None = None,
         connector_needs_connect: Mapping[str, Mapping[str, Any]] | None = None,
         guide_instructions: str = "",
+        guide_selection: Any = None,
+        guides_offered: Sequence[str] = (),
+        offered_before: Sequence[str] = (),
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -124,6 +133,9 @@ class AgentSession:
         self._connector_views = connector_views
         self._connector_needs_connect = connector_needs_connect
         self._guide_instructions = guide_instructions
+        self.guide_selection = guide_selection
+        self._guides_offered = tuple(guides_offered)
+        self._offered_before = tuple(offered_before)
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
@@ -210,6 +222,7 @@ class AgentSession:
             events = stamp_connector_calls(
                 events, self._connector_calls, self._connector_views, self._connector_needs_connect
             )
+        events = announce_guides_offered(events, self._guides_offered)
         if self._persists():
             events = transcript.observe(events)
         return RunOwner(
@@ -321,6 +334,20 @@ class AgentSession:
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
+    def _with_offered(self, prior: list[Message], new: list[Message]) -> list[Message]:
+        """``prior`` then ``new``, with one record of every guide the thread's runs offered."""
+        prior = split_guides_offered(prior)[0]
+        names = [*self._offered_before, *self._guides_offered]
+        if not names:
+            return [*prior, *new]
+        record = ActivityMessage(
+            id=f"guides-offered-{self._run_input.thread_id}",
+            role="activity",
+            activity_type=GUIDES_OFFERED_EVENT_NAME,
+            content={"names": list(dict.fromkeys(names))},
+        )
+        return [*prior, record, *new]
+
     def _on_complete(self, transcript: RunTranscript) -> Callable[[Any], Awaitable[None]] | None:
         """The adapter's ``on_complete`` callback: note a park, then persist the conversation."""
         save = self._message_saver()
@@ -337,7 +364,7 @@ class AgentSession:
                 return
             dumped = OutcomeAGUIAdapter.dump_messages(result.new_messages())
             new = strip_binary_content(transcript.with_streamed_steps(dumped))
-            await save([*self._prior_messages(), *new])
+            await save(self._with_offered(self._prior_messages(), new))
 
         return _on_complete
 
@@ -416,7 +443,7 @@ class AgentSession:
             # A refused id is never saved; a cancel reaches here unchecked, so suppress the refusal.
             if save is not None and persist and self._refusal is None:
                 with contextlib.suppress(IdentifierTooLongError):
-                    await save([*self._prior_messages(), *transcript.messages()])
+                    await save(self._with_offered(self._prior_messages(), transcript.messages()))
             audit.record(
                 AuditEvent(
                     tool_name="agent.run",

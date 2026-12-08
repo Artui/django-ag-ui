@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import warnings
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -57,6 +58,7 @@ from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
+from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.park_run import ParkRun
@@ -81,10 +83,13 @@ from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
+from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
+
+_logger = logging.getLogger("django_ag_ui.agent")
 
 
 class DjangoAGUIView:
@@ -170,6 +175,7 @@ class DjangoAGUIView:
         connectors: Any = None,
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
+        guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -200,6 +206,7 @@ class DjangoAGUIView:
         self._connectors = connectors
         self._guides = tuple(guides)
         self._guide_budget = guide_budget
+        self._guide_visible = guide_visible
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -262,7 +269,10 @@ class DjangoAGUIView:
             body = json.loads(request.body)
             stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=parked)
             return await self._enqueue(request, run_input, stored)
-        session = self._session(request, ready.run_input, detached=detached, **ready.options)
+        hidden = await self._hidden_guides(request)
+        session = self._session(
+            request, ready.run_input, detached=detached, hidden_guides=hidden, **ready.options
+        )
         owner = session.own(
             None if refuses else self._owning_store(request), live_runs=self._live_runs
         )
@@ -297,7 +307,12 @@ class DjangoAGUIView:
             if isinstance(ready, HttpResponseBase):
                 raise LookupError(f"run {run_input.run_id!r} resumes {stored.resume_from!r}")
             session = self._session(
-                request, ready.run_input, timeout=timeout, detached=True, **ready.options
+                request,
+                ready.run_input,
+                timeout=timeout,
+                detached=True,
+                hidden_guides=await self._hidden_guides(request),
+                **ready.options,
             )
             refuses = ready.refusal is not None
             owner = session.own(None if refuses else store, live_runs=self._live_runs)
@@ -343,8 +358,20 @@ class DjangoAGUIView:
             "source_messages": source_messages,
             "stored_messages": stored_messages,
             "capabilities": lineage,
+            "offered_before": _stored_offered(stored),
         }
         return _Ready(run_input, options)
+
+    async def _hidden_guides(self, request: HttpRequest) -> frozenset[str]:
+        """The guides ``guide_visible`` hides from this caller, asked off the event loop."""
+        if self._guide_visible is None or not self._guides:
+            return frozenset()
+        visible, guides = self._guide_visible, self._guides
+
+        def hidden() -> frozenset[str]:
+            return frozenset(guide.name for guide in guides if not visible(request, guide))
+
+        return await sync_to_async(hidden, thread_sensitive=True)()
 
     async def _enqueue(
         self, request: HttpRequest, run_input: Any, stored: StoredBrowserInput
@@ -396,6 +423,8 @@ class DjangoAGUIView:
         try:
             run_input, prepared = await prepare(run_input)
             capabilities = [*prepared, *capabilities]
+            hidden = await self._hidden_guides(request)
+            stored = await self._stored_conversation(request, thread_id)
             deferred = None if answers is None else DeferredToolResults(calls=dict(answers))
             session = self._session(
                 request,
@@ -404,6 +433,8 @@ class DjangoAGUIView:
                 capabilities=capabilities,
                 deferred_tool_results=deferred,
                 parent_run_id=parent_run_id,
+                hidden_guides=hidden,
+                offered_before=_stored_offered(stored),
             )
             owner = session.own(store, live_runs=self._live_runs)
             if after_finish is not None:
@@ -433,9 +464,11 @@ class DjangoAGUIView:
         deferred_tool_results: DeferredToolResults | None = None,
         detached: bool = True,
         parent_run_id: str | None = None,
+        hidden_guides: frozenset[str] = frozenset(),
+        offered_before: Sequence[str] = (),
     ) -> AgentSession:
         connectors = self._run_connectors(request, run_input)
-        guides = self._run_guides(request, run_input, a2ui)
+        guides = self._run_guides(request, run_input, a2ui, message_history, hidden_guides)
         return AgentSession(
             self._agent(),
             run_input,
@@ -463,6 +496,9 @@ class DjangoAGUIView:
             connector_views=None if connectors is None else connectors.views,
             connector_needs_connect=None if connectors is None else connectors.needs_connect,
             guide_instructions="" if guides is None else guides.loaded_instructions(),
+            guide_selection=None if guides is None else guides.selection,
+            guides_offered=self._offered_names(guides),
+            offered_before=offered_before,
         )
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
@@ -684,7 +720,14 @@ class DjangoAGUIView:
         claimed.update(tool.name for tool in run_input.tools)
         return RunConnectors(self._connectors, request, claimed)
 
-    def _run_guides(self, request: HttpRequest, run_input: Any, a2ui: Sequence[Any]) -> Any:
+    def _run_guides(
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        a2ui: Sequence[Any],
+        history: list[Any] | None,
+        hidden: frozenset[str],
+    ) -> Any:
         if not self._guides:
             return None
         # Imported late: django_spec_agents.guides reaches a model, so needs the app registry.
@@ -696,13 +739,25 @@ class DjangoAGUIView:
         if a2ui:
             names.add(A2UI_RENDER_TOOL_NAME)
         budget = DEFAULT_GUIDE_BUDGET if self._guide_budget is None else self._guide_budget
-        return Guides(
+        if history is None:
+            history = AGUIAdapter.load_messages(run_input.messages)
+        guides = Guides(
             self._guides,
             request,
             tool_names=names,
             route=place_route_id(run_input),
+            visible=lambda _request, guide: guide.name not in hidden,
             budget=budget,
+            kept=kept_guides(history, [guide.name for guide in self._guides]),
         )
+        _log_selection(run_input, guides.selection)
+        return guides
+
+    def _offered_names(self, guides: Any) -> list[str]:
+        if guides is None:
+            return []
+        offered = {g.name for g in [*guides.selection.loaded, *guides.selection.catalog]}
+        return [guide.name for guide in self._guides if guide.name in offered]
 
     @staticmethod
     def _connector_toolsets(connectors: Any) -> list[Any]:
@@ -935,6 +990,26 @@ class _Ready:
         options = self.options
         history, source = options["message_history"], options["source_messages"]
         return compacted_away_turn(history, source, self.run_input.messages)
+
+
+def _stored_offered(stored: Conversation | None) -> list[str]:
+    try:
+        messages = [] if stored is None else messages_from_jsonable(stored.messages)
+    except ValidationError:
+        return []
+    return split_guides_offered(messages)[1]
+
+
+def _log_selection(run_input: Any, selection: Any) -> None:
+    if not _logger.isEnabledFor(logging.DEBUG):
+        return
+    _logger.debug(
+        "guides for run %s: loaded=%s catalog=%s withheld=%s",
+        run_input.run_id,
+        [guide.name for guide in selection.loaded],
+        [guide.name for guide in selection.catalog],
+        [f"{w.guide.name}:{w.reason}" for w in selection.withheld],
+    )
 
 
 def _reused(run_id: str) -> HttpResponseBase:
