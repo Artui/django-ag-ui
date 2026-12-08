@@ -583,10 +583,43 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#guides-the-thread-loaded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guides the thread loaded
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#seeing-what-a-run-chose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seeing what a run chose
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#where-the-text-goes" class="md-nav__link">
     <span class="md-ellipsis">
       
         Where the text goes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-ag_uiguides_offered-event" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The ag_ui.guides_offered event
       
     </span>
   </a>
@@ -1066,10 +1099,43 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#guides-the-thread-loaded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guides the thread loaded
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#seeing-what-a-run-chose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seeing what a run chose
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#where-the-text-goes" class="md-nav__link">
     <span class="md-ellipsis">
       
         Where the text goes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-ag_uiguides_offered-event" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The ag_ui.guides_offered event
       
     </span>
   </a>
@@ -1157,7 +1223,36 @@ instruction, never a grant: it cannot give the model a tool the run lacks.</p>
   instructions, whole and in declared order, while it fits <code>guide_budget</code> (characters of
   <code># Guide: &lt;name&gt;</code> plus its body; django-spec-agents' 8,000 by default). The rest of the
   offered guides are deferred capabilities the model loads by name.</li>
+<li><strong>By caller.</strong> <code>guide_visible=(request, guide) -&gt; bool</code> returning false withholds a guide
+  from that caller, as a sync function like any view check. It is called once per guide per
+  run, in a worker thread through <code>sync_to_async(thread_sensitive=True)</code>, so it may read
+  permissions, a flag or any other row; it runs on headless runs (routines, fired tasks)
+  too. A hidden guide's name never reaches the browser.</li>
 </ul>
+<h2 id="guides-the-thread-loaded">Guides the thread loaded<a class="headerlink" href="#guides-the-thread-loaded" title="Permanent link">&para;</a></h2>
+<p>A guide the model loaded through <code>load_capability</code> stays offered on the thread's later
+runs, whatever route they come from: each run reads the loads from the history it runs on
+(the messages the client sends, or a resumed run's server-held history), after its last
+compaction, and passes those names to django-spec-agents as <code>kept</code>. A kept guide skips
+the route check only: a tool it needs, <code>guide_visible</code> and the catalog still apply, and it
+is never auto-loaded. A load the run refused (an unknown or unoffered guide) keeps nothing,
+and an auto-loaded guide was never loaded by a call, so it still drops on a route change.</p>
+<p>What "stays offered" carries depends on the history. The client's messages hold the
+<code>load_capability</code> call and its result, never the guide's body, so on a client-history run
+a kept guide is back in the catalog and the model loads it again if it needs it. A resumed
+run's server-held history carries the loaded body, and keeping the guide registered keeps
+that body instead of withdrawing it.</p>
+<h2 id="seeing-what-a-run-chose">Seeing what a run chose<a class="headerlink" href="#seeing-what-a-run-chose" title="Permanent link">&para;</a></h2>
+<p>Each run's selection is
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/guides/#django_spec_agents.guides.GuideSelection"><code>GuideSelection</code></a>: what loads, what is offered,
+and each withheld guide with its reason (<code>not_visible</code>, <code>missing_tools</code> with the tools the
+run lacks, or <code>route</code>). It is <code>AgentSession.guide_selection</code>, and with the
+<code>django_ag_ui.agent</code> logger at <code>DEBUG</code> each run logs one line of names and reasons, never
+a guide's text:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guides for run r1: loaded=['week-first'] catalog=['tips'] withheld=['drag-help:missing_tools']
+</span></code></pre></div>
+<p>A guide withheld because an older web component did not declare its tool shows up there
+as <code>missing_tools</code>.</p>
 <h2 id="where-the-text-goes">Where the text goes<a class="headerlink" href="#where-the-text-goes" title="Permanent link">&para;</a></h2>
 <p>Loaded guide text follows the operator instructions (<code>instructions=</code>, or what
 <code>instructions_for_request</code> returns, which it never replaces) and precedes the fenced
@@ -1166,6 +1261,29 @@ client context, on every path: with the block in the instructions, with
 once loaded, rides the model request too. Neither reaches the browser: no event carries a
 guide's body, and a stored thread read back through <code>threads/</code> holds none, since the
 conversation store keeps AG-UI messages, which have no instructions.</p>
+<h2 id="the-ag_uiguides_offered-event">The <code>ag_ui.guides_offered</code> event<a class="headerlink" href="#the-ag_uiguides_offered-event" title="Permanent link">&para;</a></h2>
+<p>A run that offers any guide sends one <code>ag_ui.guides_offered</code> CUSTOM event
+(<code>GUIDES_OFFERED_EVENT_NAME</code>) right after <code>RUN_STARTED</code>, before any text. It names every
+guide the run offers or loaded, kept guides included, in declared order, so a page can tell
+a guide load from a skill load:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CUSTOM"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ag_ui.guides_offered"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"names"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"week-first"</span><span class="p">,</span><span class="w"> </span><span class="s2">"tips"</span><span class="p">]}}</span>
+</span></code></pre></div>
+<p>A withheld guide is never named, whether <code>guide_visible</code>, a missing tool or the route
+withheld it, and no guide text rides the event. A run that offers none sends no event.</p>
+<p>Like <code>ag_ui.connectors_need_connect</code>, the event is in the run's event log, so
+<code>threads/&lt;id&gt;/events/</code> replays it on a reconnect to that run, live or finished while its
+log is kept.</p>
+<p>The names are also stored with the thread, for a page that rebuilds it after a reload.
+With a conversation store, each save keeps one record of every guide the thread's runs
+offered, and <code>GET threads/&lt;id&gt;/</code> returns their union, first seen first, beside the
+messages. Neither those messages nor the snapshot a reconnect to <code>threads/&lt;id&gt;/events/</code>
+opens with include the record:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"messages"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="err">...</span><span class="p">],</span><span class="w"> </span><span class="nt">"guides_offered"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"agenda-tips"</span><span class="p">,</span><span class="w"> </span><span class="s2">"week-first"</span><span class="p">]}</span>
+</span></code></pre></div>
+<p>A thread whose runs offered none reads <code>[]</code>. The record carries names only, never a
+withheld guide's name or guide text, and it survives a client that re-posts its own
+activities. Only the server writes it: a record a client posts is dropped, and its names
+are never believed.</p>
 <h2 id="names">Names<a class="headerlink" href="#names" title="Permanent link">&para;</a></h2>
 <p>Guide names share a namespace with skills, so:</p>
 <ul>
@@ -1184,12 +1302,12 @@ on, and <code>guide_client_tools</code>. It returns Django <code>Error</code>s f
 (<code>django_spec_agents.E004</code>) and for an auto-load guide over <code>guide_budget</code>, which can never
 load (<code>django_spec_agents.E006</code>). It builds no model, so a <code>manage.py</code> command without a
 provider key runs it. It is not registered for you:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">checks</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nd">@checks</span><span class="o">.</span><span class="n">register</span><span class="p">()</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">agent_guides</span><span class="p">(</span><span class="n">app_configs</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="k">return</span> <span class="n">server</span><span class="o">.</span><span class="n">check_guides</span><span class="p">()</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">checks</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="nd">@checks</span><span class="o">.</span><span class="n">register</span><span class="p">()</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">agent_guides</span><span class="p">(</span><span class="n">app_configs</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="k">return</span> <span class="n">server</span><span class="o">.</span><span class="n">check_guides</span><span class="p">()</span>
 </span></code></pre></div>
 <p>An <code>agent_factory=</code> mount builds its own agent, but guides still ride each run's
 capabilities and instructions.</p>
