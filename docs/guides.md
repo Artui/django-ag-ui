@@ -66,7 +66,8 @@ Guide names share a namespace with skills, so:
 offer: its host tools, `read_attachment` with an attachment store, `render_a2ui` with A2UI
 on, and `guide_client_tools`. It returns Django `Error`s for a guide naming any other tool
 (`django_spec_agents.E004`) and for an auto-load guide over `guide_budget`, which can never
-load (`django_spec_agents.E006`). It is not registered for you:
+load (`django_spec_agents.E006`). It builds no model, so a `manage.py` command without a
+provider key runs it. It is not registered for you:
 
 ```python
 from django.core import checks

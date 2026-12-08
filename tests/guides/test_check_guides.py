@@ -7,7 +7,10 @@ from django_spec_agents.contrib.store.default_attachment_store import DefaultAtt
 from django_spec_agents.guides import Guide
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai import Agent
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.toolsets import CombinedToolset
+from pydantic_ai.toolsets.function import FunctionToolset
 
 from django_ag_ui import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -53,3 +56,29 @@ def test_an_auto_load_guide_over_the_mounts_budget_is_an_error(
 ) -> None:
     guide = Guide("g", "G.", "Body.", routes=("week",), auto_load=True)
     assert _ids(guide, guide_budget=budget) == ids
+
+
+def _lookup(query: str) -> str:
+    return query
+
+
+def test_checking_guides_never_builds_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    server = AGUIServer(
+        _registry(),
+        model="openai:gpt-4o",
+        toolsets=[CombinedToolset([]), FunctionToolset([_lookup])],
+        guides=[Guide("g", "G.", "Body.", tools=("_lookup", "move_event"))],
+    )
+    assert server.check_guides() == []
+
+
+def test_a_factory_built_agents_tools_may_be_named() -> None:
+    server = AGUIServer(
+        _registry(),
+        agent_factory=lambda _registry, _config: Agent(
+            TestModel(), toolsets=[FunctionToolset([_lookup])]
+        ),
+        guides=[Guide("g", "G.", "Body.", tools=("_lookup",))],
+    )
+    assert server.check_guides() == []

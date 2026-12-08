@@ -12,12 +12,14 @@ from django_spec_agents.guides import Guide
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from openai import AsyncOpenAI
+from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from django_ag_ui import AGUIServer, SkillRegistry
+from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from django_ag_ui.constants import A2UI_SCHEMA_CONTEXT_DESCRIPTION
@@ -113,18 +115,22 @@ async def test_a_guide_naming_a_client_tool_needs_the_request_to_carry_it(
     assert _offered(seen.instructions, _DRAG) is offered
 
 
-@pytest.mark.parametrize(("a2ui", "offered"), [(False, False), (True, True)])
-async def test_a_guide_naming_the_a2ui_tool_is_withheld_with_a2ui_off(
-    a2ui: bool, offered: bool
+@pytest.mark.parametrize(
+    ("a2ui", "catalog", "offered"),
+    [(False, True, False), (True, False, False), (True, True, True)],
+    ids=["a2ui-off", "not-rendered", "rendered"],
+)
+async def test_a_guide_naming_the_a2ui_tool_needs_the_run_to_render_a2ui(
+    a2ui: bool, catalog: bool, offered: bool
 ) -> None:
     guide = Guide("a2ui-help", "Drawing a surface.", "Use cards.", tools=("render_a2ui",))
-    seen = _Seen()
-    catalog = {
+    entry = {
         "description": A2UI_SCHEMA_CONTEXT_DESCRIPTION,
         "value": '{"catalogId":"c1","components":{}}',
     }
+    seen = _Seen()
     server = _server(seen, guide, config=build_ag_ui_config(a2ui_enabled=a2ui))
-    await _run(server, _body(context=(catalog,)))
+    await _run(server, _body(context=(entry,) if catalog else ()))
     assert _offered(seen.instructions, guide) is offered
 
 
@@ -280,3 +286,31 @@ def test_a_guide_clashing_with_a_skill_or_guide_is_refused(name: str) -> None:
             skills=skills,
             guides=[_WEEK, clash],
         )
+
+
+async def test_a_view_with_no_attachment_store_withholds_a_read_attachment_guide() -> None:
+    guide = Guide("files", "Reading files.", "Read the attachment.", tools=("read_attachment",))
+    seen = _Seen()
+    view = DjangoAGUIView(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=seen),
+        csrf_exempt=True,
+        attachment_store=None,
+        guides=[guide],
+    )
+    request = AuthedRequestFactory().post("/agent/", data=_body(), content_type="application/json")
+    response = await view(request)
+    _ = [chunk async for chunk in response.streaming_content]
+    assert not _offered(seen.instructions, guide)
+
+
+async def test_guides_ride_a_factory_built_agent() -> None:
+    seen = _Seen()
+    server = AGUIServer(
+        ToolRegistry(),
+        agent_factory=lambda _registry, _config: Agent(FunctionModel(stream_function=seen)),
+        csrf_exempt=True,
+        guides=[_WEEK],
+    )
+    await _run(server, _body("week"))
+    assert "# Guide: week-first\n\nOpen the week first." in seen.instructions

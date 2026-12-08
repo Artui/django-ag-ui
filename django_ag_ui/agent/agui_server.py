@@ -662,7 +662,7 @@ class AGUIServer:
         # Imported late: django_spec_agents.guides reaches a model, so needs the app registry.
         from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, check_guides
 
-        names = self._view._host_tool_names() | self._guide_client_tools
+        names = self._view._declared_tool_names() | self._guide_client_tools
         if not isinstance(self._attachment_store, NullAttachmentStore):
             names |= {"read_attachment"}
         if self._config.a2ui_enabled:

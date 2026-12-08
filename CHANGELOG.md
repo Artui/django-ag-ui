@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `SkillRegistry` skill or `create-skill`, raise `ImproperlyConfigured`; with
   `skill_policy=` a guide's name is reserved and a stored skill of that name is left out of
   the run. `server.check_guides()` returns the `check_guides` errors for the mount, for the
-  host to register. Requires django-spec-agents 0.37.0.
+  host to register; it builds no model, so it runs without a provider key. Requires django-spec-agents 0.37.0.
 - **The `ag_ui.connectors_need_connect` CUSTOM event names the connectors a run could not
   connect.** A connector that left the run for want of the caller's credential (a
   per-member connector never connected, or a shared one whose keyless connection failed)

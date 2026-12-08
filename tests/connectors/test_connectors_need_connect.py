@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 from typing import Any
 
@@ -9,6 +10,7 @@ from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.toolsets.function import FunctionToolset
 
 from django_ag_ui import AGUIServer
 from django_ag_ui.connectors import CONNECTORS_NEED_CONNECT_EVENT_NAME, ConnectorMount
@@ -110,3 +112,27 @@ async def test_a_stored_thread_read_back_carries_no_announcement() -> None:
     assert response.status_code == 200
     assert "Done." in response.content.decode()
     assert CONNECTORS_NEED_CONNECT_EVENT_NAME not in response.content.decode()
+
+
+class _Refused(FunctionToolset[Any]):
+    async def __aenter__(self) -> Any:
+        raise ConnectionRefusedError("refused")
+
+
+async def test_a_shared_connector_whose_keyless_connection_failed_is_announced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("django_spec_agents.connectors.connector_toolsets")
+    monkeypatch.setattr(
+        module, "server_toolset_and_client", lambda _connector, _credential: (_Refused(), None)
+    )
+    acme = await sync_to_async(Tenant.objects.create)(name="acme")
+    ann = await sync_to_async(member)("ann", acme)
+    shared = await sync_to_async(connector)(acme, "Shared", shared_credential=True)
+    announced = _announced(await _run(_server(), ann))
+    entry = announced[0]["value"]["connectors"][0]
+    assert (entry["id"], entry["sharedCredential"], entry["editable"]) == (
+        str(shared.pk),
+        True,
+        False,
+    )

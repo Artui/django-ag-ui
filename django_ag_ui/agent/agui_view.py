@@ -646,6 +646,16 @@ class DjangoAGUIView:
                 names.update(toolset.tools)
         return names
 
+    def _declared_tool_names(self) -> set[str]:
+        """``_host_tool_names`` without building the agent (and its model) unless a factory must."""
+        if self._agent_factory is not None:
+            return self._host_tool_names()
+        names = self._claimed_names() | set(self._service_specs or {})
+        for toolset in self._toolsets or ():
+            if isinstance(toolset, FunctionToolset):
+                names.update(toolset.tools)
+        return names
+
     def _a2ui_run(self, run_input: Any) -> tuple[Any, list[Any]]:
         """The run's ``render_a2ui`` toolset, and the input without a client tool it replaces."""
         if not self._config.a2ui_enabled or A2UI_RENDER_TOOL_NAME in self._host_tool_names():
