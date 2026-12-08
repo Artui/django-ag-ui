@@ -101,8 +101,20 @@ withheld it, and no guide text rides the event. A run that offers none sends no 
 
 Like `ag_ui.connectors_need_connect`, the event is in the run's event log, so
 `threads/<id>/events/` replays it on a reconnect to that run, live or finished while its
-log is kept. It is never stored with the thread: a page that rebuilds a thread from
-`threads/<id>/` does not learn which guides its earlier runs offered.
+log is kept.
+
+The names are also stored with the thread, for a page that rebuilds it after a reload.
+With a conversation store, each save keeps one record of every guide the thread's runs
+offered, and `GET threads/<id>/` returns their union, first seen first, beside the
+messages, which never include the record:
+
+```json
+{"thread_id": "t1", "messages": [...], "guides_offered": ["agenda-tips", "week-first"]}
+```
+
+A thread whose runs offered none reads `[]`. The record carries names only, never a
+withheld guide's name or guide text, and it survives a client that re-posts its own
+activities.
 
 ## Names
 

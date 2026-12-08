@@ -6,7 +6,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
 
-from ag_ui.core import BaseEvent, Message, RunErrorEvent, RunStartedEvent
+from ag_ui.core import ActivityMessage, BaseEvent, Message, RunErrorEvent, RunStartedEvent
 from django.http import HttpRequest
 from django_spec_agents import IdentifierTooLongError
 from django_spec_agents.agent.types.agent_deps import AgentDeps
@@ -31,6 +31,7 @@ from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.guarded_stream import guarded_stream
+from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
@@ -53,6 +54,7 @@ from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_to_jsonable
 
 
@@ -330,6 +332,21 @@ class AgentSession:
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
+    def _with_offered(self, prior: list[Message], new: list[Message]) -> list[Message]:
+        """``prior`` then ``new``, with one record of every guide the thread's runs offered."""
+        stored = self._stored_messages or self._source_messages or []
+        prior, names = split_guides_offered(prior)
+        names = [*names, *split_guides_offered(stored)[1], *self._guides_offered]
+        if not names:
+            return [*prior, *new]
+        record = ActivityMessage(
+            id=f"guides-offered-{self._run_input.thread_id}",
+            role="activity",
+            activity_type=GUIDES_OFFERED_EVENT_NAME,
+            content={"names": list(dict.fromkeys(names))},
+        )
+        return [*prior, record, *new]
+
     def _on_complete(self, transcript: RunTranscript) -> Callable[[Any], Awaitable[None]] | None:
         """The adapter's ``on_complete`` callback: note a park, then persist the conversation."""
         save = self._message_saver()
@@ -346,7 +363,7 @@ class AgentSession:
                 return
             dumped = OutcomeAGUIAdapter.dump_messages(result.new_messages())
             new = strip_binary_content(transcript.with_streamed_steps(dumped))
-            await save([*self._prior_messages(), *new])
+            await save(self._with_offered(self._prior_messages(), new))
 
         return _on_complete
 
@@ -425,7 +442,7 @@ class AgentSession:
             # A refused id is never saved; a cancel reaches here unchecked, so suppress the refusal.
             if save is not None and persist and self._refusal is None:
                 with contextlib.suppress(IdentifierTooLongError):
-                    await save([*self._prior_messages(), *transcript.messages()])
+                    await save(self._with_offered(self._prior_messages(), transcript.messages()))
             audit.record(
                 AuditEvent(
                     tool_name="agent.run",

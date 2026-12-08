@@ -111,3 +111,67 @@ async def test_the_stage_announces_after_run_started_not_after_the_first_event()
         GUIDES_OFFERED_EVENT_NAME,
         EventType.RUN_STARTED,
     ]
+
+
+def _stored_server(seen: Any, *guides: Guide, **kwargs: Any) -> AGUIServer:
+    return AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=seen),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        guides=guides,
+        **kwargs,
+    )
+
+
+async def _thread(server: AGUIServer) -> dict[str, Any]:
+    request = AuthedAsyncRequestFactory().get("/agent/threads/t1/")
+    return json.loads((await _route(server, "thread")(request, thread_id="t1")).content)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_thread_read_returns_the_union_of_its_runs_offered_guides() -> None:
+    seen = _Seen(_load("agenda-tips"))
+    server = _stored_server(
+        seen, _WEEK, _AGENDA, _SECRET, guide_visible=lambda _r, g: g is not _SECRET
+    )
+    await _run(server, _body("agenda"))
+    for run_id, route in (("r2", "week"), ("r3", "agenda")):
+        asked = {"id": f"u-{run_id}", "role": "user", "content": "Now?"}
+        reloaded = [*(await _thread(server))["messages"], asked]
+        await _run(server, _body(route, messages=reloaded, run_id=run_id))
+    thread = await _thread(server)
+    assert thread["guides_offered"] == ["agenda-tips", "week-first"]
+    assert GUIDES_OFFERED_EVENT_NAME not in json.dumps(thread["messages"])
+    assert "secret" not in json.dumps(thread)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_thread_whose_runs_offered_no_guide_reads_an_empty_list() -> None:
+    server = _stored_server(_Seen(), _AGENDA)
+    await _run(server, _body("week"))
+    assert (await _thread(server))["guides_offered"] == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_failed_run_still_records_its_offered_guides() -> None:
+    async def fails(messages: Any, info: Any) -> AsyncIterator[str]:
+        raise RuntimeError("provider down")
+        yield ""
+
+    server = _stored_server(fails, _WEEK)
+    stream = await _run(server, _body("week"))
+    assert "RUN_ERROR" in stream
+    assert (await _thread(server))["guides_offered"] == ["week-first"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_client_that_posts_its_own_activities_keeps_the_threads_offered_guides() -> None:
+    server = _stored_server(_Seen(), _WEEK)
+    await _run(server, _body("week"))
+    mine = {"id": "act1", "role": "activity", "activityType": "mcp-apps", "content": {}}
+    asked = {"id": "u2", "role": "user", "content": "Now?"}
+    posted = [*(await _thread(server))["messages"], mine, asked]
+    second = await _run(server, _body("agenda", messages=posted, run_id="r2"))
+    assert not _offered(second)
+    assert (await _thread(server))["guides_offered"] == ["week-first"]

@@ -26,7 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every guide offered or loaded (kept ones included) in declared order, never a withheld
   guide's name and never guide text. `GUIDES_OFFERED_EVENT_NAME` and `guides_offered` are
   exported from `django_ag_ui`. Like `ag_ui.connectors_need_connect`, it is in the run's
-  event log, replayed by `threads/<id>/events/`, and never stored with the thread.
+  event log, replayed by `threads/<id>/events/`.
+- **`GET threads/<id>/` returns `guides_offered`**, the union of the guides the thread's
+  runs offered, first seen first (`[]` when none), so a page rebuilding a thread after a
+  reload can tell a guide load from a skill load. Each save keeps one names-only record
+  with the thread, as an `ag_ui.guides_offered` activity message that the read takes out of
+  `messages`.
 - **The run's guide selection is readable.** `AgentSession.guide_selection` is the run's
   `GuideSelection`, withheld guides and their reasons included, and the
   `django_ag_ui.agent` logger writes one `DEBUG` line of guide names and reasons per run,
