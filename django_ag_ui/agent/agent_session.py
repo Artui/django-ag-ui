@@ -83,6 +83,9 @@ class AgentSession:
     posted, as far as the posted turns agree with the stored ones.
 
     With ``park``, a run that ends on deferred calls it names finishes ``WAITING``.
+
+    ``guide_selection`` is the run's django-spec-agents ``GuideSelection`` when the mount
+    has guides, else ``None``: what the run loads, offers and withholds, with each reason.
     """
 
     def __init__(
@@ -110,6 +113,7 @@ class AgentSession:
         connector_views: Mapping[str, list[str]] | None = None,
         connector_needs_connect: Mapping[str, Mapping[str, Any]] | None = None,
         guide_instructions: str = "",
+        guide_selection: Any = None,
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -124,6 +128,7 @@ class AgentSession:
         self._connector_views = connector_views
         self._connector_needs_connect = connector_needs_connect
         self._guide_instructions = guide_instructions
+        self.guide_selection = guide_selection
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)

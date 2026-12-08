@@ -37,6 +37,43 @@ Each run builds its guides once, before the model is called:
   instructions, whole and in declared order, while it fits `guide_budget` (characters of
   `# Guide: <name>` plus its body; django-spec-agents' 8,000 by default). The rest of the
   offered guides are deferred capabilities the model loads by name.
+- **By caller.** `guide_visible=(request, guide) -> bool` returning false withholds a guide
+  from that caller, as a sync function like any view check. It is called once per guide per
+  run, in a worker thread through `sync_to_async(thread_sensitive=True)`, so it may read
+  permissions, a flag or any other row; it runs on headless runs (routines, fired tasks)
+  too. A hidden guide's name never reaches the browser.
+
+## Guides the thread loaded
+
+A guide the model loaded through `load_capability` stays offered on the thread's later
+runs, whatever route they come from: each run reads the loads from the history it runs on
+(the messages the client sends, or a resumed run's server-held history), after its last
+compaction, and passes those names to django-spec-agents as `kept`. A kept guide skips
+the route check only: a tool it needs, `guide_visible` and the catalog still apply, and it
+is never auto-loaded. A load the run refused (an unknown or unoffered guide) keeps nothing,
+and an auto-loaded guide was never loaded by a call, so it still drops on a route change.
+
+What "stays offered" carries depends on the history. The client's messages hold the
+`load_capability` call and its result, never the guide's body, so on a client-history run
+a kept guide is back in the catalog and the model loads it again if it needs it. A resumed
+run's server-held history carries the loaded body, and keeping the guide registered keeps
+that body instead of withdrawing it.
+
+## Seeing what a run chose
+
+Each run's selection is
+[`GuideSelection`][django_spec_agents.guides.GuideSelection]: what loads, what is offered,
+and each withheld guide with its reason (`not_visible`, `missing_tools` with the tools the
+run lacks, or `route`). It is `AgentSession.guide_selection`, and with the
+`django_ag_ui.agent` logger at `DEBUG` each run logs one line of names and reasons, never
+a guide's text:
+
+```text
+guides for run r1: loaded=['week-first'] catalog=['tips'] withheld=['drag-help:missing_tools']
+```
+
+A guide withheld because an older web component did not declare its tool shows up there
+as `missing_tools`.
 
 ## Where the text goes
 

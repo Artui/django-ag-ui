@@ -329,7 +329,10 @@ class AGUIServer:
     run has, by exact name, and loads the route-matched auto-load ones into its instructions,
     after the operator text, within ``guide_budget`` characters. ``check_guides()`` returns
     the Django check errors for a guide naming a tool the mount cannot offer, counting
-    ``guide_client_tools`` as offered. A guide's name is reserved against stored skills. See
+    ``guide_client_tools`` as offered. A guide's name is reserved against stored skills.
+    ``guide_visible(request, guide)`` returning false withholds a guide from that caller; it
+    is called once per run, off the event loop, so it may read the database. A guide the
+    thread loaded through ``load_capability`` stays offered on a later route. See
     [Guides](guides.md).
 
     **Routines.** ``routine_model`` takes a django-spec-agents ``AbstractRoutine``
@@ -405,6 +408,7 @@ class AGUIServer:
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_client_tools: Collection[str] = (),
+        guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
     ) -> None:
         check_removed_settings()
         # The same mistake in its constructor-shaped form: a name where an object belongs.
@@ -565,6 +569,7 @@ class AGUIServer:
             connectors=connectors,
             guides=self._guides,
             guide_budget=guide_budget,
+            guide_visible=guide_visible,
             **self._policy,
         )
 

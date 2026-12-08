@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`AGUIServer(guide_visible=)` hides a guide per caller, and may read the database.**
+  `guide_visible(request, guide) -> bool` returning false withholds the guide from that
+  run, recorded as `not_visible`. It runs once per guide per run in a worker thread
+  (`sync_to_async(thread_sensitive=True)`), never on the event loop, on browser, queued and
+  headless runs alike. A hidden guide's name never reaches the browser.
+- **A guide the thread loaded stays offered on later runs from any route.** Each run reads
+  the guides loaded through `load_capability` from the history it runs on, after its last
+  compaction, and passes them as django-spec-agents' `kept`: a kept guide skips the route
+  check, still needs its tools and `guide_visible`, and is never auto-loaded. A refused load
+  keeps nothing, and an auto-loaded guide still drops on a route change. On a run whose
+  history the client sends, the guide is back in the catalog (the client holds no guide
+  body); on a resumed run's server-held history its loaded body is kept.
+- **The run's guide selection is readable.** `AgentSession.guide_selection` is the run's
+  `GuideSelection`, withheld guides and their reasons included, and the
+  `django_ag_ui.agent` logger writes one `DEBUG` line of guide names and reasons per run,
+  never guide text.
+
+### Changed
+
+- **Requires django-spec-agents 0.38.0**, for `GuideSelection.withheld` and `kept=`.
+
 ## [0.99.0] — 2026-12-08
 
 ### Added
