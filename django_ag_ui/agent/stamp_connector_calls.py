@@ -8,9 +8,11 @@ from ag_ui.core import (
     BaseEvent,
     Interrupt,
     RunFinishedEvent,
+    RunStartedEvent,
     ToolCallStartEvent,
 )
 
+from django_ag_ui.agent.connectors_need_connect import connectors_need_connect
 from django_ag_ui.constants import CONNECT_DOMAINS_FIELD, MCP_APPS_ACTIVITY_TYPE
 
 CONNECTOR_FIELD = "connector"
@@ -29,10 +31,16 @@ async def stamp_connector_calls(
     stream: AsyncIterator[BaseEvent],
     calls: Mapping[str, Mapping[str, Any]],
     views: Mapping[str, list[str]] | None = None,
+    needs_connect: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> AsyncIterator[BaseEvent]:
-    """Name the connector on its tools' calls, approvals and, given ``views``, their views."""
+    """Name the connector on its calls, approvals and views; announce the unconnected once."""
     by_call: dict[str, Mapping[str, Any]] = {}
+    started = announced = False
     async for event in stream:
+        if started and needs_connect and not announced:
+            announced = True
+            yield connectors_need_connect(needs_connect.values())
+        started = started or isinstance(event, RunStartedEvent)
         if isinstance(event, ToolCallStartEvent) and event.tool_call_name in calls:
             by_call[event.tool_call_id] = calls[event.tool_call_name]
             event = _with(event, by_call[event.tool_call_id])

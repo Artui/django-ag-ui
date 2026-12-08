@@ -108,6 +108,7 @@ class AgentSession:
         parent_run_id: str | None = None,
         connector_calls: Mapping[str, Mapping[str, Any]] | None = None,
         connector_views: Mapping[str, list[str]] | None = None,
+        connector_needs_connect: Mapping[str, Mapping[str, Any]] | None = None,
         guide_instructions: str = "",
     ) -> None:
         run_input = without_subagent_messages(run_input)
@@ -121,6 +122,7 @@ class AgentSession:
         self._toolsets = toolsets
         self._connector_calls = connector_calls
         self._connector_views = connector_views
+        self._connector_needs_connect = connector_needs_connect
         self._guide_instructions = guide_instructions
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
@@ -205,7 +207,9 @@ class AgentSession:
         if self._config.approval_prompts:
             events = stamp_approval_prompts(events, prompts=self._config.approval_prompts)
         if self._connector_calls is not None:
-            events = stamp_connector_calls(events, self._connector_calls, self._connector_views)
+            events = stamp_connector_calls(
+                events, self._connector_calls, self._connector_views, self._connector_needs_connect
+            )
         if self._persists():
             events = transcript.observe(events)
         return RunOwner(

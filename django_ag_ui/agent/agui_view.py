@@ -461,6 +461,7 @@ class DjangoAGUIView:
             parent_run_id=resume_from if parent_run_id is None else parent_run_id,
             connector_calls=None if connectors is None else connectors.calls,
             connector_views=None if connectors is None else connectors.views,
+            connector_needs_connect=None if connectors is None else connectors.needs_connect,
             guide_instructions="" if guides is None else guides.loaded_instructions(),
         )
 

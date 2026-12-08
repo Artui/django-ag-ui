@@ -3,11 +3,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from asgiref.sync import sync_to_async
 from django.http import HttpRequest
-from django_spec_agents.connectors import connector_toolsets
+from django_spec_agents.connectors import ConnectorToolset, connector_toolsets
 from django_spec_agents.types.connector_metadata_key import CONNECTOR_METADATA_KEY
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import (
@@ -34,6 +34,7 @@ class RunConnectors:
     claimed: Collection[str]
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
     views: dict[str, list[str]] | None = None
+    needs_connect: dict[str, dict[str, Any]] = field(default_factory=dict)
     _rows: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -51,6 +52,7 @@ class RunConnectors:
             names=names,
             calls=self.calls,
             views=self.views,
+            needs_connect=self.needs_connect,
             domains=self._domains,
         )
         return await recording.for_run(ctx)
@@ -83,25 +85,32 @@ class _Recording(WrapperToolset[Any]):
     names: dict[str, dict[str, Any]] = field(default_factory=dict)
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
     views: dict[str, list[str]] | None = None
+    needs_connect: dict[str, dict[str, Any]] = field(default_factory=dict)
     domains: Callable[[str], list[str]] = field(kw_only=True)
 
     async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
         tools = await self.wrapped.get_tools(ctx)
+        for leaf in cast("CombinedToolset[Any]", self.wrapped).toolsets:
+            if isinstance(leaf, ConnectorToolset) and leaf.left == "not_connected":
+                self.needs_connect[leaf.connector_id] = self._named(leaf.connector_id, leaf.host)
         for name, tool in tools.items():
             marker = (tool.tool_def.metadata or {})[CONNECTOR_METADATA_KEY]
-            known = self.names[marker["id"]]
-            self.calls[name] = {
-                "id": marker["id"],
-                "name": known["name"],
-                "host": marker["host"],
-                "editable": known["editable"],
-                "sharedCredential": known["sharedCredential"],
-            }
+            self.calls[name] = self._named(marker["id"], marker["host"])
             if self.views is not None and marker["id"] not in self.views:
                 self.views[marker["id"]] = await sync_to_async(self.domains, thread_sensitive=True)(
                     marker["id"]
                 )
         return tools
+
+    def _named(self, connector_id: str, host: str) -> dict[str, Any]:
+        known = self.names[connector_id]
+        return {
+            "id": connector_id,
+            "name": known["name"],
+            "host": host,
+            "editable": known["editable"],
+            "sharedCredential": known["sharedCredential"],
+        }
 
 
 class _Listed:
