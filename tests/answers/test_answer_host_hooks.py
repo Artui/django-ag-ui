@@ -10,6 +10,7 @@ from django.http import HttpRequest, JsonResponse
 from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.models import StoredConversation
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
@@ -216,6 +217,23 @@ async def _async_gate(request: HttpRequest, skill: AnswerSkill, key: str, run: s
 def test_an_async_before_run_hook_is_refused(gate: Any) -> None:
     with pytest.raises(ImproperlyConfigured, match="before_run must be synchronous"):
         _server(_Model(), before_run=gate)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_both_request_hooks_run_off_the_event_loop() -> None:
+    def instructions(request: HttpRequest) -> str:
+        return f"Stored: {StoredConversation.objects.filter(thread_id='none').exists()}."
+
+    def gate(request: HttpRequest, skill: AnswerSkill, key: str, run_id: str) -> None:
+        StoredConversation.objects.exists()
+
+    model = _Model()
+    server = _server(model, instructions_for_request=instructions, before_run=gate)
+
+    settled = await _answered(server)
+
+    assert settled["text"] == "answer 1"
+    assert "Stored: False." in model.seen()
 
 
 def test_the_revision_takes_every_instruction() -> None:
