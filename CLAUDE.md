@@ -34,6 +34,7 @@ The AG-UI stack design doc (`django-ag-ui-plan.md`) lives in the private ecosyst
 | `make docs-build` | `mkdocs build --strict` |
 | `make release-bump VERSION=X.Y.Z` | rewrite `version.py` + promote `[Unreleased]` in CHANGELOG |
 | `make release-publish` | end-to-end workstation release |
+| `RELEASE_BRANCH=release/X.Y.Z make release-check-branch` | refuse a release branch whose version file, CHANGELOG heading or tag does not name X.Y.Z |
 
 ## Structural rules
 
@@ -236,6 +237,11 @@ git push -u origin release/0.2.0
 gh pr create
 # Merge to main; release.yml fires on the merge commit.
 ```
+
+A PR from `release/X.Y.Z` (a suffix, `release/X.Y.Z-anything`, is allowed) runs
+`make release-check-branch` in CI (the `release branch version` job): it fails until
+`django_ag_ui/version.py` reads X.Y.Z, CHANGELOG.md has a `## [X.Y.Z]` section and
+`vX.Y.Z` is not yet tagged, since a merge without the bump releases nothing.
 
 ### One-time setup (manual)
 

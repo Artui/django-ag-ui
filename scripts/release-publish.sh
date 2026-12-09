@@ -15,6 +15,11 @@
 #   all       prepare → uv publish → finalize. Used for manual workstation
 #             releases (the CI workflow does PyPI publish via the dedicated
 #             OIDC action between prepare and finalize).
+#   check-branch  Run on a release PR from `release/X.Y.Z` (a `-suffix` after the
+#             version is allowed): fail unless the version files report the
+#             branch's X.Y.Z, CHANGELOG.md has a non-empty [X.Y.Z] section, and
+#             tag vX.Y.Z does not exist. Otherwise `prepare` on the merge finds
+#             an existing tag and ships nothing, green. Reports every failure.
 #
 # Re-running a failed release job is the intended recovery, so no phase repeats an
 # effect that already landed: `prepare` no-ops once the tag exists, and `finalize`
@@ -36,12 +41,14 @@
 #   DRY_RUN=1       Skip side-effecting steps (uv publish, git push, gh release).
 #                   Used for local rehearsal.
 #   GH_TOKEN        Required for `finalize` outside DRY_RUN (gh CLI auth).
+#   RELEASE_BRANCH  The head branch, `release/X.Y.Z[-suffix]`, for `check-branch`.
+#                   Read from env so no caller splices it into a shell line.
 
 set -euo pipefail
 
 phase="${1:-}"
 if [[ -z "$phase" ]]; then
-    echo "usage: $0 <prepare|finalize|all>" >&2
+    echo "usage: $0 <prepare|finalize|all|check-branch>" >&2
     exit 2
 fi
 
@@ -216,6 +223,40 @@ do_finalize() {
     fi
 }
 
+do_check_branch() {
+    local branch="${RELEASE_BRANCH:-}" pattern='^release/([0-9]+\.[0-9]+\.[0-9]+)(-.*)?$'
+    if [[ ! "$branch" =~ $pattern ]]; then
+        echo "branch '$branch' is not release/X.Y.Z[-suffix]" >&2
+        exit 1
+    fi
+    local expected="${BASH_REMATCH[1]}" failures=0 version notes
+    log "checking $branch for a release of $expected"
+
+    if ! version="$(extract_versions)"; then
+        failures=$((failures + 1))
+    elif [[ "$version" != "$expected" ]]; then
+        echo "version files report $version, expected $expected" >&2
+        failures=$((failures + 1))
+    fi
+
+    notes="$(mktemp)"
+    if ! (extract_changelog_section "$expected" "$notes"); then
+        failures=$((failures + 1))
+    fi
+    rm -f "$notes"
+
+    git fetch --tags --quiet origin 2>/dev/null || true
+    if tag_exists "v$expected"; then
+        echo "tag v$expected already exists, so the merge would release nothing" >&2
+        failures=$((failures + 1))
+    fi
+
+    if ((failures > 0)); then
+        exit 1
+    fi
+    log "$branch is ready to release $expected"
+}
+
 do_publish_pypi() {
     if [[ "${DRY_RUN:-}" == "1" ]]; then
         log "DRY_RUN=1, skipping uv publish"
@@ -232,6 +273,9 @@ case "$phase" in
     finalize)
         do_finalize
         ;;
+    check-branch)
+        do_check_branch "$@"
+        ;;
     all)
         do_prepare
         if [[ -f .release-metadata/RELEASE_VERSION ]]; then
@@ -240,7 +284,7 @@ case "$phase" in
         fi
         ;;
     *)
-        echo "unknown phase: $phase (expected prepare|finalize|all)" >&2
+        echo "unknown phase: $phase (expected prepare|finalize|all|check-branch)" >&2
         exit 2
         ;;
 esac
