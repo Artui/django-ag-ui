@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from types import MappingProxyType
 from typing import Any
 
@@ -362,3 +365,35 @@ async def test_a_deps_factory_with_a_read_only_call_context_runs_without_the_sub
 def test_a_skill_naming_its_tools_as_one_string_is_refused() -> None:
     with pytest.raises(ImproperlyConfigured, match="tools must list names"):
         _skill("explain", tools="lookup")
+
+
+_SEEDED_REVISION = """
+from django_ag_ui.answers.types.answer_skill import AnswerSkill
+
+skill = AnswerSkill("e", "x {label}", lambda request, subject_id: None, tools=list("abcdefgh"))
+print(skill.revision_for())
+"""
+
+
+def test_the_revision_of_a_tool_scope_is_the_same_in_every_process() -> None:
+    revisions = set()
+    for seed in ("1", "2", "3", "4"):
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        ran = subprocess.run(
+            [sys.executable, "-c", _SEEDED_REVISION], env=env, capture_output=True, text=True
+        )
+        revisions.add(ran.stdout.strip())
+
+    assert len(revisions) == 1 and "" not in revisions
+
+
+class _OtherOpaque:
+    """Another toolset with no id and no ``tools`` mapping."""
+
+
+def test_the_revision_orders_a_toolsets_names_and_tells_opaque_types_apart() -> None:
+    def revision(*toolsets: Any) -> str:
+        return _skill("explain", toolsets=toolsets).revision_for()
+
+    assert revision(_toolset(a=_HINTED, b=_HINTED)) == revision(_toolset(b=_HINTED, a=_HINTED))
+    assert revision(_Opaque()) != revision(_OtherOpaque())
