@@ -1953,6 +1953,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#django_ag_ui.AGUIServer.capabilities_document" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        capabilities_document
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#django_ag_ui.AGUIServer.admits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2296,6 +2307,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.constants.CONTRACT_VERSION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CONTRACT_VERSION
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.constants.QUEUED_RUN_LEASE" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2333,6 +2355,17 @@
     <span class="md-ellipsis">
       
         ToolsView
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.CapabilitiesView" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CapabilitiesView
       
     </span>
   </a>
@@ -5192,6 +5225,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#django_ag_ui.AGUIServer.capabilities_document" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        capabilities_document
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#django_ag_ui.AGUIServer.admits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5535,6 +5579,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.constants.CONTRACT_VERSION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CONTRACT_VERSION
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.constants.QUEUED_RUN_LEASE" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5572,6 +5627,17 @@
     <span class="md-ellipsis">
       
         ToolsView
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.CapabilitiesView" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CapabilitiesView
       
     </span>
   </a>
@@ -9611,7 +9677,8 @@ tool catalog (<a class="autorefs autorefs-internal" title="ToolsView" href="#dja
 mount point is the consumer's to choose the Django way, so there is no
 <code>prefix=</code>.</p>
 <p><strong>What gets mounted.</strong> The agent endpoint (<code>endpoint</code>), its tool catalog
-(<code>tools</code>) and the MCP Apps views relay (<code>mcp_apps</code>, <code>mcp-apps/</code>) always mount.
+(<code>tools</code>), the MCP Apps views relay (<code>mcp_apps</code>, <code>mcp-apps/</code>) and the capabilities
+document (<code>capabilities</code>, <code>capabilities/</code>) always mount.
 The rest mount only when their backend is <em>active</em>:</p>
 <ul>
 <li><code>skills</code> — a <a class="autorefs autorefs-internal" title="SkillRegistry" href="#django_ag_ui.SkillRegistry"><code>SkillRegistry</code></a> or a
@@ -10385,6 +10452,26 @@ authoritative; what the mount cannot know is left out, which the protocol reads 
 <p>A host that knows more (sub-agents passed in <code>capabilities=</code>, a guard it composed)
 overrides this in a subclass, starting from <code>super()</code>; see
 <a href="../agents-directory/#adding-what-the-mount-cannot-see">Adding what the mount cannot see</a>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_ag_ui.AGUIServer.capabilities_document" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">capabilities_document</span>
+
+
+<a href="#django_ag_ui.AGUIServer.capabilities_document" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">capabilities_document</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The <code>capabilities/</code> body: <code>agent_capabilities()</code> plus the contract keys.</p>
 
 
     </div>
@@ -11432,6 +11519,28 @@ changes, so a child in a scope no mount serves raises <code>LookupError</code> a
 
 
 
+<h2 id="django_ag_ui.constants.CONTRACT_VERSION" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">CONTRACT_VERSION</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.constants.CONTRACT_VERSION" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">CONTRACT_VERSION</span> <span class="o">=</span> <span class="mi">1</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h2 id="django_ag_ui.constants.QUEUED_RUN_LEASE" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">QUEUED_RUN_LEASE</span>
 
@@ -11528,6 +11637,52 @@ gating — so the view carries the same authentication seam as
 <code>DjangoAGUIView</code> (<code>require_authenticated</code> / <code>get_user</code>, sync or async)
 and the same closed default: an anonymous <code>GET</code> is a <code>401</code> until you pass
 <code>require_authenticated=False</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="django_ag_ui.CapabilitiesView" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">CapabilitiesView</span>
+
+
+<a href="#django_ag_ui.CapabilitiesView" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p><code>capabilities/</code>: the mount's capabilities document (GET, JSON), gated as <code>tools/</code> is.</p>
 
 
 
