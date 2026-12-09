@@ -53,13 +53,19 @@ The mount serves only these, and no free-form endpoint: there is no `""` POST,
 `resume/` or `fork/`, so a client never sends a `RunAgentInput`, and with it no tools,
 messages, state or context.
 
-- **`GET answers/<skill>/?subject=<id>`** answers
-  `200 {"thread_id", "status", "text", "generated_at", "degraded", "can_regenerate"}` for
-  the current answer, or 404. `status` is `"done"` (the last assistant message is `text`;
-  `generated_at` is when the run's last event was logged, `null` once the log is pruned)
-  or `"running"`. `degraded` is true for a [shared answer](#shared-answers) a failed tool
-  call shaped, and false otherwise. `can_regenerate` says whether this reader may send
-  `regenerate: true`.
+- **`GET answers/<skill>/?subject=<id>`** answers `200 {"thread_id", "status", "text",
+  "run_id", "message_id", "generated_at", "degraded", "can_regenerate"}` for the current
+  answer, or 404. `status` is `"done"` or `"running"`:
+    - **`"done"`**: `text` is the last assistant message and `message_id` that message's
+      id; `run_id` is the run that produced it, and `generated_at` when that run stored it.
+    - **`"running"`**: `text` is `""`, `message_id` and `generated_at` are `null`, and
+      `run_id` is the run in progress.
+
+    `degraded` is true for an answer a [failed tool call](#degraded-answers) shaped, per-principal
+    or shared, and false otherwise. `can_regenerate` says whether this reader may send
+    `regenerate: true`. An answer stored by a release before 0.102.0 has `null` `run_id`,
+    takes `generated_at` from its run's log (`null` once that log is pruned), and is
+    `degraded` only if it was shared.
 - **`POST answers/<skill>/`** with `{"subject": "<id>", "regenerate": false}` answers the
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
   AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`.
@@ -204,12 +210,12 @@ reader on POST.
 
 ### Degraded answers
 
-Every shared run that finishes is stored, so each version of each subject costs one run,
+Every answer run that finishes is stored, so each version of each subject costs one run,
 however many of its tool calls fail. A run that errors out, times out or is cancelled
 serves no answer: whatever it streamed before it stopped is never served as done.
 A tool call fails when it raised, the guard refused it, or it returned an error. Such an
-answer is kept, and every body for it carries `degraded: true`, so a page that cares can
-show a note.
+answer is kept, and every body for it carries `degraded: true`, per-principal and shared
+alike, so a page that cares can show a note.
 
 There is no automatic retry, since every retry would be another paid run. A degraded
 answer stays until a new version or a changed prompt replaces it, or until a reader whom

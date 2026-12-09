@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Every answer body carries `run_id` and `message_id`.** On `GET answers/<skill>/` and
+  on a `POST` answered from the store, `run_id` is the run that produced the stored answer
+  and `message_id` the id of the assistant message that is `text`; while the answer runs,
+  `run_id` is the running run and `message_id` is `null`. An answer stored by an earlier
+  release has `null` `run_id`.
+
+### Fixed
+
+- **A per-principal answer whose tool calls failed is served with `degraded: true`.** Only a
+  shared answer recorded its failed tool calls, so a per-principal answer was always served
+  as clean. Every answer run now records them (a call that raised, that the guard refused,
+  or that returned an error), and `degraded` reads that record for both kinds.
+- **An answer's `generated_at` survives a pruned run log.** It was read from the run log's
+  last entry and went `null` once the log was pruned. It is now when the answer was stored,
+  kept with the answer; an answer stored by an earlier release still reads the run log.
+
 ## [0.101.0] — 2026-12-09
 
 ### Added
