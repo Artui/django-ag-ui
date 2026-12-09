@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.102.0] — 2026-12-09
+
 ### Added
 
 - **Every answer body carries `run_id` and `message_id`.** On `GET answers/<skill>/` and
@@ -5666,7 +5668,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...HEAD
+[0.102.0]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/Artui/django-ag-ui/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/Artui/django-ag-ui/compare/v0.99.0...v0.100.0
 [0.99.0]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...v0.99.0
