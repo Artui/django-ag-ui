@@ -92,10 +92,12 @@ An answer's thread id is derived on the server:
 - **The owner** keeps two users off one thread id in the run store, the step log and the
   `events/` replay: answers are per user. Another user's GET is a 404, and their POST never
   waits on your run.
-- **The revision** is a hash of the skill's prompt and the run's instructions: the mount's
-  `instructions=` (or the `SYSTEM_PROMPT` setting, or the default it falls back to) and
-  what `instructions_for_request` returned. Editing any of them makes every stored answer
-  of that skill stale, so instructions that carry the date make a new answer each day.
+- **The revision** is a hash of the skill's prompt, its tool scope and the run's
+  instructions: the skill's `tools=` names and `toolsets=` (each by its `id`, else its tool
+  names), the mount's `instructions=` (or the `SYSTEM_PROMPT` setting, or the default it
+  falls back to) and what `instructions_for_request` returned. Editing any of them makes
+  every stored answer of that skill stale, so instructions that carry the date make a new
+  answer each day.
 - **JSON** keeps the fields apart: subject `1` at version `23` never meets subject `12` at
   version `3`.
 - It is 44 characters with no `/`, so it fits a 255-character thread id behind any scope
@@ -137,6 +139,9 @@ Every skill on a mount sees the mount's read-only tools unless it says otherwise
 - **`AnswerSkill(toolsets=[...])`** adds toolsets offered to that skill's runs alone. Their
   tools pass the same read-only filter as the mount's, `read_only_tools=` names included,
   and `tools=`, when given, must name them too.
+
+Both are part of the [key](#the-key): changing a skill's `tools=` names or its toolsets'
+tools makes a new answer, as a changed prompt does.
 
 ```python
 AnswerSkill("brief", "Summarise {label}.", event_subject, tools=["lookup_event"])

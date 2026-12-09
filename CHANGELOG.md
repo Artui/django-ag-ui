@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`AnswerSkill` takes `tools=` and `toolsets=`, so skills on one mount see different
   tools.** `tools=` names the only tools the skill's runs are offered, narrowing the mount's
   read-only set and never widening it; `toolsets=` are offered to that skill's runs alone,
-  through the same read-only filter. A shared skill keeps `readOnlyHint` only.
+  through the same read-only filter. A shared skill keeps `readOnlyHint` only. Both enter
+  the answer's revision, so changing a skill's tool names or toolsets makes a new answer.
 - **A run's `ctx.deps.call_context["answer_subject"]` is the resolved `AnswerSubject`**
   (the shared subject on a shared skill), so a host tool can restrict itself to the
   answer's subject. The framework does not enforce it.
@@ -31,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`AnswerSkill.revision` is now `AnswerSkill.revision_for(*instructions)`**, hashing the
-  prompt and the run's instructions.
+  prompt, the skill's `tools=` and `toolsets=`, and the run's instructions.
 
 ### Fixed
 

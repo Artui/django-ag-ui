@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django.http import HttpRequest
+from django.http import HttpRequest, StreamingHttpResponse
 from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
@@ -261,3 +261,75 @@ async def test_a_deps_factory_without_call_context_runs_without_the_subject() ->
 
     assert isinstance(seen[0], _Own)
     assert not hasattr(seen[0], "call_context")
+
+
+async def _key_after_run(skill: AnswerSkill, stores: tuple[Any, Any]) -> tuple[int, str]:
+    conversations, runs = stores
+    server = AnswersServer(
+        ToolRegistry(),
+        skills=[skill],
+        model=_Offered().model(),
+        csrf_exempt=True,
+        conversation_store=conversations,
+        run_store=runs,
+        toolsets=[_mount_tools()],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    get = _request("GET", f"/answers/{skill.name}/?subject=42", 1)
+    before = (await _route(server, "answer")(get, skill=skill.name)).status_code
+    post = _request("POST", f"/answers/{skill.name}/", 1, {"subject": "42"})
+    response = await _route(server, "answer")(post, skill=skill.name)
+    if isinstance(response, StreamingHttpResponse):
+        await asyncio.wait_for(_drain(response), timeout=10)
+    after = await _route(server, "answer")(get, skill=skill.name)
+    return before, json.loads(after.content)["thread_id"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param({"tools": ["lookup"]}, {"tools": ["lookup", "find"]}, id="tools"),
+        pytest.param({}, {"tools": ["lookup"]}, id="tools-set"),
+        pytest.param(
+            {"toolsets": [_toolset(peek=_HINTED)]},
+            {"toolsets": [_toolset(peek=_HINTED, poke=_HINTED)]},
+            id="toolsets",
+        ),
+    ],
+)
+async def test_a_changed_skill_tool_scope_makes_a_new_answer(
+    first: dict[str, Any], second: dict[str, Any]
+) -> None:
+    stores = (DefaultConversationStore(), DefaultRunStore())
+
+    _, before = await _key_after_run(_skill("explain", **first), stores)
+    status, after = await _key_after_run(_skill("explain", **second), stores)
+
+    assert (status, after != before) == (404, True)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_same_tool_scope_in_another_order_keeps_its_answer() -> None:
+    stores = (DefaultConversationStore(), DefaultRunStore())
+
+    _, before = await _key_after_run(_skill("explain", tools=["lookup", "find"]), stores)
+    status, after = await _key_after_run(_skill("explain", tools=["find", "lookup"]), stores)
+
+    assert (status, after) == (200, before)
+
+
+class _Opaque:
+    """A toolset with no id and no ``tools`` mapping."""
+
+
+def test_the_revision_tells_toolsets_apart_by_id_then_names_then_type() -> None:
+    named: FunctionToolset[Any] = FunctionToolset(id="a")
+    other: FunctionToolset[Any] = FunctionToolset(id="b")
+
+    def revision(*toolsets: Any) -> str:
+        return _skill("explain", toolsets=toolsets).revision_for()
+
+    assert revision(named) != revision(other)
+    assert revision(_Opaque()) == revision(_Opaque())
+    assert revision(_Opaque()) != revision(_toolset())

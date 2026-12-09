@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,7 +21,7 @@ class AnswerSkill:
     ``prompt`` holds ``{label}``, replaced by the subject's canonical label. ``subject``
     is called as ``subject(request, subject_id)`` off the event loop and returns an
     [`AnswerSubject`][django_ag_ui.AnswerSubject], or ``None``, which answers 404: it is
-    the consumer's permission check. A changed prompt or instructions changes
+    the consumer's permission check. A changed prompt, tool scope or instructions changes
     ``revision_for``, so every stored answer of the skill goes stale.
 
     A skill with ``shared_subject`` is shared: one stored answer per subject and version,
@@ -61,12 +61,25 @@ class AnswerSkill:
         return self.shared_subject is not None
 
     def revision_for(self, *instructions: str) -> str:
-        """A hash of the prompt and the run's ``instructions``, part of every answer key."""
-        return hashlib.sha256(json.dumps([self.prompt, *instructions]).encode()).hexdigest()[:16]
+        """A hash of the prompt, tool scope and the run's ``instructions``, in every answer key."""
+        tools = None if self.tools is None else sorted(self.tools)
+        scope = [tools, [_toolset_names(toolset) for toolset in self.toolsets]]
+        shaped = json.dumps([self.prompt, scope, *instructions])
+        return hashlib.sha256(shaped.encode()).hexdigest()[:16]
 
     def prompt_for(self, label: str) -> str:
         """The prompt with ``{label}`` replaced by ``label``."""
         return self.prompt.replace(LABEL_FIELD, label)
+
+
+def _toolset_names(toolset: Any) -> str | list[str]:
+    """A toolset's id, else its tool names, else its type: what tells two toolsets apart."""
+    if getattr(toolset, "id", None) is not None:
+        return toolset.id
+    tools = getattr(toolset, "tools", None)
+    if isinstance(tools, Mapping):
+        return sorted(tools)
+    return type(toolset).__qualname__
 
 
 __all__ = ["AnswerSkill"]
