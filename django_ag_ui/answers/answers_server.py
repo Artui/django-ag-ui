@@ -26,9 +26,11 @@ from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answers_view import AnswersView
+from django_ag_ui.answers.failed_tool_calls import FailedToolCalls
 from django_ag_ui.answers.read_only_tools import ReadOnlyTools
 from django_ag_ui.answers.shared_answer_tools import SharedAnswerTools
 from django_ag_ui.answers.shared_run import sentinel, shared_deps, tool_request_for
+from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
@@ -42,10 +44,11 @@ class AnswersServer(AGUIServer):
     Mount it with ``path("answers/", answers.urls)``. It serves only three routes:
 
     - ``answers/<skill>/``: ``GET ?subject=<id>`` answers ``200 {thread_id, status, text,
-      generated_at, degraded, can_regenerate}`` for the current answer, ``status`` being
-      ``"done"`` or ``"running"``, or 404. ``POST {subject, regenerate?}`` answers the
-      stored answer when it is current, else streams a new run's AG-UI events. A POST
-      while the answer runs answers 409 with its ``thread_id``, for ``events/`` to follow.
+      run_id, message_id, generated_at, degraded, can_regenerate}`` for the current answer,
+      ``status`` being ``"done"`` or ``"running"``, or 404. ``POST {subject, regenerate?}``
+      answers the stored answer when it is current, else streams a new run's AG-UI events.
+      A POST while the answer runs answers 409 with its ``thread_id``, for ``events/`` to
+      follow.
     - ``answers/<skill>/events/?subject=<id>&after=<n>``: follows the subject's current
       run, gated like ``GET``, for per-principal and shared skills alike.
     - ``threads/<id>/events/``: follows a running per-principal answer, as on an
@@ -223,10 +226,11 @@ class _AnswersAGUIView(DjangoAGUIView):
         self, request: HttpRequest, run_input: Any, resume_from: str | None
     ) -> list[Any]:
         capabilities = super()._run_capabilities(request, run_input, resume_from)
-        run = SharedAnswerRun.of(request)
-        if run is None:
-            return capabilities
-        return [*capabilities, SharedAnswerTools(run, self._resolve_audit_logger())]
+        shared, run = SharedAnswerRun.of(request), AnswerRun.of(request)
+        if shared is not None:
+            return [*capabilities, SharedAnswerTools(shared, self._resolve_audit_logger())]
+        assert run is not None
+        return [*capabilities, FailedToolCalls(run)]
 
 
 __all__ = ["AnswersServer"]
