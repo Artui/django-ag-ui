@@ -22,8 +22,10 @@ from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answer_key import answer_key
 from django_ag_ui.answers.shared_run import sentinel, shared_requests
+from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.answer_subject import AnswerSubject
+from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
@@ -31,12 +33,13 @@ from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
 @dataclass(frozen=True)
 class _Resolved:
-    """The answer a request names: its key, the request its stores see, and its subject."""
+    """The answer a request names: its key, its stores' request, subject and instructions."""
 
     key: str
     request: HttpRequest
     subject: AnswerSubject
     run: SharedAnswerRun | None
+    instructions: str
 
 
 class AnswersView:
@@ -54,6 +57,9 @@ class AnswersView:
         follow: EventsView,
         mount_id: str | None = None,
         shared_user: Callable[[HttpRequest], Any] | None = None,
+        instructions: str = "",
+        instructions_for_request: Callable[[HttpRequest], str] | None = None,
+        before_run: BeforeRun | None = None,
         get_user: GetUser | None = None,
         authorize: AuthorizePredicate | None = None,
         csrf_exempt: bool | None = None,
@@ -65,6 +71,9 @@ class AnswersView:
         self._follow = follow
         self._mount_id = mount_id
         self._shared_user = shared_user
+        self._instructions = instructions
+        self._instructions_for_request = instructions_for_request
+        self._before_run = before_run
         self._get_user = get_user
         self._authorize_predicate = authorize
         warn_if_csrf_unstated(csrf_exempt, get_user)
@@ -109,7 +118,8 @@ class AnswersView:
         running = state is not None and state.status is ThreadRunStatus.RUNNING
         if request.method == "GET":
             if running:
-                return _body(key, "running", "", None, False, may_regenerate)
+                assert state is not None
+                return _body(key, "running", None, state.active_run_id, None, False, may_regenerate)
             stored = await self._stored(resolved, state, may_regenerate)
             return stored or _not_found()
         if running:
@@ -119,10 +129,25 @@ class AnswersView:
             stored = await self._stored(resolved, state, may_regenerate)
             if stored is not None:
                 return stored
+        run_input = _run_input(key, answer_skill, resolved.subject)
+        if self._before_run is not None:
+            refused = await sync_to_async(self._before_run, thread_sensitive=True)(
+                request, answer_skill, key, run_input.run_id
+            )
+            if refused is not None:
+                return refused
         await self._conversations.delete(key, request=stores)
         if resolved.run is not None:
             resolved.run.attach(stores)
-        return await self._view.serve(stores, _run_input(key, answer_skill, resolved.subject))
+        body = run_input.model_dump_json(by_alias=True).encode()
+        AnswerRun(
+            run_input.run_id,
+            instructions=resolved.instructions,
+            body=body,
+            skill=answer_skill,
+            subject=resolved.subject,
+        ).attach(stores)
+        return await self._view.serve(stores, run_input)
 
     async def _resolve(
         self, request: HttpRequest, skill: AnswerSkill, subject_id: str
@@ -134,8 +159,9 @@ class AnswersView:
         if skill.shared_subject is None:
             owner_id = owner_id_for(request)
             assert owner_id is not None
-            key = answer_key(owner_id, skill.name, skill.revision, subject_id, subject.version)
-            return _Resolved(key, request, subject, None)
+            revision, instructions = await self._instructions_for(skill, request)
+            key = answer_key(owner_id, skill.name, revision, subject_id, subject.version)
+            return _Resolved(key, request, subject, None, instructions)
         shared = await sync_to_async(skill.shared_subject, thread_sensitive=True)(subject_id)
         if shared is None:
             return None
@@ -144,10 +170,19 @@ class AnswersView:
         tool_user = await self._tool_user(request)
         assert self._mount_id is not None
         owner = sentinel(self._mount_id, None if self._shared_user is None else tool_user)
-        stores, _ = shared_requests(request, owner, tool_user)
-        key = answer_key(owner, skill.name, skill.revision, shared.id, shared.version)
+        stores, tool = shared_requests(request, owner, tool_user)
+        revision, instructions = await self._instructions_for(skill, tool)
+        key = answer_key(owner, skill.name, revision, shared.id, shared.version)
         run = SharedAnswerRun(skill.name, shared.id, key, owner_id_for(request))
-        return _Resolved(key, stores, shared, run)
+        return _Resolved(key, stores, shared, run, instructions)
+
+    async def _instructions_for(self, skill: AnswerSkill, request: HttpRequest) -> tuple[str, str]:
+        """The skill's revision under this run's instructions, and the instructions the run gets."""
+        if self._instructions_for_request is None:
+            return skill.revision_for(self._instructions), self._instructions
+        resolve = sync_to_async(self._instructions_for_request, thread_sensitive=True)
+        resolved = await resolve(request)
+        return skill.revision_for(self._instructions, resolved), resolved
 
     async def _tool_user(self, request: HttpRequest) -> Any:
         if self._shared_user is None:
@@ -179,16 +214,19 @@ class AnswersView:
             return None
         key, request = resolved.key, resolved.request
         conversation = await self._conversations.load(key, request=request)
-        text = None if conversation is None else _last_answer(conversation.messages)
-        if text is None:
+        answer = None if conversation is None else _last_answer(conversation.messages)
+        if answer is None:
             return None
-        assert state.last_run_id is not None
-        entries = await self._runs.read(state.last_run_id, request=request)
-        generated_at = entries[-1].created_at.isoformat() if entries else None
-        degraded = resolved.run is not None and bool(
-            await self._conversations.failed_tools(key, request=request)
-        )
-        return _body(key, "done", text, generated_at, degraded, may_regenerate)
+        record = await self._conversations.record(key, request=request)
+        if record is None or record.generated_at is None:
+            assert state.last_run_id is not None
+            entries = await self._runs.read(state.last_run_id, request=request)
+            generated_at = entries[-1].created_at.isoformat() if entries else None
+        else:
+            generated_at = record.generated_at
+        degraded = record is not None and bool(record.failed_tools)
+        run_id = None if record is None else record.run_id
+        return _body(key, "done", answer, run_id, generated_at, degraded, may_regenerate)
 
 
 def _anonymous() -> Any:
@@ -212,11 +250,11 @@ def _asked(request: HttpRequest) -> tuple[str, bool] | None:
     return subject, body.get("regenerate") is True
 
 
-def _last_answer(messages: list[Any]) -> str | None:
+def _last_answer(messages: list[Any]) -> dict[str, Any] | None:
     for message in reversed(messages):
         content = message.get("content")
         if message.get("role") == "assistant" and isinstance(content, str) and content:
-            return content
+            return message
     return None
 
 
@@ -240,7 +278,8 @@ def _run_input(key: str, skill: AnswerSkill, subject: AnswerSubject) -> RunAgent
 def _body(
     key: str,
     status: str,
-    text: str,
+    answer: dict[str, Any] | None,
+    run_id: str | None,
     generated_at: str | None,
     degraded: bool,
     can_regenerate: bool,
@@ -249,7 +288,9 @@ def _body(
         {
             "thread_id": key,
             "status": status,
-            "text": text,
+            "text": "" if answer is None else answer["content"],
+            "run_id": run_id,
+            "message_id": None if answer is None else answer.get("id"),
             "generated_at": generated_at,
             "degraded": degraded,
             "can_regenerate": can_regenerate,

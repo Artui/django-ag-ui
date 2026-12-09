@@ -5,18 +5,22 @@ import json
 from typing import Any
 
 from django.http import HttpRequest
+from django.utils import timezone
 from django_spec_agents.persistence.preflight_identifiers import preflight_identifiers
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_meta import ConversationMetaList
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 
+from django_ag_ui.answers.types.answer_record import AnswerRecord
+from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 
 RECORD_ID = "ag-ui-answers-shared-run"
+RECORD_KEY = "answer_record"
 
 
 class AnswerConversations:
-    """The mount's conversation store; a shared answer is saved with its failed-tool record.
+    """The mount's conversation store; an answer run is saved with its ``AnswerRecord``.
 
     The record is the row's last message, so it goes with the answer; ``load`` hides it."""
 
@@ -29,17 +33,33 @@ class AnswerConversations:
             return conversation
         return dataclasses.replace(conversation, messages=conversation.messages[:-1])
 
-    async def failed_tools(self, thread_id: str, *, request: HttpRequest) -> tuple[str, ...]:
-        """The stored shared answer's failed tool names, ``()`` when it has none."""
+    async def record(self, thread_id: str, *, request: HttpRequest) -> AnswerRecord | None:
+        """The stored answer's record, ``None`` for an answer stored without one."""
         conversation = await self._store.load(thread_id, request=request)
-        record = None if conversation is None else _record(conversation)
-        return () if record is None else tuple(json.loads(record["content"])["failed_tools"])
+        message = None if conversation is None else _record(conversation)
+        if message is None:
+            return None
+        metadata = message.get("metadata") or {}
+        content = metadata.get(RECORD_KEY) or json.loads(message["content"])
+        return AnswerRecord(
+            tuple(content["failed_tools"]), content.get("generated_at"), content.get("run_id")
+        )
 
     async def save(self, conversation: Conversation, *, request: HttpRequest) -> None:
-        run = SharedAnswerRun.of(request)
+        run, shared = AnswerRun.of(request), SharedAnswerRun.of(request)
         if run is not None:
-            record = {"failed_tools": sorted(set(run.failed))}
-            message = {"id": RECORD_ID, "role": "developer", "content": json.dumps(record)}
+            failed = run.failed if shared is None else shared.failed
+            record = {
+                "failed_tools": sorted(set(failed)),
+                "generated_at": timezone.now().isoformat(),
+                "run_id": run.run_id,
+            }
+            message = {
+                "id": RECORD_ID,
+                "role": "developer",
+                "content": "",
+                "metadata": {RECORD_KEY: record},
+            }
             conversation = dataclasses.replace(
                 conversation, messages=[*conversation.messages, message]
             )

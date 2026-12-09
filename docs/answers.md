@@ -53,13 +53,18 @@ The mount serves only these, and no free-form endpoint: there is no `""` POST,
 `resume/` or `fork/`, so a client never sends a `RunAgentInput`, and with it no tools,
 messages, state or context.
 
-- **`GET answers/<skill>/?subject=<id>`** answers
-  `200 {"thread_id", "status", "text", "generated_at", "degraded", "can_regenerate"}` for
-  the current answer, or 404. `status` is `"done"` (the last assistant message is `text`;
-  `generated_at` is when the run's last event was logged, `null` once the log is pruned)
-  or `"running"`. `degraded` is true for a [shared answer](#shared-answers) a failed tool
-  call shaped, and false otherwise. `can_regenerate` says whether this reader may send
-  `regenerate: true`.
+- **`GET answers/<skill>/?subject=<id>`** answers `200 {"thread_id", "status", "text",
+  "run_id", "message_id", "generated_at", "degraded", "can_regenerate"}` for the current
+  answer, or 404. `status` is `"done"` or `"running"`:
+    - **`"done"`**: `text` is the last assistant message and `message_id` that message's
+      id; `run_id` is the run that produced it, and `generated_at` when that run stored it.
+    - **`"running"`**: `text` is `""`, `message_id` and `generated_at` are `null`, and
+      `run_id` is the run in progress.
+
+    `degraded` is true for an answer a [failed tool call](#degraded-answers) shaped, per-principal
+    or shared, and false otherwise. `can_regenerate` says whether this reader may send
+    `regenerate: true`. Each run stores these with its answer, so they outlive the run
+    log; `run_id` and `generated_at` are `null` only for an answer stored without them.
 - **`POST answers/<skill>/`** with `{"subject": "<id>", "regenerate": false}` answers the
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
   AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`.
@@ -80,14 +85,18 @@ skill's `can_regenerate(request)` decides who may: when it returns false, the PO
 An answer's thread id is derived on the server:
 
 ```text
-"ans-" + sha256(json([owner_id, skill, prompt revision, subject id, version]))[:40]
+"ans-" + sha256(json([owner_id, skill, revision, subject id, version]))[:40]
 ```
 
 - **The owner** keeps two users off one thread id in the run store, the step log and the
   `events/` replay: answers are per user. Another user's GET is a 404, and their POST never
   waits on your run.
-- **The prompt revision** is a hash of the skill's prompt, so editing the prompt makes
-  every stored answer of that skill stale.
+- **The revision** is a hash of the skill's prompt, its tool scope and the run's
+  instructions: the skill's `tools=` names and `toolsets=` (each by its `id`, else its tool
+  names), the mount's `instructions=` (or the `SYSTEM_PROMPT` setting, or the default it
+  falls back to) and what `instructions_for_request` returned. Editing any of them makes
+  every stored answer of that skill stale, so instructions that carry the date make a new
+  answer each day.
 - **JSON** keeps the fields apart: subject `1` at version `23` never meets subject `12` at
   version `3`.
 - It is 44 characters with no `/`, so it fits a 255-character thread id behind any scope
@@ -116,6 +125,66 @@ An answer run has no one to approve a call, so with `TOOL_GUARD` on:
 
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
+
+### Tools per skill
+
+Every skill on a mount sees the mount's read-only tools unless it says otherwise:
+
+- **`AnswerSkill(tools=[...])`** names the only tools that skill's runs are offered. It
+  narrows and never widens: a name must still pass the read-only filter above, so naming a
+  tool that writes, or one the mount does not have, offers nothing. `tools=[]` offers no
+  host tool at all. The run's own `get_client_context` tool, which carries the subject's
+  `context`, is kept either way.
+- **`AnswerSkill(toolsets=[...])`** adds toolsets offered to that skill's runs alone. Their
+  tools pass the same read-only filter as the mount's, `read_only_tools=` names included,
+  and `tools=`, when given, must name them too.
+
+Both are part of the [key](#the-key): changing a skill's `tools=` names or its toolsets'
+tools makes a new answer, as a changed prompt does.
+
+```python
+AnswerSkill("brief", "Summarise {label}.", event_subject, tools=["lookup_event"])
+AnswerSkill("history", "Explain {label}.", event_subject, toolsets=[audit_trail_tools])
+```
+
+### The subject on a run's deps
+
+A run's `ctx.deps.call_context["answer_subject"]` is the resolved
+[`AnswerSubject`][django_ag_ui.AnswerSubject]: your `subject` callable's result, or on a
+[shared](#shared-answers) skill the `shared_subject` result every reader shares. A tool can
+read it to restrict itself to the answer's subject, for instance refusing a lookup of
+another record. Set the subject's `id=` when a tool needs it to compare against.
+
+The framework does not enforce this: nothing binds a tool's arguments to the subject, and
+a tool that does not read it may read any record its user can. The restriction is your
+tool's. A `deps_factory` whose deps have no `call_context` dict gets no entry.
+
+## Host hooks
+
+Three hooks take the per-request decisions a chat mount's hooks take, adapted to a run the
+server builds:
+
+- **`instructions_for_request(request)`** returns this run's instructions, in place of
+  `instructions=`. It is called off the event loop on every GET, POST and
+  `answers/<skill>/events/` request, since its text is part of the key, so keep it cheap.
+  A changed text is a new answer. The mount's `instructions=` stays in the key too, so
+  changing it is also a new answer, though the run reads only the hook's text.
+- **`deps_factory(request)`** returns the run's `ctx.deps`. The request it receives has
+  the built `RunAgentInput` as its JSON body (camelCase, as a chat client sends it), so a
+  chat mount's factory that reads the run input from the body works unchanged.
+- **`before_run(request, skill, key, run_id)`** runs when a POST is about to start a run:
+  after `throttle`, the `subject` check and the key, before a `regenerate` deletes the
+  stored answer. `key` is the answer's thread id and `run_id` the run's id. It runs off
+  the event loop, must be a plain `def`, and refuses the run by returning a response,
+  which the POST answers as it is; `None` lets the run start. It is not called when the
+  POST answers a stored answer. Use it for a quota that keys on the answer or the run,
+  which the throttle cannot see: the throttle runs first so that an unthrottled caller
+  never reaches your `subject` callable.
+
+On a [shared](#shared-answers) skill, `instructions_for_request` and `deps_factory` receive
+the shared run's tool-facing request (the tool user, no session, cookies or
+credentials), so every reader gets the same answer. `before_run` receives the reader's
+request on both kinds of skill.
 
 ## What it refuses
 
@@ -194,8 +263,9 @@ names do not reach it: that list is your assertion about per-principal runs only
 registry `@tool`s, and toolset functions that declare no hint, never reach a shared run;
 selectors reached through `service_specs=` or `mcp_server=` carry the hint. The run's own
 `get_client_context` tool is kept by name, so a mount with a shared skill refuses a
-registry, MCP or spec tool of that name, or a function toolset in `toolsets=` that offers
-one, at construction. A wrapped toolset is not inspected: do not name a host tool
+registry, MCP or spec tool of that name, or a function toolset in the mount's or that
+skill's `toolsets=` that offers one, at construction. A shared skill's `tools=` and
+`toolsets=` narrow and add as on any skill, and keep this rule. A wrapped toolset is not inspected: do not name a host tool
 `get_client_context`.
 
 Spend follows `ctx.deps.user`: a per-user spend limit counts anonymous shared runs under
@@ -204,12 +274,12 @@ reader on POST.
 
 ### Degraded answers
 
-Every shared run that finishes is stored, so each version of each subject costs one run,
+Every answer run that finishes is stored, so each version of each subject costs one run,
 however many of its tool calls fail. A run that errors out, times out or is cancelled
 serves no answer: whatever it streamed before it stopped is never served as done.
 A tool call fails when it raised, the guard refused it, or it returned an error. Such an
-answer is kept, and every body for it carries `degraded: true`, so a page that cares can
-show a note.
+answer is kept, and every body for it carries `degraded: true`, per-principal and shared
+alike, so a page that cares can show a note.
 
 There is no automatic retry, since every retry would be another paid run. A degraded
 answer stays until a new version or a changed prompt replaces it, or until a reader whom

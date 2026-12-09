@@ -77,7 +77,7 @@ from django_ag_ui.agent.types.chart_kind import ChartKind
 from django_ag_ui.agent.types.chart_series import ChartSeries
 from django_ag_ui.agent.types.chart_spec import ChartSpec
 from django_ag_ui.agent.types.throttle import Throttle
-from django_ag_ui.answers import AnswerSkill, AnswersServer, AnswerSubject
+from django_ag_ui.answers import AnswerSkill, AnswersServer, AnswerSubject, BeforeRun
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.config.types.context_delivery import ContextDelivery
@@ -138,6 +138,7 @@ __all__ = [
     "AnswerSkill",
     "AnswerSubject",
     "AnswersServer",
+    "BeforeRun",
     "AgentsDirectory",
     "AGUIHeadlessRunner",
     "ClaimLapsedError",

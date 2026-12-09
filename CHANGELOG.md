@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.102.0] — 2026-12-09
+
+### Added
+
+- **Every answer body carries `run_id` and `message_id`.** On `GET answers/<skill>/` and
+  on a `POST` answered from the store, `run_id` is the run that produced the stored answer
+  and `message_id` the id of the assistant message that is `text`; while the answer runs,
+  `run_id` is the running run and `message_id` is `null`. Both are kept with the answer,
+  and `run_id` is `null` only for an answer stored without them. The stored record keeps
+  its data in the message's `metadata`, so a listed thread's preview is the answer, never
+  the record.
+- **`AnswersServer` takes `instructions_for_request`, `deps_factory` and `before_run`.** The
+  first two were refused. `deps_factory` receives a request whose body is the built
+  `RunAgentInput` JSON, so a chat mount's factory works unchanged; on a shared skill both
+  hooks receive the shared run's tool-facing request, never the reader's.
+  `before_run(request, skill, key, run_id)` runs after the subject resolves and before a POST
+  starts a run, and may refuse it with a response; `throttle` still runs first. Its type,
+  `BeforeRun`, is exported.
+- **`AnswerSkill` takes `tools=` and `toolsets=`, so skills on one mount see different
+  tools.** `tools=` names the only tools the skill's runs are offered, narrowing the mount's
+  read-only set and never widening it; `toolsets=` are offered to that skill's runs alone,
+  through the same read-only filter. A shared skill keeps `readOnlyHint` only. A single
+  string for `tools=` is refused at construction. Both enter the answer's revision, so
+  changing a skill's tool names or toolsets makes a new answer.
+- **A run's `ctx.deps.call_context["answer_subject"]` is the resolved `AnswerSubject`**
+  (the shared subject on a shared skill), so a host tool can restrict itself to the
+  answer's subject. The framework does not enforce it.
+
+### Changed
+
+- **`AnswerSkill.revision` is now `AnswerSkill.revision_for(*instructions)`**, hashing the
+  prompt, the skill's `tools=` and `toolsets=`, and the run's instructions.
+
+### Fixed
+
+- **A per-principal answer whose tool calls failed is served with `degraded: true`.** Only a
+  shared answer recorded its failed tool calls, so a per-principal answer was always served
+  as clean. Every answer run now records them (a call that raised, that the guard refused,
+  or that returned an error), and `degraded` reads that record for both kinds.
+- **An answer's `generated_at` survives a pruned run log.** It was read from the run log's
+  last entry and went `null` once the log was pruned. It is now when the answer was stored,
+  kept with the answer.
+- **Changing an answer mount's instructions makes a new answer.** The key's revision hashed
+  only the skill's prompt, so a changed `instructions=` left every stored answer current. It
+  now hashes the prompt, the instructions the run gets (`instructions=`, the `SYSTEM_PROMPT`
+  setting or the default) and what `instructions_for_request` returned. Every answer
+  stored by an earlier release is stale once after upgrading, and runs again on its next
+  POST.
+
 ## [0.101.0] — 2026-12-09
 
 ### Added
@@ -5619,7 +5668,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...HEAD
+[0.102.0]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/Artui/django-ag-ui/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/Artui/django-ag-ui/compare/v0.99.0...v0.100.0
 [0.99.0]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...v0.99.0

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ from django.http import HttpRequest, StreamingHttpResponse
 from django.test import AsyncRequestFactory
 from django.urls import Resolver404, URLResolver
 from django.urls.resolvers import RegexPattern
+from django.utils import timezone
 from django_service_specs import (
     Parameter,
     Parameters,
@@ -397,15 +399,98 @@ async def test_a_stored_answer_without_assistant_text_is_404() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_an_answer_whose_log_was_pruned_has_no_generated_at() -> None:
+async def test_generated_at_survives_a_pruned_run_log() -> None:
     server = _server(_Model())
+    before = timezone.now()
     await _answered(server)
+    after = timezone.now()
     await StoredRunEvent.objects.all().adelete()
 
     body = json.loads((await _get(server)).content)
 
     assert body["status"] == "done"
-    assert body["generated_at"] is None
+    assert before <= datetime.fromisoformat(body["generated_at"]) <= after
+
+
+async def _strip_record(thread_id: str) -> None:
+    row = await StoredConversation.objects.aget(thread_id=thread_id)
+    row.messages = [m for m in row.messages if m["role"] != "developer"]
+    await row.asave()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_stored_before_the_record_reads_the_run_log() -> None:
+    server = _server(_Model())
+    done = await _answered(server)
+    await _strip_record(done["thread_id"])
+    logged = await StoredRunEvent.objects.order_by("-seq").afirst()
+
+    body = json.loads((await _get(server)).content)
+
+    assert logged is not None
+    assert (body["text"], body["degraded"], body["run_id"]) == ("answer 1", False, None)
+    assert body["generated_at"] == logged.created_at.isoformat()
+    await StoredRunEvent.objects.all().adelete()
+    assert json.loads((await _get(server)).content)["generated_at"] is None
+
+
+async def _ids(thread_id: str) -> tuple[str | None, str]:
+    state = await DefaultRunStore().get(thread_id, request=_request("GET", "/"))
+    row = await StoredConversation.objects.aget(thread_id=thread_id)
+    answer = [m for m in row.messages if m["role"] == "assistant"][-1]
+    return None if state is None else state.last_run_id, answer["id"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_every_done_body_names_its_run_and_message() -> None:
+    server = _server(_Model())
+    done = await _answered(server)
+    run_id, message_id = await _ids(done["thread_id"])
+
+    posted = json.loads((await _post(server)).content)
+
+    assert run_id is not None
+    for body in (done, posted):
+        assert (body["run_id"], body["message_id"]) == (run_id, message_id)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_running_body_names_its_run_and_no_message() -> None:
+    model = _Model(hold=True)
+    server = _server(model)
+    stream = await _post(server)
+    await _started(stream)
+
+    body = json.loads((await _get(server)).content)
+    state = await DefaultRunStore().get(body["thread_id"], request=_request("GET", "/"))
+
+    assert state is not None
+    assert (body["status"], body["text"], body["message_id"]) == ("running", "", None)
+    assert body["run_id"] == state.active_run_id is not None
+    model.release.set()
+    async for _ in stream:
+        pass
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["answer_events", "thread_events"])
+async def test_a_per_principal_record_never_shows_in_a_replay(route: str) -> None:
+    server = _server(_Model())
+    done = await _answered(server)
+    row = await StoredConversation.objects.aget(thread_id=done["thread_id"])
+    assert any(m["id"] == "ag-ui-answers-shared-run" for m in row.messages)
+
+    if route == "answer_events":
+        request = _request("GET", "/answers/explain/events/?subject=42&after=0", headers=_SSE)
+        response = await _route(server, route)(request, skill="explain", follow=True)
+    else:
+        request = _request("GET", f"/threads/{done['thread_id']}/events/?after=0", headers=_SSE)
+        response = await _route(server, route)(request, thread_id=done["thread_id"])
+    replayed = await asyncio.wait_for(_drain(response), timeout=10)
+
+    assert "answer 1" in replayed
+    assert "ag-ui-answers-shared-run" not in replayed
+    assert "failed_tools" not in replayed
 
 
 @pytest.mark.django_db(transaction=True)
@@ -709,6 +794,17 @@ def test_a_changed_prompt_changes_the_key() -> None:
     before = AnswerSkill("explain", "Explain {label}.", subjects)
     after = AnswerSkill("explain", "Explain {label} briefly.", subjects)
 
-    assert answer_key("1", "explain", before.revision, "42", "v1") != answer_key(
-        "1", "explain", after.revision, "42", "v1"
+    assert answer_key("1", "explain", before.revision_for(""), "42", "v1") != answer_key(
+        "1", "explain", after.revision_for(""), "42", "v1"
     )
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_listed_answer_previews_its_text_not_its_record() -> None:
+    store = DefaultConversationStore()
+    server = _server(_Model(), conversation_store=store)
+    await _answered(server)
+
+    listed = await store.list(request=_request("GET", "/"))
+
+    assert [meta.preview for meta in listed] == ["answer 1"]
