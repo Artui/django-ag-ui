@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from django.http import HttpRequest
+
+from django_ag_ui.answers.types.answer_skill import AnswerSkill
+from django_ag_ui.answers.types.answer_subject import AnswerSubject
 
 _ATTRIBUTE = "_ag_ui_answer_run"
 
@@ -16,8 +18,8 @@ class AnswerRun:
     failed: list[str] = field(default_factory=list)
     instructions: str = ""
     body: bytes = b""
-    skill: Any = None
-    subject: Any = None
+    skill: AnswerSkill | None = None
+    subject: AnswerSubject | None = None
 
     def attach(self, request: HttpRequest) -> None:
         setattr(request, _ATTRIBUTE, self)

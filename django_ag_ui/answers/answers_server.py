@@ -260,7 +260,7 @@ class _AnswersAGUIView(DjangoAGUIView):
 
     def _run_toolsets(self, request: HttpRequest) -> list[Any]:
         run = AnswerRun.of(request)
-        assert run is not None
+        assert run is not None and run.skill is not None
         return [*super()._run_toolsets(request), *run.skill.toolsets]
 
     def _run_instructions(self, request: HttpRequest) -> str:
@@ -277,7 +277,7 @@ class _AnswersAGUIView(DjangoAGUIView):
     ) -> list[Any]:
         capabilities = super()._run_capabilities(request, run_input, resume_from)
         shared, run = SharedAnswerRun.of(request), AnswerRun.of(request)
-        assert run is not None
+        assert run is not None and run.skill is not None
         if run.skill.tools is not None:
             capabilities = [*capabilities, _SkillTools(run.skill.tools)]
         if shared is not None:
