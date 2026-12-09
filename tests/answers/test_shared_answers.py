@@ -520,7 +520,8 @@ async def test_a_shared_answer_stored_before_the_record_fields_still_reads_degra
     await _answered(server)
     row = await StoredConversation.objects.aget(thread_id=_key())
     old = {"failed_tools": ["boom"]}
-    row.messages = [*row.messages[:-1], {**row.messages[-1], "content": json.dumps(old)}]
+    record = {"id": "ag-ui-answers-shared-run", "role": "developer", "content": json.dumps(old)}
+    row.messages = [*row.messages[:-1], record]
     await row.asave()
 
     body = json.loads((await _get(server, user=2)).content)

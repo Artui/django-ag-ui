@@ -47,6 +47,8 @@ class AnswerSkill:
     toolsets: Sequence[Any] = ()
 
     def __post_init__(self) -> None:
+        if isinstance(self.tools, str):
+            raise ImproperlyConfigured(f"AnswerSkill {self.name!r} tools must list names")
         if self.tools is not None:
             object.__setattr__(self, "tools", frozenset(self.tools))
         object.__setattr__(self, "toolsets", tuple(self.toolsets))

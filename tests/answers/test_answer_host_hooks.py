@@ -242,3 +242,18 @@ def test_the_revision_takes_every_instruction() -> None:
     assert skill.revision_for("a") != skill.revision_for("b")
     assert skill.revision_for("a") != skill.revision_for("a", "b")
     assert skill.revision_for("a", "b") != skill.revision_for("ab")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_with_a_hook_a_changed_static_instructions_still_makes_a_new_answer() -> None:
+    model, runs = _Model(), DefaultRunStore()
+    store = DefaultConversationStore()
+    hooked = {"run_store": runs, "conversation_store": store}
+    hooked["instructions_for_request"] = lambda request: "Same."
+    before = _server(model, instructions="Be brief.", **hooked)
+    first = await _answered(before)
+
+    after = _server(model, instructions="Be long.", **hooked)
+
+    assert (await _get(after)).status_code == 404
+    assert (await _answered(after))["thread_id"] != first["thread_id"]

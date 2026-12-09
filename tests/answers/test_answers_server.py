@@ -797,3 +797,14 @@ def test_a_changed_prompt_changes_the_key() -> None:
     assert answer_key("1", "explain", before.revision_for(""), "42", "v1") != answer_key(
         "1", "explain", after.revision_for(""), "42", "v1"
     )
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_listed_answer_previews_its_text_not_its_record() -> None:
+    store = DefaultConversationStore()
+    server = _server(_Model(), conversation_store=store)
+    await _answered(server)
+
+    listed = await store.list(request=_request("GET", "/"))
+
+    assert [meta.preview for meta in listed] == ["answer 1"]

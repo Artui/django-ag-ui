@@ -63,9 +63,8 @@ messages, state or context.
 
     `degraded` is true for an answer a [failed tool call](#degraded-answers) shaped, per-principal
     or shared, and false otherwise. `can_regenerate` says whether this reader may send
-    `regenerate: true`. An answer stored by a release before 0.102.0 has `null` `run_id`,
-    takes `generated_at` from its run's log (`null` once that log is pruned), and is
-    `degraded` only if it was shared.
+    `regenerate: true`. Each run stores these with its answer, so they outlive the run
+    log; `run_id` and `generated_at` are `null` only for an answer stored without them.
 - **`POST answers/<skill>/`** with `{"subject": "<id>", "regenerate": false}` answers the
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
   AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`.
@@ -166,9 +165,10 @@ Three hooks take the per-request decisions a chat mount's hooks take, adapted to
 server builds:
 
 - **`instructions_for_request(request)`** returns this run's instructions, in place of
-  `instructions=`. It is called off the event loop on every GET, POST and `events/`
-  request, since its text is part of the key, so keep it cheap. A changed text is a new
-  answer.
+  `instructions=`. It is called off the event loop on every GET, POST and
+  `answers/<skill>/events/` request, since its text is part of the key, so keep it cheap.
+  A changed text is a new answer. The mount's `instructions=` stays in the key too, so
+  changing it is also a new answer, though the run reads only the hook's text.
 - **`deps_factory(request)`** returns the run's `ctx.deps`. The request it receives has
   the built `RunAgentInput` as its JSON body (camelCase, as a chat client sends it), so a
   chat mount's factory that reads the run input from the body works unchanged.

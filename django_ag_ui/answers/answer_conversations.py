@@ -16,6 +16,7 @@ from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 
 RECORD_ID = "ag-ui-answers-shared-run"
+RECORD_KEY = "answer_record"
 
 
 class AnswerConversations:
@@ -38,7 +39,8 @@ class AnswerConversations:
         message = None if conversation is None else _record(conversation)
         if message is None:
             return None
-        content = json.loads(message["content"])
+        metadata = message.get("metadata") or {}
+        content = metadata.get(RECORD_KEY) or json.loads(message["content"])
         return AnswerRecord(
             tuple(content["failed_tools"]), content.get("generated_at"), content.get("run_id")
         )
@@ -52,7 +54,12 @@ class AnswerConversations:
                 "generated_at": timezone.now().isoformat(),
                 "run_id": run.run_id,
             }
-            message = {"id": RECORD_ID, "role": "developer", "content": json.dumps(record)}
+            message = {
+                "id": RECORD_ID,
+                "role": "developer",
+                "content": "",
+                "metadata": {RECORD_KEY: record},
+            }
             conversation = dataclasses.replace(
                 conversation, messages=[*conversation.messages, message]
             )

@@ -73,6 +73,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.AnswerSubject
 
+::: django_ag_ui.BeforeRun
+
 ## Agent and view
 
 ::: django_ag_ui.AGUIServer

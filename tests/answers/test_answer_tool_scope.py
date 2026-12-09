@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -333,3 +334,31 @@ def test_the_revision_tells_toolsets_apart_by_id_then_names_then_type() -> None:
     assert revision(named) != revision(other)
     assert revision(_Opaque()) == revision(_Opaque())
     assert revision(_Opaque()) != revision(_toolset())
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_deps_factory_with_a_read_only_call_context_runs_without_the_subject() -> None:
+    seen: list[Any] = []
+
+    def look(ctx: RunContext[AgentDeps], a: int) -> str:
+        seen.append(dict(ctx.deps.call_context))
+        return "looked"
+
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    toolset.add_function(look, name="look", metadata=_HINTED)
+    frozen = MappingProxyType({"tenant": "t1"})
+    server = _server(
+        _calling("look", []),
+        [_skill("explain")],
+        toolsets=[toolset],
+        deps_factory=lambda request: AgentDeps(user=request.user, call_context=frozen),
+    )
+
+    await _run(server, "explain")
+
+    assert seen == [{"tenant": "t1"}]
+
+
+def test_a_skill_naming_its_tools_as_one_string_is_refused() -> None:
+    with pytest.raises(ImproperlyConfigured, match="tools must list names"):
+        _skill("explain", tools="lookup")
