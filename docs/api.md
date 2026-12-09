@@ -105,6 +105,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.ToolsView
 
+::: django_ag_ui.CapabilitiesView
+
 ::: django_ag_ui.build_agent
 
 ::: django_ag_ui.AgentConfig

@@ -152,7 +152,26 @@ instructions, not through the run-context block.
 """
 
 
+CONTRACT_VERSION = 1
+
+# The WC contract's surface names, in its order, each served when its route is mounted.
+SURFACE_ROUTES = (
+    ("threads", "threads"),
+    ("thread-runs", "thread_events"),
+    ("runs", "runs"),
+    ("tools", "tools"),
+    ("skills", "skills"),
+    ("skill-editor", "skill_editor"),
+    ("routines", "routines"),
+    ("attachments", "attachments"),
+    ("transcribe", "transcribe"),
+    ("connectors", "connectors"),
+    ("mcp-apps", "mcp_apps"),
+)
+
 __all__ = [
+    "CONTRACT_VERSION",
+    "SURFACE_ROUTES",
     "A2UI_ACTIVITY_TYPE",
     "A2UI_RENDER_GUIDE_1_0",
     "A2UI_RENDER_GUIDE_V0_9",

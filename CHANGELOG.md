@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`AGUIServer` serves a capabilities document at `capabilities/`.** `GET` answers the mount's
+  `agent_capabilities()` (camelCase) plus the web component contract's `contractVersion` and
+  `surfaces`, naming each optional surface whose route is mounted, for a chat's
+  `data-capabilities-url`. The route name is `capabilities`, always mounted, gated by the
+  mount's policy like `tools/`; `CapabilitiesView` and `AGUIServer.capabilities_document()`
+  are public, and `CONTRACT_VERSION` is in `django_ag_ui.constants`.
+- **`agents/` entries carry `capabilities_url` and `connectors_url`.** The first is the
+  mount's `capabilities/`; the second is the connector editor's `connectors/`, `null` without
+  `connector_editor=True`.
+
 ## [0.100.0] — 2026-12-08
 
 ### Added

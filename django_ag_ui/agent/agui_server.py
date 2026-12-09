@@ -57,6 +57,7 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.cancel_view import CancelView
+from django_ag_ui.agent.capabilities_view import CapabilitiesView
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
@@ -74,7 +75,12 @@ from django_ag_ui.check_no_dotted_paths import check_no_dotted_paths
 from django_ag_ui.check_removed_settings import check_removed_settings
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
-from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, RUN_LEASE
+from django_ag_ui.constants import (
+    A2UI_RENDER_TOOL_NAME,
+    CONTRACT_VERSION,
+    RUN_LEASE,
+    SURFACE_ROUTES,
+)
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
 from django_ag_ui.persistence.thread_read_view import ThreadReadView
@@ -115,7 +121,8 @@ class AGUIServer:
     ``prefix=``.
 
     **What gets mounted.** The agent endpoint (``endpoint``), its tool catalog
-    (``tools``) and the MCP Apps views relay (``mcp_apps``, ``mcp-apps/``) always mount.
+    (``tools``), the MCP Apps views relay (``mcp_apps``, ``mcp-apps/``) and the capabilities
+    document (``capabilities``, ``capabilities/``) always mount.
     The rest mount only when their backend is *active*:
 
     - ``skills`` — a [`SkillRegistry`][django_ag_ui.SkillRegistry] or a
@@ -976,6 +983,15 @@ class AGUIServer:
             else None,
         )
 
+    def capabilities_document(self) -> dict[str, Any]:
+        """The ``capabilities/`` body: ``agent_capabilities()`` plus the contract keys."""
+        routes = set(self.routes())
+        surfaces = [name for name, route in SURFACE_ROUTES if route in routes]
+        declared = self.agent_capabilities().model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        )
+        return declared | {"contractVersion": CONTRACT_VERSION, "surfaces": surfaces}
+
     async def admits(self, request: HttpRequest) -> int | None:
         """The deny status this mount's own policy answers ``request`` with, or ``None``.
 
@@ -1059,6 +1075,11 @@ class AGUIServer:
                     **self._policy,
                 ),
                 name="mcp_apps",
+            ),
+            path(
+                "capabilities/",
+                CapabilitiesView(self.capabilities_document, **self._policy),
+                name="capabilities",
             ),
         ]
         if self._step_store is not None:

@@ -40,6 +40,7 @@ from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.agents_directory import AgentsDirectory
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.capabilities_view import CapabilitiesView
 from django_ag_ui.agent.chart_activity import CHART_ACTIVITY_TYPE, chart_activity
 from django_ag_ui.agent.chart_limits import MAX_LABELS, MAX_MAGNITUDE, MAX_POINTS
 from django_ag_ui.agent.chart_points_delta import chart_points_delta
@@ -188,6 +189,7 @@ __all__ = [
     "ScopedStepStore",
     "ToolRegistry",
     "ToolSpec",
+    "CapabilitiesView",
     "ToolsView",
     "TranscribeView",
     "TranscriptionBackend",

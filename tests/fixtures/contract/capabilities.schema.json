@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/capabilities.schema.json",
+  "title": "Capabilities document",
+  "description": "AG-UI's AgentCapabilities plus the server contract's version and the surfaces served. Only the required part is stated; every other key is allowed.",
+  "type": "object",
+  "required": ["contractVersion", "surfaces"],
+  "properties": {
+    "contractVersion": { "type": "integer", "minimum": 1 },
+    "surfaces": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": true
+}

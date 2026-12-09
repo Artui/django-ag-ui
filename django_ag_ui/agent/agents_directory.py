@@ -28,6 +28,8 @@ _URL_KEYS = (
     ("routines", "routines_url"),
     ("attachments", "attachments_url"),
     ("transcribe", "transcribe_url"),
+    ("connectors", "connectors_url"),
+    ("capabilities", "capabilities_url"),
 )
 
 

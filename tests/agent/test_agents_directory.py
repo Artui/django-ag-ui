@@ -115,6 +115,8 @@ async def test_each_entry_carries_its_identity_and_the_mounted_routes_reversed()
         "routines_url": None,
         "attachments_url": None,
         "transcribe_url": None,
+        "connectors_url": None,
+        "capabilities_url": reverse("spa:capabilities"),
         "capabilities": {
             "identity": {"name": "Board", "description": "The board agent"},
             "transport": {"streaming": True, "resumable": False},
