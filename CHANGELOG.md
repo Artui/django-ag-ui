@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.101.0] — 2026-12-09
+
+### Added
+
+- **`AGUIServer` serves a capabilities document at `capabilities/`.** `GET` answers the mount's
+  `agent_capabilities()` (camelCase) plus the web component contract's `contractVersion` and
+  `surfaces`, naming each optional surface whose route is mounted, for a chat's
+  `data-capabilities-url`. The route name is `capabilities`, always mounted, gated by the
+  mount's policy like `tools/`; `CapabilitiesView` and `AGUIServer.capabilities_document()`
+  are public, and `CONTRACT_VERSION` is in `django_ag_ui.constants`.
+- **`agents/` entries carry `capabilities_url` and `connectors_url`.** The first is the
+  mount's `capabilities/`; the second is `connectors/`, `null` without `connectors=`; the `connectors` surface is named
+  by the same condition.
+
 ## [0.100.0] — 2026-12-08
 
 ### Added
@@ -5605,7 +5619,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.100.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...HEAD
+[0.101.0]: https://github.com/Artui/django-ag-ui/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/Artui/django-ag-ui/compare/v0.99.0...v0.100.0
 [0.99.0]: https://github.com/Artui/django-ag-ui/compare/v0.98.0...v0.99.0
 [0.98.0]: https://github.com/Artui/django-ag-ui/compare/v0.97.1...v0.98.0

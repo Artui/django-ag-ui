@@ -54,6 +54,7 @@ A mount's store can still refuse a caller its policy admits: a mount with
   "endpoint": "/agent/", "tools_url": "/agent/tools/", "threads_url": "/agent/threads/",
   "runs_url": null, "skills_url": "/agent/skills/", "skill_editor_url": null,
   "routines_url": null, "attachments_url": null, "transcribe_url": null,
+  "connectors_url": null, "capabilities_url": "/agent/capabilities/",
   "capabilities": {"identity": {"name": "Board", "description": "The board agent"},
     "transport": {"streaming": true, "resumable": false},
     "tools": {"supported": true, "clientProvided": true}}}]}
@@ -61,7 +62,8 @@ A mount's store can still refuse a caller its policy admits: a mount with
 
 One entry per admitted mount, in the order the servers were given. The URL keys are named
 as django-admin-agent's sidebar context names them, each `null` for a route that mount does
-not serve; which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
+not serve (`connectors_url` is `connectors/`, the base of the connector routes, `null` without `connectors=`, `capabilities_url` is
+the mount's [`capabilities/`](#capabilities-document)); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
 Per-thread routes (`threads/<id>/events/`, `cancel/`, `read/`) are derived from
 `threads_url`, as the web component does. The answer carries an ETag and answers a matching
 `If-None-Match` with `304`; it does not stream, since the set changes only with a deploy or
@@ -100,6 +102,28 @@ lists `multiAgent.subagents`. A host that knows more says so by
 [overriding the method](#adding-what-the-mount-cannot-see). The declarations are
 informative: the event stream stays authoritative, and a client still handles an interrupt
 or a reasoning event it was not told to expect.
+
+### Capabilities document
+
+Each mount also serves `capabilities/` (route name `capabilities`, `GET`, always mounted, gated
+by the mount's own policy as `tools/` is): the same `agent_capabilities()` body, plus two keys
+of the web component's
+[capabilities contract](https://github.com/Artui/agents-web-components/blob/main/docs/contract/capabilities.md):
+
+```json
+{"contractVersion": 1, "surfaces": ["threads", "tools", "mcp-apps"],
+ "identity": {"name": "Board"}, "transport": {"streaming": true, "resumable": false},
+ "tools": {"supported": true, "clientProvided": true}}
+```
+
+`contractVersion` is the contract version this release conforms to
+(`django_ag_ui.constants.CONTRACT_VERSION`). `surfaces` names, in the contract's order, each
+optional surface the mount serves, read from the mounted routes: `threads`, `thread-runs`
+(`thread_events`, a run store), `runs`, `tools`, `skills`, `skill-editor`, `routines`,
+`attachments`, `transcribe`, `connectors` (a mount with `connectors=`, editor or not, since
+`connectors/available/` lets members connect) and `mcp-apps`. A host that mounts `capabilities_url` as a chat's
+`data-capabilities-url` gets exactly the controls the mount serves. A subclass overriding
+`agent_capabilities()` is served as it overrides; the two contract keys are set last.
 
 #### Adding what the mount cannot see
 
@@ -170,6 +194,7 @@ The directory uses only public members of `AGUIServer`, which a host may call to
 
 - `namespace`: the URL namespace the mount reverses in.
 - `routes()`: the names of the routes the mount serves.
+- `capabilities_document()`: the `capabilities/` body.
 - `await admits(request)`: the deny status the mount's policy answers, or `None`.
 - `await thread_rows(request, limit=None)`: the mount's `threads/` rows with `agent_id`, or
   the deny status.
