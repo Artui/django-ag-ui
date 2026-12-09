@@ -22,6 +22,7 @@ from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answer_key import answer_key
 from django_ag_ui.answers.shared_run import sentinel, shared_requests
+from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.answer_subject import AnswerSubject
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
@@ -109,7 +110,8 @@ class AnswersView:
         running = state is not None and state.status is ThreadRunStatus.RUNNING
         if request.method == "GET":
             if running:
-                return _body(key, "running", "", None, False, may_regenerate)
+                assert state is not None
+                return _body(key, "running", None, state.active_run_id, None, False, may_regenerate)
             stored = await self._stored(resolved, state, may_regenerate)
             return stored or _not_found()
         if running:
@@ -122,7 +124,9 @@ class AnswersView:
         await self._conversations.delete(key, request=stores)
         if resolved.run is not None:
             resolved.run.attach(stores)
-        return await self._view.serve(stores, _run_input(key, answer_skill, resolved.subject))
+        run_input = _run_input(key, answer_skill, resolved.subject)
+        AnswerRun(run_input.run_id).attach(stores)
+        return await self._view.serve(stores, run_input)
 
     async def _resolve(
         self, request: HttpRequest, skill: AnswerSkill, subject_id: str
@@ -179,16 +183,19 @@ class AnswersView:
             return None
         key, request = resolved.key, resolved.request
         conversation = await self._conversations.load(key, request=request)
-        text = None if conversation is None else _last_answer(conversation.messages)
-        if text is None:
+        answer = None if conversation is None else _last_answer(conversation.messages)
+        if answer is None:
             return None
-        assert state.last_run_id is not None
-        entries = await self._runs.read(state.last_run_id, request=request)
-        generated_at = entries[-1].created_at.isoformat() if entries else None
-        degraded = resolved.run is not None and bool(
-            await self._conversations.failed_tools(key, request=request)
-        )
-        return _body(key, "done", text, generated_at, degraded, may_regenerate)
+        record = await self._conversations.record(key, request=request)
+        if record is None or record.generated_at is None:
+            assert state.last_run_id is not None
+            entries = await self._runs.read(state.last_run_id, request=request)
+            generated_at = entries[-1].created_at.isoformat() if entries else None
+        else:
+            generated_at = record.generated_at
+        degraded = record is not None and bool(record.failed_tools)
+        run_id = None if record is None else record.run_id
+        return _body(key, "done", answer, run_id, generated_at, degraded, may_regenerate)
 
 
 def _anonymous() -> Any:
@@ -212,11 +219,11 @@ def _asked(request: HttpRequest) -> tuple[str, bool] | None:
     return subject, body.get("regenerate") is True
 
 
-def _last_answer(messages: list[Any]) -> str | None:
+def _last_answer(messages: list[Any]) -> dict[str, Any] | None:
     for message in reversed(messages):
         content = message.get("content")
         if message.get("role") == "assistant" and isinstance(content, str) and content:
-            return content
+            return message
     return None
 
 
@@ -240,7 +247,8 @@ def _run_input(key: str, skill: AnswerSkill, subject: AnswerSubject) -> RunAgent
 def _body(
     key: str,
     status: str,
-    text: str,
+    answer: dict[str, Any] | None,
+    run_id: str | None,
     generated_at: str | None,
     degraded: bool,
     can_regenerate: bool,
@@ -249,7 +257,9 @@ def _body(
         {
             "thread_id": key,
             "status": status,
-            "text": text,
+            "text": "" if answer is None else answer["content"],
+            "run_id": run_id,
+            "message_id": None if answer is None else answer.get("id"),
             "generated_at": generated_at,
             "degraded": degraded,
             "can_regenerate": can_regenerate,

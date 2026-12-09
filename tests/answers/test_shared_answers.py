@@ -484,17 +484,44 @@ async def test_a_shared_run_with_no_failed_call_is_not_degraded() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_per_principal_answer_is_never_degraded_nor_audited_as_shared() -> None:
+@pytest.mark.parametrize(("name", "source"), _FAILURES)
+async def test_a_per_principal_run_with_a_failed_call_is_degraded_not_audited_as_shared(
+    name: str, source: dict[str, Any]
+) -> None:
     audit = _Audit()
+    server = _server(_calling(name), _skill(shared_subject=None), audit_logger=audit, **source)
+
+    settled = await _answered(server)
+    posted = await _post(server)
+
+    assert (settled["status"], settled["text"], settled["degraded"]) == ("done", "answered", True)
+    assert (settled["can_regenerate"], json.loads(posted.content)["degraded"]) == (True, True)
+    assert audit.shared() == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_per_principal_run_with_no_failed_call_is_not_degraded() -> None:
     skill = _skill(shared_subject=None)
-    server = _server(
-        _calling("boom"), skill, toolsets=[_toolset("boom", _raises)], audit_logger=audit
-    )
+    server = _server(_calling("peek"), skill, toolsets=[_toolset("peek", _seer([]))])
 
     settled = await _answered(server)
 
-    assert (settled["degraded"], settled["can_regenerate"]) == (False, True)
-    assert audit.shared() == []
+    assert (settled["text"], settled["degraded"]) == ("answered", False)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_shared_answer_stored_before_the_record_fields_still_reads_degraded() -> None:
+    server = _server(_calling("boom"), toolsets=[_toolset("boom", _raises)])
+    await _answered(server)
+    row = await StoredConversation.objects.aget(thread_id=_key())
+    old = {"failed_tools": ["boom"]}
+    row.messages = [*row.messages[:-1], {**row.messages[-1], "content": json.dumps(old)}]
+    await row.asave()
+
+    body = json.loads((await _get(server, user=2)).content)
+
+    assert (body["degraded"], body["run_id"], body["text"]) == (True, None, "answered")
+    assert body["generated_at"] is not None
 
 
 @pytest.mark.django_db(transaction=True)
