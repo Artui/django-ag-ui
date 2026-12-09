@@ -28,7 +28,6 @@ _URL_KEYS = (
     ("routines", "routines_url"),
     ("attachments", "attachments_url"),
     ("transcribe", "transcribe_url"),
-    ("connectors", "connectors_url"),
     ("capabilities", "capabilities_url"),
 )
 
@@ -163,11 +162,21 @@ def _entry(server: AGUIServer) -> dict[str, Any]:
         key: reverse(f"{server.namespace}:{name}") if name in mounted else None
         for name, key in _URL_KEYS
     }
+    urls["connectors_url"] = _connectors_url(server, mounted)
     capabilities = server.agent_capabilities().model_dump(
         mode="json", by_alias=True, exclude_none=True
     )
     identity = {"id": server.id, "name": server.name, "description": server.description}
     return identity | urls | {"capabilities": capabilities}
+
+
+def _connectors_url(server: AGUIServer, mounted: set[str]) -> str | None:
+    """The editor's ``connectors/``, or the base of ``connectors/available/`` without an editor."""
+    if "connectors" in mounted:
+        return reverse(f"{server.namespace}:connectors")
+    if "connectors_available" in mounted:
+        return reverse(f"{server.namespace}:connectors_available").removesuffix("available/")
+    return None
 
 
 def _newest_first(row: dict[str, Any]) -> tuple[bool, float]:

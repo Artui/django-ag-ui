@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mount's policy like `tools/`; `CapabilitiesView` and `AGUIServer.capabilities_document()`
   are public, and `CONTRACT_VERSION` is in `django_ag_ui.constants`.
 - **`agents/` entries carry `capabilities_url` and `connectors_url`.** The first is the
-  mount's `capabilities/`; the second is the connector editor's `connectors/`, `null` without
-  `connector_editor=True`.
+  mount's `capabilities/`; the second is `connectors/`, `null` without `connectors=`; the `connectors` surface is named
+  by the same condition.
 
 ## [0.100.0] — 2026-12-08
 

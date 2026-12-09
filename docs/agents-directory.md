@@ -62,7 +62,7 @@ A mount's store can still refuse a caller its policy admits: a mount with
 
 One entry per admitted mount, in the order the servers were given. The URL keys are named
 as django-admin-agent's sidebar context names them, each `null` for a route that mount does
-not serve (`connectors_url` is the connector editor's `connectors/`, `capabilities_url` is
+not serve (`connectors_url` is `connectors/`, the base of the connector routes, `null` without `connectors=`, `capabilities_url` is
 the mount's [`capabilities/`](#capabilities-document)); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
 Per-thread routes (`threads/<id>/events/`, `cancel/`, `read/`) are derived from
 `threads_url`, as the web component does. The answer carries an ETag and answers a matching
@@ -120,8 +120,8 @@ of the web component's
 (`django_ag_ui.constants.CONTRACT_VERSION`). `surfaces` names, in the contract's order, each
 optional surface the mount serves, read from the mounted routes: `threads`, `thread-runs`
 (`thread_events`, a run store), `runs`, `tools`, `skills`, `skill-editor`, `routines`,
-`attachments`, `transcribe`, `connectors` (the editor's `connectors/`, not the
-authorize-only routes) and `mcp-apps`. A host that mounts `capabilities_url` as a chat's
+`attachments`, `transcribe`, `connectors` (a mount with `connectors=`, editor or not, since
+`connectors/available/` lets members connect) and `mcp-apps`. A host that mounts `capabilities_url` as a chat's
 `data-capabilities-url` gets exactly the controls the mount serves. A subclass overriding
 `agent_capabilities()` is served as it overrides; the two contract keys are set last.
 

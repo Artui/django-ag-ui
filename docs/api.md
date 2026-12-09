@@ -97,6 +97,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.constants.RUN_LEASE
 
+::: django_ag_ui.constants.CONTRACT_VERSION
+
 ::: django_ag_ui.constants.QUEUED_RUN_LEASE
 
 ::: django_ag_ui.constants.RUN_HEADLESS_SPEC

@@ -165,18 +165,17 @@ SURFACE_ROUTES = (
     ("routines", "routines"),
     ("attachments", "attachments"),
     ("transcribe", "transcribe"),
-    ("connectors", "connectors"),
+    ("connectors", "connectors_available"),
     ("mcp-apps", "mcp_apps"),
 )
 
 __all__ = [
-    "CONTRACT_VERSION",
-    "SURFACE_ROUTES",
     "A2UI_ACTIVITY_TYPE",
     "A2UI_RENDER_GUIDE_1_0",
     "A2UI_RENDER_GUIDE_V0_9",
     "A2UI_RENDER_TOOL_NAME",
     "CONNECT_DOMAINS_FIELD",
+    "CONTRACT_VERSION",
     "DETACH_PROP",
     "ENQUEUED_MESSAGES_ACTIVITY_TYPE",
     "MCP_APPS_ACTIVITY_TYPE",

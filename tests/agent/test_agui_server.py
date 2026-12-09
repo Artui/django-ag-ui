@@ -43,7 +43,7 @@ def test_namespace_is_overridable() -> None:
     assert app_name == namespace == "agent"
 
 
-def test_bare_server_mounts_only_endpoint_tools_and_mcp_apps() -> None:
+def test_bare_server_mounts_only_endpoint_tools_mcp_apps_and_capabilities() -> None:
     assert _names(_server()) == {"endpoint", "tools", "mcp_apps", "capabilities"}
 
 
