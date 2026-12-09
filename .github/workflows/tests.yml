@@ -344,12 +344,28 @@ jobs:
       - name: Scan repo + history
         run: gitleaks git --redact --no-banner .
 
+  # A release PR merged without its bump releases nothing, green: `prepare` finds
+  # the old version's tag and stops. This holds the bump on the PR instead. The
+  # head ref goes in through `env`, never into `run:`, as a ref name is untrusted.
+  release-branch:
+    name: release branch version
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Version files, CHANGELOG section and tag agree with the branch
+        env:
+          RELEASE_BRANCH: ${{ github.head_ref }}
+        run: make release-check-branch
+
   tests-passed:
     name: tests
     # always(), never !cancelled(): a skipped job reports a skipped check, and
     # branch protection counts a skipped required check as passing.
     if: always()
-    needs: [lint, docs, floor, test]
+    needs: [lint, docs, floor, release-branch, test]
     runs-on: ubuntu-latest
     steps:
       # Pass on an exact `success` from every job above, rather than failing on
@@ -362,10 +378,11 @@ jobs:
       # never ran. A matrix reaches `needs` as one result, and one cell that did
       # not succeed is enough to make it something other than `success`.
       #
-      # None of the jobs above has an `if:`, so `skipped` can only mean one of
-      # them never ran, and it fails like any other result. A job that gains a
-      # legitimate skip gets an exception naming it, never `skipped` accepted
-      # from all of them.
+      # Only `release-branch` has an `if:`, so `skipped` from any other job can
+      # only mean it never ran, and it fails like any other result. The one
+      # exception is named: `release-branch` may skip, and only off a release PR.
+      # A job that gains a legitimate skip gets its own, never `skipped`
+      # accepted from all of them.
       #
       # The results come in through `env` rather than being spliced into the
       # script, and every one is printed, so a red gate says which job and what
@@ -373,9 +390,10 @@ jobs:
       - name: Verify every required job succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
+          RELEASE_PR: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          not_ok="$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"] | join(" ")')"
+          not_ok="$(echo "$NEEDS" | jq -r --arg release_pr "$RELEASE_PR" '[to_entries[] | select(.value.result != "success") | select(.key != "release-branch" or .value.result != "skipped" or $release_pr == "true") | "\(.key)=\(.value.result)"] | join(" ")')"
           if [ -n "$not_ok" ]; then
             echo "::error::required jobs did not succeed: $not_ok"
             exit 1
