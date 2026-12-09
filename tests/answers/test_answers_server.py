@@ -794,6 +794,6 @@ def test_a_changed_prompt_changes_the_key() -> None:
     before = AnswerSkill("explain", "Explain {label}.", subjects)
     after = AnswerSkill("explain", "Explain {label} briefly.", subjects)
 
-    assert answer_key("1", "explain", before.revision, "42", "v1") != answer_key(
-        "1", "explain", after.revision, "42", "v1"
+    assert answer_key("1", "explain", before.revision_for(""), "42", "v1") != answer_key(
+        "1", "explain", after.revision_for(""), "42", "v1"
     )

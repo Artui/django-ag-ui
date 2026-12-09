@@ -37,6 +37,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import CombinedToolset, FunctionToolset
 
 from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
+from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.answers.answer_key import answer_key
 from django_ag_ui.answers.shared_run import SharedOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -145,7 +146,9 @@ async def _answered(server: AnswersServer, user: int = 1, **body: Any) -> dict[s
 
 
 def _key(version: str = "v1") -> str:
-    return answer_key(_SENTINEL, "explain", _skill().revision, "event:42", version)
+    return answer_key(
+        _SENTINEL, "explain", _skill().revision_for(DEFAULT_SYSTEM_PROMPT), "event:42", version
+    )
 
 
 def _calling(name: str) -> FunctionModel:
@@ -336,7 +339,9 @@ async def test_a_service_user_runs_under_its_own_sentinel() -> None:
 
     settled = await _answered(server)
 
-    key = answer_key("shared:board:7", "explain", _skill().revision, "event:42", "v1")
+    key = answer_key(
+        "shared:board:7", "explain", _skill().revision_for(DEFAULT_SYSTEM_PROMPT), "event:42", "v1"
+    )
     assert settled["thread_id"] == key
 
 

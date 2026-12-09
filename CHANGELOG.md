@@ -14,6 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `message_id` the id of the assistant message that is `text`; while the answer runs,
   `run_id` is the running run and `message_id` is `null`. An answer stored by an earlier
   release has `null` `run_id`.
+- **`AnswersServer` takes `instructions_for_request`, `deps_factory` and `before_run`.** The
+  first two were refused. `deps_factory` receives a request whose body is the built
+  `RunAgentInput` JSON, so a chat mount's factory works unchanged; on a shared skill both
+  hooks receive the shared run's tool-facing request, never the reader's.
+  `before_run(request, skill, key, run_id)` runs after the subject resolves and before a POST
+  starts a run, and may refuse it with a response; `throttle` still runs first.
+
+### Changed
+
+- **`AnswerSkill.revision` is now `AnswerSkill.revision_for(*instructions)`**, hashing the
+  prompt and the run's instructions.
 
 ### Fixed
 
@@ -24,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An answer's `generated_at` survives a pruned run log.** It was read from the run log's
   last entry and went `null` once the log was pruned. It is now when the answer was stored,
   kept with the answer; an answer stored by an earlier release still reads the run log.
+- **Changing an answer mount's instructions makes a new answer.** The key's revision hashed
+  only the skill's prompt, so a changed `instructions=` left every stored answer current. It
+  now hashes the prompt, the instructions the run gets (`instructions=`, the `SYSTEM_PROMPT`
+  setting or the default) and what `instructions_for_request` returned. Every answer
+  stored by an earlier release is stale once after upgrading, and runs again on its next
+  POST.
 
 ## [0.101.0] — 2026-12-09
 

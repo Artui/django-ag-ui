@@ -86,14 +86,16 @@ skill's `can_regenerate(request)` decides who may: when it returns false, the PO
 An answer's thread id is derived on the server:
 
 ```text
-"ans-" + sha256(json([owner_id, skill, prompt revision, subject id, version]))[:40]
+"ans-" + sha256(json([owner_id, skill, revision, subject id, version]))[:40]
 ```
 
 - **The owner** keeps two users off one thread id in the run store, the step log and the
   `events/` replay: answers are per user. Another user's GET is a 404, and their POST never
   waits on your run.
-- **The prompt revision** is a hash of the skill's prompt, so editing the prompt makes
-  every stored answer of that skill stale.
+- **The revision** is a hash of the skill's prompt and the run's instructions: the mount's
+  `instructions=` (or the `SYSTEM_PROMPT` setting, or the default it falls back to) and
+  what `instructions_for_request` returned. Editing any of them makes every stored answer
+  of that skill stale, so instructions that carry the date make a new answer each day.
 - **JSON** keeps the fields apart: subject `1` at version `23` never meets subject `12` at
   version `3`.
 - It is 44 characters with no `/`, so it fits a 255-character thread id behind any scope
@@ -122,6 +124,32 @@ An answer run has no one to approve a call, so with `TOOL_GUARD` on:
 
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
+
+## Host hooks
+
+Three hooks take the per-request decisions a chat mount's hooks take, adapted to a run the
+server builds:
+
+- **`instructions_for_request(request)`** returns this run's instructions, in place of
+  `instructions=`. It is called off the event loop on every GET, POST and `events/`
+  request, since its text is part of the key, so keep it cheap. A changed text is a new
+  answer.
+- **`deps_factory(request)`** returns the run's `ctx.deps`. The request it receives has
+  the built `RunAgentInput` as its JSON body (camelCase, as a chat client sends it), so a
+  chat mount's factory that reads the run input from the body works unchanged.
+- **`before_run(request, skill, key, run_id)`** runs when a POST is about to start a run:
+  after `throttle`, the `subject` check and the key, before a `regenerate` deletes the
+  stored answer. `key` is the answer's thread id and `run_id` the run's id. It runs off
+  the event loop, must be a plain `def`, and refuses the run by returning a response,
+  which the POST answers as it is; `None` lets the run start. It is not called when the
+  POST answers a stored answer. Use it for a quota that keys on the answer or the run,
+  which the throttle cannot see: the throttle runs first so that an unthrottled caller
+  never reaches your `subject` callable.
+
+On a [shared](#shared-answers) skill, `instructions_for_request` and `deps_factory` receive
+the shared run's tool-facing request (the tool user, no session, cookies or
+credentials), so every reader gets the same answer. `before_run` receives the reader's
+request on both kinds of skill.
 
 ## What it refuses
 

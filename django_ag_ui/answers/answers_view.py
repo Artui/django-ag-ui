@@ -25,6 +25,7 @@ from django_ag_ui.answers.shared_run import sentinel, shared_requests
 from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.answer_subject import AnswerSubject
+from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
@@ -32,12 +33,13 @@ from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
 @dataclass(frozen=True)
 class _Resolved:
-    """The answer a request names: its key, the request its stores see, and its subject."""
+    """The answer a request names: its key, its stores' request, subject and instructions."""
 
     key: str
     request: HttpRequest
     subject: AnswerSubject
     run: SharedAnswerRun | None
+    instructions: str
 
 
 class AnswersView:
@@ -55,6 +57,9 @@ class AnswersView:
         follow: EventsView,
         mount_id: str | None = None,
         shared_user: Callable[[HttpRequest], Any] | None = None,
+        instructions: str = "",
+        instructions_for_request: Callable[[HttpRequest], str] | None = None,
+        before_run: BeforeRun | None = None,
         get_user: GetUser | None = None,
         authorize: AuthorizePredicate | None = None,
         csrf_exempt: bool | None = None,
@@ -66,6 +71,9 @@ class AnswersView:
         self._follow = follow
         self._mount_id = mount_id
         self._shared_user = shared_user
+        self._instructions = instructions
+        self._instructions_for_request = instructions_for_request
+        self._before_run = before_run
         self._get_user = get_user
         self._authorize_predicate = authorize
         warn_if_csrf_unstated(csrf_exempt, get_user)
@@ -121,11 +129,18 @@ class AnswersView:
             stored = await self._stored(resolved, state, may_regenerate)
             if stored is not None:
                 return stored
+        run_input = _run_input(key, answer_skill, resolved.subject)
+        if self._before_run is not None:
+            refused = await sync_to_async(self._before_run, thread_sensitive=True)(
+                request, answer_skill, key, run_input.run_id
+            )
+            if refused is not None:
+                return refused
         await self._conversations.delete(key, request=stores)
         if resolved.run is not None:
             resolved.run.attach(stores)
-        run_input = _run_input(key, answer_skill, resolved.subject)
-        AnswerRun(run_input.run_id).attach(stores)
+        body = run_input.model_dump_json(by_alias=True).encode()
+        AnswerRun(run_input.run_id, instructions=resolved.instructions, body=body).attach(stores)
         return await self._view.serve(stores, run_input)
 
     async def _resolve(
@@ -138,8 +153,9 @@ class AnswersView:
         if skill.shared_subject is None:
             owner_id = owner_id_for(request)
             assert owner_id is not None
-            key = answer_key(owner_id, skill.name, skill.revision, subject_id, subject.version)
-            return _Resolved(key, request, subject, None)
+            revision, instructions = await self._instructions_for(skill, request)
+            key = answer_key(owner_id, skill.name, revision, subject_id, subject.version)
+            return _Resolved(key, request, subject, None, instructions)
         shared = await sync_to_async(skill.shared_subject, thread_sensitive=True)(subject_id)
         if shared is None:
             return None
@@ -148,10 +164,19 @@ class AnswersView:
         tool_user = await self._tool_user(request)
         assert self._mount_id is not None
         owner = sentinel(self._mount_id, None if self._shared_user is None else tool_user)
-        stores, _ = shared_requests(request, owner, tool_user)
-        key = answer_key(owner, skill.name, skill.revision, shared.id, shared.version)
+        stores, tool = shared_requests(request, owner, tool_user)
+        revision, instructions = await self._instructions_for(skill, tool)
+        key = answer_key(owner, skill.name, revision, shared.id, shared.version)
         run = SharedAnswerRun(skill.name, shared.id, key, owner_id_for(request))
-        return _Resolved(key, stores, shared, run)
+        return _Resolved(key, stores, shared, run, instructions)
+
+    async def _instructions_for(self, skill: AnswerSkill, request: HttpRequest) -> tuple[str, str]:
+        """The skill's revision under this run's instructions, and the instructions the run gets."""
+        if self._instructions_for_request is None:
+            return skill.revision_for(self._instructions), self._instructions
+        resolve = sync_to_async(self._instructions_for_request, thread_sensitive=True)
+        resolved = await resolve(request)
+        return skill.revision_for(self._instructions, resolved), resolved
 
     async def _tool_user(self, request: HttpRequest) -> Any:
         if self._shared_user is None:

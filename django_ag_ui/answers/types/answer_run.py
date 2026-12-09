@@ -9,10 +9,12 @@ _ATTRIBUTE = "_ag_ui_answer_run"
 
 @dataclass
 class AnswerRun:
-    """One answer run of either kind: its id, and the tools whose calls failed in it."""
+    """One answer run of either kind: its id, instructions, input as JSON and failed tools."""
 
     run_id: str
     failed: list[str] = field(default_factory=list)
+    instructions: str = ""
+    body: bytes = b""
 
     def attach(self, request: HttpRequest) -> None:
         setattr(request, _ATTRIBUTE, self)

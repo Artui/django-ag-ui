@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -19,8 +20,8 @@ class AnswerSkill:
     ``prompt`` holds ``{label}``, replaced by the subject's canonical label. ``subject``
     is called as ``subject(request, subject_id)`` off the event loop and returns an
     [`AnswerSubject`][django_ag_ui.AnswerSubject], or ``None``, which answers 404: it is
-    the consumer's permission check. A changed prompt changes ``revision``, so every
-    stored answer of the skill goes stale.
+    the consumer's permission check. A changed prompt or instructions changes
+    ``revision_for``, so every stored answer of the skill goes stale.
 
     A skill with ``shared_subject`` is shared: one stored answer per subject and version,
     read by every reader ``subject`` admits. ``shared_subject(subject_id)`` takes no
@@ -48,10 +49,9 @@ class AnswerSkill:
         """Whether every admitted reader reads one stored answer."""
         return self.shared_subject is not None
 
-    @property
-    def revision(self) -> str:
-        """A hash of the server-side prompt, part of every answer key."""
-        return hashlib.sha256(self.prompt.encode()).hexdigest()[:16]
+    def revision_for(self, *instructions: str) -> str:
+        """A hash of the prompt and the run's ``instructions``, part of every answer key."""
+        return hashlib.sha256(json.dumps([self.prompt, *instructions]).encode()).hexdigest()[:16]
 
     def prompt_for(self, label: str) -> str:
         """The prompt with ``{label}`` replaced by ``label``."""

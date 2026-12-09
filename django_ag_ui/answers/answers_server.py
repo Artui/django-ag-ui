@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Iterable, Sequence
+from inspect import iscoroutinefunction
 from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
@@ -32,6 +34,7 @@ from django_ag_ui.answers.shared_answer_tools import SharedAnswerTools
 from django_ag_ui.answers.shared_run import sentinel, shared_deps, tool_request_for
 from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
+from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
@@ -61,11 +64,19 @@ class AnswersServer(AGUIServer):
     ``TOOL_GUARD`` on, naming a tool the guard gates by name or registry flag is refused
     here; a call the guard gates otherwise fails, since no one can approve it.
 
-    The thread id of an answer is derived on the server from the caller, the skill, its
-    prompt's revision, the subject id and the subject's version, so each user has their
-    own answers and a changed version or prompt is a new answer. ``regenerate`` deletes
-    the stored answer before running it again. ``throttle`` applies to every POST, since
-    each one may be a paid run.
+    The thread id of an answer is derived on the server from the caller, the skill, the
+    revision of its prompt and the run's instructions, the subject id and the subject's
+    version, so each user has their own answers and a changed version, prompt or
+    instructions is a new answer. ``regenerate`` deletes the stored answer before running
+    it again. ``throttle`` applies to every POST, since each one may be a paid run, and runs
+    before the subject resolves. ``before_run(request, skill, key, run_id)``, when given, runs
+    after it, before a POST starts a run, off the event loop; a response it returns refuses
+    the run.
+
+    ``instructions_for_request`` and ``deps_factory`` are as on an ``AGUIServer``, with two
+    differences. The request ``deps_factory`` receives has the built ``RunAgentInput`` as its
+    JSON body. On a shared skill both receive the tool-facing request, never the reader's.
+    See [Host hooks](answers.md#host-hooks).
 
     A skill with ``shared_subject`` stores one answer per subject and version for every
     reader ``subject`` admits, owned by the mount (``id=`` is then required). Its run's
@@ -91,6 +102,9 @@ class AnswersServer(AGUIServer):
         shared_user: Callable[[HttpRequest], Any] | None = None,
         model: Any = None,
         instructions: str | None = None,
+        instructions_for_request: Callable[[HttpRequest], str] | None = None,
+        deps_factory: Callable[[HttpRequest], AgentDeps] | None = None,
+        before_run: BeforeRun | None = None,
         audit_logger: AuditLogger | None = None,
         csrf_exempt: bool | None = None,
         get_user: GetUser | None = None,
@@ -110,6 +124,8 @@ class AnswersServer(AGUIServer):
     ) -> None:
         if refused:
             raise ImproperlyConfigured(f"AnswersServer does not take {', '.join(sorted(refused))}")
+        if before_run is not None and _is_async(before_run):
+            raise ImproperlyConfigured("AnswersServer before_run must be synchronous")
         if run_store is None or conversation_store is None:
             raise ImproperlyConfigured("AnswersServer needs run_store= and conversation_store=")
         names = [skill.name for skill in skills]
@@ -126,6 +142,8 @@ class AnswersServer(AGUIServer):
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
         self._shared_user = shared_user
+        self._answer_instructions_for_request = instructions_for_request
+        self._before_run = before_run
         conversations = AnswerConversations(conversation_store)
         self._answer_conversations = conversations
         named = list(read_only_tools)
@@ -139,6 +157,7 @@ class AnswersServer(AGUIServer):
             get_user=get_user,
             authorize=authorize,
             conversation_store=conversations,
+            deps_factory=deps_factory,
             throttle=throttle,
             toolsets=toolsets,
             capabilities=[allowed, *(capabilities or [])],
@@ -197,6 +216,9 @@ class AnswersServer(AGUIServer):
             follow=follow,
             mount_id=self.id,
             shared_user=self._shared_user,
+            instructions=self._view._resolve_instructions(),
+            instructions_for_request=self._answer_instructions_for_request,
+            before_run=self._before_run,
             get_user=self._policy["get_user"],
             authorize=self._policy["authorize"],
             csrf_exempt=self._policy["csrf_exempt"],
@@ -209,14 +231,28 @@ class AnswersServer(AGUIServer):
         ]
 
 
+def _is_async(hook: Any) -> bool:
+    """A coroutine function or async ``__call__``: test_an_async_before_run_hook_is_refused."""
+    return iscoroutinefunction(hook) or iscoroutinefunction(type(hook).__call__)
+
+
 class _AnswersAGUIView(DjangoAGUIView):
     """A shared run's deps, MCP bridge and tool filter come from its tool-facing request."""
 
     def _build_deps(self, request: HttpRequest) -> AgentDeps:
         tool = tool_request_for(request)
-        if tool is not None:
-            return shared_deps(tool)
-        return super()._build_deps(request)
+        if self._deps_factory is None:
+            return super()._build_deps(request) if tool is None else shared_deps(tool)
+        run = AnswerRun.of(request)
+        assert run is not None
+        built = copy.copy(request if tool is None else tool)
+        built._body = run.body
+        return self._deps_factory(built)
+
+    def _run_instructions(self, request: HttpRequest) -> str:
+        run = AnswerRun.of(request)
+        assert run is not None
+        return run.instructions
 
     def _mcp_toolsets(self, request: HttpRequest, seen: set[str]) -> list[Any]:
         tool = tool_request_for(request)
