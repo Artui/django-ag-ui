@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hooks receive the shared run's tool-facing request, never the reader's.
   `before_run(request, skill, key, run_id)` runs after the subject resolves and before a POST
   starts a run, and may refuse it with a response; `throttle` still runs first.
+- **`AnswerSkill` takes `tools=` and `toolsets=`, so skills on one mount see different
+  tools.** `tools=` names the only tools the skill's runs are offered, narrowing the mount's
+  read-only set and never widening it; `toolsets=` are offered to that skill's runs alone,
+  through the same read-only filter. A shared skill keeps `readOnlyHint` only.
+- **A run's `ctx.deps.call_context["answer_subject"]` is the resolved `AnswerSubject`**
+  (the shared subject on a shared skill), so a host tool can restrict itself to the
+  answer's subject. The framework does not enforce it.
 
 ### Changed
 

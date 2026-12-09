@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
@@ -30,6 +31,11 @@ class AnswerSkill:
     nothing else of its result is used. ``can_regenerate(request)`` decides whether the
     reader may regenerate; without it a shared skill refuses regenerate with 403 and a
     per-principal skill allows it. See [Shared answers](answers.md#shared-answers).
+
+    ``tools``, when given, names the only tools this skill's runs are offered: it narrows
+    the mount's read-only set and never widens it. ``toolsets`` are this skill's own,
+    offered to its runs alone and filtered as the mount's are. See
+    [Tools per skill](answers.md#tools-per-skill).
     """
 
     name: str
@@ -37,8 +43,13 @@ class AnswerSkill:
     subject: Callable[[HttpRequest, str], AnswerSubject | None]
     shared_subject: Callable[[str], AnswerSubject | None] | None = None
     can_regenerate: Callable[[HttpRequest], bool] | None = None
+    tools: Iterable[str] | None = None
+    toolsets: Sequence[Any] = ()
 
     def __post_init__(self) -> None:
+        if self.tools is not None:
+            object.__setattr__(self, "tools", frozenset(self.tools))
+        object.__setattr__(self, "toolsets", tuple(self.toolsets))
         if not self.name or "/" in self.name:
             raise ImproperlyConfigured(f"AnswerSkill name {self.name!r} must be one URL segment")
         if LABEL_FIELD not in self.prompt:

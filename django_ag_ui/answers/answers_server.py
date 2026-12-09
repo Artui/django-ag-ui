@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from inspect import iscoroutinefunction
 from typing import Any
 
@@ -18,7 +19,8 @@ from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.utils import AuthorizePredicate, GetUser
-from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.tools import RunContext, ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
@@ -39,6 +41,7 @@ from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
 DEFAULT_NAMESPACE = "answers"
+ANSWER_SUBJECT = "answer_subject"
 
 
 class AnswersServer(AGUIServer):
@@ -172,8 +175,9 @@ class AnswersServer(AGUIServer):
             description=description,
         )
         self._refuse_gated(registry, named)
-        if any(skill.shared for skill in skills):
-            self._refuse_context_name(toolsets or [])
+        for skill in skills:
+            if skill.shared:
+                self._refuse_context_name([*(toolsets or []), *skill.toolsets])
         self._view.__class__ = _AnswersAGUIView
 
     def _refuse_context_name(self, toolsets: list[Any]) -> None:
@@ -240,14 +244,24 @@ class _AnswersAGUIView(DjangoAGUIView):
     """A shared run's deps, MCP bridge and tool filter come from its tool-facing request."""
 
     def _build_deps(self, request: HttpRequest) -> AgentDeps:
-        tool = tool_request_for(request)
+        """Either kind's deps, the resolved subject added to a ``call_context`` dict."""
+        tool, run = tool_request_for(request), AnswerRun.of(request)
+        assert run is not None
         if self._deps_factory is None:
-            return super()._build_deps(request) if tool is None else shared_deps(tool)
+            deps = super()._build_deps(request) if tool is None else shared_deps(tool)
+        else:
+            built = copy.copy(request if tool is None else tool)
+            built._body = run.body
+            deps = self._deps_factory(built)
+        context = getattr(deps, "call_context", None)
+        if isinstance(context, dict):
+            context[ANSWER_SUBJECT] = run.subject
+        return deps
+
+    def _run_toolsets(self, request: HttpRequest) -> list[Any]:
         run = AnswerRun.of(request)
         assert run is not None
-        built = copy.copy(request if tool is None else tool)
-        built._body = run.body
-        return self._deps_factory(built)
+        return [*super()._run_toolsets(request), *run.skill.toolsets]
 
     def _run_instructions(self, request: HttpRequest) -> str:
         run = AnswerRun.of(request)
@@ -263,10 +277,27 @@ class _AnswersAGUIView(DjangoAGUIView):
     ) -> list[Any]:
         capabilities = super()._run_capabilities(request, run_input, resume_from)
         shared, run = SharedAnswerRun.of(request), AnswerRun.of(request)
+        assert run is not None
+        if run.skill.tools is not None:
+            capabilities = [*capabilities, _SkillTools(run.skill.tools)]
         if shared is not None:
             return [*capabilities, SharedAnswerTools(shared, self._resolve_audit_logger())]
-        assert run is not None
         return [*capabilities, FailedToolCalls(run)]
+
+
+@dataclass
+class _SkillTools(AbstractCapability[Any]):
+    """A skill's ``tools=``: keeps only those names, and the context tool that carries the subject.
+
+    Only a filter: the mount's ``ReadOnlyTools`` still applies, so it can narrow and never widen."""
+
+    tools: Iterable[str]
+
+    async def prepare_tools(
+        self, ctx: RunContext[Any], tool_defs: list[ToolDefinition]
+    ) -> list[ToolDefinition]:
+        kept = {*self.tools, CLIENT_CONTEXT_TOOL}
+        return [tool for tool in tool_defs if tool.name in kept]
 
 
 __all__ = ["AnswersServer"]

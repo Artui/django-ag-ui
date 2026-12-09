@@ -140,7 +140,13 @@ class AnswersView:
         if resolved.run is not None:
             resolved.run.attach(stores)
         body = run_input.model_dump_json(by_alias=True).encode()
-        AnswerRun(run_input.run_id, instructions=resolved.instructions, body=body).attach(stores)
+        AnswerRun(
+            run_input.run_id,
+            instructions=resolved.instructions,
+            body=body,
+            skill=answer_skill,
+            subject=resolved.subject,
+        ).attach(stores)
         return await self._view.serve(stores, run_input)
 
     async def _resolve(

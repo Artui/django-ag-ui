@@ -125,6 +125,36 @@ An answer run has no one to approve a call, so with `TOOL_GUARD` on:
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
 
+### Tools per skill
+
+Every skill on a mount sees the mount's read-only tools unless it says otherwise:
+
+- **`AnswerSkill(tools=[...])`** names the only tools that skill's runs are offered. It
+  narrows and never widens: a name must still pass the read-only filter above, so naming a
+  tool that writes, or one the mount does not have, offers nothing. `tools=[]` offers no
+  host tool at all. The run's own `get_client_context` tool, which carries the subject's
+  `context`, is kept either way.
+- **`AnswerSkill(toolsets=[...])`** adds toolsets offered to that skill's runs alone. Their
+  tools pass the same read-only filter as the mount's, `read_only_tools=` names included,
+  and `tools=`, when given, must name them too.
+
+```python
+AnswerSkill("brief", "Summarise {label}.", event_subject, tools=["lookup_event"])
+AnswerSkill("history", "Explain {label}.", event_subject, toolsets=[audit_trail_tools])
+```
+
+### The subject on a run's deps
+
+A run's `ctx.deps.call_context["answer_subject"]` is the resolved
+[`AnswerSubject`][django_ag_ui.AnswerSubject]: your `subject` callable's result, or on a
+[shared](#shared-answers) skill the `shared_subject` result every reader shares. A tool can
+read it to restrict itself to the answer's subject, for instance refusing a lookup of
+another record. Set the subject's `id=` when a tool needs it to compare against.
+
+The framework does not enforce this: nothing binds a tool's arguments to the subject, and
+a tool that does not read it may read any record its user can. The restriction is your
+tool's. A `deps_factory` whose deps have no `call_context` dict gets no entry.
+
 ## Host hooks
 
 Three hooks take the per-request decisions a chat mount's hooks take, adapted to a run the
@@ -228,8 +258,9 @@ names do not reach it: that list is your assertion about per-principal runs only
 registry `@tool`s, and toolset functions that declare no hint, never reach a shared run;
 selectors reached through `service_specs=` or `mcp_server=` carry the hint. The run's own
 `get_client_context` tool is kept by name, so a mount with a shared skill refuses a
-registry, MCP or spec tool of that name, or a function toolset in `toolsets=` that offers
-one, at construction. A wrapped toolset is not inspected: do not name a host tool
+registry, MCP or spec tool of that name, or a function toolset in the mount's or that
+skill's `toolsets=` that offers one, at construction. A shared skill's `tools=` and
+`toolsets=` narrow and add as on any skill, and keep this rule. A wrapped toolset is not inspected: do not name a host tool
 `get_client_context`.
 
 Spend follows `ctx.deps.user`: a per-user spend limit counts anonymous shared runs under
