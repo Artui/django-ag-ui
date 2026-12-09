@@ -1672,10 +1672,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#django_ag_ui.AnswerSkill.revision" class="md-nav__link">
+  <a href="#django_ag_ui.AnswerSkill.revision_for" class="md-nav__link">
     <span class="md-ellipsis">
       
-        revision
+        revision_for
       
     </span>
   </a>
@@ -1703,6 +1703,17 @@
     <span class="md-ellipsis">
       
         AnswerSubject
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.BeforeRun" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BeforeRun
       
     </span>
   </a>
@@ -4040,7 +4051,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why RUN_LEASE module-attribute &para; RUN_LEASE = timedelta(seconds=30) How long a run's claim on its thread holds unless its owner renews it. beside the tagged tool calls
+        Why ClaimLapsedError &para; Bases: RuntimeError A queued run's claim on its thread lapsed before a worker took the run up. beside the tagged tool calls
       
     </span>
   </a>
@@ -4944,10 +4955,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#django_ag_ui.AnswerSkill.revision" class="md-nav__link">
+  <a href="#django_ag_ui.AnswerSkill.revision_for" class="md-nav__link">
     <span class="md-ellipsis">
       
-        revision
+        revision_for
       
     </span>
   </a>
@@ -4975,6 +4986,17 @@
     <span class="md-ellipsis">
       
         AnswerSubject
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.BeforeRun" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BeforeRun
       
     </span>
   </a>
@@ -7312,7 +7334,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why RUN_LEASE module-attribute &para; RUN_LEASE = timedelta(seconds=30) How long a run's claim on its thread holds unless its owner renews it. beside the tagged tool calls
+        Why ClaimLapsedError &para; Bases: RuntimeError A queued run's claim on its thread lapsed before a worker took the run up. beside the tagged tool calls
       
     </span>
   </a>
@@ -9385,10 +9407,11 @@ one shared credential.</p>
 <p>Mount it with <code>path("answers/", answers.urls)</code>. It serves only three routes:</p>
 <ul>
 <li><code>answers/&lt;skill&gt;/</code>: <code>GET ?subject=&lt;id&gt;</code> answers <code>200 {thread_id, status, text,
-  generated_at, degraded, can_regenerate}</code> for the current answer, <code>status</code> being
-  <code>"done"</code> or <code>"running"</code>, or 404. <code>POST {subject, regenerate?}</code> answers the
-  stored answer when it is current, else streams a new run's AG-UI events. A POST
-  while the answer runs answers 409 with its <code>thread_id</code>, for <code>events/</code> to follow.</li>
+  run_id, message_id, generated_at, degraded, can_regenerate}</code> for the current answer,
+  <code>status</code> being <code>"done"</code> or <code>"running"</code>, or 404. <code>POST {subject, regenerate?}</code>
+  answers the stored answer when it is current, else streams a new run's AG-UI events.
+  A POST while the answer runs answers 409 with its <code>thread_id</code>, for <code>events/</code> to
+  follow.</li>
 <li><code>answers/&lt;skill&gt;/events/?subject=&lt;id&gt;&amp;after=&lt;n&gt;</code>: follows the subject's current
   run, gated like <code>GET</code>, for per-principal and shared skills alike.</li>
 <li><code>threads/&lt;id&gt;/events/</code>: follows a running per-principal answer, as on an
@@ -9400,11 +9423,18 @@ client tools, and the run sees only read-only tools: those whose
 <code>annotations.readOnlyHint</code> is true, and the names in <code>read_only_tools</code>. With
 <code>TOOL_GUARD</code> on, naming a tool the guard gates by name or registry flag is refused
 here; a call the guard gates otherwise fails, since no one can approve it.</p>
-<p>The thread id of an answer is derived on the server from the caller, the skill, its
-prompt's revision, the subject id and the subject's version, so each user has their
-own answers and a changed version or prompt is a new answer. <code>regenerate</code> deletes
-the stored answer before running it again. <code>throttle</code> applies to every POST, since
-each one may be a paid run.</p>
+<p>The thread id of an answer is derived on the server from the caller, the skill, the
+revision of its prompt and the run's instructions, the subject id and the subject's
+version, so each user has their own answers and a changed version, prompt or
+instructions is a new answer. <code>regenerate</code> deletes the stored answer before running
+it again. <code>throttle</code> applies to every POST, since each one may be a paid run, and runs
+before the subject resolves. <code>before_run(request, skill, key, run_id)</code>, when given, runs
+after it, before a POST starts a run, off the event loop; a response it returns refuses
+the run.</p>
+<p><code>instructions_for_request</code> and <code>deps_factory</code> are as on an <code>AGUIServer</code>, with two
+differences. The request <code>deps_factory</code> receives has the built <code>RunAgentInput</code> as its
+JSON body. On a shared skill both receive the tool-facing request, never the reader's.
+See <a href="../answers/#host-hooks">Host hooks</a>.</p>
 <p>A skill with <code>shared_subject</code> stores one answer per subject and version for every
 reader <code>subject</code> admits, owned by the mount (<code>id=</code> is then required). Its run's
 tools see <code>AnonymousUser</code>, or the account <code>shared_user(request)</code> returns, which
@@ -9473,8 +9503,8 @@ is called as <code>subject(request, subject_id)</code> off the event loop and re
   
       dataclass
   " href="#django_ag_ui.AnswerSubject"><code>AnswerSubject</code></a>, or <code>None</code>, which answers 404: it is
-the consumer's permission check. A changed prompt changes <code>revision</code>, so every
-stored answer of the skill goes stale.</p>
+the consumer's permission check. A changed prompt, tool scope or instructions changes
+<code>revision_for</code>, so every stored answer of the skill goes stale.</p>
 <p>A skill with <code>shared_subject</code> is shared: one stored answer per subject and version,
 read by every reader <code>subject</code> admits. <code>shared_subject(subject_id)</code> takes no
 request and returns what every such reader may be told: the label, version and
@@ -9482,6 +9512,10 @@ context, and the canonical <code>id</code>. <code>subject</code> stays the gate 
 nothing else of its result is used. <code>can_regenerate(request)</code> decides whether the
 reader may regenerate; without it a shared skill refuses regenerate with 403 and a
 per-principal skill allows it. See <a href="../answers/#shared-answers">Shared answers</a>.</p>
+<p><code>tools</code>, when given, names the only tools this skill's runs are offered: it narrows
+the mount's read-only set and never widens it. <code>toolsets</code> are this skill's own,
+offered to its runs alone and filtered as the mount's are. See
+<a href="../answers/#tools-per-skill">Tools per skill</a>.</p>
 
 
 
@@ -9525,32 +9559,28 @@ per-principal skill allows it. See <a href="../answers/#shared-answers">Shared a
 
 </div>
 
-<div class="doc doc-object doc-attribute">
 
 
 
-<h3 id="django_ag_ui.AnswerSkill.revision" class="doc doc-heading">
-            <span class="doc doc-object-name doc-attribute-name">revision</span>
+<div class="doc doc-object doc-function">
 
 
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-property"><code>property</code></small>
-  </span>
+<h3 id="django_ag_ui.AnswerSkill.revision_for" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">revision_for</span>
 
-<a href="#django_ag_ui.AnswerSkill.revision" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">revision</span><span class="p">:</span> <span class="nb">str</span>
+
+<a href="#django_ag_ui.AnswerSkill.revision_for" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">revision_for</span><span class="p">(</span><span class="o">*</span><span class="n">instructions</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>A hash of the server-side prompt, part of every answer key.</p>
+        <p>A hash of the prompt, tool scope and the run's <code>instructions</code>, in every answer key.</p>
+
 
     </div>
 
 </div>
-
-
-
 
 <div class="doc doc-object doc-function">
 
@@ -9631,6 +9661,30 @@ the subject's canonical id, unique across the store: a shared skill's
 
 
   </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="django_ag_ui.BeforeRun" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">BeforeRun</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.BeforeRun" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">BeforeRun</span> <span class="o">=</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">HttpRequest</span><span class="p">,</span> <span class="n">AnswerSkill</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">HttpResponseBase</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p><code>before_run(request, skill, key, run_id)</code>: a response refuses the run, <code>None</code> starts it.</p>
 
     </div>
 
