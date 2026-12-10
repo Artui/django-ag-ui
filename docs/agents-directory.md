@@ -81,8 +81,16 @@ admin_agent = AGUIServer(
 Each mount then lists, opens, renames and deletes only its own threads, and `inbox/` lists
 each thread once. Scoping needs django-spec-agents 0.40.0, which this package floors on.
 Threads saved before a mount had a scope stay in the unscoped partition, so giving an
-existing mount a scope hides them from it. Mounts that never admit the same principal, such
-as a token mount beside a session mount, already list disjoint rows without a scope.
+existing mount a scope hides them from it.
+
+Django's system checks warn, as `django_ag_ui.W001`, when two mounts of one mounted directory
+hold a `DefaultConversationStore` with no scope. It is a warning, never an error. Mounts
+that never admit the same principal, such as a token mount beside a session mount, already
+list disjoint rows without a scope; for them silencing it is right:
+
+```python title="settings.py"
+SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W001"]
+```
 
 ## `agents/`
 
@@ -230,6 +238,8 @@ run store, every two seconds, per open stream.
 The directory uses only public members of `AGUIServer`, which a host may call too:
 
 - `namespace`: the URL namespace the mount reverses in.
+- `conversation_store`: the store the mount lists threads through, which the system check
+  reads.
 - `routes()`: the names of the routes the mount serves.
 - `capabilities_document()`: the `capabilities/` body.
 - `await admits(request)`: the deny status the mount's policy answers, or `None`.

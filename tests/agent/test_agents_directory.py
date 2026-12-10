@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from django.core.checks import WARNING, Tags, run_checks
 from django.core.exceptions import ImproperlyConfigured
 from django.http import StreamingHttpResponse
 from django.test import override_settings
@@ -21,6 +22,7 @@ from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui import AgentsDirectory
+from django_ag_ui.agent import agents_directory as agents_directory_module
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.persistence import fresh_list_response as fresh_list_response_module
@@ -415,3 +417,43 @@ async def test_the_inbox_stream_beats_at_the_directorys_heartbeat(
     first, second = (c if isinstance(c, str) else c.decode() for c in chunks)
     assert first.startswith("id: ")
     assert second.startswith(":")
+
+
+_UNSCOPED = "django_ag_ui.W001"
+
+
+def _directory_warnings(directory: AgentsDirectory) -> list[Any]:
+    patterns, _, _ = directory.urls
+    return [message for pattern in patterns for message in pattern.check()]
+
+
+async def test_the_urls_check_warns_on_two_mounts_sharing_an_unscoped_default_store() -> None:
+    messages = [m for m in run_checks(tags=[Tags.urls]) if m.id == _UNSCOPED]
+
+    assert [m.level for m in messages] == [WARNING, WARNING]
+    assert "'spa', 'admin'" in messages[0].msg
+    with override_settings(SILENCED_SYSTEM_CHECKS=[_UNSCOPED]):
+        assert all(m.is_silenced() for m in messages)
+
+
+@pytest.mark.parametrize("first_scope", ["alpha", None], ids=["both-scoped", "one-unscoped"])
+async def test_mounts_with_at_most_one_unscoped_default_store_pass_the_check(
+    first_scope: str | None,
+) -> None:
+    first = DefaultConversationStore(scope=first_scope)
+    second = DefaultConversationStore(scope="beta")
+    servers = [
+        _server(id="alpha", namespace="alpha", conversation_store=first),
+        _server(id="beta", namespace="beta", conversation_store=second),
+        _server(id="bare", namespace="bare"),
+    ]
+
+    assert _directory_warnings(AgentsDirectory(servers)) == []
+
+
+async def test_a_host_without_the_store_app_is_never_warned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(agents_directory_module.apps, "is_installed", lambda label: False)
+
+    assert _directory_warnings(urls.forward) == []

@@ -917,6 +917,11 @@ class AGUIServer:
         """The URL namespace this mount's routes reverse in (``reverse(f"{ns}:threads")``)."""
         return self._namespace
 
+    @property
+    def conversation_store(self) -> ConversationStore:
+        """The conversation store this mount lists, loads and saves threads through."""
+        return self._conversation_store
+
     def routes(self) -> tuple[str, ...]:
         """The names of the routes this mount serves, in mount order (see "What gets mounted")."""
         if self._route_names is None:
