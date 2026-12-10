@@ -42,6 +42,8 @@ from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
 DEFAULT_NAMESPACE = "answers"
 ANSWER_SUBJECT = "answer_subject"
+# The session holds the request for the run, so the deps request it carries lives as long.
+_DEPS_REQUEST = "_ag_ui_answer_deps_request"
 
 
 class AnswersServer(AGUIServer):
@@ -252,6 +254,7 @@ class _AnswersAGUIView(DjangoAGUIView):
         else:
             built = copy.copy(request if tool is None else tool)
             built._body = run.body
+            setattr(request, _DEPS_REQUEST, built)
             deps = self._deps_factory(built)
         context = getattr(deps, "call_context", None)
         if isinstance(context, dict):

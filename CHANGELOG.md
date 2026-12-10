@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **On an `AnswersServer`, the request a `deps_factory` receives lives for the run**, as it
+  does on an `AGUIServer`. It is a copy of the reader's (or the shared tool-facing) request,
+  and nothing held it once the factory returned, so a finalizer or weakref a factory tied to
+  its request fired before the model was called whenever the returned deps did not keep the
+  request. Both per-principal and shared skills are fixed.
+
 ## [0.103.0] — 2026-12-10
 
 ### Changed
