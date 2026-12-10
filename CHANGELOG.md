@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A run's stream closed from another task no longer raises `ValueError` from the
+  compaction and invalidation stages**, as the sub-agent stage already did not. A consumer
+  that stopped a run early left the compaction stage to the event loop's async-generator
+  finalizer, which logged "was created in a different Context" as a task exception, and
+  the error replaced whatever was propagating through the close.
+
 ## [0.103.1] — 2026-12-10
 
 ### Fixed

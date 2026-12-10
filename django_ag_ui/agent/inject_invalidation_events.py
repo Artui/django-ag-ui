@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from collections.abc import AsyncIterator
 
 from ag_ui.core import BaseEvent, CustomEvent
@@ -19,7 +20,8 @@ async def inject_invalidation_events(stream: AsyncIterator[BaseEvent]) -> AsyncI
         for queued in _drain(sink):
             yield queued
     finally:
-        INVALIDATION_SINK.reset(token)
+        with contextlib.suppress(ValueError):
+            INVALIDATION_SINK.reset(token)
 
 
 def _drain(sink: list[CustomEvent]) -> list[CustomEvent]:
