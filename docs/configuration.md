@@ -881,6 +881,11 @@ value raises `ImproperlyConfigured`.
 
 ## `transcription_backend=`
 
+!!! info "The contract"
+    The wire shape is the web component's [transcribe contract](https://artui.github.io/agents-web-components/contract/transcribe/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 A [`TranscriptionBackend`][django_ag_ui.TranscriptionBackend] instance. Omitted
 (the default) keeps **voice input disabled** using
 [`NullTranscriptionBackend`][django_ag_ui.NullTranscriptionBackend] — the

@@ -7,6 +7,11 @@ was given one, its `serverId`. The view runs in the browser and cannot reach the
 server, so the host relays two kinds of request for it: loading the view's HTML
 (`resources/read`), and the view's own tool calls (`tools/call`).
 
+!!! info "The contract"
+    The wire shape is the web component's [MCP Apps bridge contract](https://artui.github.io/agents-web-components/contract/mcp-apps/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this page covers what
+    django-ag-ui adds and how to configure it.
+
 `AGUIServer` mounts that relay as `mcp-apps/`, beside `tools/`:
 
 ```python

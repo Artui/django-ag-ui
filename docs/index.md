@@ -47,12 +47,24 @@ the bridge, with no admin specifics:
 | Package | Role |
 | --- | --- |
 | **`django-ag-ui`** (this package) | Django ↔ Pydantic-AI ↔ AG-UI bridge for *any* Django project. Async view, tool registry, audit + persistence protocols. No admin code, no frontend bundle. |
-| **`@artooi/ag-ui-web-component`** | Framework-free `<ag-ui-chat>` Web Component for any frontend. Wraps `@ag-ui/client`, drives the DOM, and renders the inline confirmation card that gates `x-destructive` tools client-side. |
+| **`@artooi/agents-web-components`** | Framework-free `<ag-ui-chat>` Web Component for any frontend. Wraps `@ag-ui/client`, drives the DOM, and renders the inline confirmation card that gates `x-destructive` tools client-side. |
 | **`django-admin-agent`** | Depends on both. Ships the admin-specific server tools, the admin-aware frontend handlers, and the admin-site plumbing. |
 
 The wire between them stays vanilla AG-UI. This package never re-implements the
 AG-UI wire types; they come from `ag-ui-protocol`, and the adapter that writes
 them from `pydantic-ai-slim`.
+
+## The contract it conforms to
+
+The routes a browser reads beside the run endpoint (threads, runs, attachments, transcribe,
+tools, skills, routines, connectors, MCP Apps views, the agents directory and inbox, answers
+and the capabilities document) follow the web component's
+[server contract](https://artui.github.io/agents-web-components/contract/). The web
+component owns it; django-ag-ui is one server that conforms to it, and the
+[django-ag-ui profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)
+records what it sets for a host and the release that first serves each surface. Each page
+here links its surface's contract and covers only what django-ag-ui adds and how to
+configure it.
 
 ## How a turn flows
 

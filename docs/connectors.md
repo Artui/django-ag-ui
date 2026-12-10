@@ -8,6 +8,11 @@ the tool is always allowed and the policy admits that. This
 mount adds the per-run wiring, the editor, the authorization endpoints and what the
 browser sees.
 
+!!! info "The contract"
+    The wire shape is the web component's [connectors contract](https://artui.github.io/agents-web-components/contract/connectors/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this page covers what
+    django-ag-ui adds and how to configure it.
+
 Install the extra the connections need:
 
 ```bash

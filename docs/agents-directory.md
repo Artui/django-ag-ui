@@ -5,6 +5,11 @@ agent, the admin sidebar's, an MCP-backed one) can give a client one place to fi
 all: [`AgentsDirectory`][django_ag_ui.AgentsDirectory] is a view built from those servers
 and mounted once. It serves two routes:
 
+!!! info "The contract"
+    The wire shape is the web component's [agents directory and inbox contract](https://artui.github.io/agents-web-components/contract/agents/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this page covers what
+    django-ag-ui adds and how to configure it.
+
 - `GET agents/` lists each mount the caller may use, with its identity and URLs.
 - `GET inbox/` merges each mount's own thread rows, newest first, with the same ETag
   polling and SSE as a mount's `threads/`.
@@ -140,7 +145,7 @@ or a reasoning event it was not told to expect.
 Each mount also serves `capabilities/` (route name `capabilities`, `GET`, always mounted, gated
 by the mount's own policy as `tools/` is): the same `agent_capabilities()` body, plus two keys
 of the web component's
-[capabilities contract](https://github.com/Artui/agents-web-components/blob/main/docs/contract/capabilities.md):
+[capabilities contract](https://artui.github.io/agents-web-components/contract/capabilities/):
 
 ```json
 {"contractVersion": 1, "surfaces": ["threads", "tools", "mcp-apps"],

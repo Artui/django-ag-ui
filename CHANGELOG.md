@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once; [One scope per mount](https://artui.github.io/django-ag-ui/agents-directory/#one-scope-per-mount)
   shows it.
 
+- **The docs link the web component's contract as the contract django-ag-ui conforms
+  to.** Each page that describes a surface the component reads (the run, threads, thread
+  runs, runs, attachments, transcribe, tools, skills, the skill editor, routines,
+  connectors, MCP Apps views, the agents directory and inbox, answers) links its
+  `contract/<surface>` page and covers what django-ag-ui adds and how to configure it; the
+  [home page](https://artui.github.io/django-ag-ui/) links the contract and the
+  django-ag-ui profile.
+
 ## [0.102.0] — 2026-12-09
 
 ### Added
