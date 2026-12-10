@@ -570,7 +570,7 @@ class DjangoAGUIView:
         if not claim.claimed:
             return _busy(run_input.thread_id, claim.active_run_id)
         if isinstance(request, ASGIRequest):
-            self._keep(owner.start())
+            self._keep(owner.start(outlives_caller=True))
         return None
 
     def _detaches(self, request: HttpRequest, run_input: Any) -> bool:

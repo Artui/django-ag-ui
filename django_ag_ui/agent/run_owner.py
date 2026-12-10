@@ -103,12 +103,15 @@ class RunOwner:
         """Call ``callback`` with the outcome once the run's end is recorded and delivered."""
         self._after_finish = callback
 
-    def start(self) -> asyncio.Task[RunOutcome]:
-        """Start the run's task, once, free of the view's soon-dead ``async_to_sync`` executor."""
+    def start(self, *, outlives_caller: bool = False) -> asyncio.Task[RunOutcome]:
+        """Start the run's task once; ``outlives_caller`` frees it of the view's executor."""
         if self._task is None:
-            context = contextvars.copy_context()
-            context.run(setattr, AsyncToSync.executors, "current", None)
-            self._task = asyncio.get_running_loop().create_task(self._own(), context=context)
+            if not outlives_caller:
+                self._task = asyncio.ensure_future(self._own())
+            else:
+                context = contextvars.copy_context()
+                context.run(setattr, AsyncToSync.executors, "current", None)
+                self._task = asyncio.get_running_loop().create_task(self._own(), context=context)
         return self._task
 
     @property
