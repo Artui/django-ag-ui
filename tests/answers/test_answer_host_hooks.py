@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gc
 import json
+import weakref
 from typing import Any
 
 import pytest
@@ -12,6 +14,7 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredConversation
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui import AnswerSkill, AnswersServer
@@ -121,6 +124,40 @@ async def test_a_shared_skill_hands_both_hooks_the_tool_facing_request() -> None
         assert getattr(request, "session", None) is None
     (built,) = deps.requests
     assert AGUIAdapter.build_run_input(built.body).thread_id == first["thread_id"]
+
+
+class _Lifetime:
+    """Logs the model call and the finalizer a deps_factory ties to the request it receives."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+
+    def deps(self, request: HttpRequest) -> AgentDeps:
+        weakref.finalize(request, self.log.append, "finalized")
+        return AgentDeps(user=request.user)
+
+    def model(self) -> FunctionModel:
+        async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
+            self.log.append("model")
+            yield "answer"
+
+        return FunctionModel(stream_function=stream_fn)
+
+
+@pytest.mark.parametrize("kind", ["per-principal", "shared"])
+@pytest.mark.django_db(transaction=True)
+async def test_the_deps_factory_request_lives_until_the_model_has_run(kind: str) -> None:
+    lifetime = _Lifetime()
+    gc.disable()
+    try:
+        if kind == "shared":
+            await shared._answered(shared._server(lifetime.model(), deps_factory=lifetime.deps))
+        else:
+            await _answered(_server(lifetime, deps_factory=lifetime.deps))
+    finally:
+        gc.enable()
+
+    assert lifetime.log == ["model", "finalized"]
 
 
 @pytest.mark.django_db(transaction=True)
