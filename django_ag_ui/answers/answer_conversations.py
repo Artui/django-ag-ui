@@ -44,16 +44,11 @@ class AnswerConversations:
             tuple(content["failed_tools"]), content.get("generated_at"), content.get("run_id")
         )
 
-    async def load_run(
-        self, thread_id: str, run_id: str, *, request: HttpRequest
-    ) -> Conversation | None:
-        """The stored answer when ``run_id`` wrote it, else ``None``."""
+    async def wrote(self, thread_id: str, run_id: str, *, request: HttpRequest) -> bool:
+        """Whether the stored answer is the one ``run_id`` wrote."""
         conversation = await self._store.load(thread_id, request=request)
         record = None if conversation is None else _record(conversation)
-        if record is None or _run_id(record) != run_id:
-            return None
-        assert conversation is not None
-        return dataclasses.replace(conversation, messages=conversation.messages[:-1])
+        return record is not None and _run_id(record) == run_id
 
     async def save(self, conversation: Conversation, *, request: HttpRequest) -> None:
         run, shared = AnswerRun.of(request), SharedAnswerRun.of(request)

@@ -312,8 +312,9 @@ class _AnswerEventsView(EventsView):
         self, request: HttpRequest, thread_id: str, run_id: str
     ) -> list[dict[str, Any]]:
         assert isinstance(self._conversations, AnswerConversations)
-        stored = await self._conversations.load_run(thread_id, run_id, request=request)
-        return [] if stored is None else list(stored.messages)
+        if not await self._conversations.wrote(thread_id, run_id, request=request):
+            return []
+        return await super()._transcript(request, thread_id, run_id)
 
 
 @dataclass
