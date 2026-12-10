@@ -1298,6 +1298,12 @@ protocol (ten async methods) over whatever backend you like and pass a factory:<
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">step_store</span><span class="o">=</span><span class="k">lambda</span> <span class="n">request</span><span class="p">:</span> <span class="n">MyStepStore</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
 </span></code></pre></div>
 <h2 id="resume-and-fork">Resume and fork<a class="headerlink" href="#resume-and-fork" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/runs/">runs contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>Configuring a <code>step_store</code> also mounts three owner-scoped endpoints:</p>
 <ul>
 <li><code>GET runs/</code> — what may be resumed</li>
@@ -1405,6 +1411,12 @@ stream, not <code>response.ok</code>.</strong> A client that checks only the sta
 runs as successes.</p>
 </div>
 <h2 id="discovering-what-can-be-resumed">Discovering what can be resumed<a class="headerlink" href="#discovering-what-can-be-resumed" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/runs/">runs contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p><code>resume</code> and <code>fork</code> address a run <strong>by id</strong>, so on their own a client can only
 continue a run whose id it still holds — which rules out resuming after a page
 reload or from another device, most of what durable persistence buys you.

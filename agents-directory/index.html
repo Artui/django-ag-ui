@@ -772,6 +772,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#one-scope-per-mount" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One scope per mount
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#agents" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1111,6 +1122,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#one-scope-per-mount" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One scope per mount
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#agents" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1218,6 +1240,12 @@
 agent, the admin sidebar's, an MCP-backed one) can give a client one place to find them
 all: <a class="autorefs autorefs-internal" title="AgentsDirectory" href="../api/#django_ag_ui.AgentsDirectory"><code>AgentsDirectory</code></a> is a view built from those servers
 and mounted once. It serves two routes:</p>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/agents/">agents directory and inbox contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this page covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <ul>
 <li><code>GET agents/</code> lists each mount the caller may use, with its identity and URLs.</li>
 <li><code>GET inbox/</code> merges each mount's own thread rows, newest first, with the same ETag
@@ -1254,15 +1282,47 @@ mount admits the caller, the answer is <code>401</code>, or <code>403</code> whe
 <code>require_authenticated=False</code> over an owner-scoped store lists an anonymous caller in
 <code>agents/</code> but counts as a <code>403</code> denial in <code>inbox/</code>, just as its own <code>threads/</code> answers
 <code>403</code>.</p>
+<h2 id="one-scope-per-mount">One scope per mount<a class="headerlink" href="#one-scope-per-mount" title="Permanent link">&para;</a></h2>
+<p><code>DefaultConversationStore</code> keeps every mount's threads in one table, and a mount lists
+every row its caller owns there. Two mounts on unscoped default stores that admit the same
+principal therefore each list the other's threads, and <code>inbox/</code> shows every such thread
+once per mount, under each <code>agent_id</code>. Give each mount its own <code>scope</code>, its own <code>id</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">DefaultConversationStore</span><span class="p">,</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="p">)</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">spa_agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"spa"</span><span class="p">,</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>    <span class="n">namespace</span><span class="o">=</span><span class="s2">"spa"</span><span class="p">,</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="s2">"spa"</span><span class="p">),</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="p">)</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">admin_agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"admin"</span><span class="p">,</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>    <span class="n">namespace</span><span class="o">=</span><span class="s2">"admin_agent"</span><span class="p">,</span>
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="s2">"admin"</span><span class="p">),</span>
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>Each mount then lists, opens, renames and deletes only its own threads, and <code>inbox/</code> lists
+each thread once. Scoping needs django-spec-agents 0.40.0, which this package floors on.
+Threads saved before a mount had a scope stay in the unscoped partition, so giving an
+existing mount a scope hides them from it.</p>
+<p>Django's system checks warn, as <code>django_ag_ui.W001</code>, when two mounts of one mounted directory
+hold a <code>DefaultConversationStore</code> with no scope. It is a warning, never an error. Mounts
+that never admit the same principal, such as a token mount beside a session mount, already
+list disjoint rows without a scope; for them silencing it is right:</p>
+<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">SILENCED_SYSTEM_CHECKS</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"django_ag_ui.W001"</span><span class="p">]</span>
+</span></code></pre></div>
 <h2 id="agents"><code>agents/</code><a class="headerlink" href="#agents" title="Permanent link">&para;</a></h2>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span><span class="nt">"agents"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"board"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The board agent"</span><span class="p">,</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"endpoint"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/"</span><span class="p">,</span><span class="w"> </span><span class="nt">"tools_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/tools/"</span><span class="p">,</span><span class="w"> </span><span class="nt">"threads_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/threads/"</span><span class="p">,</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">"runs_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"skills_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/skills/"</span><span class="p">,</span><span class="w"> </span><span class="nt">"skill_editor_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nt">"routines_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"attachments_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"transcribe_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span><span class="nt">"connectors_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"capabilities_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/capabilities/"</span><span class="p">,</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span><span class="nt">"capabilities"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"identity"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The board agent"</span><span class="p">},</span>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"streaming"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"resumable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">    </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"supported"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"clientProvided"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}}]}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"agents"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"board"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The board agent"</span><span class="p">,</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">"endpoint"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/"</span><span class="p">,</span><span class="w"> </span><span class="nt">"tools_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/tools/"</span><span class="p">,</span><span class="w"> </span><span class="nt">"threads_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/threads/"</span><span class="p">,</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">"runs_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"skills_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/skills/"</span><span class="p">,</span><span class="w"> </span><span class="nt">"skill_editor_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">"routines_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"attachments_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"transcribe_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nt">"connectors_url"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="nt">"capabilities_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/agent/capabilities/"</span><span class="p">,</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">"capabilities"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"identity"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The board agent"</span><span class="p">},</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"streaming"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"resumable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">    </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"supported"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"clientProvided"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}}]}</span>
 </span></code></pre></div>
 <p>One entry per admitted mount, in the order the servers were given. The URL keys are named
 as django-admin-agent's sidebar context names them, each <code>null</code> for a route that mount does
@@ -1350,10 +1410,10 @@ or a reasoning event it was not told to expect.</p>
 <p>Each mount also serves <code>capabilities/</code> (route name <code>capabilities</code>, <code>GET</code>, always mounted, gated
 by the mount's own policy as <code>tools/</code> is): the same <code>agent_capabilities()</code> body, plus two keys
 of the web component's
-<a href="https://github.com/Artui/agents-web-components/blob/main/docs/contract/capabilities.md">capabilities contract</a>:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span><span class="nt">"contractVersion"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"surfaces"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"threads"</span><span class="p">,</span><span class="w"> </span><span class="s2">"tools"</span><span class="p">,</span><span class="w"> </span><span class="s2">"mcp-apps"</span><span class="p">],</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w"> </span><span class="nt">"identity"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">},</span><span class="w"> </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"streaming"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"resumable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w"> </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"supported"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"clientProvided"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}</span>
+<a href="https://artui.github.io/agents-web-components/contract/capabilities/">capabilities contract</a>:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"contractVersion"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"surfaces"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"threads"</span><span class="p">,</span><span class="w"> </span><span class="s2">"tools"</span><span class="p">,</span><span class="w"> </span><span class="s2">"mcp-apps"</span><span class="p">],</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w"> </span><span class="nt">"identity"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">},</span><span class="w"> </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"streaming"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"resumable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w"> </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"supported"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"clientProvided"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}</span>
 </span></code></pre></div>
 <p><code>contractVersion</code> is the contract version this release conforms to
 (<code>django_ag_ui.constants.CONTRACT_VERSION</code>). <code>surfaces</code> names, in the contract's order, each
@@ -1370,18 +1430,18 @@ host composes by hand. The mount declares none of them. A host that knows it has
 subclasses <code>AGUIServer</code> and overrides <code>agent_capabilities()</code>, which the directory calls on
 the mount for every request. Start from <code>super()</code>, so the configuration's declarations
 stay, and add to them:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ag_ui.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentCapabilities</span><span class="p">,</span> <span class="n">MultiAgentCapabilities</span><span class="p">,</span> <span class="n">SubagentInfo</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="k">class</span><span class="w"> </span><span class="nc">DelegatingServer</span><span class="p">(</span><span class="n">AGUIServer</span><span class="p">):</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">agent_capabilities</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgentCapabilities</span><span class="p">:</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>        <span class="n">declared</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">agent_capabilities</span><span class="p">()</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>        <span class="n">multi_agent</span> <span class="o">=</span> <span class="n">declared</span><span class="o">.</span><span class="n">multi_agent</span> <span class="ow">or</span> <span class="n">MultiAgentCapabilities</span><span class="p">()</span>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>        <span class="n">researcher</span> <span class="o">=</span> <span class="n">SubagentInfo</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"researcher"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Finds sources"</span><span class="p">)</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>        <span class="n">update</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"supported"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">"subagents"</span><span class="p">:</span> <span class="p">[</span><span class="n">researcher</span><span class="p">]}</span>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>        <span class="k">return</span> <span class="n">declared</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span><span class="n">update</span><span class="o">=</span><span class="p">{</span><span class="s2">"multi_agent"</span><span class="p">:</span> <span class="n">multi_agent</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span><span class="n">update</span><span class="o">=</span><span class="n">update</span><span class="p">)})</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ag_ui.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentCapabilities</span><span class="p">,</span> <span class="n">MultiAgentCapabilities</span><span class="p">,</span> <span class="n">SubagentInfo</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="k">class</span><span class="w"> </span><span class="nc">DelegatingServer</span><span class="p">(</span><span class="n">AGUIServer</span><span class="p">):</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">agent_capabilities</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgentCapabilities</span><span class="p">:</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>        <span class="n">declared</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">agent_capabilities</span><span class="p">()</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>        <span class="n">multi_agent</span> <span class="o">=</span> <span class="n">declared</span><span class="o">.</span><span class="n">multi_agent</span> <span class="ow">or</span> <span class="n">MultiAgentCapabilities</span><span class="p">()</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>        <span class="n">researcher</span> <span class="o">=</span> <span class="n">SubagentInfo</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"researcher"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Finds sources"</span><span class="p">)</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>        <span class="n">update</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"supported"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">"subagents"</span><span class="p">:</span> <span class="p">[</span><span class="n">researcher</span><span class="p">]}</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>        <span class="k">return</span> <span class="n">declared</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span><span class="n">update</span><span class="o">=</span><span class="p">{</span><span class="s2">"multi_agent"</span><span class="p">:</span> <span class="n">multi_agent</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span><span class="n">update</span><span class="o">=</span><span class="n">update</span><span class="p">)})</span>
 </span></code></pre></div>
 <p>Mounted as <code>DelegatingServer(...)</code> in place of <code>AGUIServer(...)</code>, its entry then carries
 <code>"multiAgent": {"supported": true, "subagents": [{"name": "researcher", "description":
@@ -1419,6 +1479,8 @@ run store, every two seconds, per open stream.</p>
 <p>The directory uses only public members of <code>AGUIServer</code>, which a host may call too:</p>
 <ul>
 <li><code>namespace</code>: the URL namespace the mount reverses in.</li>
+<li><code>conversation_store</code>: the store the mount lists threads through, which the system check
+  reads.</li>
 <li><code>routes()</code>: the names of the routes the mount serves.</li>
 <li><code>capabilities_document()</code>: the <code>capabilities/</code> body.</li>
 <li><code>await admits(request)</code>: the deny status the mount's policy answers, or <code>None</code>.</li>

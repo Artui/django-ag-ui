@@ -1350,6 +1350,12 @@
 "summarise this invoice". The user never types a prompt. The server owns the prompt, the
 tools and the context; the client names a skill and a subject id, and gets back either the
 answer already stored for it or a new run's AG-UI event stream.</p>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/answers/">answers contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this page covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p><code>AnswersServer</code> is a separate mount, beside your chat endpoint, not a mode of it:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.urls</span><span class="w"> </span><span class="kn">import</span> <span class="n">path</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">ScopedConversationStore</span>

@@ -1208,6 +1208,12 @@ run streams an <code>mcp-apps</code> activity naming the view's <code>resourceUr
 was given one, its <code>serverId</code>. The view runs in the browser and cannot reach the MCP
 server, so the host relays two kinds of request for it: loading the view's HTML
 (<code>resources/read</code>), and the view's own tool calls (<code>tools/call</code>).</p>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/mcp-apps/">MCP Apps bridge contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this page covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p><code>AGUIServer</code> mounts that relay as <code>mcp-apps/</code>, beside <code>tools/</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span><span class="n">path</span><span class="p">(</span><span class="s2">"agent/"</span><span class="p">,</span> <span class="n">server</span><span class="o">.</span><span class="n">urls</span><span class="p">)]</span>  <span class="c1"># POST /agent/mcp-apps/</span>
 </span></code></pre></div>

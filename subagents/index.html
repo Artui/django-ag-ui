@@ -1610,6 +1610,12 @@ the text is stored there and replays through <code>threads/&lt;id&gt;/events/</c
 Without <code>task_control</code> nothing here changes: the delegation opens and closes on the
 <code>delegate_task</code> call, as above.</p>
 <h2 id="task-controls">Task controls<a class="headerlink" href="#task-controls" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/thread-runs/">thread-runs contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>With a <a href="../detached-runs/">run store</a>, a user can act on the tasks of a run in progress.
 The mount serves four routes under the same auth, CSRF and owner scope as
 <code>threads/&lt;id&gt;/cancel/</code>. <code>&lt;task_id&gt;</code> is the <code>taskId</code> the steps carry.</p>
@@ -1619,8 +1625,6 @@ The mount serves four routes under the same auth, CSRF and owner scope as
 <th>Route</th>
 <th>Name</th>
 <th>Method</th>
-<th>Body</th>
-<th>Answer</th>
 </tr>
 </thead>
 <tbody>
@@ -1628,29 +1632,21 @@ The mount serves four routes under the same auth, CSRF and owner scope as
 <td><code>threads/&lt;id&gt;/tasks/</code></td>
 <td><code>thread_tasks</code></td>
 <td><code>GET</code></td>
-<td>none</td>
-<td><code>200</code> <code>{"thread_id", "run_id", "tasks": [...]}</code></td>
 </tr>
 <tr>
 <td><code>threads/&lt;id&gt;/tasks/&lt;task_id&gt;/steer/</code></td>
 <td><code>thread_task_steer</code></td>
 <td><code>POST</code></td>
-<td><code>{"message": str}</code></td>
-<td><code>202</code> <code>{"thread_id", "task_id", "steered": true}</code></td>
 </tr>
 <tr>
 <td><code>threads/&lt;id&gt;/tasks/&lt;task_id&gt;/answer/</code></td>
 <td><code>thread_task_answer</code></td>
 <td><code>POST</code></td>
-<td><code>{"question_id": str, "answer": str}</code></td>
-<td><code>202</code> <code>{"thread_id", "task_id", "answered": true}</code></td>
 </tr>
 <tr>
 <td><code>threads/&lt;id&gt;/tasks/&lt;task_id&gt;/cancel/</code></td>
 <td><code>thread_task_cancel</code></td>
 <td><code>POST</code></td>
-<td><code>{"force": bool}</code> (default <code>false</code>)</td>
-<td><code>202</code> <code>{"thread_id", "task_id", "cancel_requested": true, "forced": bool}</code></td>
 </tr>
 </tbody>
 </table>

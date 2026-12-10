@@ -1153,6 +1153,12 @@ resolver that turns a caller's connectors into tools, each call asking the user 
 the tool is always allowed and the policy admits that. This
 mount adds the per-run wiring, the editor, the authorization endpoints and what the
 browser sees.</p>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/connectors/">connectors contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this page covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>Install the extra the connections need:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"django-ag-ui[connectors]"</span>
 </span></code></pre></div>

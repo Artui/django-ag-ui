@@ -349,6 +349,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-contract-it-conforms-to" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The contract it conforms to
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#how-a-turn-flows" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1075,6 +1086,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-contract-it-conforms-to" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The contract it conforms to
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#how-a-turn-flows" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1175,7 +1197,7 @@ the bridge, with no admin specifics:</p>
 <td>Django ↔ Pydantic-AI ↔ AG-UI bridge for <em>any</em> Django project. Async view, tool registry, audit + persistence protocols. No admin code, no frontend bundle.</td>
 </tr>
 <tr>
-<td><strong><code>@artooi/ag-ui-web-component</code></strong></td>
+<td><strong><code>@artooi/agents-web-components</code></strong></td>
 <td>Framework-free <code>&lt;ag-ui-chat&gt;</code> Web Component for any frontend. Wraps <code>@ag-ui/client</code>, drives the DOM, and renders the inline confirmation card that gates <code>x-destructive</code> tools client-side.</td>
 </tr>
 <tr>
@@ -1187,6 +1209,16 @@ the bridge, with no admin specifics:</p>
 <p>The wire between them stays vanilla AG-UI. This package never re-implements the
 AG-UI wire types; they come from <code>ag-ui-protocol</code>, and the adapter that writes
 them from <code>pydantic-ai-slim</code>.</p>
+<h2 id="the-contract-it-conforms-to">The contract it conforms to<a class="headerlink" href="#the-contract-it-conforms-to" title="Permanent link">&para;</a></h2>
+<p>The routes a browser reads beside the run endpoint (threads, runs, attachments, transcribe,
+tools, skills, routines, connectors, MCP Apps views, the agents directory and inbox, answers
+and the capabilities document) follow the web component's
+<a href="https://artui.github.io/agents-web-components/contract/">server contract</a>. The web
+component owns it; django-ag-ui is one server that conforms to it, and the
+<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">django-ag-ui profile</a>
+records what it sets for a host and the release that first serves each surface. Each page
+here links its surface's contract and covers only what django-ag-ui adds and how to
+configure it.</p>
 <h2 id="how-a-turn-flows">How a turn flows<a class="headerlink" href="#how-a-turn-flows" title="Permanent link">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Browser (AG-UI client)
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>   │  POST RunAgentInput { messages, tools, context, state }

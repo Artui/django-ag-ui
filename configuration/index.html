@@ -2791,6 +2791,9 @@ subclass with your own model. See
 </span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>
 </span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">())</span>
 </span></code></pre></div>
+<p>Several mounts over that one table each take their own <code>scope=</code>, their <code>id</code>:
+<code>DefaultConversationStore(scope="spa")</code>. Without one, mounts that admit the same user
+list each other's threads (<a href="../agents-directory/#one-scope-per-mount">One scope per mount</a>).</p>
 <p>The base package ships no model, so projects that don't opt in get no migration.
 When an active (non-<code>Null</code>) store is passed, <code>AGUIServer</code> mounts the
 <strong>thread-history drawer</strong> endpoints automatically — see
@@ -2988,6 +2991,12 @@ stored, and the run is audited as <code>cancelled: run timed out</code>.</p>
 <p>Override it per endpoint with <code>build_ag_ui_config(run_timeout_seconds=...)</code>. A negative
 value raises <code>ImproperlyConfigured</code>.</p>
 <h2 id="transcription_backend"><code>transcription_backend=</code><a class="headerlink" href="#transcription_backend" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/transcribe/">transcribe contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>A <a class="autorefs autorefs-internal" title="TranscriptionBackend" href="../api/#django_ag_ui.TranscriptionBackend"><code>TranscriptionBackend</code></a> instance. Omitted
 (the default) keeps <strong>voice input disabled</strong> using
 <a class="autorefs autorefs-internal" title="NullTranscriptionBackend" href="../api/#django_ag_ui.NullTranscriptionBackend"><code>NullTranscriptionBackend</code></a> — the

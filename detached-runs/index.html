@@ -1496,6 +1496,12 @@ whole run and <code>detach</code> has nothing to outlive. A restart loses any ru
 its lease lapses, and the store then reports the thread as <code>failed</code> with the reason
 <code>interrupted</code>.</p>
 <h2 id="reattach-and-cancel">Reattach and cancel<a class="headerlink" href="#reattach-and-cancel" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/thread-runs/">thread-runs contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>A mount with a run store serves two more routes per thread. Both answer only the
 thread's owner, with the same authentication as the endpoint, and a <code>404</code> for a thread
 that is not theirs.</p>
@@ -1650,6 +1656,12 @@ is one) the resume claims the thread only while it is still parked on that run, 
 claim's one conditional update, so of two resumes of one park the approved call runs once:
 the other answers <code>409</code> naming the run that holds the thread, or <code>404</code> once it has ended.</p>
 <h2 id="thread-status">Thread status<a class="headerlink" href="#thread-status" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/threads/">threads contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>With a run store, each row of <code>GET &lt;mount&gt;threads/</code> also carries its thread's run status,
 read from the run store and never written by the list. Every key is additive, so an older
 client ignores them; without a run store the rows carry none of them.</p>
@@ -1863,7 +1875,8 @@ runner serves raises <code>LookupError</code>, and nothing has changed; through 
 the runner is refused at construction. <code>child_threads=</code> without <code>id=</code> is refused too.
 Without <code>child_threads=</code>, <code>DELETE</code> deletes the one thread, as before.</p>
 <p><code>GET &lt;mount&gt;threads/&lt;id&gt;/children/</code>, mounted with <code>child_threads=</code>, lists the thread's
-children in every scope, oldest first:</p>
+children in every scope, oldest first; the shape is the
+<a href="https://artui.github.io/agents-web-components/contract/threads/">threads contract</a>'s, and this is django-ag-ui's example:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="p">{</span><span class="nt">"children"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agent_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">}</span>
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="p">]}</span>

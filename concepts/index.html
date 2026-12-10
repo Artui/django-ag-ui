@@ -1739,6 +1739,12 @@ audit records, never a broken agent run.</p>
 <a href="../configuration/#audit_logger"><code>audit_logger=</code></a> an instance — so a logger that
 needs constructor arguments just works.</p>
 <h2 id="streaming-djangoaguiview-and-the-aguiadapter">Streaming: <code>DjangoAGUIView</code> and the AGUIAdapter<a class="headerlink" href="#streaming-djangoaguiview-and-the-aguiadapter" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/run/">run contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p><a class="autorefs autorefs-internal" title="DjangoAGUIView" href="../api/#django_ag_ui.DjangoAGUIView"><code>DjangoAGUIView</code></a> is an async, callable view
 instance. On each POST it:</p>
 <ol>
@@ -2057,6 +2063,12 @@ its <a class="autorefs autorefs-internal" title="urls
 <p>Because the object holds its own registry and config, you can mount several with
 independent registries — one per surface — each namespaced separately.</p>
 <h2 id="skills">Skills<a class="headerlink" href="#skills" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/skills/">skills contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>A <a class="autorefs autorefs-internal" title="SkillRegistry" href="../api/#django_ag_ui.SkillRegistry"><code>SkillRegistry</code></a> is an instance (like the tool
 registry) holding a catalog of <strong>skills</strong>: pre-defined prompts the client
 surfaces as chips and/or a <code>/</code>-command palette. Skills are <strong>data, not
@@ -2098,6 +2110,12 @@ default). It is served by <code>SkillsView</code>
 </span></code></pre></div>
 <p>The web component fetches this endpoint via its <code>data-skills-url</code> attribute.</p>
 <h2 id="tool-metadata-catalog">Tool metadata catalog<a class="headerlink" href="#tool-metadata-catalog" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/tools/">tools contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>Server-side tools — the <code>@tool</code> registry and (when
 <a href="../configuration/#mcp_server"><code>mcp_server=</code></a> is set) the MCP server's tools —
 execute <strong>server-side</strong>, so their JSON Schema never reaches the browser. A client
@@ -2106,8 +2124,8 @@ The <strong>tool catalog</strong> is the channel for those labels: a small read-
 endpoint the web component fetches via its <code>data-tools-url</code> attribute and uses to
 map a tool name → a friendly card label.</p>
 <p><a href="../api/#django_spec_agents.agent.build_tool_catalog.build_tool_catalog"><code>build_tool_catalog(registry)</code></a>
-builds the catalog as a list of entries, each
-<code>{"name", "summary", "summary_template"?, "description"?, "arguments"?}</code>:</p>
+builds the catalog the tools contract defines, a list of entries, and fills each one's
+fields as follows:</p>
 <ul>
 <li><code>summary</code> is <strong>always present</strong>, resolved from a fallback chain:
   registry tools use <code>@tool(summary=…)</code>
@@ -2308,6 +2326,12 @@ attachment refs are. See <a href="#file-uploads">File uploads</a> for what that 
 for a follow-up question, and for how rows written before this existed are
 cleaned.</p>
 <h3 id="thread-history">Thread history<a class="headerlink" href="#thread-history" title="Permanent link">&para;</a></h3>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/threads/">threads contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>The store also powers a <strong>chat-history drawer</strong>: a user's past conversations,
 each loadable, renamable, and deletable. Two Protocol methods back it, both
 owner-scoped:</p>
@@ -2398,6 +2422,12 @@ for the posted history. (The owner-scoped rehydration endpoint <strong>is</stron
 shipped — <code>GET &lt;prefix&gt;threads/&lt;id&gt;/</code> above.)</p>
 </div>
 <h2 id="file-uploads">File uploads<a class="headerlink" href="#file-uploads" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/attachments/">attachments contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>A user can attach files to a conversation — drop a PDF or image into the
 composer, send a message, and let the agent read it. The design keeps the AG-UI
 wire <strong>vanilla</strong>: files upload out-of-band to their own endpoint and travel as
@@ -2518,6 +2548,12 @@ of the model on the later steps of a long run — which is why it is capped
 (<a href="../configuration/#run_context"><code>MAX_CHARS</code></a>), with anything over the ceiling
 truncated behind a visible marker.</p>
 <h2 id="cancelling-a-run">Cancelling a run<a class="headerlink" href="#cancelling-a-run" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/thread-runs/">thread-runs contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p>AG-UI has <strong>no server-side cancel route</strong>. A run is one streaming HTTP request;
 the client cancels it by aborting that request, and the server observes a
 disconnect. The view handles that disconnect explicitly rather than leaving the

@@ -1226,6 +1226,12 @@ wrapper. A create or update whose description or body the scanner flags is refus
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="o">...</span>
 </span></code></pre></div>
 <h2 id="the-catalog">The catalog<a class="headerlink" href="#the-catalog" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/skills/">skills contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p><code>GET skills/</code> returns the registry's entries, then the caller's stored skills: the
 enabled ones <code>list_visible_skills</code> resolves (one per name, the first <code>visible</code> yields),
 that are user-invocable. A stored entry is</p>
@@ -1239,6 +1245,12 @@ model-invocable is never offered, so the mount reads it for the run itself. When
 latest user message opens with <code>/triage</code> and the caller can see such a skill, its body
 joins that run's instructions.</p>
 <h2 id="the-editor">The editor<a class="headerlink" href="#the-editor" title="Permanent link">&para;</a></h2>
+<div class="admonition info">
+<p class="admonition-title">The contract</p>
+<p>The wire shape is the web component's <a href="https://artui.github.io/agents-web-components/contract/skill-editor/">skill editor contract</a>. django-ag-ui is one server
+that conforms to it (<a href="https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/">its profile</a>); this section covers what
+django-ag-ui adds and how to configure it.</p>
+</div>
 <p><code>skill_editor=True</code> mounts <code>skills/editor/</code> and <code>skills/editor/&lt;id&gt;/</code>. They are the one
 place a skill's body reaches the browser, and only for a skill the caller may write.</p>
 <table>
