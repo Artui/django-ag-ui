@@ -47,6 +47,38 @@ A mount's store can still refuse a caller its policy admits: a mount with
 `agents/` but counts as a `403` denial in `inbox/`, just as its own `threads/` answers
 `403`.
 
+## One scope per mount
+
+`DefaultConversationStore` keeps every mount's threads in one table, and a mount lists
+every row its caller owns there. Two mounts on unscoped default stores that admit the same
+principal therefore each list the other's threads, and `inbox/` shows every such thread
+once per mount, under each `agent_id`. Give each mount its own `scope`, its own `id`:
+
+```python
+from django_spec_agents.contrib.store.default_conversation_store import (
+    DefaultConversationStore,
+)
+
+spa_agent = AGUIServer(
+    registry,
+    id="spa",
+    namespace="spa",
+    conversation_store=DefaultConversationStore(scope="spa"),
+)
+admin_agent = AGUIServer(
+    registry,
+    id="admin",
+    namespace="admin_agent",
+    conversation_store=DefaultConversationStore(scope="admin"),
+)
+```
+
+Each mount then lists, opens, renames and deletes only its own threads, and `inbox/` lists
+each thread once. Scoping needs django-spec-agents 0.40.0, which this package floors on.
+Threads saved before a mount had a scope stay in the unscoped partition, so giving an
+existing mount a scope hides them from it. Mounts that never admit the same principal, such
+as a token mount beside a session mount, already list disjoint rows without a scope.
+
 ## `agents/`
 
 ```json

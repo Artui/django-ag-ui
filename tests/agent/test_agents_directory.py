@@ -202,6 +202,23 @@ async def test_each_mount_lists_under_its_own_principal_in_either_order(
     assert by_mount == {"spa": {"token-2"}, "admin": {"session-1"}}
 
 
+async def test_mounts_on_differently_scoped_default_stores_list_disjoint_rows_once() -> None:
+    stores = {agent: DefaultConversationStore(scope=agent) for agent in ("alpha", "beta")}
+    directory = AgentsDirectory(
+        [_server(id=agent, namespace=agent, conversation_store=s) for agent, s in stores.items()]
+    )
+    request = _request(user=authenticated_user(pk=1))
+    for agent, store in stores.items():
+        await store.save(Conversation(thread_id=f"{agent}-1", messages=[]), request=request)
+
+    rows = _body(await _get(directory, "inbox"))["threads"]
+
+    assert sorted((row["agent_id"], row["thread_id"]) for row in rows) == [
+        ("alpha", "alpha-1"),
+        ("beta", "beta-1"),
+    ]
+
+
 class _StubStore(DefaultConversationStore):
     """Lists fixed metas, so a row can have no ``updated_at``."""
 

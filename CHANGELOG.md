@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The django-spec-agents floor is 0.40.0**, in the main dependency, the `mcp`, `specs`
+  and `connectors` extras and the dev group, for `DefaultConversationStore(scope=...)`.
+  Two mounts on default stores over one table that admit the same user listed each
+  other's threads, and the agents directory's `inbox/` showed each such thread once per
+  mount. Each mount now takes its own `scope`, its `id`, and `inbox/` lists each thread
+  once; [One scope per mount](https://artui.github.io/django-ag-ui/agents-directory/#one-scope-per-mount)
+  shows it.
+
 ## [0.102.0] — 2026-12-09
 
 ### Added

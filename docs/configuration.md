@@ -619,6 +619,10 @@ from django_spec_agents.contrib.store.default_conversation_store import (
 AGUIServer(registry, conversation_store=DefaultConversationStore())
 ```
 
+Several mounts over that one table each take their own `scope=`, their `id`:
+`DefaultConversationStore(scope="spa")`. Without one, mounts that admit the same user
+list each other's threads ([One scope per mount](agents-directory.md#one-scope-per-mount)).
+
 The base package ships no model, so projects that don't opt in get no migration.
 When an active (non-`Null`) store is passed, `AGUIServer` mounts the
 **thread-history drawer** endpoints automatically — see
