@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that stopped a run early left the compaction stage to the event loop's async-generator
   finalizer, which logged "was created in a different Context" as a task exception, and
   the error replaced whatever was propagating through the close.
+- **On an `AnswersServer`, a regenerate that does not complete keeps the previous answer.**
+  The stored answer was deleted before every regenerate, and a run that failed, timed out,
+  was cancelled or lost its client saved its partial exchange over it, so the answer was
+  gone: `GET answers/<skill>/` answered 404, or served the stopped run's partial text.
+  Now only a completed run replaces the stored answer. After a failed regenerate, a GET or
+  a plain POST (`regenerate: false`) returns the kept answer with its own `run_id` and
+  `generated_at`, and `regenerate: true` retries at once. An answer's first run that does
+  not complete stores nothing: a cancelled or disconnected first run, which served its
+  partial before, now answers 404. While a regenerate runs, `events/` replays only that
+  run, never the kept answer.
 
 ## [0.103.1] — 2026-12-10
 

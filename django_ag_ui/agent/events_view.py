@@ -129,8 +129,7 @@ class EventsView:
         self, request: HttpRequest, thread_id: str, run_id: str, after: int
     ) -> HttpResponseBase:
         # The transcript first: a run that ends between the reads is then still in its log.
-        stored = await self._conversations.load(thread_id, request=request)
-        messages = [] if stored is None else [m for m in stored.messages if not _is_record(m)]
+        messages = await self._transcript(request, thread_id, run_id)
         feed = None if self._live is None else self._live.find(request, thread_id, run_id)
         if feed is not None:
             frames = self._followed(request, thread_id, run_id, messages, after, feed)
@@ -144,6 +143,13 @@ class EventsView:
         response["Cache-Control"] = "no-cache"
         response["X-Accel-Buffering"] = "no"
         return response
+
+    async def _transcript(
+        self, request: HttpRequest, thread_id: str, run_id: str
+    ) -> list[dict[str, Any]]:
+        """The stored messages a replay of ``run_id`` opens with."""
+        stored = await self._conversations.load(thread_id, request=request)
+        return [] if stored is None else [m for m in stored.messages if not _is_record(m)]
 
     async def _frames(
         self,

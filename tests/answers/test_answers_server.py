@@ -525,17 +525,197 @@ async def test_under_tool_delivery_the_context_tool_survives_the_read_only_filte
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_regenerate_deletes_the_stored_answer_before_its_run() -> None:
+async def test_a_regenerate_never_deletes_the_stored_answer() -> None:
     model = _Model()
     store = _SpyStore(model)
     server = _server(model, conversation_store=store)
     await _answered(server)
-    store.deleted_at.clear()
 
     await _answered(server, regenerate=True)
 
-    assert store.deleted_at == [1]
+    assert store.deleted_at == []
     assert len(model.calls) == 2
+
+
+async def _ended(server: AnswersServer, model: _Model, how: str, key: str) -> None:
+    """Runs a regenerate that ends ``how``, never completing."""
+    model.fail = how == "failed"
+    model.release.clear()
+    response = await _post(server, regenerate=True)
+    if how == "failed" or how == "timed_out":
+        await asyncio.wait_for(_drain(response), timeout=10)
+        return
+    stream = await _started(response)
+    if how == "disconnected":
+        await stream.aclose()
+        return
+    assert await server.request_cancel(key, request=_request("POST", "/", body={}))
+    await asyncio.wait_for(_drain_rest(stream), timeout=10)
+
+
+async def _drain_rest(stream: Any) -> None:
+    async for _chunk in stream:
+        pass
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("how", ["failed", "timed_out", "cancelled", "disconnected"])
+async def test_a_failed_regenerate_keeps_the_previous_answer(how: str) -> None:
+    model = _Model()
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=1)
+    server = _server(model, config=config)
+    first = await _answered(server)
+
+    await _ended(server, model, how, first["thread_id"])
+    kept = await _settled(server)
+    posted = await _post(server)
+
+    assert len(model.calls) == 2
+    assert (first["status"], first["text"]) == ("done", "answer 1")
+    assert kept == first
+    assert json.loads(posted.content) == first
+
+
+async def _fail_a_regenerate(server: AnswersServer, model: _Model) -> str:
+    model.fail = True
+    await asyncio.wait_for(_drain(await _post(server, regenerate=True)), timeout=10)
+    state = await DefaultRunStore().get(
+        json.loads((await _post(server)).content)["thread_id"], request=_request("GET", "/")
+    )
+    assert state is not None and state.last_run_id is not None
+    return state.last_run_id
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_legacy_partial_stays_refused() -> None:
+    model = _Model()
+    server = _server(model)
+    first = await _answered(server)
+    failed_run = await _fail_a_regenerate(server, model)
+    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
+    row.messages[-1]["metadata"]["answer_record"]["run_id"] = failed_run
+    await row.asave()
+
+    assert (await _get(server)).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("dated", [True, False])
+async def test_a_kept_answer_never_dates_itself_by_the_failed_run(dated: bool) -> None:
+    model = _Model()
+    server = _server(model)
+    first = await _answered(server)
+    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
+    if dated:
+        del row.messages[-1]["metadata"]["answer_record"]["generated_at"]
+    else:
+        row.messages = row.messages[:-1]
+    await row.asave()
+    await _fail_a_regenerate(server, model)
+
+    body = json.loads((await _get(server)).content)
+
+    assert (body["status"], body["text"], body["generated_at"]) == ("done", "answer 1", None)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_record_without_a_date_reads_its_own_runs_log() -> None:
+    server = _server(_Model())
+    first = await _answered(server)
+    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
+    del row.messages[-1]["metadata"]["answer_record"]["generated_at"]
+    await row.asave()
+    logged = await StoredRunEvent.objects.order_by("-seq").afirst()
+
+    body = json.loads((await _get(server)).content)
+
+    assert logged is not None
+    assert body["generated_at"] == logged.created_at.isoformat()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_cancelled_first_run_serves_no_answer() -> None:
+    model = _Model(hold=True)
+    server = _server(model)
+    stream = await _started(await _post(server))
+
+    await stream.aclose()
+    settled = await _settled(server)
+
+    assert settled["status"] == 404
+    assert len(model.calls) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_shared_failed_regenerate_keeps_the_answer_for_every_reader() -> None:
+    def shared(subject_id: str) -> AnswerSubject:
+        return AnswerSubject("Public 42", "v1", id="event:42")
+
+    model = _Model()
+    skill = AnswerSkill(
+        "explain",
+        "Explain {label}.",
+        _Subjects(),
+        shared_subject=shared,
+        can_regenerate=lambda request: True,
+    )
+    server = AnswersServer(
+        ToolRegistry(),
+        skills=[skill],
+        model=model.model(),
+        csrf_exempt=True,
+        run_store=DefaultRunStore(),
+        conversation_store=DefaultConversationStore(),
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+        id="answers-test",
+    )
+    first = await _answered(server, user=1)
+
+    model.fail = True
+    await asyncio.wait_for(_drain(await _post(server, 1, regenerate=True)), timeout=10)
+    other = await _settled(server, user=2)
+
+    assert first["text"] == "answer 1"
+    assert (other["status"], other.get("text"), other.get("run_id")) == (
+        "done",
+        "answer 1",
+        first["run_id"],
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["answer_events", "thread_events"])
+async def test_following_a_regenerate_replays_no_previous_answer(route: str) -> None:
+    model = _Model()
+    server = _server(model)
+    first = await _answered(server)
+    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
+    old_turn = next(m["id"] for m in row.messages if m["role"] == "user")
+    model.release.clear()
+    stream = await _started(await _post(server, regenerate=True))
+
+    if route == "answer_events":
+        request = _request("GET", "/answers/explain/events/?subject=42&after=0", headers=_SSE)
+        response = await _route(server, route)(request, skill="explain", follow=True)
+    else:
+        request = _request("GET", f"/threads/{first['thread_id']}/events/?after=0", headers=_SSE)
+        response = await _route(server, route)(request, thread_id=first["thread_id"])
+    frames = response.streaming_content
+    snapshot: dict[str, Any] = {}
+    async for chunk in frames:
+        text = chunk if isinstance(chunk, str) else chunk.decode()
+        event = json.loads(text.split("data: ", 1)[1])
+        if event["type"] == "MESSAGES_SNAPSHOT":
+            snapshot = event
+            break
+    await frames.aclose()
+    model.release.set()
+    await _drain_rest(stream)
+
+    ids = [m["id"] for m in snapshot["messages"]]
+    assert "answer 1" not in json.dumps(snapshot)
+    assert old_turn not in ids
+    assert "Explain Event 42." in json.dumps(snapshot)
 
 
 def _look(*, a: int) -> dict[str, Any]:
