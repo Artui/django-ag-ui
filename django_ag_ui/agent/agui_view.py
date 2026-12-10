@@ -499,7 +499,12 @@ class DjangoAGUIView:
             guide_selection=None if guides is None else guides.selection,
             guides_offered=self._offered_names(guides),
             offered_before=offered_before,
+            persist_partial=self._persists_partial(request),
         )
+
+    def _persists_partial(self, request: HttpRequest) -> bool:
+        """Whether a run that does not complete saves its partial exchange."""
+        return True
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
         """What parks this run; a connected client answers its own tools' calls."""

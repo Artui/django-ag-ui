@@ -14,6 +14,7 @@ from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.persistence.django_session_conversation_store import (
     DjangoSessionConversationStore,
 )
+from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
@@ -72,9 +73,10 @@ class AnswersServer(AGUIServer):
     The thread id of an answer is derived on the server from the caller, the skill, the
     revision of its prompt and the run's instructions, the subject id and the subject's
     version, so each user has their own answers and a changed version, prompt or
-    instructions is a new answer. ``regenerate`` deletes the stored answer before running
-    it again. ``throttle`` applies to every POST, since each one may be a paid run, and runs
-    before the subject resolves. ``before_run(request, skill, key, run_id)``, when given, runs
+    instructions is a new answer. ``regenerate`` runs it again; only a run that completes
+    replaces the stored answer, and a first run that does not stores none. ``throttle``
+    applies to every POST, since each one may be a paid run, and runs before the subject
+    resolves. ``before_run(request, skill, key, run_id)``, when given, runs
     after it, before a POST starts a run, off the event loop; a response it returns refuses
     the run.
 
@@ -207,7 +209,7 @@ class AnswersServer(AGUIServer):
 
     def _build_patterns(self) -> list[URLPattern]:
         # Authorized by AnswersView: get_user= here would resolve the reader in place of the owner.
-        follow = EventsView(
+        follow = _AnswerEventsView(
             self._answers_run_store,
             self._answer_conversations,
             config=self._config,
@@ -236,6 +238,11 @@ class AnswersServer(AGUIServer):
             path("threads/<str:thread_id>/events/", events, name="thread_events"),
         ]
 
+    def _events_view(self, run_store: RunStore) -> EventsView:
+        view = super()._events_view(run_store)
+        view.__class__ = _AnswerEventsView
+        return view
+
 
 def _is_async(hook: Any) -> bool:
     """A coroutine function or async ``__call__``: test_an_async_before_run_hook_is_refused."""
@@ -260,6 +267,16 @@ class _AnswersAGUIView(DjangoAGUIView):
         if isinstance(context, dict):
             context[ANSWER_SUBJECT] = run.subject
         return deps
+
+    async def _stored_conversation(
+        self, request: HttpRequest, thread_id: str
+    ) -> Conversation | None:
+        """An answer run starts from nothing: the kept row is the previous answer, not context."""
+        return None
+
+    def _persists_partial(self, request: HttpRequest) -> bool:
+        """Only a completed answer run writes the row; a failed one keeps the previous answer."""
+        return False
 
     def _run_toolsets(self, request: HttpRequest) -> list[Any]:
         run = AnswerRun.of(request)
@@ -286,6 +303,18 @@ class _AnswersAGUIView(DjangoAGUIView):
         if shared is not None:
             return [*capabilities, SharedAnswerTools(shared, self._resolve_audit_logger())]
         return [*capabilities, FailedToolCalls(run)]
+
+
+class _AnswerEventsView(EventsView):
+    """Replays only the stored answer its followed run wrote, never a kept earlier one."""
+
+    async def _transcript(
+        self, request: HttpRequest, thread_id: str, run_id: str
+    ) -> list[dict[str, Any]]:
+        assert isinstance(self._conversations, AnswerConversations)
+        if not await self._conversations.wrote(thread_id, run_id, request=request):
+            return []
+        return await super()._transcript(request, thread_id, run_id)
 
 
 @dataclass

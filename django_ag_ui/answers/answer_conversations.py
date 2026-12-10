@@ -39,11 +39,16 @@ class AnswerConversations:
         message = None if conversation is None else _record(conversation)
         if message is None:
             return None
-        metadata = message.get("metadata") or {}
-        content = metadata.get(RECORD_KEY) or json.loads(message["content"])
+        content = _content(message)
         return AnswerRecord(
             tuple(content["failed_tools"]), content.get("generated_at"), content.get("run_id")
         )
+
+    async def wrote(self, thread_id: str, run_id: str, *, request: HttpRequest) -> bool:
+        """Whether the stored answer is the one ``run_id`` wrote."""
+        conversation = await self._store.load(thread_id, request=request)
+        record = None if conversation is None else _record(conversation)
+        return record is not None and _run_id(record) == run_id
 
     async def save(self, conversation: Conversation, *, request: HttpRequest) -> None:
         run, shared = AnswerRun.of(request), SharedAnswerRun.of(request)
@@ -79,6 +84,15 @@ class AnswerConversations:
 
     async def rename(self, thread_id: str, title: str, *, request: HttpRequest) -> None:
         await self._store.rename(thread_id, title, request=request)
+
+
+def _content(message: dict[str, Any]) -> dict[str, Any]:
+    metadata = message.get("metadata") or {}
+    return metadata.get(RECORD_KEY) or json.loads(message["content"])
+
+
+def _run_id(message: dict[str, Any]) -> str | None:
+    return _content(message).get("run_id")
 
 
 def _record(conversation: Conversation) -> dict[str, Any] | None:
