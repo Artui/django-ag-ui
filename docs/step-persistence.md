@@ -236,6 +236,11 @@ the row still keeps every earlier turn (see [Compaction](compaction.md)).
 
 ## Discovering what can be resumed
 
+!!! info "The contract"
+    The wire shape is the web component's [runs contract](https://artui.github.io/agents-web-components/contract/runs/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 `resume` and `fork` address a run **by id**, so on their own a client can only
 continue a run whose id it still holds — which rules out resuming after a page
 reload or from another device, most of what durable persistence buys you.

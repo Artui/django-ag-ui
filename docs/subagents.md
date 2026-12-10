@@ -324,16 +324,21 @@ Without `task_control` nothing here changes: the delegation opens and closes on 
 
 ## Task controls
 
+!!! info "The contract"
+    The wire shape is the web component's [thread-runs contract](https://artui.github.io/agents-web-components/contract/thread-runs/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 With a [run store](detached-runs.md), a user can act on the tasks of a run in progress.
 The mount serves four routes under the same auth, CSRF and owner scope as
 `threads/<id>/cancel/`. `<task_id>` is the `taskId` the steps carry.
 
-| Route | Name | Method | Body | Answer |
-| --- | --- | --- | --- | --- |
-| `threads/<id>/tasks/` | `thread_tasks` | `GET` | none | `200` `{"thread_id", "run_id", "tasks": [...]}` |
-| `threads/<id>/tasks/<task_id>/steer/` | `thread_task_steer` | `POST` | `{"message": str}` | `202` `{"thread_id", "task_id", "steered": true}` |
-| `threads/<id>/tasks/<task_id>/answer/` | `thread_task_answer` | `POST` | `{"question_id": str, "answer": str}` | `202` `{"thread_id", "task_id", "answered": true}` |
-| `threads/<id>/tasks/<task_id>/cancel/` | `thread_task_cancel` | `POST` | `{"force": bool}` (default `false`) | `202` `{"thread_id", "task_id", "cancel_requested": true, "forced": bool}` |
+| Route | Name | Method |
+| --- | --- | --- |
+| `threads/<id>/tasks/` | `thread_tasks` | `GET` |
+| `threads/<id>/tasks/<task_id>/steer/` | `thread_task_steer` | `POST` |
+| `threads/<id>/tasks/<task_id>/answer/` | `thread_task_answer` | `POST` |
+| `threads/<id>/tasks/<task_id>/cancel/` | `thread_task_cancel` | `POST` |
 
 What each route does:
 

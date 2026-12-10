@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `connectors` extras and the dev group, for `DefaultConversationStore(scope=...)`.
   Two mounts on default stores over one table that admit the same user listed each
   other's threads, and the agents directory's `inbox/` showed each such thread once per
-  mount. Each mount now takes its own `scope`, its `id`, and `inbox/` lists each thread
-  once; [One scope per mount](https://artui.github.io/django-ag-ui/agents-directory/#one-scope-per-mount)
+  mount. Give each mount on a default store its own `scope` (its `id`), and `inbox/` lists
+  each thread once; [One scope per mount](https://artui.github.io/django-ag-ui/agents-directory/#one-scope-per-mount)
   shows it. A system check warning, `django_ag_ui.W001`, names two mounts of one mounted
   `AgentsDirectory` that hold an unscoped `DefaultConversationStore`; mounts that never
   admit the same user silence it with `SILENCED_SYSTEM_CHECKS`.

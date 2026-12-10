@@ -488,7 +488,8 @@ the runner is refused at construction. `child_threads=` without `id=` is refused
 Without `child_threads=`, `DELETE` deletes the one thread, as before.
 
 `GET <mount>threads/<id>/children/`, mounted with `child_threads=`, lists the thread's
-children in every scope, oldest first:
+children in every scope, oldest first; the shape is the
+[threads contract](https://artui.github.io/agents-web-components/contract/threads/)'s, and this is django-ag-ui's example:
 
 ```json
 {"children": [
