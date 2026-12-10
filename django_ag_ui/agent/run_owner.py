@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -16,6 +17,7 @@ from ag_ui.core import (
     TextMessageContentEvent,
     ToolCallArgsEvent,
 )
+from asgiref.sync import AsyncToSync
 from django.http import HttpRequest
 from django.utils import timezone
 from django_spec_agents.persistence.types.run_claim import RunClaim
@@ -102,9 +104,11 @@ class RunOwner:
         self._after_finish = callback
 
     def start(self) -> asyncio.Task[RunOutcome]:
-        """Start the run's task, once; the caller keeps a reference to it."""
+        """Start the run's task, once, free of the view's soon-dead ``async_to_sync`` executor."""
         if self._task is None:
-            self._task = asyncio.ensure_future(self._own())
+            context = contextvars.copy_context()
+            context.run(setattr, AsyncToSync.executors, "current", None)
+            self._task = asyncio.get_running_loop().create_task(self._own(), context=context)
         return self._task
 
     @property

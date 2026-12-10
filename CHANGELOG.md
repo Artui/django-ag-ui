@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A store-backed run under ASGI works behind a sync-only middleware.** With any middleware
+  that is not async capable installed, every run on a mount with a `run_store` failed with
+  `CurrentThreadExecutor already quit or is broken` right after `RUN_STARTED`, and the model
+  was never called.
+
 - **A run's stream closed from another task no longer raises `ValueError` from the
   compaction and invalidation stages**, as the sub-agent stage already did not. A consumer
   that stopped a run early left the compaction stage to the event loop's async-generator
