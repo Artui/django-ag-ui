@@ -16,7 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mount. Each mount now takes its own `scope`, its `id`, and `inbox/` lists each thread
   once; [One scope per mount](https://artui.github.io/django-ag-ui/agents-directory/#one-scope-per-mount)
   shows it.
-
 - **The docs link the web component's contract as the contract django-ag-ui conforms
   to.** Each page that describes a surface the component reads (the run, threads, thread
   runs, runs, attachments, transcribe, tools, skills, the skill editor, routines,
