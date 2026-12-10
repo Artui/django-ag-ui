@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.103.0] — 2026-12-10
+
+### Changed
+
+- **The django-spec-agents floor is 0.40.0**, in the main dependency, the `mcp`, `specs`
+  and `connectors` extras and the dev group, for `DefaultConversationStore(scope=...)`.
+  Two mounts on default stores over one table that admit the same user listed each
+  other's threads, and the agents directory's `inbox/` showed each such thread once per
+  mount. Give each mount on a default store its own `scope` (its `id`), and `inbox/` lists
+  each thread once; [One scope per mount](https://artui.github.io/django-ag-ui/agents-directory/#one-scope-per-mount)
+  shows it. A system check warning, `django_ag_ui.W001`, names two mounts of one mounted
+  `AgentsDirectory` that hold an unscoped `DefaultConversationStore`; mounts that never
+  admit the same user silence it with `SILENCED_SYSTEM_CHECKS`.
+  `AGUIServer.conversation_store` is the read-only accessor it reads.
+- **The docs link the web component's contract as the contract django-ag-ui conforms
+  to.** Each page that describes a surface the component reads (the run, threads, thread
+  runs, runs, attachments, transcribe, tools, skills, the skill editor, routines,
+  connectors, MCP Apps views, the agents directory and inbox, answers) links its
+  `contract/<surface>` page and covers what django-ag-ui adds and how to configure it; the
+  [home page](https://artui.github.io/django-ag-ui/) links the contract and the
+  django-ag-ui profile.
+
 ## [0.102.0] — 2026-12-09
 
 ### Added
@@ -5668,7 +5690,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.103.0...HEAD
+[0.103.0]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/Artui/django-ag-ui/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/Artui/django-ag-ui/compare/v0.99.0...v0.100.0

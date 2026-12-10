@@ -30,6 +30,11 @@ thread owned by the routine's principal, through the mount's
 
 ## The editor endpoints
 
+!!! info "The contract"
+    The wire shape is the web component's [routines contract](https://artui.github.io/agents-web-components/contract/routines/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 | Route | Name | Methods |
 | --- | --- | --- |
 | `routines/` | `routines` | `GET` the list, `POST` a new routine (`201`) |

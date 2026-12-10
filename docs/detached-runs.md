@@ -99,6 +99,11 @@ its lease lapses, and the store then reports the thread as `failed` with the rea
 
 ## Reattach and cancel
 
+!!! info "The contract"
+    The wire shape is the web component's [thread-runs contract](https://artui.github.io/agents-web-components/contract/thread-runs/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 A mount with a run store serves two more routes per thread. Both answer only the
 thread's owner, with the same authentication as the endpoint, and a `404` for a thread
 that is not theirs.
@@ -255,6 +260,11 @@ claim's one conditional update, so of two resumes of one park the approved call 
 the other answers `409` naming the run that holds the thread, or `404` once it has ended.
 
 ## Thread status
+
+!!! info "The contract"
+    The wire shape is the web component's [threads contract](https://artui.github.io/agents-web-components/contract/threads/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
 
 With a run store, each row of `GET <mount>threads/` also carries its thread's run status,
 read from the run store and never written by the list. Every key is additive, so an older
@@ -478,7 +488,8 @@ the runner is refused at construction. `child_threads=` without `id=` is refused
 Without `child_threads=`, `DELETE` deletes the one thread, as before.
 
 `GET <mount>threads/<id>/children/`, mounted with `child_threads=`, lists the thread's
-children in every scope, oldest first:
+children in every scope, oldest first; the shape is the
+[threads contract](https://artui.github.io/agents-web-components/contract/threads/)'s, and this is django-ag-ui's example:
 
 ```json
 {"children": [

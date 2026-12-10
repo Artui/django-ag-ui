@@ -619,6 +619,10 @@ from django_spec_agents.contrib.store.default_conversation_store import (
 AGUIServer(registry, conversation_store=DefaultConversationStore())
 ```
 
+Several mounts over that one table each take their own `scope=`, their `id`:
+`DefaultConversationStore(scope="spa")`. Without one, mounts that admit the same user
+list each other's threads ([One scope per mount](agents-directory.md#one-scope-per-mount)).
+
 The base package ships no model, so projects that don't opt in get no migration.
 When an active (non-`Null`) store is passed, `AGUIServer` mounts the
 **thread-history drawer** endpoints automatically — see
@@ -876,6 +880,11 @@ Override it per endpoint with `build_ag_ui_config(run_timeout_seconds=...)`. A n
 value raises `ImproperlyConfigured`.
 
 ## `transcription_backend=`
+
+!!! info "The contract"
+    The wire shape is the web component's [transcribe contract](https://artui.github.io/agents-web-components/contract/transcribe/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
 
 A [`TranscriptionBackend`][django_ag_ui.TranscriptionBackend] instance. Omitted
 (the default) keeps **voice input disabled** using

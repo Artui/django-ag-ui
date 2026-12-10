@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
+from django.apps import apps
+from django.core.checks import CheckMessage
+from django.core.checks import Warning as CheckWarning
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponseNotAllowed
 from django.http.response import HttpResponseBase
@@ -16,6 +19,7 @@ from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
 
 DEFAULT_DIRECTORY_NAMESPACE = "ag_ui_agents"
+UNSCOPED_STORES_CHECK_ID = "django_ag_ui.W001"
 
 # Route name to entry key, keyed as django-admin-agent's sidebar context keys them.
 _URL_KEYS = (
@@ -95,11 +99,28 @@ class AgentsDirectory:
     @property
     def urls(self) -> tuple[list[URLPattern], str, str]:
         """The namespaced ``(patterns, app_name, namespace)`` triple ``path()`` mounts."""
+        inbox = path("inbox/", self._inbox, name="inbox")
         patterns = [
             path("agents/", self._agents, name="agents"),
-            path("inbox/", self._inbox, name="inbox"),
+            _CheckedPattern(inbox, self._unscoped_store_warnings),
         ]
         return patterns, self._namespace, self._namespace
+
+    def _unscoped_store_warnings(self) -> list[CheckMessage]:
+        shared = [s.id for s in self._servers if _unscoped_default(s.conversation_store)]
+        if len(shared) < 2:
+            return []
+        names = ", ".join(repr(agent_id) for agent_id in shared)
+        return [
+            CheckWarning(
+                f"AgentsDirectory {self._namespace!r}: mounts {names} share the unscoped "
+                "DefaultConversationStore partition, so a user both admit sees each thread "
+                "under every one of them.",
+                hint="Give each mount DefaultConversationStore(scope=<its id>), or silence "
+                f"{UNSCOPED_STORES_CHECK_ID} when the mounts never admit the same user.",
+                id=UNSCOPED_STORES_CHECK_ID,
+            )
+        ]
 
     async def _agents(self, request: HttpRequest) -> HttpResponseBase:
         if request.method != "GET":
@@ -153,6 +174,28 @@ class AgentsDirectory:
         if len(denials) == len(self._servers):
             return _deny_status(denials)
         return {"threads": sorted(rows, key=_newest_first)}
+
+
+class _CheckedPattern(URLPattern):
+    """A route whose urls check also runs the directory's own; Django checks every pattern."""
+
+    def __init__(self, route: URLPattern, extra: Callable[[], list[CheckMessage]]) -> None:
+        super().__init__(route.pattern, route.callback, route.default_args, route.name)
+        self._extra = extra
+
+    def check(self) -> list[CheckMessage]:
+        return [*super().check(), *self._extra()]
+
+
+def _unscoped_default(store: object) -> bool:
+    if not apps.is_installed("django_spec_agents.contrib.store"):
+        return False
+    # Imported late: the store's module defines models, which need the app installed.
+    from django_spec_agents.contrib.store.default_conversation_store import (
+        DefaultConversationStore,
+    )
+
+    return isinstance(store, DefaultConversationStore) and getattr(store, "_scope", None) is None
 
 
 def _entry(server: AGUIServer) -> dict[str, Any]:

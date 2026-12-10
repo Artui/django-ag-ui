@@ -5,6 +5,11 @@ An **answer** is a one-click explanation of one thing in your app: "explain this
 tools and the context; the client names a skill and a subject id, and gets back either the
 answer already stored for it or a new run's AG-UI event stream.
 
+!!! info "The contract"
+    The wire shape is the web component's [answers contract](https://artui.github.io/agents-web-components/contract/answers/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this page covers what
+    django-ag-ui adds and how to configure it.
+
 `AnswersServer` is a separate mount, beside your chat endpoint, not a mode of it:
 
 ```python

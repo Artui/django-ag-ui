@@ -5,6 +5,11 @@ agent, the admin sidebar's, an MCP-backed one) can give a client one place to fi
 all: [`AgentsDirectory`][django_ag_ui.AgentsDirectory] is a view built from those servers
 and mounted once. It serves two routes:
 
+!!! info "The contract"
+    The wire shape is the web component's [agents directory and inbox contract](https://artui.github.io/agents-web-components/contract/agents/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this page covers what
+    django-ag-ui adds and how to configure it.
+
 - `GET agents/` lists each mount the caller may use, with its identity and URLs.
 - `GET inbox/` merges each mount's own thread rows, newest first, with the same ETag
   polling and SSE as a mount's `threads/`.
@@ -46,6 +51,46 @@ A mount's store can still refuse a caller its policy admits: a mount with
 `require_authenticated=False` over an owner-scoped store lists an anonymous caller in
 `agents/` but counts as a `403` denial in `inbox/`, just as its own `threads/` answers
 `403`.
+
+## One scope per mount
+
+`DefaultConversationStore` keeps every mount's threads in one table, and a mount lists
+every row its caller owns there. Two mounts on unscoped default stores that admit the same
+principal therefore each list the other's threads, and `inbox/` shows every such thread
+once per mount, under each `agent_id`. Give each mount its own `scope`, its own `id`:
+
+```python
+from django_spec_agents.contrib.store.default_conversation_store import (
+    DefaultConversationStore,
+)
+
+spa_agent = AGUIServer(
+    registry,
+    id="spa",
+    namespace="spa",
+    conversation_store=DefaultConversationStore(scope="spa"),
+)
+admin_agent = AGUIServer(
+    registry,
+    id="admin",
+    namespace="admin_agent",
+    conversation_store=DefaultConversationStore(scope="admin"),
+)
+```
+
+Each mount then lists, opens, renames and deletes only its own threads, and `inbox/` lists
+each thread once. Scoping needs django-spec-agents 0.40.0, which this package floors on.
+Threads saved before a mount had a scope stay in the unscoped partition, so giving an
+existing mount a scope hides them from it.
+
+Django's system checks warn, as `django_ag_ui.W001`, when two mounts of one mounted directory
+hold a `DefaultConversationStore` with no scope. It is a warning, never an error. Mounts
+that never admit the same principal, such as a token mount beside a session mount, already
+list disjoint rows without a scope; for them silencing it is right:
+
+```python title="settings.py"
+SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W001"]
+```
 
 ## `agents/`
 
@@ -108,7 +153,7 @@ or a reasoning event it was not told to expect.
 Each mount also serves `capabilities/` (route name `capabilities`, `GET`, always mounted, gated
 by the mount's own policy as `tools/` is): the same `agent_capabilities()` body, plus two keys
 of the web component's
-[capabilities contract](https://github.com/Artui/agents-web-components/blob/main/docs/contract/capabilities.md):
+[capabilities contract](https://artui.github.io/agents-web-components/contract/capabilities/):
 
 ```json
 {"contractVersion": 1, "surfaces": ["threads", "tools", "mcp-apps"],
@@ -193,6 +238,8 @@ run store, every two seconds, per open stream.
 The directory uses only public members of `AGUIServer`, which a host may call too:
 
 - `namespace`: the URL namespace the mount reverses in.
+- `conversation_store`: the store the mount lists threads through, which the system check
+  reads.
 - `routes()`: the names of the routes the mount serves.
 - `capabilities_document()`: the `capabilities/` body.
 - `await admits(request)`: the deny status the mount's policy answers, or `None`.

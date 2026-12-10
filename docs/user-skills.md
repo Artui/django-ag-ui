@@ -93,6 +93,11 @@ class SkillPolicy:
 
 ## The catalog
 
+!!! info "The contract"
+    The wire shape is the web component's [skills contract](https://artui.github.io/agents-web-components/contract/skills/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 `GET skills/` returns the registry's entries, then the caller's stored skills: the
 enabled ones `list_visible_skills` resolves (one per name, the first `visible` yields),
 that are user-invocable. A stored entry is
@@ -111,6 +116,11 @@ latest user message opens with `/triage` and the caller can see such a skill, it
 joins that run's instructions.
 
 ## The editor
+
+!!! info "The contract"
+    The wire shape is the web component's [skill editor contract](https://artui.github.io/agents-web-components/contract/skill-editor/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
 
 `skill_editor=True` mounts `skills/editor/` and `skills/editor/<id>/`. They are the one
 place a skill's body reaches the browser, and only for a skill the caller may write.

@@ -110,6 +110,11 @@ needs constructor arguments just works.
 
 ## Streaming: `DjangoAGUIView` and the AGUIAdapter
 
+!!! info "The contract"
+    The wire shape is the web component's [run contract](https://artui.github.io/agents-web-components/contract/run/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 [`DjangoAGUIView`][django_ag_ui.DjangoAGUIView] is an async, callable view
 instance. On each POST it:
 
@@ -407,6 +412,11 @@ independent registries — one per surface — each namespaced separately.
 
 ## Skills
 
+!!! info "The contract"
+    The wire shape is the web component's [skills contract](https://artui.github.io/agents-web-components/contract/skills/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 A [`SkillRegistry`][django_ag_ui.SkillRegistry] is an instance (like the tool
 registry) holding a catalog of **skills**: pre-defined prompts the client
 surfaces as chips and/or a `/`-command palette. Skills are **data, not
@@ -452,6 +462,11 @@ The web component fetches this endpoint via its `data-skills-url` attribute.
 
 ## Tool metadata catalog
 
+!!! info "The contract"
+    The wire shape is the web component's [tools contract](https://artui.github.io/agents-web-components/contract/tools/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 Server-side tools — the `@tool` registry and (when
 [`mcp_server=`](configuration.md#mcp_server) is set) the MCP server's tools —
 execute **server-side**, so their JSON Schema never reaches the browser. A client
@@ -461,8 +476,8 @@ endpoint the web component fetches via its `data-tools-url` attribute and uses t
 map a tool name → a friendly card label.
 
 [`build_tool_catalog(registry)`](api.md#django_spec_agents.agent.build_tool_catalog.build_tool_catalog)
-builds the catalog as a list of entries, each
-`{"name", "summary", "summary_template"?, "description"?, "arguments"?}`:
+builds the catalog the tools contract defines, a list of entries, and fills each one's
+fields as follows:
 
 - `summary` is **always present**, resolved from a fallback chain:
   registry tools use `@tool(summary=…)`
@@ -667,6 +682,11 @@ cleaned.
 
 ### Thread history
 
+!!! info "The contract"
+    The wire shape is the web component's [threads contract](https://artui.github.io/agents-web-components/contract/threads/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
+
 The store also powers a **chat-history drawer**: a user's past conversations,
 each loadable, renamable, and deletable. Two Protocol methods back it, both
 owner-scoped:
@@ -723,6 +743,11 @@ single cheap query. Projects that don't opt in get no model and no migration.
     shipped — `GET <prefix>threads/<id>/` above.)
 
 ## File uploads
+
+!!! info "The contract"
+    The wire shape is the web component's [attachments contract](https://artui.github.io/agents-web-components/contract/attachments/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
 
 A user can attach files to a conversation — drop a PDF or image into the
 composer, send a message, and let the agent read it. The design keeps the AG-UI
@@ -855,6 +880,11 @@ of the model on the later steps of a long run — which is why it is capped
 truncated behind a visible marker.
 
 ## Cancelling a run
+
+!!! info "The contract"
+    The wire shape is the web component's [thread-runs contract](https://artui.github.io/agents-web-components/contract/thread-runs/). django-ag-ui is one server
+    that conforms to it ([its profile](https://artui.github.io/agents-web-components/contract/django-ag-ui-profile/)); this section covers what
+    django-ag-ui adds and how to configure it.
 
 AG-UI has **no server-side cancel route**. A run is one streaming HTTP request;
 the client cancels it by aborting that request, and the server observes a
