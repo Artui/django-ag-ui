@@ -9448,9 +9448,10 @@ here; a call the guard gates otherwise fails, since no one can approve it.</p>
 <p>The thread id of an answer is derived on the server from the caller, the skill, the
 revision of its prompt and the run's instructions, the subject id and the subject's
 version, so each user has their own answers and a changed version, prompt or
-instructions is a new answer. <code>regenerate</code> deletes the stored answer before running
-it again. <code>throttle</code> applies to every POST, since each one may be a paid run, and runs
-before the subject resolves. <code>before_run(request, skill, key, run_id)</code>, when given, runs
+instructions is a new answer. <code>regenerate</code> runs it again; only a run that completes
+replaces the stored answer, and a first run that does not stores none. <code>throttle</code>
+applies to every POST, since each one may be a paid run, and runs before the subject
+resolves. <code>before_run(request, skill, key, run_id)</code>, when given, runs
 after it, before a POST starts a run, off the event loop; a response it returns refuses
 the run.</p>
 <p><code>instructions_for_request</code> and <code>deps_factory</code> are as on an <code>AGUIServer</code>, with two
@@ -10194,7 +10195,8 @@ attachment store, the A2UI tool when enabled, and <code>guide_client_tools</code
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">parent_run_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">routine_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">after_finish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">RunOutcome</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="kc">None</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RunOwner</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">outlives_caller</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RunOwner</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -10924,7 +10926,8 @@ silences it.</p>
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">answers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">parent_run_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">after_finish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">RunOutcome</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="kc">None</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RunOwner</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">outlives_caller</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RunOwner</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">

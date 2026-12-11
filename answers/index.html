@@ -1425,9 +1425,15 @@ log; <code>run_id</code> and <code>generated_at</code> are <code>null</code> onl
   shared answer.</p>
 </li>
 </ul>
-<p><code>regenerate: true</code> deletes the stored answer and runs it again under the same key. A
-skill's <code>can_regenerate(request)</code> decides who may: when it returns false, the POST answers
-403 and the stored answer stays. Without one, a per-principal skill allows it.</p>
+<p><code>regenerate: true</code> runs the answer again under the same key. The stored answer stays
+until the new run completes, and only a completed run replaces it: a regenerate that
+fails, times out, is cancelled or loses its client leaves the previous answer, which
+every GET and plain POST keep serving with its own <code>run_id</code> and <code>generated_at</code>. Send
+<code>regenerate: true</code> again to retry. An answer's first run that does not complete stores
+nothing, so the answer stays 404; a partial is never served. While a regenerate runs,
+<code>events/</code> replays only that run, never the answer it may replace. A skill's
+<code>can_regenerate(request)</code> decides who may regenerate: when it returns false, the POST
+answers 403 and the stored answer stays. Without one, a per-principal skill allows it.</p>
 <h2 id="the-key">The key<a class="headerlink" href="#the-key" title="Permanent link">&para;</a></h2>
 <p>An answer's thread id is derived on the server:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>"ans-" + sha256(json([owner_id, skill, revision, subject id, version]))[:40]
@@ -1511,8 +1517,7 @@ server builds:</p>
   the built <code>RunAgentInput</code> as its JSON body (camelCase, as a chat client sends it), so a
   chat mount's factory that reads the run input from the body works unchanged.</li>
 <li><strong><code>before_run(request, skill, key, run_id)</code></strong> runs when a POST is about to start a run:
-  after <code>throttle</code>, the <code>subject</code> check and the key, before a <code>regenerate</code> deletes the
-  stored answer. <code>key</code> is the answer's thread id and <code>run_id</code> the run's id. It runs off
+  after <code>throttle</code>, the <code>subject</code> check and the key, before the run starts. <code>key</code> is the answer's thread id and <code>run_id</code> the run's id. It runs off
   the event loop, must be a plain <code>def</code>, and refuses the run by returning a response,
   which the POST answers as it is; <code>None</code> lets the run start. It is not called when the
   POST answers a stored answer. Use it for a quota that keys on the answer or the run,
