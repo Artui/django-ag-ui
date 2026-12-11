@@ -26,6 +26,7 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredConversation, StoredRunEvent
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
+from pydantic_ai.exceptions import CallDeferred
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -884,6 +885,60 @@ async def test_a_gated_call_fails_and_the_answer_run_finishes(
     assert "cannot ask for approval" in seen[0].model_response_str()
     assert '"type":"interrupt"' not in wire
     assert "cannot ask for approval" in wire
+
+
+def _defer_me(a: int) -> str:
+    raise CallDeferred
+
+
+def _parking_server(parks_from_run: int) -> AnswersServer:
+    runs: list[int] = []
+
+    async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
+        runs.append(1)
+        if len(runs) < parks_from_run:
+            yield "answer 1"
+        else:
+            yield "partial before the call"
+            yield {1: DeltaToolCall(name="defer_me", json_args='{"a": 1}', tool_call_id="c1")}
+
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    toolset.add_function(_defer_me, name="defer_me")
+    return AnswersServer(
+        ToolRegistry(),
+        skills=[AnswerSkill("explain", "Explain {label}.", _Subjects())],
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=DefaultRunStore(),
+        read_only_tools=["defer_me"],
+        toolsets=[toolset],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_first_run_that_parks_on_a_deferred_call_serves_no_answer() -> None:
+    server = _parking_server(parks_from_run=1)
+
+    await asyncio.wait_for(_drain(await _post(server)), timeout=10)
+    settled = await _settled(server)
+
+    assert settled["status"] == 404
+    assert "text" not in settled
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_regenerate_that_parks_on_a_deferred_call_does_not_serve_the_partial() -> None:
+    server = _parking_server(parks_from_run=2)
+    first = await _answered(server)
+
+    await asyncio.wait_for(_drain(await _post(server, regenerate=True)), timeout=10)
+    settled = await _settled(server)
+
+    assert (first["status"], first["text"]) == ("done", "answer 1")
+    assert settled["status"] == 404
+    assert "text" not in settled
 
 
 @pytest.mark.django_db(transaction=True)
