@@ -136,7 +136,6 @@ class AnswersView:
             )
             if refused is not None:
                 return refused
-        await self._conversations.delete(key, request=stores)
         if resolved.run is not None:
             resolved.run.attach(stores)
         body = run_input.model_dump_json(by_alias=True).encode()
@@ -208,9 +207,7 @@ class AnswersView:
     async def _stored(
         self, resolved: _Resolved, state: ThreadRunState | None, may_regenerate: bool
     ) -> JsonResponse | None:
-        if state is None or state.status is not ThreadRunStatus.IDLE:
-            return None
-        if state.reason is not None:
+        if state is None or state.status is ThreadRunStatus.WAITING:
             return None
         key, request = resolved.key, resolved.request
         conversation = await self._conversations.load(key, request=request)
@@ -218,12 +215,18 @@ class AnswersView:
         if answer is None:
             return None
         record = await self._conversations.record(key, request=request)
-        if record is None or record.generated_at is None:
+        ran = None if record is None else record.run_id
+        # A partial saved before partials were dropped: test_a_legacy_partial_stays_refused.
+        if ran is not None and ran == state.last_run_id and state.reason is not None:
+            return None
+        if record is not None and record.generated_at is not None:
+            generated_at: str | None = record.generated_at
+        elif (state.reason is None) if ran is None else ran == state.last_run_id:
             assert state.last_run_id is not None
             entries = await self._runs.read(state.last_run_id, request=request)
             generated_at = entries[-1].created_at.isoformat() if entries else None
         else:
-            generated_at = record.generated_at
+            generated_at = None
         degraded = record is not None and bool(record.failed_tools)
         run_id = None if record is None else record.run_id
         return _body(key, "done", answer, run_id, generated_at, degraded, may_regenerate)

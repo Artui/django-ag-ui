@@ -404,6 +404,7 @@ class DjangoAGUIView:
         answers: Mapping[str, str] | None = None,
         parent_run_id: str | None = None,
         after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None,
+        outlives_caller: bool = False,
     ) -> RunOwner:
         """Claim the thread (``adopt``: it is already held), ``prepare`` the input, then start."""
         self._preflight_identifiers(request, run_input, None)
@@ -446,7 +447,7 @@ class DjangoAGUIView:
             else:
                 await store.finish(thread_id, run_id, RunOutcome.ERROR, request=request)
             raise
-        self._keep(owner.start())
+        self._keep(owner.start(outlives_caller=outlives_caller))
         return owner
 
     def _session(
@@ -499,7 +500,12 @@ class DjangoAGUIView:
             guide_selection=None if guides is None else guides.selection,
             guides_offered=self._offered_names(guides),
             offered_before=offered_before,
+            persist_partial=self._persists_partial(request),
         )
+
+    def _persists_partial(self, request: HttpRequest) -> bool:
+        """Whether a run that does not complete saves its partial exchange."""
+        return True
 
     def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
         """What parks this run; a connected client answers its own tools' calls."""
@@ -565,7 +571,7 @@ class DjangoAGUIView:
         if not claim.claimed:
             return _busy(run_input.thread_id, claim.active_run_id)
         if isinstance(request, ASGIRequest):
-            self._keep(owner.start())
+            self._keep(owner.start(outlives_caller=True))
         return None
 
     def _detaches(self, request: HttpRequest, run_input: Any) -> bool:

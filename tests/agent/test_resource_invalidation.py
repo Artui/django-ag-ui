@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -169,3 +170,29 @@ def test_the_queue_is_a_delivery_mechanism_not_a_second_wire_format(
         INVALIDATION_SINK.reset(token)
 
     assert sink[0].model_dump(by_alias=True) == direct
+
+
+async def _advance(stream: AsyncIterator[BaseEvent]) -> BaseEvent:
+    return await anext(stream)
+
+
+async def _three() -> AsyncIterator[BaseEvent]:
+    for message_id in ("a", "b", "c"):
+        yield _text(message_id)
+
+
+async def test_closing_from_another_task_is_survivable() -> None:
+    stream = inject_invalidation_events(_three())
+    assert isinstance(await asyncio.create_task(_advance(stream)), TextMessageStartEvent)
+
+    await stream.aclose()
+
+
+async def test_closing_in_the_iterating_task_still_resets_the_sink() -> None:
+    stream = inject_invalidation_events(_three())
+    await anext(stream)
+    assert INVALIDATION_SINK.get() is not None
+
+    await stream.aclose()
+
+    assert INVALIDATION_SINK.get() is None

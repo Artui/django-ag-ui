@@ -119,6 +119,7 @@ class AgentSession:
         guide_selection: Any = None,
         guides_offered: Sequence[str] = (),
         offered_before: Sequence[str] = (),
+        persist_partial: bool = True,
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._agent = agent
@@ -145,6 +146,7 @@ class AgentSession:
         self._audit_logger = audit_logger
         self._config = config
         self._conversation_store = conversation_store
+        self._persist_partial = persist_partial
         self._message_history = message_history
         self._source_messages = source_messages
         self._stored_messages = stored_messages or []
@@ -441,7 +443,7 @@ class AgentSession:
 
         async def _finalize(error: str, *, persist: bool = True) -> None:
             # A refused id is never saved; a cancel reaches here unchecked, so suppress the refusal.
-            if save is not None and persist and self._refusal is None:
+            if save is not None and persist and self._persist_partial and self._refusal is None:
                 with contextlib.suppress(IdentifierTooLongError):
                     await save(self._with_offered(self._prior_messages(), transcript.messages()))
             audit.record(

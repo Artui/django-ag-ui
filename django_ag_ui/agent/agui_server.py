@@ -723,6 +723,7 @@ class AGUIServer:
         parent_run_id: str | None = None,
         routine_id: str | None = None,
         after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None,
+        outlives_caller: bool = False,
     ) -> RunOwner:
         """Start ``run_input`` with no response once it holds the thread, after its history."""
         self._check_child(lineage)
@@ -746,6 +747,7 @@ class AGUIServer:
             answers=answers,
             parent_run_id=parent_run_id,
             after_finish=after_finish,
+            outlives_caller=outlives_caller,
         )
 
     async def claim_queued(

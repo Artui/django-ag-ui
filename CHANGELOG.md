@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.0] — 2026-12-11
+
+### Fixed
+
+- **A store-backed run under ASGI works behind a sync-only middleware.** With any middleware
+  that is not async capable installed, a run on a mount with a `run_store` failed with
+  `CurrentThreadExecutor already quit or is broken` right after `RUN_STARTED`, and the model
+  was never called. Chat runs, answers runs, detached runs and a fire-and-forget
+  `AGUIHeadlessRunner.start` (no queue) from an async view now run to their end once the
+  view has returned.
+- **A run's stream closed from another task no longer raises `ValueError` from the
+  compaction and invalidation stages**, as the sub-agent stage already did not. A consumer
+  that stopped a run early left the compaction stage to the event loop's async-generator
+  finalizer, which logged "was created in a different Context" as a task exception, and
+  the error replaced whatever was propagating through the close.
+- **On an `AnswersServer`, a regenerate that does not complete keeps the previous answer.**
+  The stored answer was deleted before every regenerate, and a run that failed, timed out,
+  was cancelled or lost its client saved its partial exchange over it, so the answer was
+  gone: `GET answers/<skill>/` answered 404, or served the stopped run's partial text.
+  Now only a completed run replaces the stored answer. After a failed regenerate, a GET or
+  a plain POST (`regenerate: false`) returns the kept answer with its own `run_id` and
+  `generated_at`, and `regenerate: true` retries at once. An answer's first run that does
+  not complete stores nothing: a cancelled or disconnected first run, which served its
+  partial before, now answers 404. A run that parks on a deferred tool call serves no
+  answer either, first run or regenerate: it answers 404 rather than its partial text.
+  While a regenerate runs, `events/` replays only that run, never the kept answer.
+
 ## [0.103.1] — 2026-12-10
 
 ### Fixed
@@ -5700,7 +5727,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...HEAD
+[0.104.0]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...v0.104.0
 [0.103.1]: https://github.com/Artui/django-ag-ui/compare/v0.103.0...v0.103.1
 [0.103.0]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...v0.102.0

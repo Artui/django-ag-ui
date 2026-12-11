@@ -81,9 +81,15 @@ messages, state or context.
   `AGUIServer` (see [Detached and headless runs](detached-runs.md)). It never serves a
   shared answer.
 
-`regenerate: true` deletes the stored answer and runs it again under the same key. A
-skill's `can_regenerate(request)` decides who may: when it returns false, the POST answers
-403 and the stored answer stays. Without one, a per-principal skill allows it.
+`regenerate: true` runs the answer again under the same key. The stored answer stays
+until the new run completes, and only a completed run replaces it: a regenerate that
+fails, times out, is cancelled or loses its client leaves the previous answer, which
+every GET and plain POST keep serving with its own `run_id` and `generated_at`. Send
+`regenerate: true` again to retry. An answer's first run that does not complete stores
+nothing, so the answer stays 404; a partial is never served. While a regenerate runs,
+`events/` replays only that run, never the answer it may replace. A skill's
+`can_regenerate(request)` decides who may regenerate: when it returns false, the POST
+answers 403 and the stored answer stays. Without one, a per-principal skill allows it.
 
 ## The key
 
@@ -178,8 +184,7 @@ server builds:
   the built `RunAgentInput` as its JSON body (camelCase, as a chat client sends it), so a
   chat mount's factory that reads the run input from the body works unchanged.
 - **`before_run(request, skill, key, run_id)`** runs when a POST is about to start a run:
-  after `throttle`, the `subject` check and the key, before a `regenerate` deletes the
-  stored answer. `key` is the answer's thread id and `run_id` the run's id. It runs off
+  after `throttle`, the `subject` check and the key, before the run starts. `key` is the answer's thread id and `run_id` the run's id. It runs off
   the event loop, must be a plain `def`, and refuses the run by returning a response,
   which the POST answers as it is; `None` lets the run start. It is not called when the
   POST answers a stored answer. Use it for a quota that keys on the answer or the run,
