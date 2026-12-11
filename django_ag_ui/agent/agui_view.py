@@ -404,6 +404,7 @@ class DjangoAGUIView:
         answers: Mapping[str, str] | None = None,
         parent_run_id: str | None = None,
         after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None,
+        outlives_caller: bool = False,
     ) -> RunOwner:
         """Claim the thread (``adopt``: it is already held), ``prepare`` the input, then start."""
         self._preflight_identifiers(request, run_input, None)
@@ -446,7 +447,7 @@ class DjangoAGUIView:
             else:
                 await store.finish(thread_id, run_id, RunOutcome.ERROR, request=request)
             raise
-        self._keep(owner.start())
+        self._keep(owner.start(outlives_caller=outlives_caller))
         return owner
 
     def _session(
