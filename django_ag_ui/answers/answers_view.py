@@ -207,7 +207,7 @@ class AnswersView:
     async def _stored(
         self, resolved: _Resolved, state: ThreadRunState | None, may_regenerate: bool
     ) -> JsonResponse | None:
-        if state is None:
+        if state is None or state.status is ThreadRunStatus.WAITING:
             return None
         key, request = resolved.key, resolved.request
         conversation = await self._conversations.load(key, request=request)
