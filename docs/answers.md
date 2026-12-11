@@ -134,6 +134,12 @@ An answer run has no one to approve a call, so with `TOOL_GUARD` on:
   result ("An answer run cannot ask for approval, so this call did not run.") and the
   run goes on to answer without it. An answer run never waits on an approval.
 
+Nor does it wait on a deferred result. A call whose tool raises `CallDeferred`, or whose
+tool is external (its result would come from outside the run), returns the tool result
+"An answer run cannot wait for a deferred result, so this call did not run." and the run
+goes on to answer without it, so an answer run always completes or fails and never parks.
+Both refusals count as [failed calls](#degraded-answers).
+
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
 
@@ -287,7 +293,8 @@ reader on POST.
 Every answer run that finishes is stored, so each version of each subject costs one run,
 however many of its tool calls fail. A run that errors out, times out or is cancelled
 serves no answer: whatever it streamed before it stopped is never served as done.
-A tool call fails when it raised, the guard refused it, or it returned an error. Such an
+A tool call fails when it raised, the guard refused it, it deferred, or it returned an
+error. Such an
 answer is kept, and every body for it carries `degraded: true`, per-principal and shared
 alike, so a page that cares can show a note.
 

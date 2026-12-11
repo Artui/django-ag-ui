@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **An `AnswersServer` run no longer parks on a deferred tool call.** A skill whose tool
+  raises `CallDeferred`, or whose tool is external, left the run waiting for a result no
+  reader could give: the thread ended waiting, the subject answered 404 until a regenerate,
+  and a regenerate that parked left nothing served. Now the call returns a refusal ("An
+  answer run cannot wait for a deferred result, so this call did not run."), the model
+  answers without it, and the answer is stored with `degraded: true`, per-principal and
+  shared alike. After a regenerate whose call defers, the regenerate's own degraded answer
+  is served, as after any regenerate that completes with a failed call.
+
 ## [0.104.0] — 2026-12-11
 
 ### Fixed
