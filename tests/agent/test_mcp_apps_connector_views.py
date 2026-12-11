@@ -830,14 +830,15 @@ def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
     closing = LeafServer.__aexit__
 
     async def slow_exit(self: Any, *exc: Any) -> Any:
-        await asyncio.sleep(2 if self._running_count == 1 else 0)
+        await asyncio.sleep(30 if self._running_count == 1 else 0)
         return await closing(self, *exc)
 
     monkeypatch.setattr(LeafServer, "__aexit__", slow_exit)
-    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.2))
+    # One limit bounds connect, call and close: ample for the first two, far under the close.
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=2))
     monkeypatch.setattr(TenantConnector, "connector_limits", limited)
     started = time.monotonic()
     answer = _call(view, ann, row)
     assert answer["result"]["structuredContent"] == {"moved": "c1"}
-    assert time.monotonic() - started < 0.7
+    assert time.monotonic() - started < 10
     assert "timed out" in caplog.text

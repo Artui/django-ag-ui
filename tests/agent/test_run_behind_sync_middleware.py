@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import Callable
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import django
 import pytest
 from django.core.asgi import get_asgi_application
+from django.db import OperationalError
 from django.http import HttpRequest, HttpResponse
 from django.test import AsyncClient, override_settings
 from django.urls import path
@@ -96,9 +98,11 @@ async def _stored_types() -> list[str]:
 
 
 async def _until_finished() -> list[str]:
-    while "RUN_FINISHED" not in (types := await _stored_types()):
+    while True:
+        with contextlib.suppress(OperationalError):  # in-memory SQLite: the run may hold the table
+            if "RUN_FINISHED" in (types := await _stored_types()):
+                return types
         await asyncio.sleep(0.01)
-    return types
 
 
 @pytest.mark.django_db(transaction=True)

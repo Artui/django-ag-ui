@@ -14,13 +14,14 @@ from pydantic_ai.tools import (
 )
 
 DENIED = "An answer run cannot ask for approval, so this call did not run."
+DEFERRED = "An answer run cannot wait for a deferred result, so this call did not run."
 
 
 @dataclass
 class ReadOnlyTools(AbstractCapability[Any]):
     """Keeps tools that declare ``readOnlyHint`` true or are named in ``read_only_tools``.
 
-    Denies every call that asks for approval: an answer run has no one to ask."""
+    Refuses every deferred call, approval or external result: an answer run never parks."""
 
     read_only_tools: Iterable[str] = field(default_factory=frozenset)
 
@@ -35,11 +36,16 @@ class ReadOnlyTools(AbstractCapability[Any]):
     async def handle_deferred_tool_calls(
         self, ctx: RunContext[Any], *, requests: DeferredToolRequests
     ) -> DeferredToolResults:
-        approvals = {call.tool_call_id: ToolDenied(DENIED) for call in requests.approvals}
-        return DeferredToolResults(approvals=dict(approvals))
+        return self.refuse(requests)
 
     def _is_read_only(self, tool: ToolDefinition) -> bool:
         return tool.name in self.read_only_tools or self.declares_read_only(tool)
+
+    @staticmethod
+    def refuse(requests: DeferredToolRequests) -> DeferredToolResults:
+        approvals = {call.tool_call_id: ToolDenied(DENIED) for call in requests.approvals}
+        calls = {call.tool_call_id: DEFERRED for call in requests.calls}
+        return DeferredToolResults(approvals=dict(approvals), calls=dict(calls))
 
     @staticmethod
     def declares_read_only(tool: ToolDefinition) -> bool:

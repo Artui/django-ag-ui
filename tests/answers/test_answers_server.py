@@ -27,8 +27,10 @@ from django_spec_agents.contrib.store.models import StoredConversation, StoredRu
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
 from pydantic_ai.exceptions import CallDeferred
+from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import ExternalToolset, FunctionToolset
 
 from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
 from django_ag_ui.agent.types.throttle import Throttle
@@ -891,54 +893,84 @@ def _defer_me(a: int) -> str:
     raise CallDeferred
 
 
-def _parking_server(parks_from_run: int) -> AnswersServer:
+def _deferring_server(
+    defers_from_run: int, seen: list[Any], external: bool = False, **skill: Any
+) -> AnswersServer:
     runs: list[int] = []
 
     async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
+        if any(isinstance(p, ToolReturnPart) for p in messages[-1].parts):
+            seen.append(messages[-1])
+            yield f"answered around it {len(runs)}"
+            return
         runs.append(1)
-        if len(runs) < parks_from_run:
+        if len(runs) < defers_from_run:
             yield "answer 1"
         else:
             yield "partial before the call"
             yield {1: DeltaToolCall(name="defer_me", json_args='{"a": 1}', tool_call_id="c1")}
 
-    toolset: FunctionToolset[Any] = FunctionToolset()
-    toolset.add_function(_defer_me, name="defer_me")
+    read_only = {"annotations": {"readOnlyHint": True}}
+    toolset: Any = FunctionToolset()
+    toolset.add_function(_defer_me, name="defer_me", metadata=read_only)
+    if external:
+        toolset = ExternalToolset([ToolDefinition(name="defer_me", metadata=read_only)])
     return AnswersServer(
         ToolRegistry(),
-        skills=[AnswerSkill("explain", "Explain {label}.", _Subjects())],
+        skills=[AnswerSkill("explain", "Explain {label}.", _Subjects(), **skill)],
         model=FunctionModel(stream_function=stream_fn),
         csrf_exempt=True,
         conversation_store=DefaultConversationStore(),
         run_store=DefaultRunStore(),
-        read_only_tools=["defer_me"],
         toolsets=[toolset],
         config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+        id="answers-test",
     )
 
 
+def _shared(subject_id: str) -> AnswerSubject:
+    return AnswerSubject("Public 42", "v1", id="event:42")
+
+
 @pytest.mark.django_db(transaction=True)
-async def test_a_first_run_that_parks_on_a_deferred_call_serves_no_answer() -> None:
-    server = _parking_server(parks_from_run=1)
+@pytest.mark.parametrize("external", [False, True], ids=["raises", "external"])
+@pytest.mark.parametrize("skill", [{}, {"shared_subject": _shared}], ids=["own", "shared"])
+async def test_a_first_run_whose_call_defers_completes_degraded(
+    skill: dict[str, Any], external: bool
+) -> None:
+    seen: list[Any] = []
+    server = _deferring_server(1, seen, external, **skill)
 
     await asyncio.wait_for(_drain(await _post(server)), timeout=10)
     settled = await _settled(server)
 
-    assert settled["status"] == 404
-    assert "text" not in settled
+    assert (settled["status"], settled.get("text")) == ("done", "answered around it 1")
+    assert settled["degraded"] is True
+    assert "cannot wait for a deferred result" in seen[0].parts[0].model_response_str()
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_regenerate_that_parks_on_a_deferred_call_does_not_serve_the_partial() -> None:
-    server = _parking_server(parks_from_run=2)
+@pytest.mark.parametrize(
+    "skill",
+    [{}, {"shared_subject": _shared, "can_regenerate": lambda request: True}],
+    ids=["own", "shared"],
+)
+async def test_a_regenerate_whose_call_defers_serves_its_own_completed_answer(
+    skill: dict[str, Any],
+) -> None:
+    server = _deferring_server(2, [], **skill)
     first = await _answered(server)
 
     await asyncio.wait_for(_drain(await _post(server, regenerate=True)), timeout=10)
     settled = await _settled(server)
 
     assert (first["status"], first["text"]) == ("done", "answer 1")
-    assert settled["status"] == 404
-    assert "text" not in settled
+    assert (settled["status"], settled.get("text"), settled.get("degraded")) == (
+        "done",
+        "answered around it 2",
+        True,
+    )
+    assert settled["run_id"] != first["run_id"]
 
 
 @pytest.mark.django_db(transaction=True)
