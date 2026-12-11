@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.105.0] — 2026-12-11
+
 ### Changed
 
 - **An `AnswersServer` run no longer parks on a deferred tool call.** A skill whose tool
@@ -5738,7 +5740,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...HEAD
+[0.105.0]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...v0.104.0
 [0.103.1]: https://github.com/Artui/django-ag-ui/compare/v0.103.0...v0.103.1
 [0.103.0]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...v0.103.0
