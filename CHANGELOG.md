@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a plain POST (`regenerate: false`) returns the kept answer with its own `run_id` and
   `generated_at`, and `regenerate: true` retries at once. An answer's first run that does
   not complete stores nothing: a cancelled or disconnected first run, which served its
-  partial before, now answers 404. While a regenerate runs, `events/` replays only that
-  run, never the kept answer.
+  partial before, now answers 404. A run that parks on a deferred tool call serves no
+  answer either, first run or regenerate: it answers 404 rather than its partial text.
+  While a regenerate runs, `events/` replays only that run, never the kept answer.
 
 ## [0.103.1] — 2026-12-10
 
