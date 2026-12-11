@@ -950,8 +950,15 @@ async def test_a_first_run_whose_call_defers_completes_degraded(
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_regenerate_whose_call_defers_serves_its_own_completed_answer() -> None:
-    server = _deferring_server(2, [])
+@pytest.mark.parametrize(
+    "skill",
+    [{}, {"shared_subject": _shared, "can_regenerate": lambda request: True}],
+    ids=["own", "shared"],
+)
+async def test_a_regenerate_whose_call_defers_serves_its_own_completed_answer(
+    skill: dict[str, Any],
+) -> None:
+    server = _deferring_server(2, [], **skill)
     first = await _answered(server)
 
     await asyncio.wait_for(_drain(await _post(server, regenerate=True)), timeout=10)

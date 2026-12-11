@@ -840,5 +840,5 @@ def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
     started = time.monotonic()
     answer = _call(view, ann, row)
     assert answer["result"]["structuredContent"] == {"moved": "c1"}
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < 10
     assert "timed out" in caplog.text

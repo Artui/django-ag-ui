@@ -208,8 +208,8 @@ request on both kinds of skill.
   answer (the 409) and the `events/` replay, the second holds the answer.
 - **Requests must be authenticated**: an answer belongs to its owner.
 - **`connectors=`, `step_store=` and `firing_queue=` are refused at construction.**
-  Every connector call asks the user's approval, so the run would park on it, and this
-  mount has no `resume/` route to answer it. A step store exists to resume and fork runs,
+  Every connector call asks the user's approval, which an answer run refuses, so every
+  call would fail, and this mount has no `resume/` route to approve one. A step store exists to resume and fork runs,
   and this mount serves neither. A firing queue hands a run to a worker to start later,
   and an answer is started by its POST. The `events/` replay needs only the run store.
 
@@ -294,9 +294,8 @@ Every answer run that finishes is stored, so each version of each subject costs 
 however many of its tool calls fail. A run that errors out, times out or is cancelled
 serves no answer: whatever it streamed before it stopped is never served as done.
 A tool call fails when it raised, the guard refused it, it deferred, or it returned an
-error. Such an
-answer is kept, and every body for it carries `degraded: true`, per-principal and shared
-alike, so a page that cares can show a note.
+error. Such an answer is kept, and every body for it carries `degraded: true`,
+per-principal and shared alike, so a page that cares can show a note.
 
 There is no automatic retry, since every retry would be another paid run. A degraded
 answer stays until a new version or a changed prompt replaces it, or until a reader whom
