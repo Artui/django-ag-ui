@@ -132,6 +132,7 @@ class AGUIHeadlessRunner:
             parent_run_id=parent_run_id,
             routine_id=routine_id,
             after_finish=await self._waker(server, request, run_input.thread_id, timeout, self),
+            outlives_caller=True,
         )
         return HeadlessStart(thread_id=run_input.thread_id, run_id=run_input.run_id)
 
