@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry values the model is shown in one run. With it, `@artooi/agents-web-components` 0.41.0 or
   later warns in the browser console when the A2UI catalog a page posts is longer, on a chat
   with `data-capabilities-url`. The key is left out when `CLIENT_CONTEXT` is off or `MAX_CHARS`
-  is below 1, and a subclass's `agent_capabilities()` cannot set it. `contractVersion` stays 1,
-  and there is nothing to opt into on the server.
+  is below 1, and a subclass's `agent_capabilities()` cannot set it: one it declares is dropped
+  from the `agents/` directory entry too. `contractVersion` stays 1, and there is nothing to opt
+  into on the server.
 
 ### Documentation
 

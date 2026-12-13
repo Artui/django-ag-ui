@@ -178,7 +178,8 @@ then reaches the model.
 
 A subclass overriding `agent_capabilities()` is served as it overrides; the three contract keys
 are the mount's own. They are set last, and a `maxContextChars` the subclass declares is
-dropped when the mount states none.
+dropped when the mount states none. A directory entry's `capabilities` never carries
+`maxContextChars`: read it from the document.
 
 #### Adding what the mount cannot see
 
