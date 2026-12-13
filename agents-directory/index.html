@@ -1408,12 +1408,12 @@ informative: the event stream stays authoritative, and a client still handles an
 or a reasoning event it was not told to expect.</p>
 <h3 id="capabilities-document">Capabilities document<a class="headerlink" href="#capabilities-document" title="Permanent link">&para;</a></h3>
 <p>Each mount also serves <code>capabilities/</code> (route name <code>capabilities</code>, <code>GET</code>, always mounted, gated
-by the mount's own policy as <code>tools/</code> is): the same <code>agent_capabilities()</code> body, plus two keys
+by the mount's own policy as <code>tools/</code> is): the same <code>agent_capabilities()</code> body, plus three keys
 of the web component's
 <a href="https://artui.github.io/agents-web-components/contract/capabilities/">capabilities contract</a>:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"contractVersion"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"surfaces"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"threads"</span><span class="p">,</span><span class="w"> </span><span class="s2">"tools"</span><span class="p">,</span><span class="w"> </span><span class="s2">"mcp-apps"</span><span class="p">],</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w"> </span><span class="nt">"identity"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Board"</span><span class="p">},</span><span class="w"> </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"streaming"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"resumable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w"> </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"supported"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"clientProvided"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w"> </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"supported"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"clientProvided"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">},</span><span class="w"> </span><span class="nt">"maxContextChars"</span><span class="p">:</span><span class="w"> </span><span class="mi">20000</span><span class="p">}</span>
 </span></code></pre></div>
 <p><code>contractVersion</code> is the contract version this release conforms to
 (<code>django_ag_ui.constants.CONTRACT_VERSION</code>). <code>surfaces</code> names, in the contract's order, each
@@ -1421,8 +1421,17 @@ optional surface the mount serves, read from the mounted routes: <code>threads</
 (<code>thread_events</code>, a run store), <code>runs</code>, <code>tools</code>, <code>skills</code>, <code>skill-editor</code>, <code>routines</code>,
 <code>attachments</code>, <code>transcribe</code>, <code>connectors</code> (a mount with <code>connectors=</code>, editor or not, since
 <code>connectors/available/</code> lets members connect) and <code>mcp-apps</code>. A host that mounts <code>capabilities_url</code> as a chat's
-<code>data-capabilities-url</code> gets exactly the controls the mount serves. A subclass overriding
-<code>agent_capabilities()</code> is served as it overrides; the two contract keys are set last.</p>
+<code>data-capabilities-url</code> gets exactly the controls the mount serves.</p>
+<p><code>maxContextChars</code> is the mount's <a href="../configuration/#run_context"><code>RUN_CONTEXT["MAX_CHARS"]</code></a>:
+the most characters of client context the model is shown in one run, summed over the <code>value</code>
+of every <code>context</code> entry and counted in Unicode code points, descriptions not counted. The
+entries take the ceiling before the attachment manifest does, so the manifest never lowers it.
+The key is left out when <code>CLIENT_CONTEXT</code> is off or <code>MAX_CHARS</code> is below 1, since no entry
+then reaches the model.</p>
+<p>A subclass overriding <code>agent_capabilities()</code> is served as it overrides; the three contract keys
+are the mount's own. They are set last, and a <code>maxContextChars</code> the subclass declares is
+dropped when the mount states none. A directory entry's <code>capabilities</code> never carries
+<code>maxContextChars</code>: read it from the document.</p>
 <h4 id="adding-what-the-mount-cannot-see">Adding what the mount cannot see<a class="headerlink" href="#adding-what-the-mount-cannot-see" title="Permanent link">&para;</a></h4>
 <p>Some of a mount's capabilities come from what it is handed rather than from its
 configuration: <a href="../subagents/">sub-agents</a> passed through <code>capabilities=</code>, or a tool guard a

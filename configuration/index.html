@@ -2761,7 +2761,10 @@ only by <code>DATA_UPLOAD_MAX_MEMORY_SIZE</code>, and instructions are re-render
 model request of a run — so a page map that serialises the whole DOM is paid for
 repeatedly. 20 000 characters is roughly 5 000 tokens: a ceiling on a
 pathological page rather than a budget to plan against. Content over it is
-truncated with a visible marker naming the limit, never dropped in silence.</p>
+truncated with a visible marker naming the limit, never dropped in silence. While
+<code>CLIENT_CONTEXT</code> is on and the ceiling is at least 1, the mount tells the client
+what it is, as <code>maxContextChars</code> in its
+<a href="../agents-directory/#capabilities-document">capabilities document</a>.</p>
 <p>A project whose client never populated <code>context</code> and never attached a file sees
 no change: with nothing to say, no block is sent at all.</p>
 <h2 id="conversation_store"><code>conversation_store=</code><a class="headerlink" href="#conversation_store" title="Permanent link">&para;</a></h2>

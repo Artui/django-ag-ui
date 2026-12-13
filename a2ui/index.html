@@ -1303,12 +1303,22 @@ including no declaration, stamps <code>"v0.9"</code>.</p>
 <h3 id="how-the-model-learns-the-components">How the model learns the components<a class="headerlink" href="#how-the-model-learns-the-components" title="Permanent link">&para;</a></h3>
 <p>This package does not add the catalog to the prompt itself. It reaches the model
 the way every client context entry does, through <a href="../configuration/#run_context"><code>RUN_CONTEXT</code></a>,
-which is on by default and fenced as client data. Mind the ceiling.
-<code>MAX_CHARS</code> defaults to 20,000 characters, shared by every entry, and the A2UI
-1.0 basic catalog is about 23,600 characters as the client sends it. With the
-default, the component definitions arrive whole, but the end of the catalog
-(the tail of <code>functions</code>, and <code>$defs</code>) is cut, and the block says so. Raise
-<code>MAX_CHARS</code> if the model needs the whole catalog.</p>
+which is on by default and fenced as client data.</p>
+<p><code>MAX_CHARS</code> defaults to 20,000 characters, shared by every entry, and the web
+component's basic catalog takes 12,143 of them (measured at 0.41.0), so it
+reaches the model whole under the default. What can go over is a longer catalog
+from another renderer (a2ui.org's own 1.0 basic catalog is about 23,600), one
+that a host extends with its own components, or other context entries posted
+ahead of it. The model then reads the block cut at the ceiling, and the block says so,
+while <code>render_a2ui</code> still checks every call against the whole catalog. Raise
+<code>MAX_CHARS</code>, or post fewer or shorter component schemas. Attached files are
+listed after the client's entries, in whatever room those leave, so keep some
+spare on a mount that takes attachments.</p>
+<p>The mount states its ceiling to the client as <code>maxContextChars</code> in its
+<a href="../agents-directory/#capabilities-document">capabilities document</a>. With
+<code>data-capabilities-url</code> set, <code>@artooi/agents-web-components</code> 0.41.0 or later
+warns in the browser console, naming both sizes, when the catalog alone is
+longer. It does not count the other entries.</p>
 <h3 id="the-usage-guide-ships-with-the-tool">The usage guide ships with the tool<a class="headerlink" href="#the-usage-guide-ships-with-the-tool" title="Permanent link">&para;</a></h3>
 <p>The middleware asks the renderer to post a second context entry, a guide to
 calling <code>render_a2ui</code>. This package does not wait for it. It carries the
