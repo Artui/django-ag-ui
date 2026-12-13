@@ -7,10 +7,12 @@ from typing import Any
 import pytest
 from django.core.cache import cache
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from pydantic_ai.messages import ModelRequest, ToolReturnPart
 
 from django_ag_ui.agent.a2ui_activity import a2ui_activity
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.widgetapp.models import Widget
 from tests.widgetapp.people import (
     DATA,
@@ -280,3 +282,17 @@ async def test_a_surface_no_widget_can_hold_is_a_400_that_blames_no_key_of_the_r
     response = await send(server, ana, "post", "widgets/", asking(mode="snapshot"))
 
     assert (response.status_code, read(response, "error").keys()) == (400, {"error"})
+
+
+async def test_a_save_never_binds_a_tool_the_mounts_guard_would_ask_about() -> None:
+    ana, compiler = await person("ana"), Compiler({"/total": TOTAL})
+    await chat(serve(), ana)
+    guard = ToolGuardConfig(enabled=True, require_approval=frozenset({"list_orders"}))
+    config = build_ag_ui_config(
+        a2ui_enabled=True, tool_guard=guard, widget_compiler_model=compiler.model
+    )
+
+    response = await send(serve(config=config), ana, "post", "widgets/", asking())
+
+    assert (response.status_code, read(response, "error")["field"]) == (400, "mode")
+    assert compiler.asked == 0

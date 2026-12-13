@@ -15,9 +15,9 @@ from django_spec_agents.widgets.types.widget_mode import WidgetMode
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_write_refused_error import WidgetWriteRefusedError
 
+from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
-from django_ag_ui.widgets.types.widget_tools import WidgetTools
 from django_ag_ui.widgets.utils import (
     offered_modes,
     refresh_seconds,

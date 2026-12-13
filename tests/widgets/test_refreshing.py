@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.widgets import widget_refresher
 from tests.widgetapp.people import (
     DATA,
@@ -309,3 +311,39 @@ async def test_the_surfaces_own_data_model_is_emptied_for_another_viewer() -> No
 
     assert detail["operations"][0]["createSurface"]["dataModel"] == {}
     assert DATA["total"] == 30
+
+
+async def test_a_refresh_never_calls_a_tool_the_mounts_guard_would_ask_about() -> None:
+    ana, orders = await person("ana"), Orders()
+    guard = ToolGuardConfig(enabled=True, require_approval=frozenset({"list_orders"}))
+    config = build_ag_ui_config(a2ui_enabled=True, tool_guard=guard)
+    widget = await saved(ana)
+
+    body = read(await _refresh(serve(orders, config=config), ana, widget), "refresh")
+
+    assert body == {"paths": [{"path": "/total", "status": "refused"}]}
+    assert orders.called == []
+
+
+async def test_a_refresh_calls_an_unhinted_tool_only_where_the_host_says_it_reads() -> None:
+    ana, orders = await person("ana"), Orders()
+    synced = recipe(reads("c1", "sync_orders"), paths={"/total": (["c1"], TOTAL)})
+    widgets = [await saved(ana, {"total": 1}, recipe=synced) for _ in range(2)]
+
+    silent = read(await _refresh(serve(orders), ana, widgets[0]), "refresh")
+    assert orders.called == []
+    named = serve(orders, mount={"read_only_tools": ["sync_orders"]})
+    body = read(await _refresh(named, ana, widgets[1]), "refresh")
+
+    assert (silent["paths"][0]["status"], body["paths"][0]["status"]) == ("refused", "ok")
+
+
+async def test_two_mounts_over_one_model_share_no_floor_and_no_shown_value() -> None:
+    ana, orders = await person("ana"), Orders()
+    one, two = serve(orders, namespace="one"), serve(orders, namespace="two")
+    widget = await saved(ana)
+    orders.rows["ana"] = [1, 2]
+
+    assert (await _refresh(one, ana, widget)).status_code == 200
+    assert shown(await _fetch(two, ana, widget)) == DATA
+    assert (await _refresh(two, ana, widget)).status_code == 200

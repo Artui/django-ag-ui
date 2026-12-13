@@ -16,10 +16,10 @@ from django_spec_agents.widgets.types.widget_policy import WidgetPolicy
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 
+from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
-from django_ag_ui.widgets.types.widget_tools import WidgetTools
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
 _FIELDS = ("threadId", "messageId", "title", "scope", "timezone", "mode")

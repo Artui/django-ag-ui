@@ -203,3 +203,12 @@ def test_a_factory_mount_with_no_model_for_recipes_is_refused() -> None:
     with pytest.raises(ImproperlyConfigured, match="requires a model"):
         serve(model=None, config=build_ag_ui_config(), agent_factory=factory)
     serve(model=None, compiler=TestModel(), agent_factory=factory)
+
+
+def test_the_routes_check_csrf_unless_the_mount_says_otherwise() -> None:
+    def exempt(**options: Any) -> set[bool]:
+        patterns = serve(**options).urls[0]
+        return {p.callback.csrf_exempt for p in patterns if (p.name or "").startswith("widget")}
+
+    assert exempt(csrf_exempt=None) == {False}
+    assert exempt(csrf_exempt=True) == {True}
