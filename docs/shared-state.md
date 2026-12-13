@@ -107,7 +107,7 @@ payload size actually matters.
 
 ## The client end
 
-`@artooi/ag-ui-web-component` seeds state and reports changes:
+`@artooi/agents-web-components` seeds state and reports changes:
 
 ```js
 chat.sharedState = { document: "" };

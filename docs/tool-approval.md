@@ -15,8 +15,8 @@ packages:
   *require approval*, so instead of executing they **defer** and the run finishes
   on an interrupt.
 - **Client (the web component):** it renders an inline approval card and, on the
-  user's decision, resumes the run with the answer. Requires
-  `@artooi/ag-ui-web-component >= 0.11.0` — no configuration, the gate is driven
+  user's decision, resumes the run with the answer. Any version of
+  `@artooi/agents-web-components` does this — no configuration, the gate is driven
   entirely by the server.
 
 ## Turn the gate on
@@ -233,10 +233,10 @@ A denial arrives at the model as an ordinary **tool return** whose
 the outcome rather than the message text if your model or script reacts to
 refusals.
 
-The web component does exactly this; see its
-[README](https://github.com/Artui/ag-ui-web-component#server-side-tool-approval-interrupts)
-for the client-side hooks (`resolveInterrupts`, `requestApproval`) and how to
-restyle or fully replace the approval card.
+The web component does exactly this; its
+[core concepts](https://artui.github.io/agents-web-components/concepts/#server-side-tool-approval-interrupts)
+describe the approval card, and
+[`requestApproval`](https://artui.github.io/agents-web-components/api/) is the function that draws it.
 
 ## Asking the user a question — `ask_user`
 
@@ -247,7 +247,7 @@ setup is required, and nothing new crosses the wire (it rides the ordinary
 frontend-tool path). The agent calls
 `ask_user(question, options?, allow_custom?)` and the user's answer comes back as
 the tool result. See the web component's
-[README](https://github.com/Artui/ag-ui-web-component#asking-the-user-a-question-ask_user).
+[core concepts](https://artui.github.io/agents-web-components/concepts/#asking-the-user-a-question-ask_user).
 
 ## Security note
 

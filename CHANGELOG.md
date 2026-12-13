@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **The README and the guides name `@artooi/agents-web-components`, the web component that replaced
+  `@artooi/ag-ui-web-component`.** The old package is archived. Its version floors are gone from
+  the approval and charts guides, since every release of the new one has both.
+
 ## [0.106.0] — 2026-12-13
 
 ### Added

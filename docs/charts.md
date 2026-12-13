@@ -1,11 +1,7 @@
 # Charts
 
-!!! note "Needs a recent web component"
-
-    The browser half of this ships in `@artooi/ag-ui-web-component` **0.26.0**
-    and later. `enableCharts` does not exist before it, and a pushed chart
-    activity is ignored by an older bundle.
-
+The browser half is `@artooi/agents-web-components`, where charts are off until the host turns
+them on.
 
 The chat surface renders markdown through a deliberately narrow sanitiser, and
 images are off by default — a model-controlled image URL is fetched with no user

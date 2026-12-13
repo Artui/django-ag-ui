@@ -43,7 +43,7 @@ extensions at the schema root:
   carrying the `summary=` tool-call card label, when set.
 
 AG-UI passes these extensions through verbatim. A client (such as the
-`@artooi/ag-ui-web-component`) reads `x-destructive` and gates execution behind
+`@artooi/agents-web-components`) reads `x-destructive` and gates execution behind
 an inline confirmation card (showing `x-confirm` as the prompt and `x-summary`
 as the card label). **The wire stays vanilla AG-UI** — this gating is purely
 client-side and applies only to **client-registered** tools. Server-side tools

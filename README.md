@@ -15,7 +15,7 @@ agent endpoint, a typed tool registry, and the plumbing in between. No admin
 specifics; that lives in the downstream
 [`django-admin-agent`](https://github.com/Artui/django-admin-agent), and the
 browser half is
-[`@artooi/ag-ui-web-component`](https://github.com/Artui/ag-ui-web-component).
+[`@artooi/agents-web-components`](https://github.com/Artui/agents-web-components).
 
 - **Async AG-UI endpoint** — `DjangoAGUIView` wraps Pydantic-AI's `AGUIAdapter`
   and returns a `StreamingHttpResponse` of AG-UI events (SSE). Conversation
