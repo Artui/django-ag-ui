@@ -801,10 +801,10 @@ requires-dist = [
     { name = "ag-ui-protocol", specifier = ">=1.0" },
     { name = "anyio", specifier = ">=4.7" },
     { name = "django", specifier = ">=4.2" },
-    { name = "django-spec-agents", specifier = ">=0.40.0" },
-    { name = "django-spec-agents", extras = ["connectors"], marker = "extra == 'connectors'", specifier = ">=0.40.0" },
-    { name = "django-spec-agents", extras = ["mcp"], marker = "extra == 'mcp'", specifier = ">=0.40.0" },
-    { name = "django-spec-agents", extras = ["specs"], marker = "extra == 'specs'", specifier = ">=0.40.0" },
+    { name = "django-spec-agents", specifier = ">=0.46.0" },
+    { name = "django-spec-agents", extras = ["connectors"], marker = "extra == 'connectors'", specifier = ">=0.46.0" },
+    { name = "django-spec-agents", extras = ["mcp"], marker = "extra == 'mcp'", specifier = ">=0.46.0" },
+    { name = "django-spec-agents", extras = ["specs"], marker = "extra == 'specs'", specifier = ">=0.46.0" },
     { name = "pydantic-ai-harness", marker = "extra == 'harness'", specifier = ">=0.69" },
     { name = "pydantic-ai-harness", extras = ["code-mode"], marker = "extra == 'code-mode'", specifier = ">=0.69" },
     { name = "pydantic-ai-slim", extras = ["ag-ui"], specifier = ">=2.69,<3" },
@@ -817,7 +817,7 @@ provides-extras = ["a2ui", "anthropic", "code-mode", "connectors", "google", "ha
 [package.metadata.requires-dev]
 dev = [
     { name = "ag-ui-a2ui-toolkit", specifier = ">=0.0.6,<0.1" },
-    { name = "django-spec-agents", extras = ["specs", "mcp", "connectors"], specifier = ">=0.40.0" },
+    { name = "django-spec-agents", extras = ["specs", "mcp", "connectors"], specifier = ">=0.46.0" },
     { name = "django-stubs", specifier = ">=5.0" },
     { name = "flake8-tidy-imports", specifier = ">=4.12.0" },
     { name = "httpx", specifier = ">=0.27" },
@@ -840,7 +840,7 @@ docs = [
 
 [[package]]
 name = "django-service-specs"
-version = "0.41.0"
+version = "0.43.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -848,26 +848,27 @@ dependencies = [
     { name = "django", version = "6.1.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/01/a4/541e64b94d77c81bde98d3a05e6560a99982a319129ba83ff2cfad959006/django_service_specs-0.41.0.tar.gz", hash = "sha256:e1025ac302fa94991957db61c851c4bb2995697ac533b6343a56868e8799fabf", size = 1148489, upload-time = "2026-12-09T16:38:58.95Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/d6/140f90f5d53cbe8cfb19376ded376d251650c82d9f5d56d68f71804719e5/django_service_specs-0.43.0.tar.gz", hash = "sha256:b7a7f62435efe11e535874ad6fab076fc707ec7ecdc5d870b0c6b4e081250e34", size = 1154070, upload-time = "2026-12-10T16:22:12.088Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fa/b2/58573be92969d9ff0ea32e4c01db90bfaadd101bd0af17179f1e1bd0d026/django_service_specs-0.41.0-py3-none-any.whl", hash = "sha256:1ee21a3624d22b7663472fef22f1cb640d112724526bfa480f3146a0a9cf03c4", size = 451147, upload-time = "2026-12-09T16:38:57.247Z" },
+    { url = "https://files.pythonhosted.org/packages/24/63/2242d55c133797a36e072daa608b632f7ffee8bc34c9937fad944f0f2904/django_service_specs-0.43.0-py3-none-any.whl", hash = "sha256:6e0071a536c5225d914e1a2d32a9b84345310f34b095cb6e51ceab36bae64f44", size = 453130, upload-time = "2026-12-10T16:22:10.241Z" },
 ]
 
 [[package]]
 name = "django-spec-agents"
-version = "0.40.0"
+version = "0.46.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "django", version = "5.2.20", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "django", version = "6.1.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "jsonata-python" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/69/33/e8ea5f06b3ce79378f2ffafcefcfd008b768b099fee152911eaac9e4ceec/django_spec_agents-0.40.0.tar.gz", hash = "sha256:c8e849de93736e9e7faeea2cadab679c2d26f4424396c3675189e5566dec233a", size = 968812, upload-time = "2026-12-09T18:07:19.916Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/8c/ef08e03ccf17219e515d3bf550de351b1dc73b36e23bdee407459019b19b/django_spec_agents-0.46.0.tar.gz", hash = "sha256:86d846fe305897864e275984e25977824e09242bb3ed78a28295975a6580ca51", size = 1091417, upload-time = "2026-12-13T21:19:59.062Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/ea/c3cd0a1de0c295c78c31215d77551361614d8012b4d20ffd7dc4b1ce17c9/django_spec_agents-0.40.0-py3-none-any.whl", hash = "sha256:b41cd9448727a95cd3c3dd5761ab65c54e1aeaf21e20742c1831d3c6b15b0cf5", size = 345808, upload-time = "2026-12-09T18:07:18.181Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/98/b74d5c69d2fda537064f58d5b9996a18431c60efe94374ac7541c60d8a44/django_spec_agents-0.46.0-py3-none-any.whl", hash = "sha256:c49bc257832a913762935467403d55178ce856308f083d0911dadd8cb6293751", size = 412888, upload-time = "2026-12-13T21:19:57.666Z" },
 ]
 
 [package.optional-dependencies]
@@ -876,6 +877,7 @@ connectors = [
     { name = "pydantic-ai-slim", extra = ["mcp"] },
 ]
 mcp = [
+    { name = "django-service-specs" },
     { name = "django-spec-mcp" },
 ]
 specs = [
@@ -1331,6 +1333,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c1/43/f7adc61beb4d2f9990ad802856324cfa5968f6b54c9dff91e16acc866b0b/jiter-0.19.0-graalpy313-graalpy253_313_native-macosx_11_0_arm64.whl", hash = "sha256:50f9e5bde6bef0eef6a12315088e635b19d50cbceec745615eb8614f6bf4b52c", size = 277105, upload-time = "2026-11-06T15:03:29.514Z" },
     { url = "https://files.pythonhosted.org/packages/5d/56/9d34c6a580f010259c136a1354d0e51cbe1293aef4def5f6c42347c73727/jiter-0.19.0-graalpy313-graalpy253_313_native-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:42efe1a711c0745b6098b8bff931b0a2e7fff36098cbc2dc16b76497f1cbe834", size = 300134, upload-time = "2026-11-06T15:03:30.774Z" },
     { url = "https://files.pythonhosted.org/packages/e7/b7/dd4360ad780ea1455ff2607b43cd9fcd0fd785ae366c8a632785010e92ff/jiter-0.19.0-graalpy313-graalpy253_313_native-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2c82005ee84b348cee72a8df6672b5d6c9fe9db4b81c98b84a28155d447d2348", size = 300943, upload-time = "2026-11-06T15:03:32.042Z" },
+]
+
+[[package]]
+name = "jsonata-python"
+version = "0.7.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/23/cb/b910679e8c0b2b4c4ccb2e6a0b6290666f0945f50224302de943b7f6f679/jsonata_python-0.7.2.tar.gz", hash = "sha256:f976c3bf06a675cf0076f65cbe224af73afdd1ac0f959133c6b0763d2af7b165", size = 378620, upload-time = "2026-11-13T06:56:56.964Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/3d/bba32705315777133ebc4c0d504d01791cae36c5d096a06ca544599490ee/jsonata_python-0.7.2-py3-none-any.whl", hash = "sha256:70c3ae7c9fce7c23497eca463deb3dec58544325739075dc30e428e63b76a710", size = 91236, upload-time = "2026-11-13T06:56:55.84Z" },
 ]
 
 [[package]]

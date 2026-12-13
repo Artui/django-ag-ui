@@ -7,13 +7,13 @@ from typing import Any
 import pytest
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
-from django_spec_agents.contrib.store.models import StoredConversation
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.authed_request_factory import AuthedAsyncRequestFactory
+from tests.stored_messages import load_messages, save_messages
 
 # In neither the run's input nor its log, so a replay can only have it from the stored row.
 _STORED_ONLY = {"id": "kept-earlier", "role": "user", "content": "an earlier question"}
@@ -51,9 +51,7 @@ async def test_the_chat_mounts_replay_opens_with_the_stored_transcript() -> None
         "/agent/", data=json.dumps(body), content_type="application/json"
     )
     await asyncio.wait_for(_drain(await _route(server, "endpoint")(request)), timeout=10)
-    row = await StoredConversation.objects.aget(thread_id="t1")
-    row.messages = [_STORED_ONLY, *row.messages]
-    await row.asave(update_fields=["messages"])
+    await save_messages("t1", [_STORED_ONLY, *await load_messages("t1")])
 
     follow = AuthedAsyncRequestFactory().get(
         "/agent/threads/t1/events/?after=0", headers={"Accept": "text/event-stream"}

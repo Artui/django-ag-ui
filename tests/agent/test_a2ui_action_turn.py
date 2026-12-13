@@ -7,7 +7,6 @@ import pytest
 from django.test import override_settings
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-from django_spec_agents.contrib.store.models import StoredConversation
 from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
@@ -15,6 +14,7 @@ from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.persistence.threads_view import ThreadsView
 from tests.agent.test_agui_view import _drain, _post, _registry
 from tests.authed_request_factory import AuthedRequestFactory, authenticated_user
+from tests.stored_messages import load_messages
 
 ENABLED = override_settings(DJANGO_AG_UI={"A2UI": {"ENABLED": True}})
 
@@ -92,8 +92,7 @@ def _view(model: FunctionModel, store: Any = None) -> DjangoAGUIView:
 
 
 async def _stored() -> list[dict[str, Any]]:
-    row = await StoredConversation.objects.aget(thread_id="t1")
-    return row.messages
+    return await load_messages("t1")
 
 
 def _turn(content: str = PIN_CONTENT) -> dict[str, Any]:
