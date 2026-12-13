@@ -85,7 +85,7 @@ Per-tool `destructive: bool` metadata is the surfaced risk signal; the registry 
 the JSON Schema as `x-destructive: true`. **What that flag gates depends on where the tool runs:**
 
 - **Client-registered tools** (the web component's `registerTool`, executed in the browser) are
-  gated — `@artooi/ag-ui-web-component` shows an inline confirmation card before dispatching to
+  gated — `@artooi/agents-web-components` shows an inline confirmation card before dispatching to
   the local handler.
 - **Server-side tools** (this package's `@tool` registry, and MCP-bridged tools) are **not**
   gated by default. They run **server-side, mid-stream**, so by the time the browser sees

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from typing import Any
@@ -163,3 +164,29 @@ async def test_end_to_end_with_a_real_compaction_capability() -> None:
     after = retained[0]
     assert after < 10
     assert activities[0].content == {"removed": 10 - after, "before": 10, "after": after}
+
+
+async def _advance(stream: AsyncIterator[BaseEvent]) -> BaseEvent:
+    return await anext(stream)
+
+
+async def _three() -> AsyncIterator[BaseEvent]:
+    for message_id in ("a", "b", "c"):
+        yield _text(message_id)
+
+
+async def test_closing_from_another_task_is_survivable() -> None:
+    stream = inject_compaction_events(_three())
+    assert isinstance(await asyncio.create_task(_advance(stream)), TextMessageStartEvent)
+
+    await stream.aclose()
+
+
+async def test_closing_in_the_iterating_task_still_resets_the_sink() -> None:
+    stream = inject_compaction_events(_three())
+    await anext(stream)
+    assert COMPACTION_SINK.get() is not None
+
+    await stream.aclose()
+
+    assert COMPACTION_SINK.get() is None

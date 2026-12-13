@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import uuid
 from collections.abc import AsyncIterator
 
@@ -23,7 +24,8 @@ async def inject_compaction_events(stream: AsyncIterator[BaseEvent]) -> AsyncIte
         for compaction in _drain(sink):
             yield compaction
     finally:
-        COMPACTION_SINK.reset(token)
+        with contextlib.suppress(ValueError):
+            COMPACTION_SINK.reset(token)
 
 
 def _drain(sink: list[Compaction]) -> list[BaseEvent]:

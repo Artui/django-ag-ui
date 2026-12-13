@@ -209,6 +209,7 @@ def _entry(server: AGUIServer) -> dict[str, Any]:
     capabilities = server.agent_capabilities().model_dump(
         mode="json", by_alias=True, exclude_none=True
     )
+    capabilities.pop("maxContextChars", None)
     identity = {"id": server.id, "name": server.name, "description": server.description}
     return identity | urls | {"capabilities": capabilities}
 

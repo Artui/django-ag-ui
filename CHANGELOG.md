@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **The README and the guides name `@artooi/agents-web-components`, the web component that replaced
+  `@artooi/ag-ui-web-component`.** The old package is archived. Its version floors are gone from
+  the approval and charts guides, since every release of the new one has both.
+
+## [0.106.0] — 2026-12-13
+
+### Added
+
+- **The capabilities document states the mount's client-context ceiling, as `maxContextChars`.**
+  The value is `RUN_CONTEXT["MAX_CHARS"]` (20,000 by default): the most characters of `context`
+  entry values the model is shown in one run. With it, `@artooi/agents-web-components` 0.41.0 or
+  later warns in the browser console when the A2UI catalog a page posts is longer, on a chat
+  with `data-capabilities-url`. The key is left out when `CLIENT_CONTEXT` is off or `MAX_CHARS`
+  is below 1, and a subclass's `agent_capabilities()` cannot set it: one it declares is dropped
+  from the `agents/` directory entry too. `contractVersion` stays 1, and there is nothing to opt
+  into on the server.
+
+### Documentation
+
+- **The A2UI page no longer says the web component's catalog is cut under the default
+  `MAX_CHARS`.** It gave the size of a2ui.org's own basic catalog, about 23,600 characters. The
+  one `@artooi/agents-web-components` posts is 12,143, so it fits; the page now says what does go
+  over, and how to notice.
+
+## [0.105.0] — 2026-12-11
+
+### Changed
+
+- **An `AnswersServer` run no longer parks on a deferred tool call.** A skill whose tool
+  raises `CallDeferred`, or whose tool is external, left the run waiting for a result no
+  reader could give: the thread ended waiting, the subject answered 404 until a regenerate,
+  and a regenerate that parked left nothing served. Now the call returns a refusal ("An
+  answer run cannot wait for a deferred result, so this call did not run."), the model
+  answers without it, and the answer is stored with `degraded: true`, per-principal and
+  shared alike. After a regenerate whose call defers, the regenerate's own degraded answer
+  is served, as after any regenerate that completes with a failed call.
+
+## [0.104.0] — 2026-12-11
+
+### Fixed
+
+- **A store-backed run under ASGI works behind a sync-only middleware.** With any middleware
+  that is not async capable installed, a run on a mount with a `run_store` failed with
+  `CurrentThreadExecutor already quit or is broken` right after `RUN_STARTED`, and the model
+  was never called. Chat runs, answers runs, detached runs and a fire-and-forget
+  `AGUIHeadlessRunner.start` (no queue) from an async view now run to their end once the
+  view has returned.
+- **A run's stream closed from another task no longer raises `ValueError` from the
+  compaction and invalidation stages**, as the sub-agent stage already did not. A consumer
+  that stopped a run early left the compaction stage to the event loop's async-generator
+  finalizer, which logged "was created in a different Context" as a task exception, and
+  the error replaced whatever was propagating through the close.
+- **On an `AnswersServer`, a regenerate that does not complete keeps the previous answer.**
+  The stored answer was deleted before every regenerate, and a run that failed, timed out,
+  was cancelled or lost its client saved its partial exchange over it, so the answer was
+  gone: `GET answers/<skill>/` answered 404, or served the stopped run's partial text.
+  Now only a completed run replaces the stored answer. After a failed regenerate, a GET or
+  a plain POST (`regenerate: false`) returns the kept answer with its own `run_id` and
+  `generated_at`, and `regenerate: true` retries at once. An answer's first run that does
+  not complete stores nothing: a cancelled or disconnected first run, which served its
+  partial before, now answers 404. A run that parks on a deferred tool call serves no
+  answer either, first run or regenerate: it answers 404 rather than its partial text.
+  While a regenerate runs, `events/` replays only that run, never the kept answer.
+
 ## [0.103.1] — 2026-12-10
 
 ### Fixed
@@ -5700,7 +5766,10 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...HEAD
+[0.106.0]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...v0.106.0
+[0.105.0]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...v0.105.0
+[0.104.0]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...v0.104.0
 [0.103.1]: https://github.com/Artui/django-ag-ui/compare/v0.103.0...v0.103.1
 [0.103.0]: https://github.com/Artui/django-ag-ui/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/Artui/django-ag-ui/compare/v0.101.0...v0.102.0

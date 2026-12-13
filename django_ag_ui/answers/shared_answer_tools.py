@@ -19,11 +19,10 @@ from pydantic_ai.tools import (
     DeferredToolResults,
     RunContext,
     ToolDefinition,
-    ToolDenied,
 )
 
 from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME as CLIENT_CONTEXT_TOOL
-from django_ag_ui.answers.read_only_tools import DENIED, ReadOnlyTools
+from django_ag_ui.answers.read_only_tools import ReadOnlyTools
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 
 AUDIT_TOOL_NAME = "answers.shared_run"
@@ -33,7 +32,7 @@ AUDIT_TOOL_NAME = "answers.shared_run"
 class SharedAnswerTools(AbstractCapability[Any]):
     """A shared run's tools: ``readOnlyHint`` only, each failed call noted, one audit entry.
 
-    It wraps ``ReadOnlyTools`` so it answers a call that asks for approval first."""
+    It wraps ``ReadOnlyTools`` so it notes and answers a deferred call first."""
 
     run: SharedAnswerRun
     audit_logger: AuditLogger
@@ -53,9 +52,8 @@ class SharedAnswerTools(AbstractCapability[Any]):
     async def handle_deferred_tool_calls(
         self, ctx: RunContext[Any], *, requests: DeferredToolRequests
     ) -> DeferredToolResults:
-        self.run.failed.extend(call.tool_name for call in requests.approvals)
-        approvals = {call.tool_call_id: ToolDenied(DENIED) for call in requests.approvals}
-        return DeferredToolResults(approvals=dict(approvals))
+        self.run.failed.extend(call.tool_name for call in [*requests.approvals, *requests.calls])
+        return ReadOnlyTools.refuse(requests)
 
     async def wrap_tool_execute(
         self,

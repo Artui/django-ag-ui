@@ -81,9 +81,15 @@ messages, state or context.
   `AGUIServer` (see [Detached and headless runs](detached-runs.md)). It never serves a
   shared answer.
 
-`regenerate: true` deletes the stored answer and runs it again under the same key. A
-skill's `can_regenerate(request)` decides who may: when it returns false, the POST answers
-403 and the stored answer stays. Without one, a per-principal skill allows it.
+`regenerate: true` runs the answer again under the same key. The stored answer stays
+until the new run completes, and only a completed run replaces it: a regenerate that
+fails, times out, is cancelled or loses its client leaves the previous answer, which
+every GET and plain POST keep serving with its own `run_id` and `generated_at`. Send
+`regenerate: true` again to retry. An answer's first run that does not complete stores
+nothing, so the answer stays 404; a partial is never served. While a regenerate runs,
+`events/` replays only that run, never the answer it may replace. A skill's
+`can_regenerate(request)` decides who may regenerate: when it returns false, the POST
+answers 403 and the stored answer stays. Without one, a per-principal skill allows it.
 
 ## The key
 
@@ -127,6 +133,12 @@ An answer run has no one to approve a call, so with `TOOL_GUARD` on:
   is only known when the run lists it, so its call returns a denied tool
   result ("An answer run cannot ask for approval, so this call did not run.") and the
   run goes on to answer without it. An answer run never waits on an approval.
+
+Nor does it wait on a deferred result. A call whose tool raises `CallDeferred`, or whose
+tool is external (its result would come from outside the run), returns the tool result
+"An answer run cannot wait for a deferred result, so this call did not run." and the run
+goes on to answer without it, so an answer run always completes or fails and never parks.
+Both refusals count as [failed calls](#degraded-answers).
 
 `throttle=` applies to every POST, since each one may be a paid run; a GET is never
 throttled.
@@ -178,8 +190,7 @@ server builds:
   the built `RunAgentInput` as its JSON body (camelCase, as a chat client sends it), so a
   chat mount's factory that reads the run input from the body works unchanged.
 - **`before_run(request, skill, key, run_id)`** runs when a POST is about to start a run:
-  after `throttle`, the `subject` check and the key, before a `regenerate` deletes the
-  stored answer. `key` is the answer's thread id and `run_id` the run's id. It runs off
+  after `throttle`, the `subject` check and the key, before the run starts. `key` is the answer's thread id and `run_id` the run's id. It runs off
   the event loop, must be a plain `def`, and refuses the run by returning a response,
   which the POST answers as it is; `None` lets the run start. It is not called when the
   POST answers a stored answer. Use it for a quota that keys on the answer or the run,
@@ -197,8 +208,8 @@ request on both kinds of skill.
   answer (the 409) and the `events/` replay, the second holds the answer.
 - **Requests must be authenticated**: an answer belongs to its owner.
 - **`connectors=`, `step_store=` and `firing_queue=` are refused at construction.**
-  Every connector call asks the user's approval, so the run would park on it, and this
-  mount has no `resume/` route to answer it. A step store exists to resume and fork runs,
+  Every connector call asks the user's approval, which an answer run refuses, so every
+  call would fail, and this mount has no `resume/` route to approve one. A step store exists to resume and fork runs,
   and this mount serves neither. A firing queue hands a run to a worker to start later,
   and an answer is started by its POST. The `events/` replay needs only the run store.
 
@@ -282,9 +293,9 @@ reader on POST.
 Every answer run that finishes is stored, so each version of each subject costs one run,
 however many of its tool calls fail. A run that errors out, times out or is cancelled
 serves no answer: whatever it streamed before it stopped is never served as done.
-A tool call fails when it raised, the guard refused it, or it returned an error. Such an
-answer is kept, and every body for it carries `degraded: true`, per-principal and shared
-alike, so a page that cares can show a note.
+A tool call fails when it raised, the guard refused it, it deferred, or it returned an
+error. Such an answer is kept, and every body for it carries `degraded: true`,
+per-principal and shared alike, so a page that cares can show a note.
 
 There is no automatic retry, since every retry would be another paid run. A degraded
 answer stays until a new version or a changed prompt replaces it, or until a reader whom

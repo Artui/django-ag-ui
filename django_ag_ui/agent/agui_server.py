@@ -723,6 +723,7 @@ class AGUIServer:
         parent_run_id: str | None = None,
         routine_id: str | None = None,
         after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None,
+        outlives_caller: bool = False,
     ) -> RunOwner:
         """Start ``run_input`` with no response once it holds the thread, after its history."""
         self._check_child(lineage)
@@ -746,6 +747,7 @@ class AGUIServer:
             answers=answers,
             parent_run_id=parent_run_id,
             after_finish=after_finish,
+            outlives_caller=outlives_caller,
         )
 
     async def claim_queued(
@@ -995,7 +997,12 @@ class AGUIServer:
         declared = self.agent_capabilities().model_dump(
             mode="json", by_alias=True, exclude_none=True
         )
-        return declared | {"contractVersion": CONTRACT_VERSION, "surfaces": surfaces}
+        declared.pop("maxContextChars", None)
+        contract: dict[str, Any] = {"contractVersion": CONTRACT_VERSION, "surfaces": surfaces}
+        run_context = self._config.run_context
+        if run_context.client_context and run_context.max_chars >= 1:
+            contract["maxContextChars"] = run_context.max_chars
+        return declared | contract
 
     async def admits(self, request: HttpRequest) -> int | None:
         """The deny status this mount's own policy answers ``request`` with, or ``None``.

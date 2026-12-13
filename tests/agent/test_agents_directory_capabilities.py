@@ -292,3 +292,16 @@ async def test_an_override_spelling_sub_agents_is_served_under_the_wrong_key() -
 
     assert capabilities["multiAgent"] == {"supported": True, "sub_agents": [{"name": "researcher"}]}
     assert _extras(AgentCapabilities.model_validate(capabilities)) == ["sub_agents"]
+
+
+class _CapClaimingServer(DelegatingServer):
+    def agent_capabilities(self) -> AgentCapabilities:
+        update = {"maxContextChars": 7, "custom": {"x": 1}}
+        return super().agent_capabilities().model_copy(update=update)
+
+
+async def test_an_entry_never_carries_a_subclass_claim_to_the_context_cap() -> None:
+    plain = await _capabilities(DelegatingServer)
+
+    assert await _capabilities(_CapClaimingServer) == plain | {"custom": {"x": 1}}
+    assert plain["multiAgent"]["subagents"][0]["name"] == "researcher"
