@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.0] — 2026-12-13
+
+### Added
+
+- **The capabilities document states the mount's client-context ceiling, as `maxContextChars`.**
+  The value is `RUN_CONTEXT["MAX_CHARS"]` (20,000 by default): the most characters of `context`
+  entry values the model is shown in one run. With it, `@artooi/agents-web-components` 0.41.0 or
+  later warns in the browser console when the A2UI catalog a page posts is longer, on a chat
+  with `data-capabilities-url`. The key is left out when `CLIENT_CONTEXT` is off or `MAX_CHARS`
+  is below 1, and a subclass's `agent_capabilities()` cannot set it: one it declares is dropped
+  from the `agents/` directory entry too. `contractVersion` stays 1, and there is nothing to opt
+  into on the server.
+
+### Documentation
+
+- **The A2UI page no longer says the web component's catalog is cut under the default
+  `MAX_CHARS`.** It gave the size of a2ui.org's own basic catalog, about 23,600 characters. The
+  one `@artooi/agents-web-components` posts is 12,143, so it fits; the page now says what does go
+  over, and how to notice.
+
 ## [0.105.0] — 2026-12-11
 
 ### Changed
@@ -5740,7 +5760,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...HEAD
+[0.106.0]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...v0.104.0
 [0.103.1]: https://github.com/Artui/django-ag-ui/compare/v0.103.0...v0.103.1

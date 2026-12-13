@@ -503,7 +503,7 @@ def test_an_opted_in_server_without_the_extra_fails_at_mount(
         AGUIServer(_registry(), model=FunctionModel(lambda _m, _i: None))
 
 
-def test_the_default_run_context_cuts_the_basic_catalog_after_its_components() -> None:
+def test_the_default_run_context_cuts_the_a2ui_org_catalog_after_its_components() -> None:
     entry = _entry(CATALOG)
     run_input = SimpleNamespace(context=[SimpleNamespace(**entry)], messages=[])
     block = build_untrusted_context(run_input, config=build_ag_ui_config().run_context)
