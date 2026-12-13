@@ -151,14 +151,14 @@ or a reasoning event it was not told to expect.
 ### Capabilities document
 
 Each mount also serves `capabilities/` (route name `capabilities`, `GET`, always mounted, gated
-by the mount's own policy as `tools/` is): the same `agent_capabilities()` body, plus two keys
+by the mount's own policy as `tools/` is): the same `agent_capabilities()` body, plus three keys
 of the web component's
 [capabilities contract](https://artui.github.io/agents-web-components/contract/capabilities/):
 
 ```json
 {"contractVersion": 1, "surfaces": ["threads", "tools", "mcp-apps"],
  "identity": {"name": "Board"}, "transport": {"streaming": true, "resumable": false},
- "tools": {"supported": true, "clientProvided": true}}
+ "tools": {"supported": true, "clientProvided": true}, "maxContextChars": 20000}
 ```
 
 `contractVersion` is the contract version this release conforms to
@@ -167,8 +167,18 @@ optional surface the mount serves, read from the mounted routes: `threads`, `thr
 (`thread_events`, a run store), `runs`, `tools`, `skills`, `skill-editor`, `routines`,
 `attachments`, `transcribe`, `connectors` (a mount with `connectors=`, editor or not, since
 `connectors/available/` lets members connect) and `mcp-apps`. A host that mounts `capabilities_url` as a chat's
-`data-capabilities-url` gets exactly the controls the mount serves. A subclass overriding
-`agent_capabilities()` is served as it overrides; the two contract keys are set last.
+`data-capabilities-url` gets exactly the controls the mount serves.
+
+`maxContextChars` is the mount's [`RUN_CONTEXT["MAX_CHARS"]`](configuration.md#run_context):
+the most characters of client context the model is shown in one run, summed over the `value`
+of every `context` entry and counted in Unicode code points, descriptions not counted. The
+entries take the ceiling before the attachment manifest does, so the manifest never lowers it.
+The key is left out when `CLIENT_CONTEXT` is off or `MAX_CHARS` is below 1, since no entry
+then reaches the model.
+
+A subclass overriding `agent_capabilities()` is served as it overrides; the three contract keys
+are the mount's own. They are set last, and a `maxContextChars` the subclass declares is
+dropped when the mount states none.
 
 #### Adding what the mount cannot see
 

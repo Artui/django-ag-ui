@@ -84,9 +84,9 @@ def _options(configured: Any) -> dict[str, Any]:
     return configured
 
 
-def _server(**kwargs: Any) -> AGUIServer:
+def _server(server_class: type[AGUIServer] = AGUIServer, **kwargs: Any) -> AGUIServer:
     kwargs = {"id": "caps", "namespace": "caps"} | kwargs
-    return AGUIServer(
+    return server_class(
         ToolRegistry(),
         model=_IDLE if "routine_model" in kwargs else TestModel(),
         csrf_exempt=True,
@@ -123,7 +123,11 @@ async def test_the_body_is_the_mounts_agent_capabilities_with_the_contract_keys(
 
     declared = server.agent_capabilities().model_dump(mode="json", by_alias=True, exclude_none=True)
     assert response.status_code == 200
-    assert body == declared | {"contractVersion": 1, "surfaces": ["threads", "tools", "mcp-apps"]}
+    assert body == declared | {
+        "contractVersion": 1,
+        "surfaces": ["threads", "tools", "mcp-apps"],
+        "maxContextChars": 20000,
+    }
     assert body["identity"] == {"name": "Board"}
 
 
@@ -186,6 +190,59 @@ async def test_the_contract_keys_win_over_a_subclass_declaring_the_same_names() 
     body = json.loads((await _get(server)).content)
 
     assert (body["contractVersion"], body["surfaces"]) == (1, ["tools", "mcp-apps"])
+
+
+class _ClaimingACap(AGUIServer):
+    def agent_capabilities(self) -> Any:
+        return super().agent_capabilities().model_copy(update={"maxContextChars": 7})
+
+
+@pytest.mark.parametrize("server_class", [AGUIServer, _ClaimingACap])
+@pytest.mark.parametrize(
+    ("run_context", "expected"),
+    [
+        ({}, 20000),
+        ({"MAX_CHARS": 5000}, 5000),
+        ({"MAX_CHARS": 1}, 1),
+        ({"ATTACHMENT_MANIFEST": False}, 20000),
+        ({"DELIVERY": "tool"}, 20000),
+    ],
+)
+async def test_the_document_states_the_mounts_client_context_cap(
+    server_class: type[AGUIServer], run_context: dict[str, Any], expected: int
+) -> None:
+    with override_settings(DJANGO_AG_UI={"RUN_CONTEXT": run_context}):
+        server = _server(server_class)
+
+    body = json.loads((await _get(server)).content)
+
+    assert body["maxContextChars"] == expected
+    Draft202012Validator(SCHEMA).validate(body)
+
+
+@pytest.mark.parametrize("server_class", [AGUIServer, _ClaimingACap])
+@pytest.mark.parametrize(
+    "run_context",
+    [{"CLIENT_CONTEXT": False}, {"MAX_CHARS": 0}, {"MAX_CHARS": -1}],
+    ids=["client context off", "zero", "negative"],
+)
+async def test_a_mount_that_shows_no_client_context_states_no_cap(
+    server_class: type[AGUIServer], run_context: dict[str, Any]
+) -> None:
+    with override_settings(DJANGO_AG_UI={"RUN_CONTEXT": run_context}):
+        server = _server(server_class)
+
+    body = json.loads((await _get(server)).content)
+
+    assert "maxContextChars" not in body
+    Draft202012Validator(SCHEMA).validate(body)
+
+
+async def test_the_contract_schema_refuses_a_cap_below_one() -> None:
+    body = {"contractVersion": 1, "surfaces": []}
+
+    assert Draft202012Validator(SCHEMA).is_valid(body | {"maxContextChars": 1})
+    assert not Draft202012Validator(SCHEMA).is_valid(body | {"maxContextChars": 0})
 
 
 async def test_the_directory_entry_carries_the_capabilities_and_connectors_urls() -> None:

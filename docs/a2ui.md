@@ -68,12 +68,23 @@ including no declaration, stamps `"v0.9"`.
 
 This package does not add the catalog to the prompt itself. It reaches the model
 the way every client context entry does, through [`RUN_CONTEXT`](configuration.md#run_context),
-which is on by default and fenced as client data. Mind the ceiling.
-`MAX_CHARS` defaults to 20,000 characters, shared by every entry, and the A2UI
-1.0 basic catalog is about 23,600 characters as the client sends it. With the
-default, the component definitions arrive whole, but the end of the catalog
-(the tail of `functions`, and `$defs`) is cut, and the block says so. Raise
-`MAX_CHARS` if the model needs the whole catalog.
+which is on by default and fenced as client data.
+
+`MAX_CHARS` defaults to 20,000 characters, shared by every entry, and the web
+component's basic catalog takes 12,143 of them (measured at 0.41.0), so it
+reaches the model whole under the default. What can go over is a catalog that a
+host extends with its own components, or other context entries posted ahead of
+it. The model then reads the block cut at the ceiling, and the block says so,
+while `render_a2ui` still checks every call against the whole catalog. Raise
+`MAX_CHARS`, or post fewer or shorter component schemas. Attached files are
+listed after the client's entries, in whatever room those leave, so keep some
+spare on a mount that takes attachments.
+
+The mount states its ceiling to the client as `maxContextChars` in its
+[capabilities document](agents-directory.md#capabilities-document). With
+`data-capabilities-url` set, `@artooi/agents-web-components` 0.41.0 or later
+warns in the browser console, naming both sizes, when the catalog alone is
+longer. It does not count the other entries.
 
 ### The usage guide ships with the tool
 
