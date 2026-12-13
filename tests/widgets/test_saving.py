@@ -1,0 +1,282 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from django.core.cache import cache
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from pydantic_ai.messages import ModelRequest, ToolReturnPart
+
+from django_ag_ui.agent.a2ui_activity import a2ui_activity
+from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
+from tests.widgetapp.models import Widget
+from tests.widgetapp.people import (
+    DATA,
+    SURFACE,
+    TOTAL,
+    Compiler,
+    asking,
+    chat,
+    chatting,
+    person,
+    read,
+    send,
+    serve,
+)
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+
+@pytest.fixture(autouse=True)
+def _empty_cache() -> None:
+    cache.clear()
+
+
+async def test_a_live_save_binds_what_the_chats_own_calls_give_again() -> None:
+    ana, compiler = await person("ana"), Compiler({"/total": TOTAL})
+    server = serve(compiler=compiler.model)
+    await chat(server, ana)
+
+    response = await send(server, ana, "post", "widgets/", asking())
+
+    body = read(response, "saved")
+    widget = await Widget.objects.aget()
+    assert response.status_code == 201
+    assert body == {
+        "id": str(widget.pk),
+        "title": "Orders",
+        "scope": "personal",
+        "mode": "live",
+        "paths": [
+            {"path": "/total", "binding": "bound"},
+            {"path": "/title", "binding": "frozen"},
+        ],
+    }
+    (call,) = widget.recipe["calls"]
+    assert (call["tool"], call["toolset"], call["side"]) == ("list_orders", "orders", "server")
+    assert widget.recipe["timezone"] == "Europe/Lisbon"
+    assert widget.operations[-1]["updateDataModel"]["value"] == DATA
+    assert (widget.owner_id, widget.saved_by_id) == (ana.pk, ana.pk)
+
+
+async def test_a_recipe_or_a_binding_in_the_body_is_ignored() -> None:
+    ana, compiler = await person("ana"), Compiler({"/total": TOTAL})
+    server = serve(compiler=compiler.model)
+    await chat(server, ana)
+    sent = asking(recipe={"paths": {"/x": {}}}, paths=[{"path": "/title", "binding": "bound"}])
+
+    body = read(await send(server, ana, "post", "widgets/", sent), "saved")
+
+    assert [path["path"] for path in body["paths"]] == ["/total", "/title"]
+    assert list((await Widget.objects.aget()).recipe["paths"]) == ["/total"]
+
+
+async def test_a_snapshot_asks_no_model_and_keeps_every_path_frozen() -> None:
+    ana, compiler = await person("ana", first_name="Ana", last_name="Sousa"), Compiler()
+    server = serve(compiler=compiler.model)
+    await chat(server, ana)
+
+    response = await send(server, ana, "post", "widgets/", asking(mode="snapshot"))
+
+    body, widget = read(response, "saved"), await Widget.objects.aget()
+    assert (response.status_code, compiler.asked) == (201, 0)
+    assert body["paths"] == [{"path": "", "binding": "frozen"}]
+    assert (body["savedBy"], body["savedAt"]) == ("Ana Sousa", widget.saved_at.isoformat())
+    assert (widget.mode, widget.recipe) == ("snapshot", None)
+
+
+async def test_a_shared_snapshot_is_refused_unless_the_policy_allows_it() -> None:
+    ana, desk = await person("ana"), await person("desk", last_name="press")
+    server = serve(compiler=Compiler().model)
+    await chat(server, ana)
+    await chat(server, desk, thread="t2", run="r2")
+    sent = asking(mode="snapshot", scope="shared")
+
+    refused = await send(server, ana, "post", "widgets/", sent)
+    allowed = await send(server, desk, "post", "widgets/", sent | {"threadId": "t2"})
+
+    assert (refused.status_code, allowed.status_code) == (403, 201)
+    read(refused, "error")
+    assert read(allowed, "saved")["scope"] == "shared"
+    assert await Widget.objects.acount() == 1
+
+
+async def test_a_caller_the_policy_lets_write_nothing_is_refused() -> None:
+    guest = await person("guest", last_name="guests")
+    server = serve(compiler=Compiler().model)
+    await chat(server, guest)
+
+    response = await send(server, guest, "post", "widgets/", asking(mode="snapshot"))
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("answers", "scope", "status", "field"),
+    [
+        ([{}, {}, {}], "personal", 400, "mode"),
+        ([RuntimeError("down")], "personal", 503, None),
+        ([{"/total": TOTAL}], "shared", 400, "scope"),
+        ([{"/total": TOTAL, "/title": "calls"}, RuntimeError("down")], "shared", 503, None),
+    ],
+)
+async def test_a_live_save_that_cannot_be_live_is_never_kept_as_something_else(
+    answers: list[Any], scope: str, status: int, field: str | None
+) -> None:
+    ana = await person("ana")
+    server = serve(compiler=Compiler(*answers).model)
+    await chat(server, ana)
+
+    response = await send(server, ana, "post", "widgets/", asking(scope=scope))
+
+    assert (response.status_code, read(response, "error").get("field")) == (status, field)
+    assert not await Widget.objects.aexists()
+
+
+async def test_what_was_proven_before_the_model_failed_is_enough_for_a_personal_widget() -> None:
+    ana = await person("ana")
+    drafts = Compiler({"/total": TOTAL, "/title": "calls"}, RuntimeError("down"))
+    server = serve(compiler=drafts.model)
+    await chat(server, ana)
+
+    assert (await send(server, ana, "post", "widgets/", asking())).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("changed", "field"),
+    [
+        ({"threadId": 7}, "threadId"),
+        ({"messageId": None}, "messageId"),
+        ({"title": "  "}, "title"),
+        ({"title": "a\x00b"}, "title"),
+        ({"scope": "team"}, "scope"),
+        ({"mode": "frozen"}, "mode"),
+        ({"mode": None}, "mode"),
+        ({"timezone": "Mars/Base"}, "timezone"),
+        ({"timezone": "../etc/passwd"}, "timezone"),
+    ],
+)
+async def test_a_field_the_route_does_not_take_is_named(changed: Any, field: str) -> None:
+    response = await send(serve(), await person("ana"), "post", "widgets/", asking(**changed))
+
+    assert (response.status_code, read(response, "error")["field"]) == (400, field)
+
+
+async def test_a_surface_the_caller_has_no_run_of_is_a_404() -> None:
+    ana, bob = await person("ana"), await person("bob")
+    server = serve()
+    await chat(server, ana)
+    await chat(server, ana, run="r2")
+
+    async def status(user: Any, **changed: Any) -> int:
+        sent = asking(mode="snapshot", **changed)
+        return (await send(server, user, "post", "widgets/", sent)).status_code
+
+    assert await status(bob) == 404
+    assert await status(ana, threadId="other") == 404
+    assert await status(ana, messageId="a2ui-surface-none") == 404
+    assert await status(ana, messageId="a2ui-surface-") == 404
+    assert await status(ana, messageId="draw-1") == 404
+    assert await status(ana, messageId="a2ui-surface-call-1") == 404
+    assert await status(ana) == 201
+
+
+async def test_a_run_whose_snapshot_is_gone_or_paints_no_surface_is_a_404(monkeypatch: Any) -> None:
+    ana, server = await person("ana"), serve()
+    await chat(server, ana)
+    part = ToolReturnPart("render_a2ui", "Rendered", "draw-1")
+    other = a2ui_activity([{}], message_id="a2ui-surface-other")
+    kept: list[Any] = [
+        None,
+        SimpleNamespace(messages=[ModelRequest([part])]),
+        SimpleNamespace(messages=[ModelRequest([replace(part, metadata=[{"type": "X"}, other])])]),
+    ]
+
+    async def latest(self: Any, **kwargs: Any) -> Any:
+        return kept.pop(0)
+
+    monkeypatch.setattr(DefaultStepStore, "latest_snapshot", latest)
+    sent = asking(mode="snapshot")
+
+    answers = [await send(server, ana, "post", "widgets/", sent) for _ in range(3)]
+
+    assert [answer.status_code for answer in answers] == [404, 404, 404]
+
+
+async def test_a_browser_tool_the_host_names_feeds_a_recipe() -> None:
+    ana = await person("ana")
+    server = serve(
+        model=chatting(("render_a2ui", SURFACE, "draw-1")),
+        compiler=Compiler({"/total": TOTAL}).model,
+        mount={"client_tools": ["read_page"]},
+    )
+    call = {
+        "id": "page-1",
+        "type": "function",
+        "function": {"name": "read_page", "arguments": "{}"},
+    }
+    answered = '{"rows": [{"total": 30}]}'
+    messages = [
+        {"id": "u0", "role": "user", "content": "Read my page"},
+        {"id": "a1", "role": "assistant", "toolCalls": [call]},
+        {"id": "p1", "role": "tool", "toolCallId": "page-1", "content": answered},
+        {"id": "u1", "role": "user", "content": "Draw it"},
+    ]
+    await chat(server, ana, messages=messages)
+
+    response = await send(server, ana, "post", "widgets/", asking())
+
+    assert response.status_code == 201, response.content
+    (call,) = (await Widget.objects.aget()).recipe["calls"]
+    assert (call["tool"], call["side"]) == ("read_page", "client")
+
+
+async def test_a_tool_with_no_hint_feeds_a_recipe_only_where_the_host_says_it_reads() -> None:
+    ana = await person("ana")
+    draws = chatting(("sync_orders", {}, "call-1"), ("render_a2ui", SURFACE, "draw-1"))
+    silent = serve(model=draws, compiler=Compiler({"/total": TOTAL}).model)
+    named = serve(
+        model=draws,
+        compiler=Compiler({"/total": TOTAL}).model,
+        mount={"read_only_tools": ["sync_orders"]},
+    )
+    await chat(silent, ana)
+
+    refused = await send(silent, ana, "post", "widgets/", asking())
+    kept = await send(named, ana, "post", "widgets/", asking())
+
+    assert (refused.status_code, kept.status_code) == (400, 201)
+
+
+async def test_a_live_save_spends_the_throttle_and_a_snapshot_does_not() -> None:
+    ana = await person("ana")
+    throttle = FixedWindowThrottle(max_runs=1, per_seconds=60)
+    server = serve(compiler=Compiler({"/total": TOTAL}).model, mount={"throttle": throttle})
+    await chat(server, ana)
+
+    first = await send(server, ana, "post", "widgets/", asking())
+    second = await send(server, ana, "post", "widgets/", asking())
+    still = await send(server, ana, "post", "widgets/", asking(mode="snapshot"))
+
+    assert [r.status_code for r in (first, second, still)] == [201, 429, 201]
+    assert int(second["Retry-After"]) > 0
+
+
+async def test_a_surface_no_widget_can_hold_is_a_400_that_blames_no_key_of_the_request(
+    monkeypatch: Any,
+) -> None:
+    ana, server = await person("ana"), serve()
+    await chat(server, ana)
+    painted = a2ui_activity([{}], message_id="a2ui-surface-draw-1")
+    part = ToolReturnPart("render_a2ui", "Rendered", "draw-1", metadata=[painted])
+
+    async def latest(self: Any, **kwargs: Any) -> Any:
+        return SimpleNamespace(messages=[ModelRequest([part])])
+
+    monkeypatch.setattr(DefaultStepStore, "latest_snapshot", latest)
+
+    response = await send(server, ana, "post", "widgets/", asking(mode="snapshot"))
+
+    assert (response.status_code, read(response, "error").keys()) == (400, {"error"})

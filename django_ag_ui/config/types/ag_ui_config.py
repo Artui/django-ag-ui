@@ -210,5 +210,10 @@ class AGUIConfig:
     store. On by default; a miss, such as another worker's run, reads the store
     either way, so turn it off only where it never hits (``LIVE_REATTACH``)."""
 
+    widget_compiler_model: Any = None
+    """The model that writes a live widget's recipe when it is saved
+    (``WIDGET_COMPILER_MODEL``): what ``model`` takes. ``None`` uses the model the
+    caller's runs use."""
+
 
 __all__ = ["AGUIConfig"]

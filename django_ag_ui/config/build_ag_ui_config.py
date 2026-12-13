@@ -40,6 +40,7 @@ def build_ag_ui_config(
     run_context: RunContextConfig | None = None,
     a2ui_enabled: bool | None = None,
     live_reattach: bool | None = None,
+    widget_compiler_model: Any = None,
 ) -> AGUIConfig:
     """Resolve an [`AGUIConfig`][django_ag_ui.AGUIConfig] from ``DJANGO_AG_UI``,
     applying overrides.
@@ -108,6 +109,7 @@ def build_ag_ui_config(
         if a2ui_enabled is not None
         else bool((get_setting("A2UI") or {}).get("ENABLED", False)),
         live_reattach=bool(pick(live_reattach, "LIVE_REATTACH", True)),
+        widget_compiler_model=pick(widget_compiler_model, "WIDGET_COMPILER_MODEL", None),
     )
 
 

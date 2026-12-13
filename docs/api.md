@@ -65,6 +65,12 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.connectors.connectors_need_connect
 
+## Saved widgets
+
+::: django_ag_ui.widgets.WidgetMount
+
+::: django_ag_ui.widgets.WidgetsView
+
 ## Answers
 
 ::: django_ag_ui.AnswersServer

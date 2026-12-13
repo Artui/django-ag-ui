@@ -6,7 +6,7 @@ from typing import Any
 
 from ag_ui.core import ActivitySnapshotEvent
 
-from django_ag_ui.constants import A2UI_ACTIVITY_TYPE
+from django_ag_ui.constants import A2UI_ACTIVITY_TYPE, A2UI_SURFACE_ID_PREFIX
 
 
 def a2ui_activity(
@@ -27,7 +27,9 @@ def a2ui_activity(
     the middleware does.
     """
     return ActivitySnapshotEvent(
-        message_id=message_id if message_id is not None else f"a2ui-surface-{uuid.uuid4()}",
+        message_id=message_id
+        if message_id is not None
+        else f"{A2UI_SURFACE_ID_PREFIX}{uuid.uuid4()}",
         activity_type=A2UI_ACTIVITY_TYPE,
         content={"a2ui_operations": list(operations)},
         replace=True,

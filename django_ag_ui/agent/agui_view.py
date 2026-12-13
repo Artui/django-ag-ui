@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import warnings
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -88,6 +88,7 @@ from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
+from django_ag_ui.widgets.types.widget_tools import WidgetTools
 
 _logger = logging.getLogger("django_ag_ui.agent")
 
@@ -468,7 +469,8 @@ class DjangoAGUIView:
         hidden_guides: frozenset[str] = frozenset(),
         offered_before: Sequence[str] = (),
     ) -> AgentSession:
-        connectors = self._run_connectors(request, run_input)
+        client_tools = [tool.name for tool in run_input.tools]
+        connectors = self._run_connectors(request, client_tools)
         guides = self._run_guides(request, run_input, a2ui, message_history, hidden_guides)
         return AgentSession(
             self._agent(),
@@ -680,6 +682,29 @@ class DjangoAGUIView:
             seen.update(binding.name for binding in self._mcp_server.tools.all())
         return seen
 
+    def viewer_tools(self, request: HttpRequest, client_tools: Iterable[str]) -> WidgetTools:
+        """What a run of this caller's would call tools with, for a call no run makes."""
+        connectors = self._connector_toolsets(self._run_connectors(request, client_tools))
+        return WidgetTools(
+            toolsets=[*self._agent().toolsets, *self._run_toolsets(request), *connectors],
+            deps=self._build_deps(request),
+            guard=ToolGuard(self._registry, config=self._config.tool_guard),
+            audit_logger=self._resolve_audit_logger(),
+        )
+
+    def require_recipe_model(self) -> None:
+        """Refuse a widgets mount with no model to write recipes with, when it is built."""
+        if self._config.widget_compiler_model is None and self._model_for_request is None:
+            self._resolve_model()
+
+    def recipe_model(self, request: HttpRequest) -> Any:
+        """The model that writes widget recipes: its own setting, or the one this caller runs on."""
+        configured = self._config.widget_compiler_model
+        if configured is not None:
+            return self._resolve_model_value(configured)
+        chosen = self._run_model(request)
+        return self._resolve_model() if chosen is None else chosen
+
     def _host_tool_names(self) -> set[str]:
         """Every tool name the host already offers: registry, MCP, specs and function toolsets."""
         names = self._claimed_names() | set(self._service_specs or {})
@@ -716,14 +741,14 @@ class DjangoAGUIView:
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
 
-    def _run_connectors(self, request: HttpRequest, run_input: Any) -> Any:
+    def _run_connectors(self, request: HttpRequest, client_tools: Iterable[str]) -> Any:
         if self._connectors is None:
             return None
         # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
         from django_ag_ui.connectors.run_connectors import RunConnectors
 
         claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
-        claimed.update(tool.name for tool in run_input.tools)
+        claimed.update(client_tools)
         return RunConnectors(self._connectors, request, claimed)
 
     def _run_guides(

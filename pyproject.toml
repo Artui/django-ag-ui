@@ -171,7 +171,8 @@ dependencies = [
     # 0.40.0's ``DefaultConversationStore(scope=)``, which gives each mount its own partition.
     # Held by ``test_mounts_on_differently_scoped_default_stores_list_disjoint_rows_once``.
     # 0.46.0 stores each message as a row of its own, so the tests read a thread through its
-    # store. Held by ``tests/stored_messages.py``.
+    # store. Held by ``tests/stored_messages.py``. Its ``django_spec_agents.widgets``, which
+    # ``AGUIServer(widgets=)`` serves. Held by ``tests/widgets/``.
     "django-spec-agents>=0.46.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the

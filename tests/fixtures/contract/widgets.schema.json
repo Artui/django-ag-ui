@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/widgets.schema.json",
+  "title": "Widgets surface",
+  "description": "The JSON bodies of the routes under data-widgets-url (widgets.md), one per $defs entry. No element reads this surface yet. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "scope": {
+      "description": "Who may see a saved widget: only its owner, or everyone the server shows shared widgets to.",
+      "enum": ["personal", "shared"]
+    },
+    "mode": {
+      "description": "Whether a widget's data is read again (live) or stays as it was saved (snapshot). Absent means live.",
+      "enum": ["live", "snapshot"]
+    },
+    "path": {
+      "description": "One data path of the saved surface and how it stays current: bound paths refresh, frozen paths keep the saved snapshot. The recipe behind a bound path is never sent.",
+      "type": "object",
+      "required": ["path", "binding"],
+      "properties": {
+        "path": { "type": "string" },
+        "binding": { "enum": ["bound", "frozen"] }
+      },
+      "additionalProperties": true
+    },
+    "saveRequest": {
+      "description": "POST to the widgets URL: the message whose surface to save, and how to file it.",
+      "type": "object",
+      "required": ["threadId", "messageId", "title", "scope", "timezone"],
+      "properties": {
+        "threadId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "title": { "type": "string" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "timezone": { "type": "string" },
+        "mode": { "$ref": "#/$defs/mode" }
+      },
+      "additionalProperties": true
+    },
+    "saved": {
+      "description": "A 201 from the save: the new widget, and which of its data paths are bound and which are frozen.",
+      "type": "object",
+      "required": ["id", "title", "scope", "paths"],
+      "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
+      "then": { "required": ["savedAt"] },
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "savedAt": { "type": "string" },
+        "savedBy": { "type": "string" },
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } }
+      },
+      "additionalProperties": true
+    },
+    "row": {
+      "description": "One widget in the list.",
+      "type": "object",
+      "required": ["id", "title", "scope"],
+      "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
+      "then": { "required": ["savedAt"] },
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "savedAt": { "type": "string" },
+        "savedBy": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "modes": {
+      "description": "The modes this caller may save in each scope. Absent, an element offers live alone.",
+      "type": "object",
+      "properties": {
+        "personal": { "type": "array", "items": { "$ref": "#/$defs/mode" } },
+        "shared": { "type": "array", "items": { "$ref": "#/$defs/mode" } }
+      },
+      "additionalProperties": true
+    },
+    "list": {
+      "description": "GET the widgets URL, filtered by ?scope= and ?pinned=1: the viewer's widgets, newest first.",
+      "type": "object",
+      "required": ["widgets"],
+      "properties": {
+        "widgets": { "type": "array", "items": { "$ref": "#/$defs/row" } },
+        "modes": { "$ref": "#/$defs/modes" }
+      },
+      "additionalProperties": true
+    },
+    "detail": {
+      "description": "GET one widget: the A2UI operations that draw it and their catalog, each data path's binding, and the shortest time between two refreshes.",
+      "type": "object",
+      "required": ["id", "title", "scope", "catalogId", "operations", "paths", "minRefreshSeconds"],
+      "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
+      "then": { "required": ["savedAt"] },
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "savedAt": { "type": "string" },
+        "savedBy": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "catalogId": { "type": "string" },
+        "operations": { "type": "array", "items": { "type": "object" } },
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
+        "minRefreshSeconds": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "refreshRequest": {
+      "description": "POST to refresh/: empty for the first leg, the results of the client calls for the second.",
+      "type": "object",
+      "properties": {
+        "clientResults": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "clientCall": {
+      "description": "A tool call the browser makes, for a path whose data the browser holds.",
+      "type": "object",
+      "required": ["id", "tool", "args"],
+      "properties": {
+        "id": { "type": "string" },
+        "tool": { "type": "string" },
+        "args": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "refreshPath": {
+      "description": "One bound path's outcome. Only ok carries a value; every other status carries none.",
+      "type": "object",
+      "required": ["path", "status"],
+      "if": { "properties": { "status": { "const": "ok" } } },
+      "then": { "required": ["value"] },
+      "else": { "properties": { "value": false } },
+      "properties": {
+        "path": { "type": "string" },
+        "status": { "enum": ["ok", "refused", "unavailable", "failed", "client"] },
+        "value": {}
+      },
+      "additionalProperties": true
+    },
+    "refresh": {
+      "description": "A 200 from refresh/: each bound path's outcome, and the client calls still owed.",
+      "type": "object",
+      "required": ["paths"],
+      "properties": {
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/refreshPath" } },
+        "clientCalls": { "type": "array", "items": { "$ref": "#/$defs/clientCall" } }
+      },
+      "additionalProperties": true
+    },
+    "actionRequest": {
+      "description": "POST to actions/: the A2UI action a viewer took, as the renderer reports it.",
+      "type": "object",
+      "required": ["name", "surfaceId", "sourceComponentId", "timestamp", "context"],
+      "properties": {
+        "name": { "type": "string" },
+        "surfaceId": { "type": "string" },
+        "sourceComponentId": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "userMessage": { "type": "string" },
+        "context": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "actioned": {
+      "description": "A 200 from actions/: what became of the action, and any A2UI operations to apply.",
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["ok", "refused", "unavailable", "failed"] },
+        "operations": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "description": "A 400, 403, 404, 409, 429 or 503 answer. A 400 may name the key of the request at fault.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" },
+        "field": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

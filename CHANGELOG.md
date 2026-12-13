@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`AGUIServer(widgets=WidgetMount(...))` serves saved widgets.** A widget is an A2UI surface the
+  agent drew, kept outside the chat. `widgets/` saves one from the caller's own stored run and
+  lists those the caller may see, `widgets/<id>/` fetches or deletes one, `.../refresh/` reads its
+  data again as the viewer with no model in the loop, and `.../pin/` keeps each viewer's own pins.
+  A `live` widget keeps the recipe that computes its data, written at the save by the model
+  `DJANGO_AG_UI["WIDGET_COMPILER_MODEL"]` names (by default, the one the caller's runs use). A
+  `snapshot` keeps the data as it was saved and is never refreshed; a shared one is refused unless
+  your policy allows it. The mount needs `step_store=`, your widget and pin models, and a cache
+  its processes share. `capabilities/` lists the surface as `widgets`. See the new Saved widgets
+  page.
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.46.0**, in the core dependency and in the `[mcp]`,
+  `[specs]` and `[connectors]` extras. If you use its `contrib.store`, **stop every process on the
+  old version before you run `migrate`**: 0.46.0 moves each stored message to a row of its own
+  and drops `StoredConversation.messages`. See
+  [Upgrading to 0.46](https://artui.github.io/django-spec-agents/storage/#upgrading-to-046).
+
 ### Documentation
 
 - **The README and the guides name `@artooi/agents-web-components`, the web component that replaced

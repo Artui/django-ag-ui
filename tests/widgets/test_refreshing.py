@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+import datetime
+import logging
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+
+from django_ag_ui.widgets import widget_refresher
+from tests.widgetapp.people import (
+    DATA,
+    TOTAL,
+    Orders,
+    person,
+    read,
+    reads,
+    recipe,
+    saved,
+    send,
+    serve,
+    shown,
+)
+
+pytestmark = pytest.mark.django_db(transaction=True)
+CLIENT = recipe(
+    reads("c1"),
+    reads("c2", "read_page", "client"),
+    paths={
+        "/total": (["c1"], TOTAL),
+        "/page": (["c2"], "calls.c2.title"),
+        "/both": (["c1", "c2"], "$sum([calls.c1.rows.total]) + calls.c2.count"),
+    },
+)
+PAGE = {"total": 30, "page": "Saver's page", "both": 31}
+
+
+@pytest.fixture(autouse=True)
+def _empty_cache() -> None:
+    cache.clear()
+
+
+async def _refresh(server: Any, user: Any, widget: Any, body: Any = None) -> Any:
+    return await send(server, user, "post", f"widgets/{widget.pk}/refresh/", body)
+
+
+async def _fetch(server: Any, user: Any, widget: Any) -> Any:
+    return read(await send(server, user, "get", f"widgets/{widget.pk}/"), "detail")
+
+
+async def test_a_refresh_reads_each_bound_path_as_the_viewer() -> None:
+    ana, orders = await person("ana"), Orders()
+    server, widget = serve(orders), await saved(ana)
+    orders.rows["ana"] = [1, 2]
+
+    response = await _refresh(server, ana, widget)
+
+    assert response.status_code == 200
+    assert read(response, "refresh") == {"paths": [{"path": "/total", "status": "ok", "value": 3}]}
+    assert shown(await _fetch(server, ana, widget)) == {"title": "This month", "total": 3}
+
+
+async def test_another_viewer_never_sees_the_savers_values_or_the_recipe() -> None:
+    ana, bob, orders = await person("ana"), await person("bob"), Orders()
+    server = serve(orders)
+    bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
+    widget = await saved(ana, {"total": 987654}, scope="shared", recipe=bound)
+    orders.rows["bob"] = [5]
+
+    listed = await send(server, bob, "get", "widgets/")
+    before = await send(server, bob, "get", f"widgets/{widget.pk}/")
+    refreshed = await _refresh(server, bob, widget)
+    after = await _fetch(server, bob, widget)
+
+    assert shown(read(before, "detail")) == {}
+    assert (read(refreshed)["paths"][0]["value"], shown(after)) == (5, {"total": 5})
+    assert shown(await _fetch(server, ana, widget)) == {"total": 987654}
+    for response in (listed, before, refreshed):
+        assert b"987654" not in response.content
+        assert b"list_orders" not in response.content
+        assert b"$sum" not in response.content
+
+
+@pytest.mark.parametrize(
+    ("error", "status"), [(PermissionDenied("no"), "refused"), (RuntimeError("down"), "failed")]
+)
+async def test_a_failed_refresh_never_falls_back_to_the_savers_values(
+    error: Exception, status: str
+) -> None:
+    ana, bob, orders = await person("ana"), await person("bob"), Orders()
+    server = serve(orders)
+    bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
+    widget = await saved(ana, {"total": 987654}, scope="shared", recipe=bound)
+    orders.fails = error
+
+    body = read(await _refresh(server, bob, widget), "refresh")
+
+    assert body == {"paths": [{"path": "/total", "status": status}]}
+    assert shown(await _fetch(server, bob, widget)) == {}
+
+
+async def test_the_saver_sees_an_emptied_path_after_their_own_failed_refresh() -> None:
+    ana, orders = await person("ana"), Orders()
+    server, widget = serve(orders), await saved(ana)
+    orders.fails = RuntimeError("down")
+
+    await _refresh(server, ana, widget)
+
+    assert shown(await _fetch(server, ana, widget)) == {"title": "This month"}
+
+
+async def test_each_viewer_has_one_refresh_an_interval() -> None:
+    ana, bob, orders = await person("ana"), await person("bob"), Orders()
+    server = serve(orders)
+    bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
+    widget = await saved(ana, {"total": 1}, scope="shared", recipe=bound)
+
+    answers = [await _refresh(server, user, widget) for user in (ana, ana, bob)]
+
+    assert [answer.status_code for answer in answers] == [200, 429, 200]
+    read(answers[1], "error")
+    assert 85 <= int(answers[1]["Retry-After"]) <= 91
+    assert orders.called == ["ana", "bob"]
+    assert (await _fetch(server, ana, widget))["minRefreshSeconds"] == 91
+
+
+async def test_the_browsers_calls_are_asked_for_and_their_results_finish_the_refresh() -> None:
+    ana, orders = await person("ana"), Orders()
+    server = serve(orders, mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+
+    first = read(await _refresh(server, ana, widget), "refresh")
+    results = {"c2": {"title": "Mine", "count": 4}, "c1": {"rows": [{"total": 9}]}, "zz": 1}
+    second = await _refresh(server, ana, widget, {"clientResults": results})
+    again = await _refresh(server, ana, widget, {"clientResults": results})
+
+    assert first == {
+        "paths": [
+            {"path": "/both", "status": "client"},
+            {"path": "/page", "status": "client"},
+            {"path": "/total", "status": "ok", "value": 30},
+        ],
+        "clientCalls": [{"id": "c2", "tool": "read_page", "args": {}}],
+    }
+    assert (second.status_code, read(second, "refresh")) == (
+        200,
+        {
+            "paths": [
+                {"path": "/both", "status": "ok", "value": 34},
+                {"path": "/page", "status": "ok", "value": "Mine"},
+                {"path": "/total", "status": "ok", "value": 30},
+            ]
+        },
+    )
+    assert again.status_code == 409
+    assert orders.called == ["ana"]
+    assert shown(await _fetch(server, ana, widget)) == {"total": 30, "page": "Mine", "both": 34}
+
+
+async def test_a_missing_browser_result_fails_its_paths_alone() -> None:
+    ana = await person("ana")
+    server = serve(mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+    await _refresh(server, ana, widget)
+
+    body = read(await _refresh(server, ana, widget, {"clientResults": {}}), "refresh")
+
+    assert [path["status"] for path in body["paths"]] == ["failed", "failed", "ok"]
+
+
+async def test_a_path_the_browser_cannot_finish_is_not_left_waiting_for_it() -> None:
+    ana, orders = await person("ana"), Orders()
+    server = serve(orders, mount={"client_tools": ["read_page"]})
+    both = recipe(
+        reads("c1"),
+        reads("c2", "read_page", "client"),
+        paths={"/both": (["c1", "c2"], "calls.c1.rows[0].total + calls.c2.count")},
+    )
+    widget = await saved(ana, {"both": 1}, recipe=both)
+    orders.fails = RuntimeError("down")
+
+    body = read(await _refresh(server, ana, widget), "refresh")
+
+    assert body == {"paths": [{"path": "/both", "status": "failed"}]}
+
+
+async def test_a_browser_tool_the_host_no_longer_names_is_refused() -> None:
+    ana = await person("ana")
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+
+    body = read(await _refresh(serve(), ana, widget), "refresh")
+
+    assert [path["status"] for path in body["paths"]] == ["refused", "refused", "ok"]
+    assert "clientCalls" not in body
+
+
+async def test_a_second_leg_needs_a_first_one_of_the_same_version_and_viewer() -> None:
+    ana, bob = await person("ana"), await person("bob")
+    server = serve(mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, scope="shared", recipe=CLIENT)
+    results = {"clientResults": {"c2": {"title": "Mine", "count": 4}}}
+
+    early = await _refresh(server, ana, widget, results)
+    await _refresh(server, ana, widget)
+    other = await _refresh(server, bob, widget, results)
+    widget.version = 2
+    await widget.asave(update_fields=["version"])
+    stale = await _refresh(server, ana, widget, results)
+
+    assert [answer.status_code for answer in (early, other, stale)] == [409, 409, 409]
+
+
+async def test_a_second_leg_computes_at_the_time_of_the_first(monkeypatch: Any) -> None:
+    ana = await person("ana")
+    server = serve(mount={"client_tools": ["read_page"]})
+    dated = recipe(
+        reads("c2", "read_page", "client"),
+        paths={"/at": (["c2"], "calls.c2.title & $params.now")},
+    ) | {"parameters": {"now": {"kind": "now"}}}
+    widget = await saved(ana, {"at": "x"}, recipe=dated)
+
+    first = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
+    clock = SimpleNamespace(datetime=SimpleNamespace(now=lambda tz: first), UTC=datetime.UTC)
+    monkeypatch.setattr(widget_refresher, "datetime", clock)
+    await _refresh(server, ana, widget)
+    monkeypatch.undo()
+    body = read(await _refresh(server, ana, widget, {"clientResults": {"c2": {"title": "T"}}}))
+
+    assert body["paths"][0]["value"].startswith("T2026-01-02T03:04:05")
+
+
+async def test_a_snapshot_is_never_refreshed() -> None:
+    ana, orders = await person("ana"), Orders()
+    widget = await saved(ana, mode="snapshot", recipe=None)
+
+    answers = [await _refresh(serve(orders), ana, widget, body) for body in ({}, {}, None)]
+
+    assert [answer.status_code for answer in answers] == [409, 409, 409]
+    assert (read(answers[0], "error").keys(), orders.called) == ({"error"}, [])
+
+
+async def test_a_recipe_this_release_cannot_read_empties_the_widget_for_others(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ana, bob = await person("ana"), await person("bob")
+    server = serve()
+    bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
+    widget = await saved(ana, {"total": 987654}, scope="shared", recipe=bound)
+    widget.recipe = bound | {"version": 99}
+    await type(widget).objects.filter(pk=widget.pk).aupdate(recipe=widget.recipe)
+
+    detail = await _fetch(server, bob, widget)
+    with caplog.at_level(logging.WARNING, "django_ag_ui.widgets"):
+        body = read(await _refresh(server, bob, widget), "refresh")
+    second = await _refresh(server, bob, widget, {"clientResults": {}})
+
+    assert (shown(detail), detail["paths"]) == ({}, [{"path": "", "binding": "bound"}])
+    assert body == {"paths": [{"path": "", "status": "unavailable"}]}
+    assert "save it again" in caplog.text
+    assert second.status_code == 409
+
+
+async def test_a_path_that_gives_no_value_is_logged_by_its_code_alone(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ana = await person("ana")
+    broken = recipe(reads("c1"), paths={"/secret key": (["c1"], "$number(calls.c1.rows)")})
+    widget = await saved(ana, {"secret key": 1}, recipe=broken)
+
+    with caplog.at_level(logging.WARNING, "django_ag_ui.widgets"):
+        body = read(await _refresh(serve(), ana, widget), "refresh")
+
+    assert body["paths"] == [{"path": "/secret key", "status": "failed"}]
+    (record,) = [r for r in caplog.records if r.name == "django_ag_ui.widgets"]
+    assert f"widget {widget.pk}" in record.getMessage()
+    assert "secret key" not in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("extra", "status"),
+    [
+        ({"data": "{}", "content_type": "text/plain"}, 415),
+        ({"data": "{", "content_type": "application/json"}, 400),
+        ({"data": "[" * 100_000, "content_type": "application/json"}, 400),
+        ({"data": "[]", "content_type": "application/json"}, 400),
+        ({"data": '{"clientResults": []}', "content_type": "application/json"}, 400),
+    ],
+)
+async def test_a_body_the_route_does_not_take(extra: Any, status: int) -> None:
+    ana = await person("ana")
+    widget = await saved(ana)
+
+    response = await send(serve(), ana, "post", f"widgets/{widget.pk}/refresh/", **extra)
+
+    assert response.status_code == status
+    read(response, "error")
+
+
+async def test_the_surfaces_own_data_model_is_emptied_for_another_viewer() -> None:
+    ana, bob = await person("ana"), await person("bob")
+    bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
+    created = {"surfaceId": "s", "catalogId": "cat", "dataModel": {"total": 987654}}
+    operations = [{"version": "1.0", "createSurface": created}]
+    widget = await saved(ana, scope="shared", recipe=bound, operations=operations)
+
+    detail = await _fetch(serve(), bob, widget)
+
+    assert detail["operations"][0]["createSurface"]["dataModel"] == {}
+    assert DATA["total"] == 30

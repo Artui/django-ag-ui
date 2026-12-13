@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 A2UI_ACTIVITY_TYPE = "a2ui-surface"
+A2UI_SURFACE_ID_PREFIX = "a2ui-surface-"
 """``activity_type`` of an A2UI surface, the value ``@ag-ui/a2ui-middleware`` emits.
 
 A client that renders A2UI matches on it; one that does not ignores the event.
@@ -167,6 +168,7 @@ SURFACE_ROUTES = (
     ("transcribe", "transcribe"),
     ("connectors", "connectors_available"),
     ("mcp-apps", "mcp_apps"),
+    ("widgets", "widgets"),
 )
 
 __all__ = [
@@ -174,6 +176,7 @@ __all__ = [
     "A2UI_RENDER_GUIDE_1_0",
     "A2UI_RENDER_GUIDE_V0_9",
     "A2UI_RENDER_TOOL_NAME",
+    "A2UI_SURFACE_ID_PREFIX",
     "CONNECT_DOMAINS_FIELD",
     "CONTRACT_VERSION",
     "DETACH_PROP",

@@ -13,6 +13,7 @@ INSTALLED_APPS = [
     "tests.skillapp",
     "tests.routineapp",
     "tests.connectorapp",
+    "tests.widgetapp",
 ]
 
 DATABASES = {

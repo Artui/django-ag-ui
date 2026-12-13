@@ -57,7 +57,7 @@ them from `pydantic-ai-slim`.
 ## The contract it conforms to
 
 The routes a browser reads beside the run endpoint (threads, runs, attachments, transcribe,
-tools, skills, routines, connectors, MCP Apps views, the agents directory and inbox, answers
+tools, skills, routines, connectors, MCP Apps views, saved widgets, the agents directory and inbox, answers
 and the capabilities document) follow the web component's
 [server contract](https://artui.github.io/agents-web-components/contract/). The web
 component owns it; django-ag-ui is one server that conforms to it, and the
