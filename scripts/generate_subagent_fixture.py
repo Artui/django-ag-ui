@@ -1,39 +1,3 @@
-"""Write the sub-agent progress wire fixture, from the server that serves it.
-
-    python scripts/generate_subagent_fixture.py tests/fixtures/subagent_progress_stream.json
-
-Every pydantic-ai the package supports writes the same file; the test suite
-regenerates it on every run and fails on any difference.
-
-The fixture is what a client actually receives when a run delegates: the whole
-Server-Sent Events stream of one ``DjangoAGUIView`` run, decoded from the same
-encoder a browser reads, with the delegation's own ``SUBAGENT_*`` events and its
-``ag_ui.subagent`` ``CUSTOM`` steps in the positions and the order they really
-arrive in. **Both carriers, in one file, is the point** -- the interleaving is
-the part a browser lane cannot infer from either contract on its own.
-
-**Generated rather than written by hand, and that is the point.** A hand-typed
-double describing a wire no server writes makes every test that uses it agree
-with the bug, which has happened in this family more than once. So the scenario
-below drives the real view, the real ``SubAgents`` capability and the real
-observer, and ``tests/agent/test_subagent_fixture.py`` regenerates it on every
-run and fails on any difference -- the checked-in file cannot drift from the
-server without someone noticing.
-
-The models are scripted (``FunctionModel``), so no provider is called and the
-run is the same every time. A few fields are still not: see ``_canonicalized``.
-
-The scenario covers every phase of the contract in one run:
-
-1. a delegation to ``researcher`` that calls a tool successfully, calls it again
-   and gets a retry back, then answers -- ``SUBAGENT_STARTED``, ``tool_call``
-   and ``tool_result`` both ways, ``SUBAGENT_FINISHED``;
-2. a delegation to ``auditor`` whose model fails -- ``SUBAGENT_STARTED``,
-   ``SUBAGENT_ERROR``, plus the ordinary ``TOOL_CALL_RESULT`` that carries the
-   failure to the model, which is where a client reads *why* rather than from
-   either announcement channel.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -92,12 +56,7 @@ async def lookup_docs(query: str) -> str:
 
 
 def _scripted(steps: list[Any]) -> Callable[..., AsyncIterator[Any]]:
-    """A ``FunctionModel`` stream function that plays ``steps`` in order.
-
-    Scripted by position rather than by inspecting the history: a step count is
-    the same on every run, while branching on message shapes drifts the moment
-    upstream changes how a retry is represented.
-    """
+    """A stream function playing ``steps`` by position, not by message shape."""
     remaining = list(steps)
 
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[Any]:
@@ -114,7 +73,6 @@ def _call(name: str, args: str, tool_call_id: str) -> dict[int, DeltaToolCall]:
 
 
 def _build_view() -> DjangoAGUIView:
-    """The endpoint under observation: two sub-agents, one observer, no provider."""
     researcher = Agent(
         FunctionModel(
             stream_function=_scripted(
@@ -162,8 +120,7 @@ def _build_view() -> DjangoAGUIView:
             SubAgentObserver(
                 SubAgents(
                     agents=[SubAgent(researcher), SubAgent(auditor)],
-                    # No disk discovery: the fixture must describe this scenario
-                    # and not whatever markdown agents the machine happens to have.
+                    # No disk discovery: the machine's own markdown agents stay out.
                     agent_folders=None,
                 )
             )
@@ -205,23 +162,7 @@ async def _emitted_events() -> list[dict[str, Any]]:
 
 
 def _canonicalized(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Replace the fields that cannot repeat, and only those.
-
-    ``timestamp`` is the wall clock and ``messageId`` / ``parentMessageId`` are
-    freshly generated UUIDs, so a byte-for-byte regeneration check needs them
-    settled. So is ``entityId``: from pydantic-ai 2.60 a retried result is
-    followed by a ``REASONING_ENCRYPTED_VALUE`` naming the result's message by
-    its id, and it goes through the same mapping as ``messageId`` so that the
-    fixture still shows which message it attaches to. Every other value here is
-    what the server wrote -- including each ``toolCallId``, which the scripted
-    models fix, and which is what both announcement carriers key on.
-
-    ``subagentRunId`` is deliberately **not** on that list, and it is worth
-    saying why rather than leaving it to look like an omission: it is derived
-    from the delegation's tool call id rather than minted, so it repeats on its
-    own. Every field settled here is a field the fixture stops demonstrating,
-    which is the cost that made deriving the better choice.
-    """
+    """Settle timestamp and the minted ids; ``subagentRunId`` is derived, so it repeats."""
     ids: dict[str, str] = {}
 
     def name_for(value: str) -> str:
