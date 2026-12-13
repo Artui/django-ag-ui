@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 from collections.abc import Callable
 from typing import Any
@@ -9,7 +8,6 @@ from typing import Any
 import django
 import pytest
 from django.core.asgi import get_asgi_application
-from django.db import OperationalError
 from django.http import HttpRequest, HttpResponse
 from django.test import AsyncClient, override_settings
 from django.urls import path
@@ -62,17 +60,30 @@ class _Model:
         return FunctionModel(stream_function=stream_fn)
 
 
+class _FinishSignallingStore(DefaultRunStore):
+    """Says when a run ended: polling the rows locks in-memory SQLite and fails its writes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.finished = asyncio.Event()
+
+    async def finish(self, *args: Any, **kwargs: Any) -> bool:
+        ended = await super().finish(*args, **kwargs)
+        self.finished.set()
+        return ended
+
+
 def _urlconf(server: Any) -> type:
     return type("Urls", (), {"urlpatterns": [path("agent/", server.urls)]})
 
 
-def _chat_server(model: _Model) -> AGUIServer:
+def _chat_server(model: _Model, store: DefaultRunStore) -> AGUIServer:
     return AGUIServer(
         ToolRegistry(),
         model=model.model(),
         csrf_exempt=True,
         conversation_store=DefaultConversationStore(),
-        run_store=DefaultRunStore(),
+        run_store=store,
         config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
     )
 
@@ -97,18 +108,12 @@ async def _stored_types() -> list[str]:
     return [row.event["type"] async for row in StoredRunEvent.objects.order_by("seq")]
 
 
-async def _until_finished() -> list[str]:
-    while True:
-        with contextlib.suppress(OperationalError):  # in-memory SQLite: the run may hold the table
-            if "RUN_FINISHED" in (types := await _stored_types()):
-                return types
-        await asyncio.sleep(0.01)
-
-
 @pytest.mark.django_db(transaction=True)
 async def test_a_stored_chat_run_behind_a_sync_only_middleware_is_logged_to_its_end() -> None:
-    model = _Model()
-    with override_settings(MIDDLEWARE=_BEHIND_IT, ROOT_URLCONF=_urlconf(_chat_server(model))):
+    model, store = _Model(), _FinishSignallingStore()
+    with override_settings(
+        MIDDLEWARE=_BEHIND_IT, ROOT_URLCONF=_urlconf(_chat_server(model, store))
+    ):
 
         async def run() -> list[str]:
             response = await AsyncClient().post(
@@ -116,7 +121,8 @@ async def test_a_stored_chat_run_behind_a_sync_only_middleware_is_logged_to_its_
             )
             assert response.status_code == 200
             await _drain(response)
-            return await _until_finished()
+            await store.finished.wait()
+            return await _stored_types()
 
         types = await asyncio.wait_for(run(), _TIMEOUT)
 
@@ -127,14 +133,14 @@ async def test_a_stored_chat_run_behind_a_sync_only_middleware_is_logged_to_its_
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_stored_answer_run_behind_a_sync_only_middleware_is_served_done() -> None:
-    model = _Model()
+    model, store = _Model(), _FinishSignallingStore()
     server = AnswersServer(
         ToolRegistry(),
         skills=[AnswerSkill("explain", "Explain {label}.", lambda r, s: AnswerSubject(s, "v1"))],
         model=model.model(),
         csrf_exempt=True,
         conversation_store=DefaultConversationStore(),
-        run_store=DefaultRunStore(),
+        run_store=store,
         config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
     )
     with override_settings(MIDDLEWARE=_BEHIND_IT, ROOT_URLCONF=_urlconf(server)):
@@ -146,7 +152,7 @@ async def test_a_stored_answer_run_behind_a_sync_only_middleware_is_served_done(
             )
             assert response.status_code == 200
             await _drain(response)
-            await _until_finished()
+            await store.finished.wait()
             while True:
                 got = await client.get("/agent/answers/explain/?subject=42")
                 if got.status_code != 200 or got.json()["status"] != "running":
@@ -162,7 +168,7 @@ async def test_a_stored_answer_run_behind_a_sync_only_middleware_is_served_done(
 @pytest.mark.skipif(django.VERSION < (5, 0), reason="4.2 reads no disconnect while streaming")
 @pytest.mark.django_db(transaction=True)
 async def test_a_detached_run_outlives_its_reader_behind_a_sync_only_middleware() -> None:
-    model = _Model(hold=True)
+    model, store = _Model(hold=True), _FinishSignallingStore()
     body = json.dumps(_run_input(detach=True)).encode()
     scope = {
         "type": "http",
@@ -191,12 +197,15 @@ async def test_a_detached_run_outlives_its_reader_behind_a_sync_only_middleware(
         if b"the answer" in message.get("body", b""):
             spoke.set()
 
-    with override_settings(MIDDLEWARE=_BEHIND_IT, ROOT_URLCONF=_urlconf(_chat_server(model))):
+    with override_settings(
+        MIDDLEWARE=_BEHIND_IT, ROOT_URLCONF=_urlconf(_chat_server(model, store))
+    ):
 
         async def run() -> list[str]:
             await get_asgi_application()(scope, receive, send)
             model.release.set()
-            return await _until_finished()
+            await store.finished.wait()
+            return await _stored_types()
 
         types = await asyncio.wait_for(run(), _TIMEOUT)
 
