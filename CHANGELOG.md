@@ -19,9 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
-- **The A2UI page no longer says the basic catalog is cut under the default `MAX_CHARS`.** The
-  web component's basic catalog is 12,143 characters, not about 23,600, so it fits; the page now
-  says what does go over, and how to notice.
+- **The A2UI page no longer says the web component's catalog is cut under the default
+  `MAX_CHARS`.** It gave the size of a2ui.org's own basic catalog, about 23,600 characters. The
+  one `@artooi/agents-web-components` posts is 12,143, so it fits; the page now says what does go
+  over, and how to notice.
 
 ## [0.105.0] — 2026-12-11
 

@@ -72,9 +72,10 @@ which is on by default and fenced as client data.
 
 `MAX_CHARS` defaults to 20,000 characters, shared by every entry, and the web
 component's basic catalog takes 12,143 of them (measured at 0.41.0), so it
-reaches the model whole under the default. What can go over is a catalog that a
-host extends with its own components, or other context entries posted ahead of
-it. The model then reads the block cut at the ceiling, and the block says so,
+reaches the model whole under the default. What can go over is a longer catalog
+from another renderer (a2ui.org's own 1.0 basic catalog is about 23,600), one
+that a host extends with its own components, or other context entries posted
+ahead of it. The model then reads the block cut at the ceiling, and the block says so,
 while `render_a2ui` still checks every call against the whole catalog. Raise
 `MAX_CHARS`, or post fewer or shorter component schemas. Attached files are
 listed after the client's entries, in whatever room those leave, so keep some
