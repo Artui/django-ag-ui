@@ -42,7 +42,7 @@ def lend_stored_ids(
         elif isinstance(message, UserMessage):
             lent = _user_match(rows, cursors, message, held)
             strayed = lent is None and (strayed or message.id in named)
-        elif (keyed := _kind_and_key(message)) is None or strayed and keyed[0] not in _ANCHORED:
+        elif (keyed := _kind_and_key(message)) is None or (strayed and keyed[0] not in _ANCHORED):
             lent = None
         else:
             lent = _next_match(rows, cursors, *keyed, anchors=keyed[0] in _ANCHORED)
