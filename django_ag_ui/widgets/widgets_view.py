@@ -173,6 +173,7 @@ class WidgetsView:
             name,
             context,
             toolsets=tools.toolsets,
+            capabilities=tools.capabilities,
             deps=tools.deps,
             audit_logger=tools.audit_logger,
             consent=consent,

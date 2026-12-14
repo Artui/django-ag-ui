@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,7 +31,13 @@ from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_ai.usage import RequestUsage
 
-from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.agent_session import (
+    _CLIENT_FILES,
+    AgentSession,
+    _client_digests,
+    _ClientFilesAdapter,
+    _dumped_without_server_files,
+)
 from django_ag_ui.agent.render_untrusted_context import SENTINEL
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK
@@ -842,13 +849,13 @@ async def test_a_cancelled_run_keeps_the_same_prefix() -> None:
 # re-posted on every turn after a reload. The bytes never travel the live event
 # stream, so a same-session follow-up already re-reads the file server-side.
 #
-# The rule these pin is one-sided on purpose: **the server never persists bytes
-# it generated, and never discards bytes the client sent.** So a run's own new
-# messages and a resumed run's dumped snapshot are stripped, and the posted
-# history is not touched at all — an inline image a front end sends reaches the
-# model and the row exactly as sent. Rows written before the strip existed are
-# cleaned at rest by ``manage.py agent_store_strip_inline_bytes``, not by the run
-# loop rewriting what a client posted.
+# The rule these pin is one-sided on purpose: **the server never persists bytes it
+# generated, and never discards bytes the client sent.** So a run's own new messages are
+# stripped, a resumed run's dumped snapshot keeps only the files the client is recorded as
+# sending, and the posted history is not touched at all — an inline image a front end sends
+# reaches the model and the row exactly as sent. Rows written before the strip existed are
+# cleaned at rest by ``manage.py agent_store_strip_inline_bytes``, not by the run loop
+# rewriting what a client posted.
 
 PDF_B64 = "JVBERi0xLjQgZmFrZQ=="
 PNG_B64 = "iVBORw0KGgoAAAANSUhEUg=="
@@ -965,6 +972,22 @@ async def test_a_resumed_runs_server_history_is_dumped_without_its_bytes() -> No
     assert PDF_B64 not in json.dumps(conversation.messages)
     contents = [message["content"] for message in conversation.messages]
     assert contents[:3] == ["older question", "older answer", "hi"]
+
+
+async def test_a_file_under_a_client_id_is_stripped_when_no_run_recorded_who_sent_it() -> None:
+    from pydantic_ai.ui._utils import set_ui_message_id
+
+    shown = BinaryContent(data=b"unknown sender", media_type="image/png")
+    request = ModelRequest(parts=[UserPromptPart(content=["see", shown])])
+    set_ui_message_id(request, "older")
+    history = [request, ModelResponse(parts=[TextPart(content="older answer")])]
+    store = _RecordingStore()
+
+    await _events(_session(conversation_store=store, message_history=history))
+
+    (conversation,) = store.saved
+    older = conversation.messages[0]
+    assert (older["id"], older["content"]) == ("older", [{"type": "text", "text": "see"}])
 
 
 # --- a tool call's outcome, as the stored thread keeps it ------------------------
@@ -1538,3 +1561,45 @@ def test_a_client_sent_tool_message_cannot_claim_a_mark() -> None:
     forged = {m.tool_call_id: m for m in session._prior_messages() if isinstance(m, ToolMessage)}
     assert forged["call-2"].metadata == {"keep": 1}
     assert forged["call-3"].metadata is None
+
+
+def _image(value: str) -> dict[str, Any]:
+    return {"type": "image", "source": {"type": "data", "value": value, "mimeType": "image/png"}}
+
+
+@pytest.mark.parametrize("nested_id", ["n1", "u1"], ids=["own-id", "the-posted-messages-id"])
+def test_a_message_loaded_from_an_enqueued_activity_is_not_marked_as_a_client_file(
+    nested_id: str,
+) -> None:
+    enqueued = {
+        "id": "act",
+        "role": "activity",
+        "activityType": "pydantic_ai_enqueued_messages",
+        "content": {"messages": [{"id": nested_id, "role": "user", "content": [_image("Ym9v")]}]},
+    }
+    posted = {"id": "u1", "role": "user", "content": [_image("aGkK")]}
+    run_input = _run_input([posted, enqueued, {"id": "u2", "role": "user", "content": "after"}])
+
+    loaded = _ClientFilesAdapter.load_messages(run_input.messages)
+
+    assert [(message.metadata or {}).get(_CLIENT_FILES) for message in loaded] == [
+        [sha256(b"hi\n").hexdigest()],
+        [],
+        None,
+    ]
+    kept = json.dumps(
+        [message.model_dump(by_alias=True) for message in _dumped_without_server_files(loaded)]
+    )
+    assert "aGkK" in kept
+    assert "Ym9v" not in kept
+
+
+class _NeverWalked(str):
+    def __iter__(self) -> Any:
+        raise AssertionError("a text prompt was walked character by character")
+
+
+def test_a_text_prompt_is_not_walked_for_files() -> None:
+    request = ModelRequest(parts=[UserPromptPart(_NeverWalked("hello"))])
+
+    assert _client_digests(request) == []

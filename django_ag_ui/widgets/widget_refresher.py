@@ -76,6 +76,7 @@ class WidgetRefresher:
                 tools.toolsets,
                 ReplayCall(call.toolset, call.tool, arguments[call.id], call.side),
                 tools.deps,
+                capabilities=tools.capabilities,
                 mode=ReplayMode.REFRESH,
                 audit_logger=tools.audit_logger,
                 read_only_tools=self._mount.read_only_tools,

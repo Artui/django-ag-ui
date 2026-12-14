@@ -12,7 +12,10 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai import RunContext
+from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.replay_head import replay_head
@@ -209,3 +212,282 @@ async def test_a_reattach_mid_run_from_every_seq_passes_the_real_client(
     for name, result in results.items():
         assert result["messages"] == results["after"]["messages"], name
     assert [m["role"] for m in results["after"]["messages"]] == ["user", "reasoning", "assistant"]
+
+
+def _chart(message_id: str, points: list[int], **more: Any) -> dict[str, Any]:
+    content = {"series": [{"name": "a", "points": points}]}
+    return {
+        "type": "ACTIVITY_SNAPSHOT",
+        "messageId": message_id,
+        "activityType": "chart",
+        "content": content,
+    } | more
+
+
+def _patch(message_id: str, *ops: dict[str, Any], **more: Any) -> dict[str, Any]:
+    event = {"type": "ACTIVITY_DELTA", "messageId": message_id, "activityType": "chart"}
+    return event | {"patch": list(ops)} | more
+
+
+def _op(kind: str, path: str, **more: Any) -> dict[str, Any]:
+    return {"op": kind, "path": path} | more
+
+
+def _begin() -> list[dict[str, Any]]:
+    return [{"type": "RUN_STARTED", "threadId": "t1", "runId": "r1"}]
+
+
+def _finish() -> list[dict[str, Any]]:
+    return [{"type": "RUN_FINISHED", "threadId": "t1", "runId": "r1"}]
+
+
+def _text(message_id: str, text: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "TEXT_MESSAGE_START", "messageId": message_id, "role": "assistant"},
+        {"type": "TEXT_MESSAGE_CONTENT", "messageId": message_id, "delta": text},
+        {"type": "TEXT_MESSAGE_END", "messageId": message_id},
+    ]
+
+
+def _every_cut(
+    run: list[dict[str, Any]], stored: list[dict[str, Any]], tmp_path: Path
+) -> list[dict[str, Any]]:
+    log = log_of(run)
+    live = {"streams": [_sse(run)], "messages": stored}
+    cases: dict[str, Any] = {"live": live}
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, stored, after=after)
+        replay = _sse([*head, *(e.event for e in log[cut:])])
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": stored}
+        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": stored}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    for name, result in results.items():
+        assert result["messages"] == results["live"]["messages"], name
+    return results["live"]["messages"]
+
+
+def test_a_run_that_draws_and_redraws_activities_replays_from_every_seq(tmp_path: Path) -> None:
+    surface = {"type": "ACTIVITY_SNAPSHOT", "messageId": "s1", "activityType": "a2ui-surface"}
+    run = [
+        *_begin(),
+        _chart("c1", [1, 2]),
+        *_text("m1", "Plotted"),
+        _patch("c1", _op("replace", "/series/0/points", value=[3, 4]), metadata={"k": 1}),
+        surface | {"content": {"v": 1}, "metadata": {"a": 1}},
+        surface | {"content": {"v": 2}, "replace": False, "metadata": {"b": 2}},
+        _patch("s1", _op("add", "/list", value=[]), _op("add", "/list/-", value=1)),
+        _patch("s1", _op("add", "/list/0", value=0), _op("copy", "/first", **{"from": "/list/0"})),
+        _patch("s1", _op("move", "/w", **{"from": "/v"}), _op("test", "/w", value=1)),
+        _patch("s1", _op("remove", "/first"), _op("replace", "/list/1", value=9)),
+        _patch("s1", _op("test", "/w", value=2), metadata={"c": 3}),
+        _patch("s1", _op("remove", "/nowhere"), metadata={"d": 4}),
+        _patch("nowhere", _op("add", "/x", value=1), metadata={"e": 5}),
+        _patch("m1", _op("add", "/x", value=1), metadata={"f": 6}),
+        surface | {"messageId": "m1", "content": {"v": 3}, "replace": False},
+        _chart("c1", [5], activityType="chart2", metadata={"g": 7}),
+        surface | {"messageId": "m1", "content": {"v": 4}, "metadata": {"h": 8}},
+        *_finish(),
+    ]
+
+    messages = _every_cut(run, [], tmp_path)
+
+    by_id = {m["id"]: m for m in messages}
+    assert [m["id"] for m in messages] == ["c1", "m1", "s1"]
+    assert by_id["c1"]["activityType"] == "chart2"
+    assert by_id["c1"]["content"]["series"][0]["points"] == [5]
+    assert by_id["c1"]["metadata"] == {"k": 1, "g": 7}
+    assert by_id["s1"]["content"] == {"list": [0, 9], "w": 1}
+    assert by_id["s1"]["metadata"] == {"a": 1, "b": 2, "c": 3, "d": 4}
+    assert (by_id["m1"]["role"], by_id["m1"]["content"]) == ("activity", {"v": 4})
+
+
+def test_an_activity_drawn_over_an_open_message_replays_from_every_seq(tmp_path: Path) -> None:
+    start, *rest = _text("m1", "Plotted")
+    run = [*_begin(), start, _chart("m1", [1]), *rest, *_finish()]
+
+    (message,) = _every_cut(run, [], tmp_path)
+
+    assert (message["role"], message["content"]["series"][0]["points"]) == ("activity", [1])
+
+
+def test_a_run_that_updates_stored_messages_replays_them_where_the_client_holds_them(
+    tmp_path: Path,
+) -> None:
+    def chart(message_id: str, points: list[int], **more: Any) -> dict[str, Any]:
+        return (
+            {"id": message_id, "role": "activity", "activityType": "chart"}
+            | {"content": {"series": [{"points": points}]}}
+            | more
+        )
+
+    stored = [
+        {"id": "u1", "role": "user", "content": "hi"},
+        {"id": "a1", "role": "assistant", "content": "earlier"},
+        chart("x1", [1], metadata={"s": 1}),
+        chart("y1", [7]),
+        chart("z1", [6]),
+        {"id": "a2", "role": "assistant", "content": "later"},
+    ]
+    run = [
+        *_begin(),
+        _chart("x1", [2]),
+        _patch("y1", _op("replace", "/series/0/points", value=[8]), metadata={"d": 1}),
+        _chart("a1", [3], metadata={"c": 2}),
+        _patch("a2", _op("add", "/x", value=1)),
+        _chart("a2", [4], replace=False),
+        *_text("m1", "done"),
+        _chart("z1", [5], replace=False, metadata={"z": 3}),
+        _patch("z1", _op("replace", "/series/0/points", value=[9])),
+        *_finish(),
+    ]
+
+    messages = _every_cut(run, stored, tmp_path)
+
+    assert [m["id"] for m in messages] == ["u1", "a1", "x1", "y1", "z1", "a2", "m1"]
+    points = {
+        m["id"]: m["content"]["series"][0]["points"] for m in messages if "series" in m["content"]
+    }
+    assert points == {"a1": [3], "x1": [2], "y1": [8], "z1": [9]}
+    assert [m.get("metadata") for m in messages[1:5]] == [{"c": 2}, {"s": 1}, {"d": 1}, {"z": 3}]
+    assert messages[5] == stored[5]
+
+
+def _enqueuing_server(
+    run_store: DefaultRunStore, conversations: DefaultConversationStore
+) -> AGUIServer:
+    tools = FunctionToolset()
+
+    @tools.tool
+    def note(ctx: RunContext[Any]) -> ToolReturn:
+        """Leave a note for the next turn."""
+        ctx.enqueue("a note from the tool")
+        return ToolReturn(return_value="noted")
+
+    turns = {"n": 0}
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        if turns["n"] % 2:
+            yield "Noting that"
+            yield {1: DeltaToolCall(name="note", json_args="{}", tool_call_id=f"n{turns['n']}")}
+        else:
+            yield "Noted"
+
+    return AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=conversations,
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+
+
+@pytest.mark.parametrize("runs", [1, 2])
+@pytest.mark.django_db(transaction=True)
+async def test_a_finished_run_that_enqueued_replays_from_every_seq_as_it_streamed(
+    tmp_path: Path, runs: int
+) -> None:
+    run_store = DefaultRunStore()
+    conversations = DefaultConversationStore()
+    server = _enqueuing_server(run_store, conversations)
+    held: list[dict[str, Any]] = []
+    for number in range(1, runs + 1):
+        prompt = {"id": f"u-r{number}", "role": "user", "content": "hi"}
+        posted = json.loads(_body(f"r{number}")) | {"messages": [*held, prompt]}
+        request = _factory().post("/agent/", data=posted, content_type="application/json")
+        live = await _drain(await _route(server, "endpoint")(request))
+        await _settled(run_store, request)
+        log = await run_store.read(f"r{number}", request=request)
+        cases: dict[str, Any] = {"live": {"streams": [live], "messages": [*held, prompt]}}
+        for after in range(len(log) + 1):
+            replay = await _replay(server, after)
+            seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
+            cases[f"fresh-{after}"] = {"streams": [replay], "messages": held}
+            cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [*held, prompt]}
+
+        (tmp_path / f"run-{number}").mkdir()
+        results = _verify(cases, tmp_path / f"run-{number}")["results"]
+
+        assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+        held = results["live"]["messages"]
+        for name, result in results.items():
+            assert result["messages"] == held, (number, name)
+    assert [m["role"] for m in held] == [
+        "user",
+        "assistant",
+        "tool",
+        "activity",
+        "assistant",
+    ] * runs
+
+
+def _after_the_run(
+    run: list[dict[str, Any]], before: list[dict[str, Any]], fresh: list[dict[str, Any]], path: Path
+) -> list[dict[str, Any]]:
+    live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, path)
+    stored = live["results"]["live"]["messages"]
+    log = log_of(run)
+    cases: dict[str, Any] = {}
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, stored, after=after)
+        replay = _sse([*head, *(e.event for e in log[cut:])])
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": fresh}
+        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": before}
+
+    results = _verify(cases, path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    for name, result in results.items():
+        assert result["messages"] == stored, name
+    return stored
+
+
+_THREAD = [
+    {"id": "u0", "role": "user", "content": "before"},
+    {"id": "e1", "role": "activity", "activityType": "chart", "content": {"series": []}},
+]
+_NEW = {"id": "u1", "role": "user", "content": "now"}
+_CALL = {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [{"id": "k1", "type": "function", "function": {"name": "ask", "arguments": "{}"}}],
+}
+_ANSWER = {"id": "t1", "role": "tool", "toolCallId": "k1", "content": "yes"}
+
+
+@pytest.mark.parametrize(
+    ("echoed", "before", "fresh"),
+    [
+        ([_NEW], [*_THREAD, _NEW], _THREAD),
+        ([], [*_THREAD, _NEW], [*_THREAD, _NEW]),
+        ([*_THREAD, _NEW], [*_THREAD, _NEW], _THREAD),
+        ([_ANSWER], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL]),
+        ([], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL, _ANSWER]),
+    ],
+    ids=["new turn", "nothing", "whole thread", "resumed", "resumed with nothing"],
+)
+def test_a_finished_runs_own_activity_replays_from_every_seq_whatever_it_echoed(
+    tmp_path: Path, echoed: list[dict[str, Any]], before: list[dict[str, Any]], fresh: list[Any]
+) -> None:
+    sent = {"threadId": "t1", "runId": "r1", "messages": echoed, "tools": [], "context": []}
+    started = {**_begin()[0], "input": sent}
+    run = [
+        started,
+        *_text("m1", "Plotted"),
+        _chart("c1", [1, 2]),
+        _chart("e1", [5], replace=False, metadata={"k": 1}),
+        _patch("c1", _op("replace", "/series/0/points", value=[3])),
+        *_text("m2", "done"),
+        *_finish(),
+    ]
+
+    messages = _after_the_run(run, before, fresh, tmp_path)
+
+    assert [m["id"] for m in messages][-3:] == ["m1", "c1", "m2"]
+    assert messages[1]["id"] == "e1"
+    assert messages[1]["metadata"] == {"k": 1}

@@ -1,11 +1,28 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from typing import Any
 
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
+from django_ag_ui.agent.apply_json_patch import apply_json_patch
+
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
+_MAKES = frozenset({"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_RESULT"})
+# Events that change a message's text, arguments, metadata or content, never an id or a role.
+_ID_FREE = frozenset(
+    {
+        "TEXT_MESSAGE_CONTENT",
+        "REASONING_MESSAGE_CONTENT",
+        "TOOL_CALL_ARGS",
+        "TEXT_MESSAGE_END",
+        "ACTIVITY_DELTA",
+    }
+)
+# What an activity event may raise on input the client would shrug off.
+_REFUSED = (RecursionError, KeyError, TypeError, ValueError)
 
 # Each opener the verifier tracks, the field naming its entity, and what closes it.
 _OPENERS = {
@@ -28,14 +45,20 @@ def replay_head(
     terminal = next((e.seq for e in log if e.event.get("type") in _TERMINAL), None)
     cut = after if terminal is None else min(after, terminal - 1)
     cut = max(min(cut, log[-1].seq), log[0].seq)
-    whole, prefix = _Fold(), _Fold()
+    first = log[0].event
+    echoed = (first.get("input") or {}).get("messages") or []
+    held = [*stored, *echoed]
+    own = _own(log, stored, echoed)
+    known: dict[Any, dict[str, Any]] = {}
+    for message in held:
+        if message.get("id") not in own:
+            known.setdefault(message.get("id"), message)
+    whole, prefix = _Fold(known, ids_only=True), _Fold(known)
     for entry in log[1:]:
         whole.add(entry.event)
         if entry.seq <= cut:
             prefix.add(entry.event)
-    first = log[0].event
-    echoed = (first.get("input") or {}).get("messages") or []
-    prior = [m for m in [*stored, *echoed] if m.get("id") not in whole.ids()]
+    prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in whole.ids()]
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": _unique([*prior, *prefix.messages])}
     return [first, snapshot, *prefix.reopen()], cut
 
@@ -43,8 +66,11 @@ def replay_head(
 class _Fold:
     """The client reducer's view of a run's events: its messages and what is still open."""
 
-    def __init__(self) -> None:
+    def __init__(self, known: Mapping[Any, dict[str, Any]], *, ids_only: bool = False) -> None:
+        self._ids_only = ids_only
         self.messages: list[dict[str, Any]] = []
+        self.revised: dict[Any, dict[str, Any]] = {}
+        self._known = known
         self._open: dict[tuple[Any, Any], tuple[int, dict[str, Any]]] = {}
         self._seen = 0
 
@@ -73,6 +99,8 @@ class _Fold:
         return out
 
     def _reduce(self, kind: Any, event: dict[str, Any]) -> None:
+        if self._ids_only and kind in _ID_FREE:
+            return
         if kind == "TEXT_MESSAGE_START":
             self._message(event["messageId"], event.get("role") or "assistant", event)
         elif kind == "TEXT_MESSAGE_CONTENT" or kind == "REASONING_MESSAGE_CONTENT":
@@ -87,6 +115,12 @@ class _Fold:
             _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
             self._result(event)
+        elif kind == "ACTIVITY_SNAPSHOT":
+            with suppress(*_REFUSED):
+                self._snapshot(event)
+        elif kind == "ACTIVITY_DELTA":
+            with suppress(*_REFUSED):
+                self._delta(event)
 
     def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
         self.messages.append(_tag({"id": message_id, "role": role, "content": ""}, event))
@@ -112,12 +146,67 @@ class _Fold:
         }
         self.messages.append(_carry(_tag(message, event), event))
 
+    def _held(self, message_id: str) -> dict[str, Any] | None:
+        """The message the client holds under ``message_id``: this run's, else a prior one."""
+        at = self._at(message_id)
+        if at is not None:
+            return self.messages[at]
+        return self.revised.get(message_id, self._known.get(message_id))
+
+    def _at(self, message_id: str) -> int | None:
+        return next((i for i, m in enumerate(self.messages) if m["id"] == message_id), None)
+
+    def _put(self, message: dict[str, Any]) -> None:
+        """Keep ``message`` where its id sits (this run, a prior, last) if encodable."""
+        json.dumps({"messages": [message]})
+        at = self._at(message["id"])
+        if at is not None:
+            self.messages[at] = message
+        elif message["id"] in self._known:
+            self.revised[message["id"]] = message
+        else:
+            self.messages.append(message)
+
+    def _snapshot(self, event: dict[str, Any]) -> None:
+        held = self._held(event["messageId"])
+        replace = event.get("replace") is not False
+        existing = held if held is not None and held.get("role") == "activity" else None
+        if existing is not None and not replace:
+            message = {**existing}
+        elif held is None or replace:
+            kept = {} if existing is None else existing
+            base = {k: v for k, v in kept.items() if k != "subagentRunId"}
+            new = {
+                "id": event["messageId"],
+                "role": "activity",
+                "activityType": event["activityType"],
+            }
+            message = _tag({**base, **new, "content": event["content"]}, event)
+        else:
+            return
+        self._put(_carry(message, event))
+
+    def _delta(self, event: dict[str, Any]) -> None:
+        held = self._held(event["messageId"])
+        if held is None or held.get("role") != "activity":
+            return
+        message = _carry({**held}, event)
+        content = {} if held.get("content") is None else held["content"]
+        patch = [] if event.get("patch") is None else event["patch"]
+        with suppress(*_REFUSED):
+            patched, activity_type = apply_json_patch(content, patch), event["activityType"]
+            message["content"], message["activityType"] = patched, activity_type
+        self._put(message)
+
     def _by_id(self, message_id: str) -> dict[str, Any]:
-        return next(m for m in self.messages if m["id"] == message_id)
+        """The message text goes to: a throwaway for an activity, whose text the client ignores."""
+        message = next(m for m in self.messages if m["id"] == message_id)
+        return {"content": ""} if message["role"] == "activity" else message
 
     def _call(self, call_id: str) -> dict[str, Any]:
+        """The call arguments go to: a throwaway once an activity has replaced its message."""
         calls = (c for m in self.messages for c in m.get("toolCalls", ()))
-        return next(c for c in calls if c["id"] == call_id)
+        return next((c for c in calls if c["id"] == call_id), {"function": {"arguments": ""}})
 
 
 def _key(opener: str, event: dict[str, Any]) -> Any:
@@ -140,8 +229,21 @@ def _tag(target: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
 def _carry(target: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
     """``target`` with ``event``'s metadata merged in key by key, as the client's reducer does."""
     if event.get("metadata") is not None:
-        target["metadata"] = {**target.get("metadata", {}), **event["metadata"]}
+        target["metadata"] = {**(target.get("metadata") or {}), **event["metadata"]}
     return target
+
+
+def _own(
+    log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], echoed: Sequence[dict[str, Any]]
+) -> set[Any]:
+    """Ids of the stored messages this run wrote: those after its new turn or from its first."""
+    turn = {m.get("id") for m in echoed} - {None}
+    made = {e.event.get("messageId") for e in log if e.event.get("type") in _MAKES}
+    after_turn = max(
+        (i + 1 for i, m in enumerate(stored) if m.get("id") in turn), default=len(stored)
+    )
+    first_made = min((i for i, m in enumerate(stored) if m.get("id") in made), default=len(stored))
+    return {m.get("id") for m in stored[min(after_turn, first_made) :]}
 
 
 def _unique(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.109.0] — 2026-12-14
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.48.0**, in the core dependency and in the `[mcp]`, `[specs]`
+  and `[connectors]` extras.
+
+### Fixed
+
+- **A client that joins a run late gets the charts and surfaces drawn before it joined.** The events
+  route opens with the run's messages, and left its activities out. A new client showed none of
+  them until the thread was loaded again, and one that reconnected could lose the one it held when
+  the thread had another. The opening messages now hold each activity as the live client does,
+  updates included.
+- **Resuming a run whose prompt held an inline image keeps the image in the stored thread.** After
+  an earlier run was forked in the same thread, a resume lost the image, and where two replies had
+  the same text it brought the forked turn back. The client's image bytes are now written back to
+  the stored thread on a resume or a fork. Each run records a digest of the inline files its client
+  sent, in the step store's snapshot, and of the files in user messages only those are kept: one
+  the server loaded, such as a `read_attachment` result, is still left out. A file a tool returns
+  stays in its tool result. Runs recorded before this release have no digests, so their images
+  are still lost. `docs/concepts.md` lists the other limits.
+- **The audit line says why a widget could not reach a capability given as a function.** Only a run
+  may call such a function, so a refresh or a click that needs its tool is `unavailable`, as before.
+  The line used to say that the toolset no longer offered the tool.
+
 ## [0.108.0] — 2026-12-14
 
 ### Fixed
@@ -5836,7 +5862,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.109.0...HEAD
+[0.109.0]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...v0.106.0

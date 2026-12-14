@@ -144,7 +144,9 @@ viewer's own connectors, the same permissions, tool guard and audit logger.
 
 One source of tools is out of reach: a capability you pass as a **function**, which exists only
 inside a run. A widget cannot call the tools such a capability brings, so a path they feed stays
-frozen. Pass the capability itself instead.
+frozen when the widget is saved. A saved widget that needs one, because the capability became a
+function later, answers `unavailable` for it, and the audit line says why. The function is never
+called. Pass the capability itself instead.
 
 ## Buttons
 
