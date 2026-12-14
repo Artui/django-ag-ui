@@ -87,7 +87,10 @@ own data again from the chat's own results. The rest are frozen at their saved v
 **A snapshot** keeps its data as it was saved. It asks no model, it is dated, and refreshing it
 or clicking one of its buttons is a `409`. A shared one shows every viewer the saver's own data, so it is a `403` unless the
 policy's `allows_shared_snapshot` says otherwise. The list's `modes` tells the page which modes
-to offer in each scope. `can_write` still decides each save.
+to offer in each scope: the ones for which `can_write` admits a new widget of that scope and
+mode, asked of `new_widget` with only its scope and mode set (so a caller who may write
+nothing is offered none, as empty lists). `can_write` still decides each save, and a live save
+it refuses is a `403` before the throttle is spent or any model is asked.
 
 ### The model that writes recipes
 

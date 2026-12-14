@@ -43,6 +43,12 @@ def _empty_cache() -> None:
     cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _still_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = SimpleNamespace(time=lambda: 1_000_020.0)
+    monkeypatch.setattr("django_ag_ui.agent.fixed_window_throttle.time", clock)
+
+
 async def test_a_live_save_binds_what_the_chats_own_calls_give_again() -> None:
     ana, compiler = await person("ana"), Compiler({"/total": TOTAL})
     server = serve(compiler=compiler.model)
@@ -133,6 +139,28 @@ async def test_a_caller_the_policy_lets_write_nothing_is_refused() -> None:
     response = await send(server, guest, "post", "widgets/", asking(mode="snapshot"))
 
     assert response.status_code == 403
+
+
+class _CountingThrottle(FixedWindowThrottle):
+    asked = 0
+
+    def consume(self, request: Any) -> int | None:
+        self.asked += 1
+        return super().consume(request)
+
+
+async def test_a_live_save_by_a_caller_who_may_not_write_asks_no_model_and_spends_no_place() -> (
+    None
+):
+    guest, compiler = await person("guest", last_name="guests"), Compiler({"/total": TOTAL})
+    throttle = _CountingThrottle(max_runs=1, per_seconds=60)
+    server = serve(compiler=compiler.model, mount={"throttle": throttle})
+    await chat(server, guest)
+
+    response = await send(server, guest, "post", "widgets/", asking())
+
+    assert response.status_code == 403, response.content
+    assert (compiler.asked, throttle.asked, await Widget.objects.acount()) == (0, 0, 0)
 
 
 @pytest.mark.parametrize(

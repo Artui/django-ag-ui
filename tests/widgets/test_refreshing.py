@@ -347,3 +347,40 @@ async def test_two_mounts_over_one_model_share_no_floor_and_no_shown_value() -> 
     assert (await _refresh(one, ana, widget)).status_code == 200
     assert shown(await _fetch(two, ana, widget)) == DATA
     assert (await _refresh(two, ana, widget)).status_code == 200
+
+
+async def test_the_floor_outlives_a_new_version_so_saving_again_buys_no_refresh() -> None:
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana)
+
+    first = await _refresh(server, ana, widget)
+    await type(widget).objects.filter(pk=widget.pk).aupdate(version=2)
+    again = await _refresh(server, ana, widget)
+
+    assert (first.status_code, again.status_code) == (200, 429)
+
+
+async def test_a_second_leg_is_refused_when_the_recipe_became_unreadable_after_the_first() -> None:
+    ana = await person("ana")
+    server = serve(mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+    first = read(await _refresh(server, ana, widget), "refresh")
+    await type(widget).objects.filter(pk=widget.pk).aupdate(recipe=CLIENT | {"version": 99})
+
+    second = await _refresh(server, ana, widget, {"clientResults": {"c2": {"title": "T"}}})
+
+    assert (first["clientCalls"][0]["id"], second.status_code) == ("c2", 409)
+
+
+async def test_a_path_a_failed_call_stopped_is_not_logged_as_one_that_gave_no_value(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ana, orders = await person("ana"), Orders()
+    widget = await saved(ana)
+    orders.fails = RuntimeError("down")
+
+    with caplog.at_level(logging.WARNING, "django_ag_ui.widgets"):
+        body = read(await _refresh(serve(orders), ana, widget), "refresh")
+
+    assert body["paths"] == [{"path": "/total", "status": "failed"}]
+    assert [r for r in caplog.records if r.name == "django_ag_ui.widgets"] == []
