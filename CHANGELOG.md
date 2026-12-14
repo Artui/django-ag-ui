@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.108.0] — 2026-12-14
+
 ### Fixed
 
 - **Two replies with the same text no longer cost a stored thread one of its turns.** Resuming a
@@ -5834,7 +5836,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...HEAD
+[0.108.0]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...v0.105.0
