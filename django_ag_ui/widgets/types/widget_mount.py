@@ -17,9 +17,10 @@ class WidgetMount:
 
     `read_only_tools` names server tools a refresh may call although they carry no
     `readOnlyHint`, and `client_tools` the browser tools that only read, which a refresh may
-    ask the page to run. `action_tools` names the writing tools a model may bind a saved
-    widget's buttons to, none by default, and `actions` binds buttons itself, by the name each
-    sends, before any model is asked. Every click asks the viewer first.
+    ask the page to run: whoever refreshes is sent the arguments the saver's chat gave them.
+    `action_tools` names the writing tools a model may bind a saved widget's buttons to, none
+    by default, and `actions` binds buttons itself, by the name each sends, before any model
+    is asked. Every click asks the viewer first.
     `throttle` limits live saves, each of which asks a model. One `evaluator` serves the whole
     process, so pass yours if you already have one.
     """

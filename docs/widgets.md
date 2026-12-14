@@ -45,6 +45,7 @@ urlpatterns = [path("agent/", agent.urls)]
 | `step_store=` | A save reads the surface, and the calls that fed it, from the run that drew it. Without a store the mount is refused when it is built. |
 | `widget_policy()` on the model | Every route goes through it. A model without one is refused too. |
 | A model for the recipes | See [below](#the-model-that-writes-recipes). |
+| A system that can start the recipe evaluator | Expressions run in a child process started from `sys.executable`. Where that is not a Python, as under some servers, pass `WidgetMount(evaluator=RecipeEvaluator(interpreter=...))`. Windows is not supported, and macOS puts no memory limit on it. |
 | A cache all your processes share | The time between refreshes, the values last shown and a refresh waiting for the browser are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
 
 | Route | Name | Methods |
@@ -80,7 +81,7 @@ own data again from the chat's own results. The rest are frozen at their saved v
 **A snapshot** keeps its data as it was saved. It asks no model, it is dated, and refreshing it
 or clicking one of its buttons is a `409`. A shared one shows every viewer the saver's own data, so it is a `403` unless the
 policy's `allows_shared_snapshot` says otherwise. The list's `modes` tells the page which modes
-the caller may save in each scope.
+to offer in each scope. `can_write` still decides each save.
 
 ### The model that writes recipes
 
@@ -180,8 +181,11 @@ binding is read from the saved widget, so a tool sent with a click is ignored.
   and once that reading is older than the refresh interval, it is absent, and the page
   refreshes. The saver alone sees the saved values meanwhile.
 - A path whose call was refused or failed is empty. The saver's value never takes its place.
-- The recipe is never sent, and neither are the tools and arguments of its calls. A button's tool
-  and arguments are sent only on the card that asks about a click.
+- The recipe is never sent, and neither are the tools and arguments of the calls the
+  **server** makes. A button's tool and arguments are sent only on the card that asks about a click.
+- A call the **browser** makes is sent to whoever refreshes, with its arguments. In a shared widget
+  they are the ones the saver's chat used, so name in `client_tools` only tools whose arguments every
+  viewer may read.
 - Text inside a component, such as a label, is not data. It reaches every viewer as the agent
   wrote it.
 

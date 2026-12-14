@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import timedelta
 
 A2UI_ACTIVITY_TYPE = "a2ui-surface"
-A2UI_SURFACE_ID_PREFIX = "a2ui-surface-"
 """``activity_type`` of an A2UI surface, the value ``@ag-ui/a2ui-middleware`` emits.
 
 A client that renders A2UI matches on it; one that does not ignores the event.
 """
+
+A2UI_SURFACE_ID_PREFIX = "a2ui-surface-"
 
 ENQUEUED_MESSAGES_ACTIVITY_TYPE = "pydantic_ai_enqueued_messages"
 """``activity_type`` pydantic-ai streams a ``RunContext.enqueue`` delivery under."""

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 import pytest
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django_spec_agents.widgets.actions.bind_actions import bind_actions
 from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
 
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -419,6 +421,18 @@ async def test_a_failed_binding_is_worth_another_try_only_where_nothing_else_is_
     response = await _save(server, ana)
 
     assert (response.status_code, compiler.asked_to_bind) == (status, 1)
+
+
+async def test_a_binding_that_ran_out_of_time_is_worth_another_try(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ana = await person("ana")
+    at_once = partial(bind_actions, timeout=0)
+    monkeypatch.setattr("django_ag_ui.widgets.widget_saver.bind_actions", at_once)
+    server = serve(model=DRAWS_BUTTONS, compiler=_freezes(binds=[PROPOSED]).model, mount=MOUNT)
+    await chat(server, ana)
+
+    assert (await _save(server, ana)).status_code == 503
 
 
 async def test_a_failed_binding_leaves_a_widget_that_refreshes_with_dead_buttons() -> None:

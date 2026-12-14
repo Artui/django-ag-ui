@@ -33,7 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `django-spec-agents` floor is 0.47.0**, in the core dependency and in the `[mcp]`,
   `[specs]` and `[connectors]` extras. If you use its `contrib.store` and come from a release
   before 0.46.0, **stop every process on the old version before you run `migrate`**: it moves each
-  stored message to a row of its own and drops `StoredConversation.messages`. See
+  stored message to a row of its own and drops `StoredConversation.messages`. `DefaultStepStore`
+  now keeps only a run's newest snapshot, so if you read `StoredSnapshot` rows as a history, copy
+  them before you upgrade: the older ones are gone once their run saves again. See
   [Upgrading to 0.46](https://artui.github.io/django-spec-agents/storage/#upgrading-to-046).
 
 ### Documentation

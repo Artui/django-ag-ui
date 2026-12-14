@@ -166,7 +166,7 @@ of the web component's
 optional surface the mount serves, read from the mounted routes: `threads`, `thread-runs`
 (`thread_events`, a run store), `runs`, `tools`, `skills`, `skill-editor`, `routines`,
 `attachments`, `transcribe`, `connectors` (a mount with `connectors=`, editor or not, since
-`connectors/available/` lets members connect) and `mcp-apps`. A host that mounts `capabilities_url` as a chat's
+`connectors/available/` lets members connect), `mcp-apps` and `widgets`. A host that mounts `capabilities_url` as a chat's
 `data-capabilities-url` gets exactly the controls the mount serves.
 
 `maxContextChars` is the mount's [`RUN_CONTEXT["MAX_CHARS"]`](configuration.md#run_context):

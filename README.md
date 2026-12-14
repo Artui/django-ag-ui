@@ -93,6 +93,9 @@ browser half is
   surface comes back as a user turn under the middleware's id and name (its
   content adds an optional `userMessage` lead to the middleware's
   `A2UI user action:` block).
+- **Saved widgets** — `AGUIServer(widgets=WidgetMount(...))` keeps a surface the agent drew outside
+  the chat: save it, pin it, read its data again as each viewer with no model in the loop, and let
+  its buttons call a tool once the viewer agrees ([guide](https://artui.github.io/django-ag-ui/widgets/)).
 - **100% test coverage**, type-checked, Python 3.11–3.14, Django 4.2–6.0.
 
 **Full documentation:** <https://artui.github.io/django-ag-ui/>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -8,12 +9,14 @@ import pytest
 from django.core.cache import cache
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
+from django_spec_agents.widgets.compiler.compile_recipe import compile_recipe
+from django_spec_agents.widgets.recipe import RecipeEvaluator
 from pydantic_ai.messages import ModelRequest, ToolReturnPart
 
 from django_ag_ui.agent.a2ui_activity import a2ui_activity
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
-from tests.widgetapp.models import Widget
+from tests.widgetapp.models import OwnerWidgetPolicy, Widget
 from tests.widgetapp.people import (
     DATA,
     SURFACE,
@@ -106,6 +109,18 @@ async def test_a_shared_snapshot_is_refused_unless_the_policy_allows_it() -> Non
     assert await Widget.objects.acount() == 1
 
 
+async def test_a_policy_that_says_nothing_of_shared_snapshots_refuses_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(OwnerWidgetPolicy, "allows_shared_snapshot")
+    desk = await person("desk", last_name="press")
+    server = serve(compiler=Compiler().model)
+    await chat(server, desk)
+
+    sent = asking(mode="snapshot", scope="shared")
+    assert (await send(server, desk, "post", "widgets/", sent)).status_code == 403
+
+
 async def test_a_caller_the_policy_lets_write_nothing_is_refused() -> None:
     guest = await person("guest", last_name="guests")
     server = serve(compiler=Compiler().model)
@@ -138,6 +153,23 @@ async def test_a_live_save_that_cannot_be_live_is_never_kept_as_something_else(
     assert not await Widget.objects.aexists()
 
 
+async def test_a_save_that_ran_out_of_time_or_has_no_evaluator_is_worth_another_try(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ana = await person("ana")
+    broken = {"evaluator": RecipeEvaluator(interpreter="/no/such/python")}
+    server = serve(compiler=Compiler({"/total": TOTAL}).model, mount=broken)
+    await chat(server, ana)
+    unavailable = await send(server, ana, "post", "widgets/", asking())
+
+    at_once = partial(compile_recipe, timeout=0)
+    monkeypatch.setattr("django_ag_ui.widgets.widget_saver.compile_recipe", at_once)
+    server = serve(compiler=Compiler({"/total": TOTAL}).model)
+    timed_out = await send(server, ana, "post", "widgets/", asking())
+
+    assert (unavailable.status_code, timed_out.status_code) == (503, 503)
+
+
 async def test_what_was_proven_before_the_model_failed_is_enough_for_a_personal_widget() -> None:
     ana = await person("ana")
     drafts = Compiler({"/total": TOTAL, "/title": "calls"}, RuntimeError("down"))
@@ -154,6 +186,9 @@ async def test_what_was_proven_before_the_model_failed_is_enough_for_a_personal_
         ({"messageId": None}, "messageId"),
         ({"title": "  "}, "title"),
         ({"title": "a\x00b"}, "title"),
+        ({"title": "a\ud800"}, "title"),
+        ({"threadId": "a\ud800"}, "threadId"),
+        ({"messageId": "a\ud800"}, "messageId"),
         ({"scope": "team"}, "scope"),
         ({"mode": "frozen"}, "mode"),
         ({"mode": None}, "mode"),

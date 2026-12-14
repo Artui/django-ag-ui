@@ -140,12 +140,17 @@ class WidgetSaver:
             raise WidgetRequestError(429, "too many live saves; try again later", retry_after=wait)
 
 
+def _storable(text: str) -> bool:
+    """Whether a database column takes it: no NUL, and no half of a surrogate pair."""
+    return not any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in text)
+
+
 def _checked(body: dict[str, Any]) -> dict[str, str]:
     """The request's own fields; anything else it holds, a recipe or a binding, is dropped."""
     fields: dict[str, str] = {}
     for name in _FIELDS:
         value = body.get(name, "live" if name == "mode" else None)
-        if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        if not isinstance(value, str) or not value.strip() or not _storable(value):
             raise WidgetRequestError(400, f"{name} must be a non-empty string", field=name)
         fields[name] = value
     if fields["scope"] not in list(WidgetScope):
