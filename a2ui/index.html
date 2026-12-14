@@ -1326,7 +1326,8 @@ surface is the one in that entry. The server has no default catalog, so a surfac
 catalog the client has registered.</p>
 <p>The catalog's <code>protocolVersion</code> decides the wire version. <code>"1.0"</code> (or a semver
 spelling such as <code>1.0.0</code>) stamps <code>"1.0"</code> on the operations. Anything else,
-including no declaration, stamps <code>"v0.9"</code>.</p>
+including no declaration, stamps <code>"v0.9"</code>. A surface stamped <code>"v0.9"</code> can be drawn but not
+<a href="../widgets/#saving">saved as a widget</a>, which holds A2UI 1.0 only.</p>
 <h3 id="how-the-model-learns-the-components">How the model learns the components<a class="headerlink" href="#how-the-model-learns-the-components" title="Permanent link">&para;</a></h3>
 <p>This package does not add the catalog to the prompt itself. It reaches the model
 the way every client context entry does, through <a href="../configuration/#run_context"><code>RUN_CONTEXT</code></a>,
