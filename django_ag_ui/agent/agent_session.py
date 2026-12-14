@@ -506,16 +506,23 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
     def load_messages(cls, messages: Sequence[Message], **kwargs: Any) -> list[ModelMessage]:
         loaded = super().load_messages(messages, **kwargs)
         for message in loaded:
-            digests = [
-                sha256(item.data).hexdigest()
-                for part in message.parts
-                if isinstance(part, UserPromptPart)
-                for item in part.content
-                if isinstance(item, BinaryContent)
-            ]
-            if digests:
-                message.metadata = {**(message.metadata or {}), _CLIENT_FILES: digests}
+            metadata = message.metadata or {}
+            # A request already marked came out of an enqueued-messages activity (server bytes).
+            digests = [] if _CLIENT_FILES in metadata else _client_digests(message)
+            if digests or _CLIENT_FILES in metadata:
+                message.metadata = {**metadata, _CLIENT_FILES: digests}
         return loaded
+
+
+def _client_digests(message: ModelMessage) -> list[str]:
+    """The digests of the inline files in the user prompts of ``message``."""
+    return [
+        sha256(item.data).hexdigest()
+        for part in message.parts
+        if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
+        for item in part.content
+        if isinstance(item, BinaryContent)
+    ]
 
 
 def _dumped_without_server_files(history: Sequence[ModelMessage]) -> list[Message]:

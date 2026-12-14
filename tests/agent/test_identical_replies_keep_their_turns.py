@@ -512,3 +512,110 @@ async def test_a_file_the_host_adds_to_the_clients_prompt_is_not_stored_by_a_res
     await _say(view, "r5", "five", "r2")
 
     assert [content for _, content in _users(_row(store))] == ["one", stored, "five"]
+
+
+_SERVER_FILE = b"bytes the server enqueued, never the client's"
+
+
+def _enqueuing_a_file() -> FunctionToolset[Any]:
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    file = BinaryContent(data=_SERVER_FILE, media_type="image/png")
+
+    @toolset.tool
+    def note(ctx: RunContext[Any]) -> str:
+        ctx.enqueue("look", file, priority="when_idle")
+        return "noted"
+
+    return toolset
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("cut", ["fork", "row-lost"])
+async def test_a_file_a_tool_enqueued_is_not_stored_when_the_client_posts_its_thread(
+    cut: str,
+) -> None:
+    store = _ThreadStore()
+    steps = ["z", _NOTE, "a", "a-idle", "b", "c", "d"]
+    view = _scripted(await _user_named("enqueuer"), store, steps, toolsets=[_enqueuing_a_file()])
+    await _say(view, "r0", "zero")
+    await _say(view, "r1", "one", "r0")
+    await _say(view, "r2", _captioned("two"), seen=_row(store))
+    if cut == "fork":
+        await _say(view, "r4", "branch", "r0")
+    else:
+        store.rows.clear()
+    await _say(view, "r5", "five", "r2")
+
+    assert b64encode(_SERVER_FILE).decode() not in json.dumps(_row(store))
+    assert ("u-r2", _captioned("two")) in _users(_row(store))
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_failed_image_prompt_joins_the_next_prompt_and_loses_its_image() -> None:
+    async def stream(messages: Any, info: Any) -> Any:
+        if not isinstance(messages[-1].parts[-1].content, str):
+            raise RuntimeError("the provider went away")
+        yield "same"
+
+    store, user = _ThreadStore(), await _user_named("failer")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream),
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+    )
+    await _say(view, "r1", "one")
+    held = [*_row(store), _user("u-r2", _captioned("two"))]
+    failed = _body([held[-1]], run_id="r2")
+    assert "RUN_ERROR" in await _drain(await view(_post(failed), resume_from="r1"))
+    await _say(view, "r3", "three", seen=held)
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r3")
+
+    row = _row(store)
+    assert [content for _, content in _users(row)] == [
+        "one",
+        [{"type": "text", "text": "two"}],
+        "three",
+        "five",
+    ]
+    assert "u-r2" not in [message["id"] for message in row]
+    assert _PNG not in json.dumps(row)
+
+
+def _returning(value: Any) -> FunctionToolset[Any]:
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    toolset.tool_plain(lambda: value, name="note")
+    return toolset
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("nested", [False, True], ids=["bare", "nested"])
+async def test_a_file_a_tool_returns_stays_in_its_tool_result_after_a_resume(nested: bool) -> None:
+    file = BinaryContent(data=_SERVER_FILE, media_type="image/png")
+    store = _ThreadStore()
+    toolsets = [_returning({"file": file} if nested else file)]
+    view = _scripted(
+        await _user_named("returner"), store, [_NOTE, "a", "b", "c", "d"], toolsets=toolsets
+    )
+    await _say(view, "r1", "one")
+    await _say(view, "r2", "two", "r1")
+    await _say(view, "r3", "branch", "r1")
+    await _say(view, "r4", "four", "r2")
+
+    results = [message["content"] for message in _row(store) if message["role"] == "tool"]
+    assert [b64encode(_SERVER_FILE).decode() in content for content in results] == [True]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_file_a_tool_enqueued_stays_in_the_stored_activity() -> None:
+    store = _ThreadStore()
+    steps = [_NOTE, "a", "a-idle"]
+    view = _scripted(await _user_named("queuer"), store, steps, toolsets=[_enqueuing_a_file()])
+    await _say(view, "r1", "one")
+
+    activities = [message for message in _row(store) if message["role"] == "activity"]
+    assert [b64encode(_SERVER_FILE).decode() in json.dumps(a["content"]) for a in activities] == [
+        True
+    ]

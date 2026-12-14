@@ -23,9 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an earlier run was forked in the same thread, a resume lost the image, and where two replies had
   the same text it brought the forked turn back. The client's image bytes are now written back to
   the stored thread on a resume or a fork. Each run records a digest of the inline files its client
-  sent, in the step store's snapshot, and only those files are kept: one the server loaded, such as
-  a `read_attachment` result, is still left out. Runs recorded before this release have no digests,
-  so their images are still lost. `docs/concepts.md` lists the other limits.
+  sent, in the step store's snapshot, and of the files in user messages only those are kept: one
+  the server loaded, such as a `read_attachment` result, is still left out. A file a tool returns
+  stays in its tool result. Runs recorded before this release have no digests, so their images
+  are still lost. `docs/concepts.md` lists the other limits.
 - **The audit line says why a widget could not reach a capability given as a function.** Only a run
   may call such a function, so a refresh or a click that needs its tool is `unavailable`, as before.
   The line used to say that the toolset no longer offered the tool.
