@@ -4,9 +4,11 @@ from typing import Any
 
 import pytest
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelRequest, UserPromptPart
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
@@ -110,3 +112,36 @@ async def test_a_client_that_renames_its_messages_keeps_the_image_it_sent() -> N
     await _turn(view, "more", "r3", source="r1")
 
     assert [part["type"] for part in _row(store)[0]["content"]] == ["text", "image"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_image_sent_after_a_steered_turn_stays_in_the_thread() -> None:
+    async def stream(messages: Any, info: Any) -> Any:
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="note", json_args="{}", tool_call_id="c1")}
+        else:
+            yield f"answer {len(messages)}"
+
+    toolset = FunctionToolset()
+
+    @toolset.tool
+    def note(ctx: RunContext[Any]) -> str:
+        ctx.enqueue("and be quick")
+        return "noted"
+
+    store, user = _ThreadStore(), await _user_named("steered")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream),
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+        toolsets=[toolset],
+    )
+    await _turn(view, "one", "r1", source=None)
+    source = {"type": "data", "value": "aGk=", "mimeType": "image/png"}
+    image = {"id": "u-r2", "role": "user", "content": [{"type": "image", "source": source}]}
+    await _drain(await view(_post(_body([*_row(store), image], run_id="r2"))))
+    await _turn(view, "three", "r3", source="r2")
+
+    assert [m["id"] for m in _row(store) if m["role"] == "user"] == ["u-r1", "u-r2", "u-r3"]

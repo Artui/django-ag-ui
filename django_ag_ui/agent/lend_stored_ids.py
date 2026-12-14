@@ -38,6 +38,7 @@ def lend_stored_ids(
     out: list[Message] = []
     strayed = False
     for position, message in enumerate(messages):
+        strayed = strayed and message.id not in held
         if isinstance(message, ActivityMessage):
             lent = activities.get(position)
         elif isinstance(message, UserMessage):
