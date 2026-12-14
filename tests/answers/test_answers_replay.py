@@ -9,7 +9,6 @@ from django.http import HttpRequest
 from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
-from django_spec_agents.contrib.store.models import StoredConversation
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -17,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.authed_request_factory import authenticated_user
+from tests.stored_messages import load_messages, save_messages
 
 _ROUTES = ["answer_events", "thread_events"]
 # In neither the run's input nor its log, so a replay can only have it from the stored row.
@@ -100,12 +100,10 @@ async def _snapshot(server: AnswersServer, route: str, thread_id: str) -> list[d
 
 async def _add_to_row(thread_id: str, *, written_by: str | None = None) -> None:
     """Adds the stored-only message ahead of the record, and may move the row to another run."""
-    row = await StoredConversation.objects.aget(thread_id=thread_id)
-    *messages, record = row.messages
+    *messages, record = await load_messages(thread_id)
     if written_by is not None:
         record["metadata"]["answer_record"]["run_id"] = written_by
-    row.messages = [*messages, _STORED_ONLY, record]
-    await row.asave(update_fields=["messages"])
+    await save_messages(thread_id, [*messages, _STORED_ONLY, record])
 
 
 @pytest.mark.django_db(transaction=True)

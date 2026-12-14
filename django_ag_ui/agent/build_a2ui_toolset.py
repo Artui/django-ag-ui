@@ -14,6 +14,7 @@ from django_ag_ui.constants import (
     A2UI_RENDER_GUIDE_V0_9,
     A2UI_RENDER_TOOL_NAME,
     A2UI_SCHEMA_CONTEXT_DESCRIPTION,
+    A2UI_SURFACE_ID_PREFIX,
 )
 
 _V0_9 = "v0.9"
@@ -55,7 +56,9 @@ def build_a2ui_toolset(run_input: Any) -> FunctionToolset[Any] | None:
         operations = _operations(protocol, surfaceId, catalog["catalogId"], components, data)
         return ToolReturn(
             return_value=f"Surface {surfaceId!r} rendered.",
-            metadata=[a2ui_activity(operations, message_id=f"a2ui-surface-{ctx.tool_call_id}")],
+            metadata=[
+                a2ui_activity(operations, message_id=f"{A2UI_SURFACE_ID_PREFIX}{ctx.tool_call_id}")
+            ],
         )
 
     tool = Tool.from_schema(

@@ -140,6 +140,10 @@ class AGUIServer:
       also ``connectors`` / ``connector`` / ``connector_test`` (``connectors/``,
       ``connectors/<id>/`` and ``.../test/``, see
       [`ConnectorEditorView`][django_ag_ui.connectors.ConnectorEditorView]).
+    - ``widgets`` / ``widget`` / ``widget_refresh`` / ``widget_actions`` / ``widget_pin`` —
+      ``widgets=`` was passed (``widgets/``, ``widgets/<id>/``, ``.../refresh/``,
+      ``.../actions/`` and ``.../pin/``, see
+      [`WidgetsView`][django_ag_ui.widgets.WidgetsView]).
     - ``threads`` / ``thread`` — the conversation store is not a
       ``NullConversationStore`` (``threads/`` + ``threads/<id>/``, the history
       drawer's ``data-threads-url``). A ``thread_activity_source=`` puts pushed
@@ -355,6 +359,11 @@ class AGUIServer:
     mounts the editor, CSRF-checked unless ``csrf_exempt=True``. See
     [Connectors](connectors.md).
 
+    **Saved widgets.** ``widgets`` takes a [`WidgetMount`][django_ag_ui.widgets.WidgetMount]:
+    ``widgets/`` saves the surfaces the agent drew, then lists, refreshes and pins them for
+    each viewer, and takes their buttons' clicks, with no model in the loop.
+    It needs ``step_store=``. See [Saved widgets](widgets.md).
+
     **Namespacing.** [`urls`][django_ag_ui.AGUIServer.urls] returns the
     ``(patterns, app_name, namespace)``
     triple ``path()`` mounts directly (like ``admin.site.urls`` — no
@@ -412,6 +421,7 @@ class AGUIServer:
         child_threads: Callable[[], ChildThreads] | None = None,
         connectors: Any = None,
         connector_editor: bool = False,
+        widgets: Any = None,
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_client_tools: Collection[str] = (),
@@ -436,6 +446,7 @@ class AGUIServer:
             inbound_queue=inbound_queue,
             child_spend=child_spend,
             connectors=connectors,
+            widgets=widgets,
             firing_queue=firing_queue,
             routine_model=routine_model,
             service_specs=service_specs,
@@ -579,6 +590,7 @@ class AGUIServer:
             guide_visible=guide_visible,
             **self._policy,
         )
+        self._widgets_view = None if widgets is None else self._mount_widgets(widgets)
 
     def _mount_skill_policy(
         self, policy: Any, capabilities: list[Any] | None, *, editor: bool, authoring: bool
@@ -634,6 +646,28 @@ class AGUIServer:
             tool_defs=tool_defs,
             conversation_store=self._conversation_store,
             thread_list_limit=self._config.thread_list_limit,
+            **self._policy,
+        )
+
+    def _mount_widgets(self, mount: Any) -> Any:
+        # Imported late: django_spec_agents.widgets defines a model, so needs the app registry.
+        from django_ag_ui.widgets.widgets_view import WidgetsView
+
+        if self._step_store is None:
+            raise ImproperlyConfigured(
+                "AGUIServer(widgets=) needs step_store=: a save reads the surface from its run"
+            )
+        if mount.model.widget_policy() is None:
+            raise ImproperlyConfigured(
+                f"AGUIServer(widgets=) has {mount.model.__name__}, which has no widget_policy()"
+            )
+        self._view.require_recipe_model()
+        return WidgetsView(
+            mount,
+            namespace=self._namespace,
+            step_store=self._step_store,
+            tools=lambda request: self._view.viewer_tools(request, mount.client_tools),
+            model=self._view.recipe_model,
             **self._policy,
         )
 
@@ -1130,6 +1164,14 @@ class AGUIServer:
                     )
                 )
         patterns += self._connector_patterns()
+        if self._widgets_view is not None:
+            widgets, item = self._widgets_view, "widgets/<str:widget_id>/"
+            patterns.append(path("widgets/", widgets, name="widgets"))
+            patterns.append(path(item, widgets, name="widget"))
+            for action in ("refresh", "actions", "pin"):
+                patterns.append(
+                    path(f"{item}{action}/", widgets, {"action": action}, name=f"widget_{action}")
+                )
         if self._threads_view is not None:
             threads_view = self._threads_view
             patterns.append(path("threads/", threads_view, name="threads"))

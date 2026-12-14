@@ -22,12 +22,14 @@ from django_ag_ui import AgentsDirectory
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.connectors import ConnectorMount
 from django_ag_ui.skills.skill_registry import SkillRegistry
+from django_ag_ui.widgets import WidgetMount
 from tests.agent.test_agui_server import _DummyTranscriptionBackend
 from tests.authed_request_factory import AuthedAsyncRequestFactory
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore
 from tests.routineapp.models import TeamRoutine
 from tests.skillapp.models import TenantSkillPolicy
+from tests.widgetapp.models import Widget, WidgetPin
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -73,6 +75,11 @@ CONFIGURATIONS: list[tuple[str, dict[str, Any], list[str]]] = [
     ),
     ("connectors without the editor", "connectors", ["tools", "connectors", "mcp-apps"]),
     ("connectors with the editor", "editor", ["tools", "connectors", "mcp-apps"]),
+    (
+        "widgets",
+        {"widgets": WidgetMount(Widget, WidgetPin), "step_store": DefaultStepStore},
+        ["runs", "tools", "mcp-apps", "widgets"],
+    ),
 ]
 
 

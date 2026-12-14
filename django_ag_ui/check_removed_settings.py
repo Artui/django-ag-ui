@@ -56,6 +56,7 @@ _KNOWN_SETTINGS: frozenset[str] = frozenset(
         "TOOL_GUARD",
         "TRANSCRIPTION_ALLOWED_TYPES",
         "TRANSCRIPTION_MAX_BYTES",
+        "WIDGET_COMPILER_MODEL",
     }
 )
 

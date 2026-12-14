@@ -23,7 +23,7 @@ from django_service_specs import (
 from django_spec_agents import ToolGuardConfig, tool
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
-from django_spec_agents.contrib.store.models import StoredConversation, StoredRunEvent
+from django_spec_agents.contrib.store.models import StoredRunEvent
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
 from pydantic_ai.exceptions import CallDeferred
@@ -38,6 +38,7 @@ from django_ag_ui.answers.answer_key import answer_key
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from tests.authed_request_factory import authenticated_user
+from tests.stored_messages import load_messages, save_messages
 
 
 class _Model:
@@ -183,8 +184,7 @@ async def _answered(server: AnswersServer, user: int = 1, **body: Any) -> dict[s
 
 
 async def _assistant_texts(thread_id: str) -> list[str]:
-    row = await StoredConversation.objects.aget(thread_id=thread_id)
-    return [m["content"] for m in row.messages if m["role"] == "assistant"]
+    return [m["content"] for m in await load_messages(thread_id) if m["role"] == "assistant"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -391,12 +391,11 @@ async def test_a_failed_answer_is_not_served_and_the_next_post_runs_afresh() -> 
 async def test_a_stored_answer_without_assistant_text_is_404() -> None:
     server = _server(_Model())
     done = await _answered(server)
-    row = await StoredConversation.objects.aget(thread_id=done["thread_id"])
-    row.messages = [
+    textless = [
         {"id": "u", "role": "user", "content": "Explain Event 42."},
         {"id": "a", "role": "assistant", "content": None, "toolCalls": []},
     ]
-    await row.asave()
+    await save_messages(done["thread_id"], textless)
 
     assert (await _get(server)).status_code == 404
 
@@ -416,9 +415,8 @@ async def test_generated_at_survives_a_pruned_run_log() -> None:
 
 
 async def _strip_record(thread_id: str) -> None:
-    row = await StoredConversation.objects.aget(thread_id=thread_id)
-    row.messages = [m for m in row.messages if m["role"] != "developer"]
-    await row.asave()
+    messages = await load_messages(thread_id)
+    await save_messages(thread_id, [m for m in messages if m["role"] != "developer"])
 
 
 @pytest.mark.django_db(transaction=True)
@@ -439,8 +437,7 @@ async def test_an_answer_stored_before_the_record_reads_the_run_log() -> None:
 
 async def _ids(thread_id: str) -> tuple[str | None, str]:
     state = await DefaultRunStore().get(thread_id, request=_request("GET", "/"))
-    row = await StoredConversation.objects.aget(thread_id=thread_id)
-    answer = [m for m in row.messages if m["role"] == "assistant"][-1]
+    answer = [m for m in await load_messages(thread_id) if m["role"] == "assistant"][-1]
     return None if state is None else state.last_run_id, answer["id"]
 
 
@@ -480,8 +477,8 @@ async def test_a_running_body_names_its_run_and_no_message() -> None:
 async def test_a_per_principal_record_never_shows_in_a_replay(route: str) -> None:
     server = _server(_Model())
     done = await _answered(server)
-    row = await StoredConversation.objects.aget(thread_id=done["thread_id"])
-    assert any(m["id"] == "ag-ui-answers-shared-run" for m in row.messages)
+    messages = await load_messages(done["thread_id"])
+    assert any(m["id"] == "ag-ui-answers-shared-run" for m in messages)
 
     if route == "answer_events":
         request = _request("GET", "/answers/explain/events/?subject=42&after=0", headers=_SSE)
@@ -595,9 +592,9 @@ async def test_a_legacy_partial_stays_refused() -> None:
     server = _server(model)
     first = await _answered(server)
     failed_run = await _fail_a_regenerate(server, model)
-    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
-    row.messages[-1]["metadata"]["answer_record"]["run_id"] = failed_run
-    await row.asave()
+    messages = await load_messages(first["thread_id"])
+    messages[-1]["metadata"]["answer_record"]["run_id"] = failed_run
+    await save_messages(first["thread_id"], messages)
 
     assert (await _get(server)).status_code == 404
 
@@ -608,12 +605,12 @@ async def test_a_kept_answer_never_dates_itself_by_the_failed_run(dated: bool) -
     model = _Model()
     server = _server(model)
     first = await _answered(server)
-    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
+    messages = await load_messages(first["thread_id"])
     if dated:
-        del row.messages[-1]["metadata"]["answer_record"]["generated_at"]
+        del messages[-1]["metadata"]["answer_record"]["generated_at"]
     else:
-        row.messages = row.messages[:-1]
-    await row.asave()
+        messages = messages[:-1]
+    await save_messages(first["thread_id"], messages)
     await _fail_a_regenerate(server, model)
 
     body = json.loads((await _get(server)).content)
@@ -625,9 +622,9 @@ async def test_a_kept_answer_never_dates_itself_by_the_failed_run(dated: bool) -
 async def test_a_record_without_a_date_reads_its_own_runs_log() -> None:
     server = _server(_Model())
     first = await _answered(server)
-    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
-    del row.messages[-1]["metadata"]["answer_record"]["generated_at"]
-    await row.asave()
+    messages = await load_messages(first["thread_id"])
+    del messages[-1]["metadata"]["answer_record"]["generated_at"]
+    await save_messages(first["thread_id"], messages)
     logged = await StoredRunEvent.objects.order_by("-seq").afirst()
 
     body = json.loads((await _get(server)).content)
@@ -692,8 +689,8 @@ async def test_following_a_regenerate_replays_no_previous_answer(route: str) -> 
     model = _Model()
     server = _server(model)
     first = await _answered(server)
-    row = await StoredConversation.objects.aget(thread_id=first["thread_id"])
-    old_turn = next(m["id"] for m in row.messages if m["role"] == "user")
+    messages = await load_messages(first["thread_id"])
+    old_turn = next(m["id"] for m in messages if m["role"] == "user")
     model.release.clear()
     stream = await _started(await _post(server, regenerate=True))
 

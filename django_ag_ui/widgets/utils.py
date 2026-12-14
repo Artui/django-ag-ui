@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import copy
+import math
+from collections.abc import Mapping
+from typing import Any
+
+from django.http import HttpRequest
+from django_spec_agents.widgets.abstract_widget import AbstractWidget
+from django_spec_agents.widgets.actions.surface_actions import surface_actions
+from django_spec_agents.widgets.apply_path_outcomes import apply_path_outcomes
+from django_spec_agents.widgets.recipe import Recipe, RecipeError
+from django_spec_agents.widgets.types.replay_result import ReplayResult
+from django_spec_agents.widgets.types.replay_status import ReplayStatus
+from django_spec_agents.widgets.types.widget_mode import WidgetMode
+from django_spec_agents.widgets.types.widget_policy import WidgetPolicy
+from django_spec_agents.widgets.types.widget_scope import WidgetScope
+from django_spec_agents.widgets.widget_data import widget_data
+from django_spec_agents.widgets.widget_refresh_interval import widget_refresh_interval
+
+
+def readable_recipe(widget: AbstractWidget) -> Recipe | None:
+    """The recipe, or ``None`` where this release cannot read the stored one."""
+    try:
+        return widget.get_recipe()
+    except RecipeError:
+        return None
+
+
+def widget_row(widget: AbstractWidget) -> dict[str, Any]:
+    """What every body says of a widget; a snapshot also names whose data it is and from when."""
+    row = {
+        "id": str(widget.pk),
+        "title": widget.title,
+        "scope": widget.scope,
+        "mode": widget.mode,
+    }
+    if widget.mode != WidgetMode.SNAPSHOT:
+        return row
+    row["savedAt"] = widget.saved_at.isoformat()
+    saver: Any = widget.saved_by
+    if saver is not None:
+        named = getattr(saver, "get_full_name", str)()
+        row["savedBy"] = named or saver.get_username()
+    return row
+
+
+def widget_paths(widget: AbstractWidget) -> list[dict[str, str]]:
+    """Each data path's binding, the bound ones first; ``""`` is the whole of the data."""
+    if widget.mode == WidgetMode.SNAPSHOT:
+        return [{"path": "", "binding": "frozen"}]
+    recipe = readable_recipe(widget)
+    bound = [""] if recipe is None else sorted(recipe.paths)
+    frozen = [] if recipe is None else sorted(recipe.frozen)
+    return [
+        *({"path": pointer, "binding": "bound"} for pointer in bound),
+        *({"path": pointer, "binding": "frozen"} for pointer in frozen),
+    ]
+
+
+def widget_actions(widget: AbstractWidget) -> list[dict[str, str]]:
+    """Each action the surface's components send, and whether a click on it can do anything."""
+    return [
+        {"name": name, "binding": "bound" if name in widget.actions else "unbound"}
+        for name in surface_actions(widget.operations)
+    ]
+
+
+def shown_operations(
+    request: HttpRequest, widget: AbstractWidget, last_shown: Mapping[str, ReplayResult] | None
+) -> list[dict[str, Any]]:
+    """The operations as this viewer may see them: never the saver's value at a bound path."""
+    if widget.mode == WidgetMode.SNAPSHOT:
+        return widget.operations
+    viewer: Any = request.user
+    if last_shown is None:
+        if widget.saved_by_id == viewer.pk:
+            return widget.operations
+        bound = [path["path"] for path in widget_paths(widget) if path["binding"] == "bound"]
+        last_shown = dict.fromkeys(bound, ReplayResult(ReplayStatus.UNAVAILABLE))
+    data = apply_path_outcomes(widget_data(widget.operations), last_shown)
+    operations = copy.deepcopy(widget.operations)
+    for operation in operations:
+        if "dataModel" in operation.get("createSurface", {}):
+            operation["createSurface"]["dataModel"] = data
+        if "updateDataModel" in operation:
+            operation["updateDataModel"]["value"] = data
+    return operations
+
+
+def refresh_seconds(policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractWidget) -> int:
+    """The floor between two refreshes of ``widget`` by this viewer, in whole seconds."""
+    return math.ceil(widget_refresh_interval(policy, request, widget).total_seconds())
+
+
+def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, list[str]]:
+    """The modes this caller may try in each scope; the policy is asked of a blank snapshot."""
+    blank = policy.new_widget(request)
+    blank.scope, blank.mode = WidgetScope.SHARED, WidgetMode.SNAPSHOT
+    shared = ["live", "snapshot"] if policy.allows_shared_snapshot(request, blank) else ["live"]
+    return {"personal": ["live", "snapshot"], "shared": shared}
+
+
+__all__ = [
+    "offered_modes",
+    "readable_recipe",
+    "refresh_seconds",
+    "shown_operations",
+    "widget_actions",
+    "widget_paths",
+    "widget_row",
+]

@@ -1,0 +1,207 @@
+# Saved widgets
+
+A **widget** is an [A2UI surface](a2ui.md) the agent drew, kept outside the chat: a person
+saves the table they asked for, pins it, and opens it tomorrow with today's data. No model
+runs when a widget is opened or refreshed. The server makes the tool calls that fed it again,
+as the person who is looking, and computes the widget's data from what they answer.
+
+The record, the policy and the recipe are django-spec-agents'
+([its guide](https://artui.github.io/django-spec-agents/widgets/)). This package serves the
+routes that save, list, fetch, refresh, pin and delete widgets, and take
+their buttons' clicks.
+
+!!! info "The contract"
+    The bodies are the web component's
+    [widgets contract](https://artui.github.io/agents-web-components/contract/widgets/).
+    django-ag-ui is one server that conforms to it. This page covers what django-ag-ui adds
+    and how to configure it.
+
+## Serving widgets
+
+Subclass the two models in your own app and write the policy, as django-spec-agents' guide
+shows. Then hand the mount a `WidgetMount`:
+
+```python
+# urls.py
+from django.urls import path
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+
+from django_ag_ui import AGUIServer
+from django_ag_ui.widgets import WidgetMount
+from myapp.models import Widget, WidgetPin
+
+agent = AGUIServer(
+    registry,
+    step_store=DefaultStepStore,
+    widgets=WidgetMount(model=Widget, pins=WidgetPin),
+)
+
+urlpatterns = [path("agent/", agent.urls)]
+```
+
+| Needs | Why |
+| --- | --- |
+| `A2UI["ENABLED"]` and the `[a2ui]` extra | Only a surface the agent drew with `render_a2ui` can be saved. |
+| `step_store=` | A save reads the surface, and the calls that fed it, from the run that drew it. Without a store the mount is refused when it is built. |
+| `widget_policy()` on the model | Every route goes through it. A model without one is refused too. |
+| A model for the recipes | See [below](#the-model-that-writes-recipes). |
+| A system that can start the recipe evaluator | Expressions run in a child process started from `sys.executable`. Where that is not a Python, as under some servers, pass `WidgetMount(evaluator=RecipeEvaluator(interpreter=...))`. Windows is not supported, and macOS puts no memory limit on it. |
+| A cache all your processes share | The time between refreshes, the values last shown and a refresh waiting for the browser are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
+
+| Route | Name | Methods |
+| --- | --- | --- |
+| `widgets/` | `widgets` | `GET` the caller's widgets, `POST` save a surface |
+| `widgets/<id>/` | `widget` | `GET` what draws it, `DELETE` |
+| `widgets/<id>/refresh/` | `widget_refresh` | `POST` read its data again |
+| `widgets/<id>/actions/` | `widget_actions` | `POST` a click on one of its buttons |
+| `widgets/<id>/pin/` | `widget_pin` | `PUT` pin, `DELETE` unpin |
+
+Every route needs a signed-in user, even on a mount with `require_authenticated=False`. The
+routes are not CSRF-exempt unless the mount says `csrf_exempt=True`, so a page that signs in by
+cookie sends the token.
+
+## Saving
+
+The browser names the message that drew the surface. The server finds it in the caller's own
+stored runs and takes the surface and the calls from there, so nothing in the body can
+change what a widget holds: a recipe or a binding that is sent is ignored. A run the step store
+no longer has, pruned for example, can no longer be saved from, and the answer is a `404`.
+
+**A live widget** gets a recipe: which calls to make again, and how to compute each value from
+their results. A model writes it, and the server keeps only the paths that gave the widget's
+own data again from the chat's own results. The rest are frozen at their saved value.
+
+| The save | Answer |
+| --- | --- |
+| No path and no button could be bound | `400`, `field` is `mode` |
+| The widget is shared and a path stayed frozen | `400`, `field` is `scope` |
+| The model failed or ran out of time, and what was proven is not enough to save | `503` |
+| The policy's `can_write` refuses | `403` |
+
+**A snapshot** keeps its data as it was saved. It asks no model, it is dated, and refreshing it
+or clicking one of its buttons is a `409`. A shared one shows every viewer the saver's own data, so it is a `403` unless the
+policy's `allows_shared_snapshot` says otherwise. The list's `modes` tells the page which modes
+to offer in each scope. `can_write` still decides each save.
+
+### The model that writes recipes
+
+A live save asks a model for the recipe, with up to three drafts, and once more for the
+[buttons](#buttons) where the mount lets a model bind them. Set `WIDGET_COMPILER_MODEL` to choose
+it; by default it is the model the caller's runs use:
+
+```python title="settings.py"
+DJANGO_AG_UI = {
+    "MODEL": "anthropic:claude-opus-5-5",
+    "WIDGET_COMPILER_MODEL": "anthropic:claude-haiku-5-5",
+}
+```
+
+That model reads the person's question, the calls, their results and the widget's data. Each
+save spends money, so limit them with `WidgetMount(throttle=)`, which takes what
+[`throttle=`](configuration.md#throttle) takes. A snapshot spends none of it. The cost of each
+save is on the audit log, as `widget.compile` and `widget.bind_actions`.
+
+## Which tools a refresh may call
+
+A refresh calls a tool only when it is known to read: it carries `readOnlyHint`, and nothing
+asks a person before it runs. A tool with no hint is never called, so a value that came from
+one stays frozen. Name such a tool yourself if it only reads:
+
+```python
+WidgetMount(
+    model=Widget,
+    pins=WidgetPin,
+    read_only_tools=["list_orders"],
+    client_tools=["read_selection"],
+)
+```
+
+`client_tools` names tools the **browser** runs, again only those that read. Their values take
+two requests: the first answers with the calls to make, and the page posts the results in the
+second. What the first one read is kept for five minutes and for one second request.
+
+The calls run with what a run of that viewer's would have: the same `deps_factory`, the
+viewer's own connectors, the same permissions, tool guard and audit logger.
+
+One source of tools is out of reach: a capability you pass as a **function**, which exists only
+inside a run. A widget cannot call the tools such a capability brings, so a path they feed stays
+frozen. Pass the capability itself instead.
+
+## Buttons
+
+In a chat, a button on a surface tells the agent something, and the agent decides what to do.
+A saved widget has no agent, so a button does something only if it was **bound to a tool** when
+the widget was saved live. By default none is: a click answers `unavailable`, and the answer to a
+save lists the button as `unbound`. Bind buttons in either of two ways, or both:
+
+```python
+from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
+
+WidgetMount(
+    model=Widget,
+    pins=WidgetPin,
+    # A model may bind a button to one of these tools, and to no other.
+    action_tools=["set_invoice_status"],
+    # You bind the button that sends "mark_paid" yourself. No model is asked about it.
+    actions={
+        "mark_paid": ActionBinding(
+            tool="set_invoice_status",
+            toolset="invoices",
+            fixed={"status": "paid"},
+            context={"invoice": "/invoice"},
+        ),
+    },
+)
+```
+
+- `action_tools` are tools that **write**. One that only reads is never bound. The recipe's model
+  proposes which of them each button calls, from the surface's components and the tools' schemas.
+- `actions` is yours, by the name the button sends, and wins over a proposal. `toolset` is the id
+  of the toolset that offers the tool, `context` maps an argument to a JSON Pointer into what the
+  button sends, and `fixed` holds the rest. Where some button that sends the name lacks a value
+  `context` reads, your binding is left out of that widget and the log says so.
+- In a shared widget, an argument is fixed only to a value the tool's schema lists, such as one of
+  an enum. A binding of yours that breaks this is kept, and its button answers `unavailable`.
+- A snapshot binds nothing.
+
+!!! warning "A model can propose the wrong tool"
+    The server checks that a proposed tool is on your list and that its arguments fit. It cannot
+    tell whether the tool does what the button says. List only tools you would accept on any
+    button, and bind the ones that matter yourself.
+
+**Every click asks first.** The first `POST` runs nothing and answers `consent`, with the tool, all
+of its arguments and a token. The page shows them, and sends the click again with the token when the
+person agrees. The question on the card is your `APPROVAL_PROMPTS` entry for the tool, or its
+`confirm=` text. The token names that one call: if the widget, the viewer, the tool, an argument or
+the question has changed, the server asks again. It works more than once, so a page that sends it
+twice runs the tool twice.
+
+The tool runs as the person who clicked, with their permissions and the mount's audit logger. The
+binding is read from the saved widget, so a tool sent with a click is ignored.
+
+## What each viewer sees
+
+- A bound value is what the server last read **for this viewer**. Until their first refresh,
+  and once that reading is older than the refresh interval, it is absent, and the page
+  refreshes. The saver alone sees the saved values meanwhile.
+- A path whose call was refused or failed is empty. The saver's value never takes its place.
+- The recipe is never sent, and neither are the tools and arguments of the calls the
+  **server** makes. A button's tool and arguments are sent only on the card that asks about a click.
+- A call the **browser** makes is sent to whoever refreshes, with its arguments. In a shared widget
+  they are the ones the saver's chat used, so name in `client_tools` only tools whose arguments every
+  viewer may read.
+- Text inside a component, such as a label, is not data. It reaches every viewer as the agent
+  wrote it.
+
+One viewer refreshes one widget once an interval: 60 seconds, or longer where the policy's
+`refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, one
+refresh passes early, so the viewer sees what they changed.
+
+## Upgrading django-spec-agents
+
+django-spec-agents 0.47.0 adds an `actions` column to `AbstractWidget`. Your widget model is in your
+own app, so if you made it on 0.46, run `makemigrations` and `migrate`. Widgets saved before have
+unbound buttons until they are saved again.
+
+A recipe a later release cannot read does not break its widget. The widget draws with its data
+emptied for everyone but the saver, a refresh answers `unavailable`, and the log names the widget to save again.

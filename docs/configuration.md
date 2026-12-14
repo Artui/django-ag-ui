@@ -61,6 +61,7 @@ AGUIServer(registry, config=build_ag_ui_config(retries=5))
 | `FORWARD_REASONING` | `bool` | `True` | Forward a reasoning model's thoughts to the client (`False` strips them). |
 | `INCLUDE_USAGE` | `bool` | `False` | Put the run's token usage on `RUN_FINISHED`. See [`INCLUDE_USAGE`](#include_usage). |
 | `LIVE_REATTACH` | `bool` | `True` | A reattach served by the process that owns the run follows it from memory. See [`LIVE_REATTACH`](#live_reattach). |
+| `WIDGET_COMPILER_MODEL` | `str` | `None` | The model that writes a live widget's recipe when it is saved (a string or a pre-built `Model`). `None` uses the model the caller's runs use. See [Saved widgets](widgets.md#the-model-that-writes-recipes). |
 | `TRANSCRIPTION_MAX_BYTES` | `int` | `26214400` | Max accepted audio-clip size in bytes (`0` disables the cap). |
 | `TRANSCRIPTION_ALLOWED_TYPES` | `tuple[str, ...]` | `()` | Allowed audio content types (empty = any). |
 | `TOOL_GUARD` | `dict` | `{}` | Server-side destructive-tool approval gate (off by default). See [`TOOL_GUARD`](#tool_guard). |
@@ -109,6 +110,7 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `child_spend=...` | django-spec-agents `ChildSessionSpend` whose budgets every run of a child session counts against. |
 | `attachment_store=...` | Server-side file-upload storage (uploads off when unset). |
 | `transcription_backend=...` | Speech-to-text backend for voice input (voice off when unset). |
+| `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
 | `mcp_server=...` | django-spec-mcp server whose tools the agent gets (`[mcp]` extra). |
 | `service_specs={...}` | django-service-specs specs exposed as tools, no MCP hop — a mapping, a `SpecRegistry`, or a pre-built `SpecToolset` / `SpecCapability` (`[specs]` extra). |
 

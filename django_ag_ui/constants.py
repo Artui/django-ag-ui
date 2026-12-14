@@ -8,6 +8,8 @@ A2UI_ACTIVITY_TYPE = "a2ui-surface"
 A client that renders A2UI matches on it; one that does not ignores the event.
 """
 
+A2UI_SURFACE_ID_PREFIX = "a2ui-surface-"
+
 ENQUEUED_MESSAGES_ACTIVITY_TYPE = "pydantic_ai_enqueued_messages"
 """``activity_type`` pydantic-ai streams a ``RunContext.enqueue`` delivery under."""
 
@@ -167,6 +169,7 @@ SURFACE_ROUTES = (
     ("transcribe", "transcribe"),
     ("connectors", "connectors_available"),
     ("mcp-apps", "mcp_apps"),
+    ("widgets", "widgets"),
 )
 
 __all__ = [
@@ -174,6 +177,7 @@ __all__ = [
     "A2UI_RENDER_GUIDE_1_0",
     "A2UI_RENDER_GUIDE_V0_9",
     "A2UI_RENDER_TOOL_NAME",
+    "A2UI_SURFACE_ID_PREFIX",
     "CONNECT_DOMAINS_FIELD",
     "CONTRACT_VERSION",
     "DETACH_PROP",

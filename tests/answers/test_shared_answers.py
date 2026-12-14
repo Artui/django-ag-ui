@@ -44,6 +44,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from tests.answers.test_answers_server import _drain, _Model, _request, _route
 from tests.authed_request_factory import authenticated_user
+from tests.stored_messages import load_messages, save_messages
 
 _MOUNT = "board"
 _SENTINEL = "shared:board"
@@ -518,11 +519,9 @@ async def test_a_per_principal_run_with_no_failed_call_is_not_degraded() -> None
 async def test_a_shared_answer_stored_before_the_record_fields_still_reads_degraded() -> None:
     server = _server(_calling("boom"), toolsets=[_toolset("boom", _raises)])
     await _answered(server)
-    row = await StoredConversation.objects.aget(thread_id=_key())
     old = {"failed_tools": ["boom"]}
     record = {"id": "ag-ui-answers-shared-run", "role": "developer", "content": json.dumps(old)}
-    row.messages = [*row.messages[:-1], record]
-    await row.asave()
+    await save_messages(_key(), [*(await load_messages(_key()))[:-1], record])
 
     body = json.loads((await _get(server, user=2)).content)
 

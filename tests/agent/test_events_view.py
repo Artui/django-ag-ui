@@ -11,7 +11,7 @@ from django.http import StreamingHttpResponse
 from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
-from django_spec_agents.contrib.store.models import StoredConversation, StoredThreadRun
+from django_spec_agents.contrib.store.models import StoredThreadRun
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from django_spec_agents.registry.tool_registry import ToolRegistry
@@ -23,6 +23,7 @@ from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import QUEUED_INPUT_EVENT
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.stored_messages import load_messages, save_messages
 
 
 class _Gate:
@@ -169,9 +170,8 @@ async def test_a_finished_runs_replay_leaves_out_what_its_row_dropped() -> None:
     request = _factory().post("/agent/", data=json.dumps(body), content_type="application/json")
     await _drain(await _route(server, "endpoint")(request))
     await _settled(run_store, request)
-    row = await StoredConversation.objects.aget(thread_id="t1")
-    row.messages = [m for m in row.messages if m["id"] not in {"u-old", "a-old"}]
-    await row.asave()
+    kept = [m for m in await load_messages("t1") if m["id"] not in {"u-old", "a-old"}]
+    await save_messages("t1", kept)
 
     events = _events(await _drain(await _get(server, "?after=0", **_SSE)))
 
