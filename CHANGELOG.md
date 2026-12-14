@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.0] — 2026-12-14
+
 ### Added
 
 - **`AGUIServer(widgets=WidgetMount(...))` serves saved widgets.** A widget is an A2UI surface the
@@ -5797,7 +5799,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...HEAD
+[0.107.0]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/Artui/django-ag-ui/compare/v0.103.1...v0.104.0
