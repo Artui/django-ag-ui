@@ -12,20 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`AGUIServer(widgets=WidgetMount(...))` serves saved widgets.** A widget is an A2UI surface the
   agent drew, kept outside the chat. `widgets/` saves one from the caller's own stored run and
   lists those the caller may see, `widgets/<id>/` fetches or deletes one, `.../refresh/` reads its
-  data again as the viewer with no model in the loop, and `.../pin/` keeps each viewer's own pins.
+  data again as the viewer with no model in the loop, `.../actions/` takes a click on one of its
+  buttons, and `.../pin/` keeps each viewer's own pins.
   A `live` widget keeps the recipe that computes its data, written at the save by the model
   `DJANGO_AG_UI["WIDGET_COMPILER_MODEL"]` names (by default, the one the caller's runs use). A
   `snapshot` keeps the data as it was saved and is never refreshed; a shared one is refused unless
   your policy allows it. The mount needs `step_store=`, your widget and pin models, and a cache
   its processes share. `capabilities/` lists the surface as `widgets`. See the new Saved widgets
   page.
+- **A saved widget's button can call a tool, once the viewer agrees to the exact call.** No button
+  does anything until you opt in: `WidgetMount(action_tools=[...])` names the writing tools a model
+  may bind buttons to when a widget is saved live, and `WidgetMount(actions={...})` binds them
+  yourself. A click answers `consent` with the tool and its arguments, and runs when it is sent
+  again with the card's token. A model can propose the wrong tool from your list, so name only
+  tools you would accept on any button. A host whose widget model was made on django-spec-agents
+  0.46 needs a migration for the new `actions` column: run `makemigrations` and `migrate`.
 
 ### Changed
 
-- **The `django-spec-agents` floor is 0.46.0**, in the core dependency and in the `[mcp]`,
-  `[specs]` and `[connectors]` extras. If you use its `contrib.store`, **stop every process on the
-  old version before you run `migrate`**: 0.46.0 moves each stored message to a row of its own
-  and drops `StoredConversation.messages`. See
+- **The `django-spec-agents` floor is 0.47.0**, in the core dependency and in the `[mcp]`,
+  `[specs]` and `[connectors]` extras. If you use its `contrib.store` and come from a release
+  before 0.46.0, **stop every process on the old version before you run `migrate`**: it moves each
+  stored message to a row of its own and drops `StoredConversation.messages`. See
   [Upgrading to 0.46](https://artui.github.io/django-spec-agents/storage/#upgrading-to-046).
 
 ### Documentation

@@ -140,8 +140,9 @@ class AGUIServer:
       also ``connectors`` / ``connector`` / ``connector_test`` (``connectors/``,
       ``connectors/<id>/`` and ``.../test/``, see
       [`ConnectorEditorView`][django_ag_ui.connectors.ConnectorEditorView]).
-    - ``widgets`` / ``widget`` / ``widget_refresh`` / ``widget_pin`` — ``widgets=`` was passed
-      (``widgets/``, ``widgets/<id>/``, ``.../refresh/`` and ``.../pin/``, see
+    - ``widgets`` / ``widget`` / ``widget_refresh`` / ``widget_actions`` / ``widget_pin`` —
+      ``widgets=`` was passed (``widgets/``, ``widgets/<id>/``, ``.../refresh/``,
+      ``.../actions/`` and ``.../pin/``, see
       [`WidgetsView`][django_ag_ui.widgets.WidgetsView]).
     - ``threads`` / ``thread`` — the conversation store is not a
       ``NullConversationStore`` (``threads/`` + ``threads/<id>/``, the history
@@ -360,8 +361,8 @@ class AGUIServer:
 
     **Saved widgets.** ``widgets`` takes a [`WidgetMount`][django_ag_ui.widgets.WidgetMount]:
     ``widgets/`` saves the surfaces the agent drew, then lists, refreshes and pins them for
-    each viewer with no model in the loop. It needs ``step_store=``. See
-    [Saved widgets](widgets.md).
+    each viewer, and takes their buttons' clicks, with no model in the loop.
+    It needs ``step_store=``. See [Saved widgets](widgets.md).
 
     **Namespacing.** [`urls`][django_ag_ui.AGUIServer.urls] returns the
     ``(patterns, app_name, namespace)``
@@ -1167,7 +1168,7 @@ class AGUIServer:
             widgets, item = self._widgets_view, "widgets/<str:widget_id>/"
             patterns.append(path("widgets/", widgets, name="widgets"))
             patterns.append(path(item, widgets, name="widget"))
-            for action in ("refresh", "pin"):
+            for action in ("refresh", "actions", "pin"):
                 patterns.append(
                     path(f"{item}{action}/", widgets, {"action": action}, name=f"widget_{action}")
                 )

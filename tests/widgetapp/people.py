@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import User
@@ -13,6 +13,8 @@ from django.urls.resolvers import RegexPattern, URLResolver
 from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
+from django_spec_agents.widgets.actions.utils import dump_binding
 from django_spec_agents.widgets.recipe import RecipeEvaluator
 from jsonschema import Draft202012Validator
 from pydantic_ai import RunContext
@@ -49,6 +51,24 @@ SURFACE = {
 }
 
 
+def button(id: str, name: str, context: dict[str, Any]) -> dict[str, Any]:
+    action = {"event": {"name": name, "context": context}}
+    return {"id": id, "component": "Button", "child": "t", "action": action}
+
+
+BUTTONS = [
+    button("pay", "mark_paid", {"order": 7}),
+    button("hide", "archive", {"order": 7}),
+]
+WITH_BUTTONS = SURFACE | {"components": [*SURFACE["components"], *BUTTONS]}
+PAYS = ActionBinding(
+    tool="set_status",
+    toolset="orders",
+    fixed={"status": "paid"},
+    context={"order": "/order"},
+)
+
+
 class Orders:
     """The tools of the chat: each viewer's own rows, or the error ``fails`` holds."""
 
@@ -56,9 +76,11 @@ class Orders:
         self.rows: dict[str, list[int]] = {}
         self.fails: Exception | None = None
         self.called: list[str] = []
+        self.written: list[tuple[str, int, str]] = []
         self.toolset: FunctionToolset[AgentDeps] = FunctionToolset(id="orders")
         self.toolset.add_function(self.list_orders, name="list_orders", metadata=READ)
         self.toolset.add_function(self.list_orders, name="sync_orders")
+        self.toolset.add_function(self.set_status, name="set_status")
 
     def list_orders(self, ctx: RunContext[AgentDeps]) -> dict[str, Any]:
         name = ctx.deps.user.username
@@ -67,16 +89,31 @@ class Orders:
             raise self.fails
         return {"rows": [{"total": total} for total in self.rows.get(name, [10, 20])]}
 
+    def set_status(
+        self, ctx: RunContext[AgentDeps], order: int, status: Literal["open", "paid"]
+    ) -> str:
+        if self.fails is not None:
+            raise self.fails
+        self.written.append((ctx.deps.user.username, order, status))
+        return "a reply no viewer is sent"
+
 
 class Compiler:
     """The model that writes recipes: each answer is one draft's paths, or an error."""
 
-    def __init__(self, *answers: dict[str, str] | Exception) -> None:
+    def __init__(self, *answers: dict[str, str] | Exception, binds: Any = None) -> None:
         self.answers = list(answers)
+        self.binds = binds
         self.asked = 0
+        self.asked_to_bind = 0
         self.model = FunctionModel(self._answer, model_name="compiler")
 
     async def _answer(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if info.output_tools[0].name == "bind_actions":
+            self.asked_to_bind += 1
+            if isinstance(self.binds, Exception):
+                raise self.binds
+            return ModelResponse([ToolCallPart("bind_actions", {"actions": self.binds})])
         self.asked += 1
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
@@ -214,10 +251,15 @@ def reads(id: str, tool: str = "list_orders", side: str = "server") -> dict[str,
     }
 
 
+def acts(**bindings: ActionBinding) -> dict[str, Any]:
+    """What a stored widget's ``actions`` holds."""
+    return {name: dump_binding(binding) for name, binding in bindings.items()}
+
+
 async def saved(owner: User, data: Any = DATA, **fields: Any) -> Widget:
     """A stored live widget of ``owner``'s, ``/total`` bound and ``/title`` frozen."""
     live = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)}, frozen=("/title",))
-    surface = {"surfaceId": "orders", "catalogId": "cat"}
+    surface = {"surfaceId": "orders", "catalogId": "cat", "components": BUTTONS}
     operations = [
         {"version": "1.0", "createSurface": surface},
         {"version": "1.0", "updateDataModel": {"surfaceId": "orders", "value": data}},

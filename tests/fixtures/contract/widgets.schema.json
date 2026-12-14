@@ -22,6 +22,16 @@
       },
       "additionalProperties": true
     },
+    "action": {
+      "description": "One action the surface's components send, and whether the widget binds it to anything. What it is bound to is named only in a consent.",
+      "type": "object",
+      "required": ["name", "binding"],
+      "properties": {
+        "name": { "type": "string" },
+        "binding": { "enum": ["bound", "unbound"] }
+      },
+      "additionalProperties": true
+    },
     "saveRequest": {
       "description": "POST to the widgets URL: the message whose surface to save, and how to file it.",
       "type": "object",
@@ -49,7 +59,8 @@
         "mode": { "$ref": "#/$defs/mode" },
         "savedAt": { "type": "string" },
         "savedBy": { "type": "string" },
-        "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } }
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
       },
       "additionalProperties": true
     },
@@ -108,6 +119,7 @@
         "catalogId": { "type": "string" },
         "operations": { "type": "array", "items": { "type": "object" } },
         "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
         "minRefreshSeconds": { "type": "integer", "minimum": 0 }
       },
       "additionalProperties": true
@@ -156,7 +168,7 @@
       "additionalProperties": true
     },
     "actionRequest": {
-      "description": "POST to actions/: the A2UI action a viewer took, as the renderer reports it.",
+      "description": "POST to actions/: the A2UI action a viewer took, as the renderer reports it, with the token of the consent the viewer gave, if one was asked for.",
       "type": "object",
       "required": ["name", "surfaceId", "sourceComponentId", "timestamp", "context"],
       "properties": {
@@ -165,16 +177,33 @@
         "sourceComponentId": { "type": "string" },
         "timestamp": { "type": "string" },
         "userMessage": { "type": "string" },
-        "context": { "type": "object" }
+        "context": { "type": "object" },
+        "consent": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "consent": {
+      "description": "The call a viewer is asked to agree to. The token names this exact call and is posted back as consent.",
+      "type": "object",
+      "required": ["token", "tool", "arguments"],
+      "properties": {
+        "token": { "type": "string" },
+        "tool": { "type": "string" },
+        "arguments": { "type": "object" },
+        "prompt": { "type": "string" }
       },
       "additionalProperties": true
     },
     "actioned": {
-      "description": "A 200 from actions/: what became of the action, and any A2UI operations to apply.",
+      "description": "A 200 from actions/: what became of the action, and any A2UI operations to apply. A consent is there exactly when the status is consent.",
       "type": "object",
       "required": ["status"],
+      "if": { "properties": { "status": { "const": "consent" } } },
+      "then": { "required": ["consent"] },
+      "else": { "properties": { "consent": false } },
       "properties": {
-        "status": { "enum": ["ok", "refused", "unavailable", "failed"] },
+        "status": { "enum": ["ok", "consent", "refused", "unavailable", "failed"] },
+        "consent": { "$ref": "#/$defs/consent" },
         "operations": { "type": "array", "items": { "type": "object" } }
       },
       "additionalProperties": true

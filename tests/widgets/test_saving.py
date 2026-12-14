@@ -55,6 +55,7 @@ async def test_a_live_save_binds_what_the_chats_own_calls_give_again() -> None:
             {"path": "/total", "binding": "bound"},
             {"path": "/title", "binding": "frozen"},
         ],
+        "actions": [],
     }
     (call,) = widget.recipe["calls"]
     assert (call["tool"], call["toolset"], call["side"]) == ("list_orders", "orders", "server")

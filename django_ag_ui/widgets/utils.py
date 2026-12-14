@@ -7,6 +7,7 @@ from typing import Any
 
 from django.http import HttpRequest
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
+from django_spec_agents.widgets.actions.surface_actions import surface_actions
 from django_spec_agents.widgets.apply_path_outcomes import apply_path_outcomes
 from django_spec_agents.widgets.recipe import Recipe, RecipeError
 from django_spec_agents.widgets.types.replay_result import ReplayResult
@@ -57,6 +58,14 @@ def widget_paths(widget: AbstractWidget) -> list[dict[str, str]]:
     ]
 
 
+def widget_actions(widget: AbstractWidget) -> list[dict[str, str]]:
+    """Each action the surface's components send, and whether a click on it can do anything."""
+    return [
+        {"name": name, "binding": "bound" if name in widget.actions else "unbound"}
+        for name in surface_actions(widget.operations)
+    ]
+
+
 def shown_operations(
     request: HttpRequest, widget: AbstractWidget, last_shown: Mapping[str, ReplayResult] | None
 ) -> list[dict[str, Any]]:
@@ -97,6 +106,7 @@ __all__ = [
     "readable_recipe",
     "refresh_seconds",
     "shown_operations",
+    "widget_actions",
     "widget_paths",
     "widget_row",
 ]

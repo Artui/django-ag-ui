@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -10,6 +11,8 @@ from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonR
 from django.http.response import HttpResponseBase
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
+from django_spec_agents.widgets.actions.run_widget_action import run_widget_action
+from django_spec_agents.widgets.actions.types.action_status import ActionStatus
 from django_spec_agents.widgets.invalid_widget_error import InvalidWidgetError
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
@@ -22,6 +25,7 @@ from django_ag_ui.widgets.utils import (
     offered_modes,
     refresh_seconds,
     shown_operations,
+    widget_actions,
     widget_paths,
     widget_row,
 )
@@ -44,6 +48,7 @@ class WidgetsView:
     - ``GET    widgets/<id>/``          the operations that draw it, as this viewer may see them;
     - ``DELETE widgets/<id>/``          delete it;
     - ``POST   widgets/<id>/refresh/``  read its bound data again, as this viewer;
+    - ``POST   widgets/<id>/actions/``  take a click on it: ask this viewer, then call the tool;
     - ``PUT`` and ``DELETE`` on ``widgets/<id>/pin/``  this viewer's own pin.
 
     Every route needs a signed-in user, whatever the mount's ``require_authenticated`` says: a
@@ -72,6 +77,7 @@ class WidgetsView:
         self._policy: Any = policy
         # Off the event loop, since a ``deps_factory`` may read the database.
         in_thread = sync_to_async(tools, thread_sensitive=True)
+        self._tools = in_thread
         self._saver = WidgetSaver(
             mount, policy, step_store=step_store, tools=in_thread, model=model
         )
@@ -111,17 +117,20 @@ class WidgetsView:
             return HttpResponseNotAllowed(["GET", "POST"])
         widget = await self._saver.save(request, _body(request))
         row = await sync_to_async(widget_row, thread_sensitive=True)(widget)
-        return JsonResponse(row | {"paths": widget_paths(widget)}, status=201)
+        kept = {"paths": widget_paths(widget), "actions": widget_actions(widget)}
+        return JsonResponse(row | kept, status=201)
 
     async def _item(
         self, request: HttpRequest, widget_id: str, action: str | None
     ) -> HttpResponseBase:
-        allowed = {"pin": ["PUT", "DELETE"], "refresh": ["POST"], None: ["GET", "DELETE"]}[action]
+        allowed = {"pin": ["PUT", "DELETE"], None: ["GET", "DELETE"]}.get(action, ["POST"])
         if request.method not in allowed:
             return HttpResponseNotAllowed(allowed)
         widget = await sync_to_async(self._find, thread_sensitive=True)(request, widget_id)
         if action == "refresh":
             return JsonResponse(await self._refresh(request, widget))
+        if action == "actions":
+            return JsonResponse(await self._act(request, widget))
         if request.method == "GET":
             shown = await self._refresher.last_shown(request, widget)
             detail = sync_to_async(self._detail, thread_sensitive=True)
@@ -143,6 +152,43 @@ class WidgetsView:
         if not isinstance(results, dict):
             raise WidgetRequestError(400, "clientResults must be an object", field="clientResults")
         return await self._refresher.second_leg(request, widget, seconds, results)
+
+    async def _act(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, Any]:
+        """Only the name, the context and the consent are read: the binding says what to call."""
+        body = _body(request)
+        if widget.mode == WidgetMode.SNAPSHOT:
+            raise WidgetRequestError(409, "a snapshot takes no actions")
+        name, context, consent = (body.get(key) for key in ("name", "context", "consent"))
+        if not isinstance(name, str):
+            raise WidgetRequestError(400, "name must be a string", field="name")
+        if not isinstance(context, dict):
+            raise WidgetRequestError(400, "context must be an object", field="context")
+        if not isinstance(consent, str | None):
+            raise WidgetRequestError(400, "consent must be a string", field="consent")
+        tools = await self._tools(request)
+        result = await run_widget_action(
+            widget,
+            name,
+            context,
+            toolsets=tools.toolsets,
+            deps=tools.deps,
+            audit_logger=tools.audit_logger,
+            consent=consent,
+            prompts=tools.prompts,
+        )
+        if result.status is ActionStatus.OK:
+            await self._refresher.let_one_through(request, widget)
+        answer: dict[str, Any] = {"status": str(result.status)}
+        if (card := result.consent) is None:
+            return answer
+        asked: dict[str, Any] = {
+            "token": card.token,
+            "tool": card.tool,
+            "arguments": card.arguments,
+        }
+        if card.prompt is not None:
+            asked["prompt"] = card.prompt
+        return answer | {"consent": asked}
 
     def _list(self, request: HttpRequest) -> dict[str, Any]:
         widgets = list(self._policy.visible(request))
@@ -179,6 +225,7 @@ class WidgetsView:
             "catalogId": widget.catalog_id,
             "operations": shown_operations(request, widget, shown),
             "paths": widget_paths(widget),
+            "actions": widget_actions(widget),
             "minRefreshSeconds": refresh_seconds(self._policy, request, widget),
         }
 
@@ -211,12 +258,20 @@ def _body(request: HttpRequest) -> dict[str, Any]:
     if request.content_type != "application/json":
         raise WidgetRequestError(415, "a write must be application/json")
     try:
-        body = json.loads(request.body)
+        body = json.loads(request.body, parse_float=_finite, parse_constant=_finite)
     except (ValueError, RecursionError):
         body = None
     if not isinstance(body, dict):
         raise WidgetRequestError(400, "the request body must be a JSON object")
     return body
+
+
+def _finite(text: str) -> float:
+    """A number the answer can repeat: JSON has no NaN and no infinity, though Python reads them."""
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError(text)
+    return number
 
 
 __all__ = ["WidgetsView"]

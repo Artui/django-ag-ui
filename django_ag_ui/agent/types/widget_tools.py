@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,7 @@ class WidgetTools:
     deps: AgentDeps
     guard: ToolGuard
     audit_logger: AuditLogger
+    prompts: Mapping[str, str]
 
 
 __all__ = ["WidgetTools"]

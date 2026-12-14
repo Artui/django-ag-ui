@@ -1,12 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from asgiref.sync import sync_to_async
 from django.http import HttpRequest
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
+from django_spec_agents.widgets.actions.bind_actions import bind_actions
+from django_spec_agents.widgets.actions.surface_actions import surface_actions
+from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
+from django_spec_agents.widgets.actions.types.bind_status import BindStatus
+from django_spec_agents.widgets.actions.utils import unsent_keys
 from django_spec_agents.widgets.compiler import CompileStatus, compile_recipe
 from django_spec_agents.widgets.recipe import Recipe
 from django_spec_agents.widgets.save_widget import save_widget
@@ -22,10 +29,12 @@ from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
+_logger = logging.getLogger("django_ag_ui.widgets")
 _FIELDS = ("threadId", "messageId", "title", "scope", "timezone", "mode")
 _FAILED = frozenset(
     {CompileStatus.TIMED_OUT, CompileStatus.MODEL_FAILED, CompileStatus.UNAVAILABLE}
 )
+_BIND_FAILED = frozenset({BindStatus.TIMED_OUT, BindStatus.MODEL_FAILED})
 
 
 class WidgetSaver:
@@ -55,28 +64,33 @@ class WidgetSaver:
         )
         if surface is None:
             raise WidgetRequestError(404, "no stored run drew that surface")
-        recipe = None
+        recipe, actions = None, {}
         if mode is WidgetMode.LIVE:
-            recipe = await self._compile(request, surface, fields["timezone"], scope)
+            recipe, actions = await self._compile(request, surface, fields["timezone"], scope)
         draft = WidgetDraft(
             title=fields["title"],
             scope=scope,
             mode=mode,
             operations=surface.operations,
             recipe=recipe,
+            actions=actions,
         )
         return await sync_to_async(save_widget, thread_sensitive=True)(self._policy, request, draft)
 
     async def _compile(
         self, request: HttpRequest, surface: DrawnSurface, timezone: str, scope: WidgetScope
-    ) -> Recipe:
+    ) -> tuple[Recipe, dict[str, ActionBinding]]:
+        """The recipe and the buttons' bindings, worked out side by side within one deadline."""
         await self._throttled(request)
         tools = await self._tools(request)
-        compiled = await compile_recipe(
+        model = await sync_to_async(self._model, thread_sensitive=True)(request)
+        sent = surface_actions(surface.operations)
+        hosts = self._hosts_own(sent)
+        compiling = compile_recipe(
             surface.messages,
             surface.call_id,
             widget_data(surface.operations),
-            model=await sync_to_async(self._model, thread_sensitive=True)(request),
+            model=model,
             evaluator=self._mount.evaluator,
             timezone=timezone,
             toolsets=tools.toolsets,
@@ -86,12 +100,36 @@ class WidgetSaver:
             read_only_tools=self._mount.read_only_tools,
             client_tools=self._mount.client_tools,
         )
+        binding = bind_actions(
+            surface.operations,
+            action_tools=self._mount.action_tools if sent.keys() - hosts.keys() else (),
+            scope=scope,
+            model=model,
+            toolsets=tools.toolsets,
+            deps=tools.deps,
+            audit_logger=tools.audit_logger,
+            read_only_tools=self._mount.read_only_tools,
+        )
+        compiled, bound = await asyncio.gather(compiling, binding)
+        actions = bound.actions | hosts
         unshared = scope is WidgetScope.SHARED and bool(compiled.frozen)
-        if compiled.status in _FAILED and (unshared or not compiled.is_live):
+        dead = not compiled.is_live and not actions
+        if (compiled.status in _FAILED and (unshared or not compiled.is_live)) or (
+            dead and bound.status in _BIND_FAILED
+        ):
             raise WidgetRequestError(503, "the widget could not be made live now; try again")
-        if not compiled.is_live:
-            raise WidgetRequestError(400, "nothing in this widget can be refreshed", field="mode")
-        return compiled.recipe
+        if dead:
+            message = "nothing in this widget can be refreshed or acted on"
+            raise WidgetRequestError(400, message, field="mode")
+        return compiled.recipe, actions
+
+    def _hosts_own(self, sent: Mapping[str, list[dict[str, Any]]]) -> dict[str, ActionBinding]:
+        """The mount's bindings this surface can use: every component sends what they read."""
+        own = {name: binding for name, binding in self._mount.actions.items() if name in sent}
+        for name in [name for name, binding in own.items() if unsent_keys(binding, sent[name])]:
+            _logger.warning("A surface sends %r without what WidgetMount.actions reads", name)
+            del own[name]
+        return own
 
     async def _throttled(self, request: HttpRequest) -> None:
         throttle = self._mount.throttle

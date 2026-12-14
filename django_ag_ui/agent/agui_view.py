@@ -690,6 +690,7 @@ class DjangoAGUIView:
             deps=self._build_deps(request),
             guard=ToolGuard(self._registry, config=self._config.tool_guard),
             audit_logger=self._resolve_audit_logger(),
+            prompts=self._config.approval_prompts,
         )
 
     def require_recipe_model(self) -> None:
