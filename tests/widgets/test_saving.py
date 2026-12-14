@@ -36,6 +36,7 @@ from tests.widgetapp.people import (
 
 pytestmark = pytest.mark.django_db(transaction=True)
 _CATALOG = Path(__file__).parent.parent / "fixtures/a2ui_middleware/basic_catalog_1_0.json"
+_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
 
 
 @pytest.fixture(autouse=True)
@@ -366,9 +367,7 @@ async def test_a_save_never_binds_a_tool_the_mounts_guard_would_ask_about() -> N
     assert compiler.asked == 0
 
 
-_NOT_1_0 = (
-    "only a surface drawn in A2UI 1.0 can be saved; this one's catalog declares v0.9 or no version"
-)
+_NOT_1_0 = "only a surface drawn in A2UI 1.0 can be saved; this one's catalog does not declare 1.0"
 
 
 def _drawn_in(declared: str | None) -> tuple[Any, dict[str, Any]]:
@@ -427,7 +426,8 @@ async def test_the_policy_is_asked_early_about_a_widget_its_caller_is_saving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def only_the_saver(self: Any, request: Any, widget: Widget) -> bool:
-        content = widget.title == "Orders" and bool(widget.operations)
+        named = widget.title == "Orders" and widget.catalog_id == _CATALOG_ID
+        content = named and bool(widget.operations)
         return widget.saved_by_id == request.user.pk and content == (request.method == "POST")
 
     monkeypatch.setattr(OwnerWidgetPolicy, "can_write", only_the_saver)
@@ -435,7 +435,26 @@ async def test_the_policy_is_asked_early_about_a_widget_its_caller_is_saving(
     await chat(server, ana)
 
     modes = read(await send(server, ana, "get", "widgets/"), "list")["modes"]
-    response = await send(server, ana, "post", "widgets/", asking())
+    response = await send(server, ana, "post", "widgets/", asking(title=" Orders "))
 
     assert modes["personal"] == ["live", "snapshot"]
     assert response.status_code == 201, response.content
+
+
+async def test_a_snapshot_asks_the_policy_once_about_the_widget_it_keeps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[Any] = []
+
+    def record(self: Any, request: Any, widget: Widget) -> bool:
+        asked.append((widget.title, widget.catalog_id, widget.mode))
+        return True
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", record)
+    ana, server = await person("ana"), serve()
+    await chat(server, ana)
+
+    response = await send(server, ana, "post", "widgets/", asking(mode="snapshot"))
+
+    assert response.status_code == 201, response.content
+    assert asked == [("Orders", _CATALOG_ID, "snapshot")]

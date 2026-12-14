@@ -4,9 +4,12 @@ from ag_ui.core import (
     ActivityMessage,
     AssistantMessage,
     FunctionCall,
+    ImageInputContent,
+    InputContentDataSource,
     Message,
     ReasoningMessage,
     SystemMessage,
+    TextInputContent,
     ToolCall,
     ToolMessage,
     UserMessage,
@@ -377,3 +380,20 @@ def test_a_reply_to_a_rewritten_prompt_that_names_no_turn_keeps_its_stored_id() 
     dumped = [_user("fresh", "a summary of it all"), _text("fresh-2", "same")]
 
     assert _ids(lend_stored_ids(dumped, _BRANCHED, named={"u1"})) == ["fresh", "a4"]
+
+
+def test_a_prompt_the_row_holds_out_of_order_does_not_count_as_one_it_lacks() -> None:
+    dumped = [_user("fresh", "go"), _user("u2", "go"), _text("f", "same")]
+    stored = [_user("u2", "go"), _text("a2", "same")]
+
+    assert _ids(lend_stored_ids(dumped, stored, named={"u2"})) == ["fresh", "u2", "a2"]
+
+
+def test_a_prompt_is_matched_without_the_inline_file_its_dump_lost() -> None:
+    said = TextInputContent(type="text", text="what is this")
+    source = InputContentDataSource(type="data", value="aGk=", mime_type="image/png")
+    image = ImageInputContent(type="image", source=source)
+    dumped = [UserMessage(id="other", role="user", content=[said]), _text("f", "a cat")]
+    stored = [UserMessage(id="u1", role="user", content=[said, image]), _text("a1", "a cat")]
+
+    assert _ids(lend_stored_ids(dumped, stored, named={"other"})) == ["u1", "a1"]

@@ -216,3 +216,13 @@ def test_later_metadata_on_a_message_overrides_key_by_key_as_the_client_merges_i
     )
 
     assert messages[0]["metadata"] == {"model_id": "b", "kept": 1}
+
+
+def test_a_replayed_tool_call_carries_the_connector_its_start_was_stamped_with() -> None:
+    stamp = {"connector": {"id": "7", "name": "Linear"}}
+    start = {"type": "TOOL_CALL_START", "toolCallId": "c1", "toolCallName": "f", "metadata": stamp}
+
+    (message,) = _messages_after([start, {"type": "TOOL_CALL_END", "toolCallId": "c1"}])
+
+    assert message["toolCalls"][0]["metadata"] == stamp
+    assert "metadata" not in message

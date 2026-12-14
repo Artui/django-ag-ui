@@ -101,7 +101,7 @@ class _Fold:
             self.messages.append(parent)
         call = {"id": call_id, "type": "function"}
         call["function"] = {"name": event["toolCallName"], "arguments": ""}
-        parent.setdefault("toolCalls", []).append(call)
+        parent.setdefault("toolCalls", []).append(_carry(call, event))
 
     def _result(self, event: dict[str, Any]) -> None:
         message = {

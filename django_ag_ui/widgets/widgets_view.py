@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 from collections.abc import Callable
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
-from django.core.exceptions import ValidationError
-from django.db import DataError, NotSupportedError
+from django.db import NotSupportedError
 from django.db.models import QuerySet, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
@@ -218,12 +218,12 @@ class WidgetsView:
     def _find(self, request: HttpRequest, widget_id: str) -> AbstractWidget:
         visible = self._policy.visible(request)
         if isinstance(visible, QuerySet):
-            try:
-                visible = list(visible.filter(pk=widget_id))
-            except (ValueError, ValidationError, OverflowError, DataError):
-                raise WidgetRequestError(404, "not found") from None
-            except (TypeError, NotSupportedError):  # a sliced or combined queryset: walk it
-                pass
+            shown = {str(pk): pk for pk in visible.values_list("pk", flat=True)}
+            if widget_id not in shown:
+                raise WidgetRequestError(404, "not found")
+            # A sliced or combined queryset takes no filter, and a window may lose the row: walk it.
+            with contextlib.suppress(TypeError, NotSupportedError):
+                visible = list(visible.filter(pk=shown[widget_id])) or visible
         for widget in visible:
             if str(widget.pk) == widget_id:
                 return widget

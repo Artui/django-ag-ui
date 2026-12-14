@@ -148,20 +148,29 @@ def _sse(events: list[dict[str, Any]]) -> str:
     return "".join(f"data: {json.dumps(e)}\n\n" for e in events)
 
 
-def test_a_subagents_replay_from_every_seq_passes_the_real_client(tmp_path: Path) -> None:
-    log = log_of(SUBAGENT_RUN)
-    cases: dict[str, Any] = {"live": {"streams": [_sse(SUBAGENT_RUN)], "messages": []}}
+_STAMP = {"metadata": {"connector": {"id": "7", "name": "Linear"}}}
+
+
+@pytest.mark.parametrize("stamp", [{}, _STAMP])
+def test_a_subagents_replay_from_every_seq_passes_the_real_client(
+    tmp_path: Path, stamp: dict[str, Any]
+) -> None:
+    run = [e | stamp if e["type"] == "TOOL_CALL_START" else e for e in SUBAGENT_RUN]
+    log = log_of(run)
+    cases: dict[str, Any] = {"live": {"streams": [_sse(run)], "messages": []}}
     for after in range(len(log) + 1):
         head, cut = replay_head(log, [], after=after)
         replay = _sse([*head, *(e.event for e in log[cut:])])
         cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
-        cases[f"reconnect-{after}"] = {"streams": [_sse(SUBAGENT_RUN[:after]), replay]}
+        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay]}
 
     results = _verify(cases, tmp_path)["results"]
 
     assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
     for name, result in results.items():
         assert result["messages"] == results["live"]["messages"], name
+    calls = [c for m in results["live"]["messages"] for c in m.get("toolCalls", [])]
+    assert [c.get("metadata") for c in calls] == [stamp.get("metadata")] * 3
 
 
 @pytest.mark.parametrize("live_reattach", [True, False])

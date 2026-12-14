@@ -37,9 +37,7 @@ _FAILED = frozenset(
     {CompileStatus.TIMED_OUT, CompileStatus.MODEL_FAILED, CompileStatus.UNAVAILABLE}
 )
 _BIND_FAILED = frozenset({BindStatus.TIMED_OUT, BindStatus.MODEL_FAILED})
-_NOT_1_0 = (
-    "only a surface drawn in A2UI 1.0 can be saved; this one's catalog declares v0.9 or no version"
-)
+_NOT_1_0 = "only a surface drawn in A2UI 1.0 can be saved; this one's catalog does not declare 1.0"
 
 
 class WidgetSaver:
@@ -71,17 +69,18 @@ class WidgetSaver:
             raise WidgetRequestError(404, "no stored run drew that surface")
         if any(operation.get("version") != A2UI_VERSION_1_0 for operation in surface.operations):
             raise WidgetRequestError(400, _NOT_1_0)
-        if not await sync_to_async(may_save, thread_sensitive=True)(
-            self._policy,
-            request,
-            scope,
-            mode,
-            title=fields["title"].strip(),
-            operations=surface.operations,
-        ):
-            raise WidgetRequestError(403, "this caller may not save a widget here")
         recipe, actions = None, {}
         if mode is WidgetMode.LIVE:
+            if not await sync_to_async(may_save, thread_sensitive=True)(
+                self._policy,
+                request,
+                scope,
+                mode,
+                title=fields["title"].strip(),
+                operations=surface.operations,
+                catalog_id=_catalog_id(surface.operations),
+            ):
+                raise WidgetRequestError(403, "this caller may not save a widget here")
             recipe, actions = await self._compile(request, surface, fields["timezone"], scope)
         draft = WidgetDraft(
             title=fields["title"],
@@ -154,6 +153,12 @@ class WidgetSaver:
         wait = await sync_to_async(throttle.consume, thread_sensitive=True)(request)
         if wait is not None:
             raise WidgetRequestError(429, "too many live saves; try again later", retry_after=wait)
+
+
+def _catalog_id(operations: list[dict[str, Any]]) -> str:
+    """The catalog the surface names, as ``save_widget`` reads it."""
+    created = (operation.get("createSurface") or {} for operation in operations)
+    return next((body["catalogId"] for body in created if body.get("catalogId")), "")
 
 
 def _storable(text: str) -> bool:

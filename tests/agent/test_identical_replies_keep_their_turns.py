@@ -95,3 +95,18 @@ async def test_a_host_that_folds_history_into_a_prompt_keeps_the_stored_thread()
 
     assert _contents(_row(store), "user") == ["one", "two", "three", "four"]
     assert _contents(_row(store), "assistant") == ["a", "b", "c", "d"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_client_that_renames_its_messages_keeps_the_image_it_sent() -> None:
+    store = _ThreadStore()
+    view = _view(await _user_named("sender"), store, _answering("a", "b", "c"))
+    source = {"type": "data", "value": "aGk=", "mimeType": "image/png"}
+    said = [{"type": "text", "text": "what is this"}, {"type": "image", "source": source}]
+    sent = [{"id": "u-r1", "role": "user", "content": said}]
+    await _drain(await view(_post(_body(sent, run_id="r1"))))
+    renamed = [{**message, "id": f"{message['id']}-again"} for message in _row(store)]
+    await _drain(await view(_post(_body([*renamed, _user("u-r2", "next")], run_id="r2"))))
+    await _turn(view, "more", "r3", source="r1")
+
+    assert [part["type"] for part in _row(store)[0]["content"]] == ["text", "image"]

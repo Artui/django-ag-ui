@@ -81,17 +81,26 @@ own data again from the chat's own results. The rest are frozen at their saved v
 | No path and no button could be bound | `400`, `field` is `mode` |
 | The widget is shared and a path stayed frozen | `400`, `field` is `scope` |
 | The model failed or ran out of time, and what was proven is not enough to save | `503` |
-| The surface was drawn in A2UI v0.9 | `400`, no `field` |
+| The surface was not drawn in A2UI 1.0 | `400`, no `field` |
 | The policy's `can_write` refuses | `403` |
 
 **A snapshot** keeps its data as it was saved. It asks no model, it is dated, and refreshing it
 or clicking one of its buttons is a `409`. A shared one shows every viewer the saver's own data, so it is a `403` unless the
 policy's `allows_shared_snapshot` says otherwise. The list's `modes` tells the page which modes
 to offer in each scope: the ones for which `can_write` admits a new widget of that scope and
-mode, asked of `new_widget` with only its scope, its mode and the caller as `saved_by` set (so a
-caller who may write nothing is offered none, as empty lists). `can_write` still decides each save, and a live save
-it refuses is a `403` before the throttle is spent or any model is asked. That early answer
-also sees the title and the operations, but no recipe or actions, which do not exist yet.
+mode, so a caller who may write nothing is offered none, as empty lists. `can_write` still decides
+each save, and a live save it refuses is a `403` before the throttle is spent or any model is asked.
+
+So `can_write` is also asked of widgets that are not whole yet, and a policy that reads a
+widget's content must allow for it:
+
+| Asked for | What the widget holds |
+| --- | --- |
+| The list's `modes` | `new_widget`, its scope, its mode, the caller as `saved_by`, and `[]` as `operations` |
+| The early answer to a live save | The same, with the title, the operations and the `catalog_id` of the surface |
+| The save itself | Everything, the recipe and actions included |
+
+Before the save itself there is no recipe, so `get_recipe()` is `None` even for a live widget.
 
 ### The model that writes recipes
 

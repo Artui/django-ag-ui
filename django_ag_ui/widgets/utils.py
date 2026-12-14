@@ -102,7 +102,8 @@ def blank_widget(
 ) -> AbstractWidget:
     """What the policy is asked about before a save: its saver is set as ``save_widget`` sets it."""
     blank = policy.new_widget(request)
-    for name, value in {"scope": scope, "mode": mode, "saved_by": request.user, **content}.items():
+    known = {"scope": scope, "mode": mode, "saved_by": request.user, "operations": []}
+    for name, value in {**known, **content}.items():
         setattr(blank, name, value)
     return blank
 

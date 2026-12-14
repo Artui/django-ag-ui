@@ -8,8 +8,11 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
+from django.db.models import F, Window
+from django.db.models.functions import RowNumber
 from django.db.models.signals import post_init
 from django.utils import timezone
+from django_spec_agents.widgets.actions.surface_actions import surface_actions
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -85,6 +88,17 @@ async def test_a_caller_the_policy_lets_write_nothing_is_offered_no_mode() -> No
     body = read(await send(serve(), guest, "get", "widgets/"), "list")
 
     assert body["modes"] == {"personal": [], "shared": []}
+
+
+async def test_the_modes_are_offered_by_a_policy_that_reads_a_widgets_buttons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    few = lambda self, request, widget: len(surface_actions(widget.operations)) < 5  # noqa: E731
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", few)
+
+    response = await send(serve(), await person("ana"), "get", "widgets/")
+
+    assert read(response, "list")["modes"]["personal"] == ["live", "snapshot"]
 
 
 async def test_a_fetched_snapshot_is_as_it_was_saved_for_every_viewer() -> None:
@@ -193,6 +207,25 @@ async def test_a_policy_that_cannot_be_filtered_is_still_walked_for_the_one_widg
 
     assert (found.status_code, hidden.status_code) == (200, 404)
     assert read(found, "detail")["id"] == str(mine.pk)
+
+
+@pytest.mark.parametrize("place", [1, 2])
+async def test_a_widget_a_window_function_leaves_out_of_the_list_is_a_404(
+    monkeypatch: pytest.MonkeyPatch, place: int
+) -> None:
+    def one_of_each_owners(policy: OwnerWidgetPolicy, request: Any) -> Any:
+        newest = Window(RowNumber(), partition_by=F("owner"), order_by=F("pk").desc())
+        return _VISIBLE(policy, request).annotate(place=newest).filter(place=place)
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "visible", one_of_each_owners)
+    ana, bob, server = await person("ana"), await person("bob"), serve()
+    rows = [await saved(bob, scope="shared", mode="snapshot", recipe=None) for _ in range(2)]
+
+    answers = [await send(server, ana, "get", f"widgets/{row.pk}/") for row in rows]
+
+    listed = await _ids(server, ana)
+    assert listed == [str(rows[-place].pk)]
+    assert [str(r.pk) for r, a in zip(rows, answers, strict=True) if a.status_code == 200] == listed
 
 
 @pytest.mark.parametrize("visible", [None, _as_list, _sliced, _combined])

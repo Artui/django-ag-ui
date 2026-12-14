@@ -12,6 +12,7 @@ from ag_ui.core import (
     UserMessage,
 )
 
+from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.view_stamp import view_stamp
 
 
@@ -41,7 +42,8 @@ def lend_stored_ids(
             lent = activities.get(position)
         elif isinstance(message, UserMessage):
             lent = _user_match(rows, cursors, message, held)
-            strayed = lent is None and (strayed or message.id in named)
+            lacked = lent is None and message.id not in held
+            strayed = lacked and (strayed or message.id in named)
         elif (keyed := _kind_and_key(message)) is None or (strayed and keyed[0] not in _ANCHORED):
             lent = None
         else:
@@ -131,7 +133,9 @@ def _user_match(
 
 
 def _prompt_key(message: UserMessage) -> str:
-    return message.model_dump_json(include={"content"})
+    """What a prompt says, without the inline files a dumped one has lost and a stored one keeps."""
+    said = next(iter(strip_binary_content([message])), message)
+    return said.model_dump_json(include={"content"})
 
 
 def _next_match(
