@@ -7,7 +7,7 @@ _OPS = ("add", "remove", "replace", "move", "copy", "test")
 
 
 def apply_json_patch(document: Any, patch: Any) -> Any:
-    """A copy of ``document`` patched as the AG-UI client applies it; ``ValueError`` if it fails."""
+    """A copy patched as the client patches, bar odd cases it takes; ``ValueError`` if refused."""
     if not isinstance(patch, list):
         raise ValueError("a patch is a list of operations")
     result = copy.deepcopy(document)
@@ -29,6 +29,8 @@ def _apply(document: Any, operation: Any) -> Any:
             raise ValueError("move and copy name a from path")
         value = copy.deepcopy(_get(document, _tokens(source)))
         if kind == "move":
+            if tokens and not _takes(_get(document, tokens[:-1]), tokens[-1]):
+                raise ValueError("the path does not resolve before the move")
             document = _remove(document, _tokens(source))
         return _add(document, tokens, value)
     if kind == "remove":
@@ -44,22 +46,41 @@ def _apply(document: Any, operation: Any) -> Any:
 
 
 def _tokens(path: str) -> list[str]:
-    return [t.replace("~1", "/").replace("~0", "~") for t in path.split("/")[1:]]
+    tokens = [t.replace("~1", "/").replace("~0", "~") for t in path.split("/")[1:]]
+    for before, token in zip([None, *tokens], tokens, strict=False):
+        if token == "__proto__" or (token == "prototype" and before == "constructor"):
+            raise ValueError("a prototype path is refused")
+    return tokens
 
 
 def _slot(node: Any, token: str) -> str | int:
     """The key or index of an existing child, as the client's validator resolves one."""
     if isinstance(node, dict) and token in node:
         return token
-    if isinstance(node, list) and token.isascii() and token.isdigit() and int(token) < len(node):
-        return int(token)
+    index = _index(token) if isinstance(node, list) else None
+    if index is not None and index < len(node):
+        return index
     raise ValueError("the path does not resolve")
+
+
+def _index(token: str) -> int | None:
+    """``token`` as a list index with no leading zero, which the client does not resolve."""
+    if token.isascii() and token.isdigit() and (token == "0" or token[0] != "0"):
+        return int(token)
+    return None
 
 
 def _get(document: Any, tokens: list[str]) -> Any:
     for token in tokens:
         document = document[_slot(document, token)]
     return document
+
+
+def _takes(parent: Any, key: str) -> bool:
+    """Whether ``parent`` has room for a child named ``key``, whatever its position."""
+    if isinstance(parent, list):
+        return key == "-" or (key.isascii() and key.isdigit())
+    return isinstance(parent, dict)
 
 
 def _add(document: Any, tokens: list[str], value: Any) -> Any:

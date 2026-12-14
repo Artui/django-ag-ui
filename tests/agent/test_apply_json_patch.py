@@ -129,11 +129,76 @@ def test_a_value_is_copied_in_so_a_later_operation_does_not_reach_back_into_the_
         _op("add", "/flag/-", value=1),
         _op("add", "/flag/0", value=1),
         _op("add", "/n/0", value=1),
+        _op("replace", "/a/b/01", value=1),
+        _op("remove", "/a/b/00"),
+        _op("copy", "/m", **{"from": "/a/b/01"}),
     ],
 )
 def test_an_operation_the_client_refuses_fails_the_whole_patch(operation: Any) -> None:
     with pytest.raises(ValueError, match="."):
         apply_json_patch(_DOC, [_op("add", "/ok", value=1), operation])
+
+
+_LOADED = {"constructor": {"prototype": {}}, "__proto__": {"q": 1}, "o": {"__proto__": 2}, "k": 3}
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        _op("add", "/__proto__/x", value=1),
+        _op("replace", "/o/__proto__", value=1),
+        _op("test", "/__proto__", value={"q": 1}),
+        _op("copy", "/m", **{"from": "/__proto__"}),
+        _op("move", "/k", **{"from": "/o/__proto__"}),
+        _op("add", "/constructor/prototype/x", value=1),
+        _op("replace", "/constructor/prototype", value=1),
+        _op("remove", "/constructor/prototype"),
+    ],
+)
+def test_a_path_through_a_prototype_is_refused_as_the_client_refuses_it(operation: Any) -> None:
+    with pytest.raises(ValueError, match="."):
+        apply_json_patch(_LOADED, [operation])
+
+
+def test_a_key_that_merely_resembles_a_prototype_is_an_ordinary_one() -> None:
+    document = {"prototype": 1, "constructor": {"prototype_": 2}}
+    ops = [_op("replace", "/prototype", value=5), _op("add", "/constructor/other", value=3)]
+
+    patched = apply_json_patch(document, ops)
+
+    assert patched == {"prototype": 5, "constructor": {"prototype_": 2, "other": 3}}
+
+
+@pytest.mark.parametrize(
+    ("document", "target"),
+    [
+        ({"l": [1, {"y": 2}]}, "/l/0/x"),
+        ({"l": [1, {"y": 2}]}, "/l/0/0"),
+        ({"l": [1, {"y": 2}]}, "/l/0/-"),
+        ({"l": [[1], {"y": 2}]}, "/l/0/x"),
+        ({"l": [[1], {"y": 2}]}, "/l/0/\u00b2"),
+    ],
+)
+def test_a_move_into_its_own_child_fails_as_the_client_fails_it(
+    document: dict[str, Any], target: str
+) -> None:
+    with pytest.raises(ValueError, match="resolve"):
+        apply_json_patch(document, [_op("move", target, **{"from": "/l/0"})])
+
+
+@pytest.mark.parametrize("target", ["/l/-", "/l/2"])
+def test_a_move_within_a_list_to_its_end_still_applies(target: str) -> None:
+    patched = apply_json_patch({"l": [1, 2, 3]}, [_op("move", target, **{"from": "/l/0"})])
+
+    assert patched == {"l": [2, 3, 1]}
+
+
+def test_a_move_to_a_sibling_whose_parent_exists_still_applies() -> None:
+    document = {"l": [{"y": 2}, 1]}
+
+    patched = apply_json_patch(document, [_op("move", "/l/0/x", **{"from": "/l/1"})])
+
+    assert patched == {"l": [{"y": 2, "x": 1}]}
 
 
 def test_a_move_or_copy_takes_a_copy_not_a_second_name_for_the_value() -> None:

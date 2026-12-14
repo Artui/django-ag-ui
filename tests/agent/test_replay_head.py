@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from ag_ui.core import ActivityDeltaEvent, ActivitySnapshotEvent
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
+from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai.messages import ToolReturn
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
 
-from django_ag_ui.agent.replay_head import replay_head
+from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.replay_head import _Fold, replay_head
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _settled
 
 _S = {"subagentRunId": "s1"}
 _TR2 = "tr2"
@@ -435,3 +446,377 @@ def test_a_message_both_stored_and_echoed_is_updated_from_the_stored_one() -> No
     head, _ = replay_head(log_of([started, _patched("c1", op)]), stored, after=99)
 
     assert head[1]["messages"] == [_activity("c1", content={"v": "stored", "w": 5})]
+
+
+def _nest(depth: int) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for _ in range(depth):
+        value = {"a": value}
+    return value
+
+
+def _without(event: dict[str, Any], key: str) -> dict[str, Any]:
+    return {k: v for k, v in event.items() if k != key}
+
+
+_OP = {"op": "add", "path": "/w", "value": 3}
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        _without(_drawn("c1"), "content"),
+        _without(_drawn("c1"), "activityType"),
+        _without(_drawn("c1"), "messageId"),
+        _without(_patched("c1", _OP), "messageId"),
+        _drawn(["c1"]),
+        _patched(["c1"], _OP),
+        _drawn("c1", metadata=[1]),
+        _patched("c1", _OP, metadata=[1]),
+        _drawn("c1", metadata="x"),
+    ],
+)
+def test_an_activity_event_the_client_cannot_use_leaves_the_messages_as_they_were(
+    event: dict[str, Any],
+) -> None:
+    stored = [_activity("c1", metadata={"k": 1})]
+
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], event]), stored, after=99)
+
+    assert head[1]["messages"] == stored
+    assert head[1]["messages"][0] is stored[0]
+
+
+def test_a_delta_with_no_activity_type_changes_the_metadata_but_not_the_content() -> None:
+    stored = [_activity("c1")]
+
+    (message,) = _replayed(
+        [_without(_patched("c1", _OP, metadata={"k": 1}), "activityType")], stored
+    )
+
+    assert message == _activity("c1", metadata={"k": 1})
+
+
+def test_a_patch_that_cannot_be_applied_to_content_too_deep_to_copy_keeps_the_content() -> None:
+    stored = [_activity("c1", content=_nest(550))]
+
+    (message,) = _replayed([_patched("c1", _OP, metadata={"k": 1})], stored)
+
+    assert message["content"] is stored[0]["content"]
+    assert message["metadata"] == {"k": 1}
+
+
+@pytest.mark.parametrize("stored_metadata", [None, {}])
+def test_metadata_on_an_activity_stored_with_none_is_merged_into_an_empty_one(
+    stored_metadata: Any,
+) -> None:
+    stored = [_activity("c1", metadata=stored_metadata)]
+
+    (message,) = _replayed([_patched("c1", _OP, metadata={"k": 1})], stored)
+
+    assert message["metadata"] == {"k": 1}
+
+
+def test_a_snapshot_nested_deeper_than_a_copy_can_follow_still_replays() -> None:
+    (message,) = _replayed([_drawn("c1", _nest(550))])
+
+    assert message["id"] == "c1"
+
+
+def _deepest_event_json_can_write() -> int:
+    low, high = 1, 100_000
+    while low < high:
+        middle = (low + high + 1) // 2
+        try:
+            json.dumps({"content": _nest(middle)})
+            low = middle
+        except RecursionError:
+            high = middle - 1
+    return low
+
+
+def test_an_activity_the_head_would_nest_too_deep_to_encode_is_left_out_not_sent() -> None:
+    log = log_of([SUBAGENT_RUN[0], _drawn("c1", _nest(_deepest_event_json_can_write()))])
+
+    raised, head = False, []
+    try:
+        head, _ = replay_head(log, [], after=99)
+    except RecursionError:
+        raised = True
+
+    assert not raised
+    assert json.dumps(head)
+    assert head[1]["messages"] == []
+
+
+@pytest.mark.parametrize(
+    "ghost",
+    [
+        {"type": "TEXT_MESSAGE_CONTENT", "messageId": "ghost", "delta": "x"},
+        {"type": "REASONING_MESSAGE_CONTENT", "messageId": "ghost", "delta": "x"},
+        {"type": "TEXT_MESSAGE_END", "messageId": "ghost"},
+    ],
+)
+def test_a_malformed_event_past_the_cut_does_not_fail_the_head(ghost: dict[str, Any]) -> None:
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *_said("m1"), ghost]), [], after=2)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["m1"]
+
+
+def _own_run(*events: dict[str, Any], echoed: list[dict[str, Any]]) -> list[RunLogEntry]:
+    return log_of([{**SUBAGENT_RUN[0], "input": {"messages": echoed}}, *events])
+
+
+_PROMPT = {"id": "u1", "role": "user", "content": "hi"}
+_EARLIER = [{"id": "u0", "role": "user", "content": "before"}, _activity("e1", content={"v": 0})]
+_OWN = [{"id": "m1", "role": "assistant", "content": "hi"}, _activity("c1")]
+
+
+@pytest.mark.parametrize(
+    "echoed",
+    [[_PROMPT], [], [*_EARLIER, _PROMPT]],
+    ids=["new turn", "nothing", "whole thread"],
+)
+def test_a_finished_runs_own_activity_replays_where_the_run_drew_it(
+    echoed: list[dict[str, Any]],
+) -> None:
+    stored = [*_EARLIER, _PROMPT, *_OWN]
+    events = [*_said("m1"), _drawn("c1"), _drawn("e1", {"v": 9})]
+
+    head, _ = replay_head(_own_run(*events, echoed=echoed), stored, after=99)
+
+    messages = head[1]["messages"]
+    assert [m["id"] for m in messages] == ["u0", "e1", "u1", "m1", "c1"]
+    assert messages[1]["content"] == {"v": 9}
+    assert messages[3:] == _OWN
+
+
+_STARTS = {
+    "text": (_said("m1"), {"id": "m1", "role": "assistant", "content": "hi"}),
+    "reasoning": (
+        [
+            {"type": "REASONING_MESSAGE_START", "messageId": "m1", "role": "reasoning"},
+            {"type": "REASONING_MESSAGE_CONTENT", "messageId": "m1", "delta": "hi"},
+        ],
+        {"id": "m1", "role": "reasoning", "content": "hi"},
+    ),
+    "result": (
+        [{"type": "TOOL_CALL_RESULT", "messageId": "m1", "toolCallId": "k1", "content": "hi"}],
+        {"id": "m1", "role": "tool", "toolCallId": "k1", "content": "hi"},
+    ),
+}
+
+
+@pytest.mark.parametrize("start", _STARTS)
+def test_a_run_that_echoed_nothing_is_known_by_the_first_message_it_streamed(start: str) -> None:
+    events, written = _STARTS[start]
+    stored = [*_EARLIER, written, _activity("c1")]
+
+    head, _ = replay_head(_own_run(*events, _drawn("c1"), echoed=[]), stored, after=99)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["u0", "e1", "m1", "c1"]
+
+
+@pytest.mark.parametrize("echoed", [[_PROMPT], [*_EARLIER, _PROMPT]], ids=["new turn", "thread"])
+def test_a_run_that_only_draws_is_known_by_the_turn_it_echoed(echoed: list[Any]) -> None:
+    stored = [*_EARLIER, _PROMPT, _activity("c1", content={"v": 2})]
+    log = _own_run(_drawn("c1", {"v": 2}), echoed=echoed)
+
+    before, _ = replay_head(log, stored, after=1)
+    after, _ = replay_head(log, stored, after=2)
+
+    assert [m["id"] for m in before[1]["messages"]] == ["u0", "e1", "u1"]
+    assert [m["id"] for m in after[1]["messages"]] == ["u0", "e1", "u1", "c1"]
+
+
+def test_a_stored_message_with_no_id_does_not_mark_where_the_new_turn_begins() -> None:
+    stored = [{"role": "user", "content": "q"}, _activity("e1"), {"id": "m1", "role": "assistant"}]
+    events = [_drawn("e1", {"v": 9}), *_said("m1")]
+
+    head, _ = replay_head(
+        _own_run(*events, echoed=[{"role": "user", "content": "q2"}]), stored, after=2
+    )
+
+    messages = head[1]["messages"]
+    assert [m.get("id") for m in messages] == [None, "e1"]
+    assert messages[1]["content"] == {"v": 9}
+
+
+def test_a_resumed_runs_own_activity_replays_after_the_tool_result_it_resumed_on() -> None:
+    result = {"id": "t1", "role": "tool", "toolCallId": "k1", "content": "ok"}
+    stored = [*_EARLIER, result, *_OWN]
+
+    head, _ = replay_head(_own_run(*_said("m1"), _drawn("c1"), echoed=[result]), stored, after=99)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["u0", "e1", "t1", "m1", "c1"]
+
+
+def test_an_earlier_activity_a_run_updates_stays_where_it_sits_beside_one_the_run_wrote() -> None:
+    stored = [*_EARLIER, _PROMPT, _OWN[0]]
+    events = [_drawn("e1", {"v": 7}), *_said("m1")]
+
+    head, _ = replay_head(_own_run(*events, echoed=[_PROMPT]), stored, after=2)
+
+    messages = head[1]["messages"]
+    assert [m["id"] for m in messages] == ["u0", "e1", "u1"]
+    assert messages[1]["content"] == {"v": 7}
+
+
+def test_a_stored_activity_is_left_untouched_by_the_events_that_update_it() -> None:
+    stored = [_activity("c1", metadata={"k": 1}), _activity("c2", metadata={"k": 2})]
+    kept = json.loads(json.dumps(stored))
+    events = [
+        _patched("c1", _OP, metadata={"d": 1}),
+        _drawn("c2", {"v": 5}, replace=False, metadata={"s": 1}),
+    ]
+
+    _replayed(events, stored)
+
+    assert stored == kept
+
+
+def test_metadata_drawn_after_the_cut_does_not_reach_back_into_a_stored_activity() -> None:
+    stored = [_activity("c1")]
+    events = [*_said("m1"), _drawn("c1", {"v": 5}, replace=False, metadata={"late": 1})]
+
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *events]), stored, after=1)
+
+    assert head[1]["messages"] == [_activity("c1")]
+    assert stored == [_activity("c1")]
+
+
+_FOLDED = [
+    SUBAGENT_RUN[1:-1],
+    [_drawn("c1"), *_said("m1"), _drawn("m1", replace=False), _patched("m1", _OP), *_said("c1")],
+    [
+        {
+            "type": "TOOL_CALL_START",
+            "toolCallId": "k1",
+            "toolCallName": "f",
+            "parentMessageId": "a",
+        },
+        _drawn("a", {"v": 1}),
+        {
+            "type": "TOOL_CALL_START",
+            "toolCallId": "k2",
+            "toolCallName": "f",
+            "parentMessageId": "a",
+        },
+        {"type": "TOOL_CALL_RESULT", "messageId": "r1", "toolCallId": "k1", "content": "x"},
+        {
+            "type": "TOOL_CALL_START",
+            "toolCallId": "k3",
+            "toolCallName": "f",
+            "parentMessageId": "r1",
+        },
+        {"type": "TEXT_MESSAGE_START", "messageId": "a", "role": "assistant"},
+        {
+            "type": "TOOL_CALL_START",
+            "toolCallId": "k4",
+            "toolCallName": "f",
+            "parentMessageId": "a",
+        },
+    ],
+    [
+        {"type": "REASONING_MESSAGE_START", "messageId": "z", "role": "reasoning"},
+        _drawn("z", replace=False),
+        _drawn("s1", {"v": 1}, replace=False),
+        _drawn("s1", {"v": 2}, subagentRunId="x"),
+        _patched("s1", _OP, metadata={"k": 1}),
+        _drawn("s2", _nest(550)),
+        _patched("s2", _OP),
+    ],
+]
+
+
+def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
+    events = [
+        *_said("m1"),
+        {
+            "type": "TOOL_CALL_START",
+            "toolCallId": "k1",
+            "toolCallName": "f",
+            "parentMessageId": "m1",
+        },
+        {"type": "TOOL_CALL_ARGS", "toolCallId": "k1", "delta": "{}"},
+        {"type": "TEXT_MESSAGE_END", "messageId": "m1", "metadata": {"k": 1}},
+        _drawn("c1"),
+        _patched("c1", _OP),
+    ]
+    ids_only, full = _Fold({}, ids_only=True), _Fold({})
+
+    for event in events:
+        ids_only.add(event)
+        full.add(event)
+
+    assert [m["content"] for m in ids_only.messages] == ["", {"v": 1}]
+    assert [m["content"] for m in full.messages] == ["hi", {"v": 1, "w": 3}]
+    assert ids_only.messages[0]["toolCalls"][0]["function"]["arguments"] == ""
+    assert "metadata" not in ids_only.messages[0]
+
+
+@pytest.mark.parametrize("events", _FOLDED)
+def test_the_ids_a_run_is_followed_by_match_those_of_a_fold_that_keeps_everything(
+    events: list[dict[str, Any]],
+) -> None:
+    known = {"s1": _activity("s1"), "a": {"id": "a", "role": "user", "content": "q"}}
+    ids_only, full = _Fold(known, ids_only=True), _Fold(known)
+
+    for event in events:
+        ids_only.add(event)
+        full.add(event)
+        assert ids_only.ids() == full.ids()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_drawing_ever_deeper_content_replays_from_every_seq_through_the_view() -> None:
+    tools = FunctionToolset()
+
+    @tools.tool_plain
+    def draw() -> ToolReturn:
+        """Draw."""
+        drawn = ActivitySnapshotEvent(message_id="c1", activity_type="deep", content=_nest(200))
+        deltas = [
+            ActivityDeltaEvent(
+                message_id="c1",
+                activity_type="deep",
+                patch=[{"op": "add", "path": "/a" * (200 * k) + "/a", "value": _nest(199)}],
+            )
+            for k in (1, 2, 3)
+        ]
+        return ToolReturn(return_value="ok", metadata=[drawn, *deltas])
+
+    turns = {"n": 0}
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        if turns["n"] == 1:
+            yield {0: DeltaToolCall(name="draw", json_args="{}", tool_call_id="k1")}
+        else:
+            yield "done"
+
+    run_store = DefaultRunStore()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
+    live = _events(await _drain(await _route(server, "endpoint")(request)))
+    await _settled(run_store, request)
+    deltas = sum(e["type"] == "ACTIVITY_DELTA" for e in live)
+
+    for after in range(len(live) + 1):
+        url = f"/agent/threads/t1/events/?after={after}"
+        replay = _factory().get(url, headers={"Accept": "text/event-stream"})
+        frames = _events(
+            await _drain(await _route(server, "thread_events")(replay, thread_id="t1"))
+        )
+        assert frames[0]["type"] == "RUN_STARTED", after
+        assert frames[-1]["type"] == "RUN_FINISHED", after
+
+    assert deltas == 3
