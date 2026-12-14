@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
 from django_ag_ui.agent.replay_head import replay_head
@@ -226,3 +227,198 @@ def test_a_replayed_tool_call_carries_the_connector_its_start_was_stamped_with()
 
     assert message["toolCalls"][0]["metadata"] == stamp
     assert "metadata" not in message
+
+
+def _replayed(
+    events: list[dict[str, Any]], stored: list[dict[str, Any]] | None = None, after: int = 99
+) -> list[dict[str, Any]]:
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *events]), stored or [], after=after)
+    return head[1]["messages"]
+
+
+def _drawn(message_id: str, content: Any = None, **more: Any) -> dict[str, Any]:
+    event = {"type": "ACTIVITY_SNAPSHOT", "messageId": message_id, "activityType": "chart"}
+    return event | {"content": {"v": 1} if content is None else content} | more
+
+
+def _patched(message_id: str, *patch: dict[str, Any], **more: Any) -> dict[str, Any]:
+    event = {"type": "ACTIVITY_DELTA", "messageId": message_id, "activityType": "chart"}
+    return event | {"patch": list(patch)} | more
+
+
+def _said(message_id: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "TEXT_MESSAGE_START", "messageId": message_id, "role": "assistant"},
+        {"type": "TEXT_MESSAGE_CONTENT", "messageId": message_id, "delta": "hi"},
+        {"type": "TEXT_MESSAGE_END", "messageId": message_id},
+    ]
+
+
+def _activity(message_id: str, **more: Any) -> dict[str, Any]:
+    base = {"id": message_id, "role": "activity", "activityType": "chart", "content": {"v": 1}}
+    return base | more
+
+
+@pytest.mark.parametrize("replace", [{}, {"replace": None}, {"replace": True}])
+def test_an_activity_snapshot_joins_the_messages_where_it_was_drawn(
+    replace: dict[str, Any],
+) -> None:
+    messages = _replayed([*_said("m1"), _drawn("c1", **replace), *_said("m2")])
+
+    assert [m["id"] for m in messages] == ["m1", "c1", "m2"]
+    assert messages[1] == _activity("c1")
+
+
+def test_a_snapshot_carries_the_subagent_and_metadata_it_was_drawn_with() -> None:
+    drawn = _drawn("c1", subagentRunId="s1", metadata={"k": 1})
+
+    (message,) = _replayed([drawn])
+
+    assert message == _activity("c1", subagentRunId="s1", metadata={"k": 1})
+
+
+def test_a_second_snapshot_replaces_in_place_and_takes_the_new_attribution() -> None:
+    first = _drawn("c1", subagentRunId="s1", metadata={"a": 1})
+    again = _drawn("c1", {"v": 2}, activityType="chart2", metadata={"b": 2})
+
+    messages = _replayed([first, *_said("m1"), again])
+
+    assert messages == [
+        _activity("c1", activityType="chart2", content={"v": 2}, metadata={"a": 1, "b": 2}),
+        *messages[1:],
+    ]
+    assert [m["id"] for m in messages] == ["c1", "m1"]
+
+
+def test_a_second_snapshot_may_move_an_activity_to_a_subagent() -> None:
+    messages = _replayed([_drawn("c1"), _drawn("c1", {"v": 2}, subagentRunId="s2")])
+
+    assert messages == [_activity("c1", content={"v": 2}, subagentRunId="s2")]
+
+
+def test_a_snapshot_that_replaces_nothing_changes_only_the_metadata() -> None:
+    first = _drawn("c1", subagentRunId="s1", metadata={"a": 1})
+    kept = _drawn("c1", {"v": 2}, activityType="chart2", replace=False, metadata={"b": 2})
+
+    messages = _replayed([first, kept])
+
+    assert messages == [_activity("c1", subagentRunId="s1", metadata={"a": 1, "b": 2})]
+
+
+def test_a_snapshot_over_a_message_that_is_no_activity_replaces_it_or_leaves_it() -> None:
+    spoken = [*_said("m1"), *_said("m2")]
+
+    replaced = _replayed([*spoken, _drawn("m1", metadata={"k": 1})])
+    left = _replayed([*spoken, _drawn("m1", replace=False, metadata={"k": 1})])
+
+    assert replaced == [
+        _activity("m1", metadata={"k": 1}),
+        {"id": "m2", "role": "assistant", "content": "hi"},
+    ]
+    assert [m["role"] for m in left] == ["assistant", "assistant"]
+    assert "metadata" not in left[0]
+
+
+def test_a_delta_patches_the_content_and_names_the_activity_type_it_carries() -> None:
+    op = {"op": "replace", "path": "/v", "value": 5}
+
+    messages = _replayed(
+        [_drawn("c1"), _patched("c1", op, activityType="chart2", metadata={"k": 1})]
+    )
+
+    assert messages == [_activity("c1", content={"v": 5}, activityType="chart2", metadata={"k": 1})]
+
+
+def test_a_delta_with_no_patch_or_no_content_to_patch_starts_from_what_the_client_does() -> None:
+    patch = {"op": "add", "path": "/v", "value": 5}
+    bare = {"type": "ACTIVITY_DELTA", "messageId": "c1", "activityType": "chart"}
+
+    empty = _replayed([_drawn("c1", content={}), _patched("c1", patch)])
+    unpatched = _replayed([_drawn("c1"), bare | {"patch": None}])
+    fresh = _replayed([_drawn("c1", content=None, replace=True), bare])
+
+    assert empty[0]["content"] == {"v": 5}
+    assert unpatched[0]["content"] == {"v": 1}
+    assert fresh[0]["content"] == {"v": 1}
+
+
+def test_a_delta_for_a_message_the_client_does_not_hold_or_that_is_no_activity_is_dropped() -> None:
+    op = {"op": "add", "path": "/x", "value": 5}
+
+    messages = _replayed(
+        [*_said("m1"), _patched("nowhere", op), _patched("m1", op, metadata={"k": 1})]
+    )
+
+    assert messages == [{"id": "m1", "role": "assistant", "content": "hi"}]
+
+
+def test_a_patch_that_fails_leaves_the_content_but_not_the_metadata() -> None:
+    bad = {"op": "remove", "path": "/missing"}
+
+    messages = _replayed(
+        [_drawn("c1"), _patched("c1", bad, activityType="chart2", metadata={"k": 1})]
+    )
+
+    assert messages == [_activity("c1", metadata={"k": 1})]
+
+
+def test_a_run_that_updates_a_stored_message_updates_it_where_it_sits() -> None:
+    stored = [_activity("c1"), {"id": "m1", "role": "assistant", "content": "x"}, _activity("c2")]
+    events = [
+        _drawn("c1", {"v": 2}, metadata={"k": 1}),
+        _patched("c1", {"op": "add", "path": "/w", "value": 3}),
+        _drawn("m1", {"v": 4}),
+        *_said("m2"),
+    ]
+
+    messages = _replayed(events, stored)
+
+    assert [m["id"] for m in messages] == ["c1", "m1", "c2", "m2"]
+    assert messages[0] == _activity("c1", content={"v": 2, "w": 3}, metadata={"k": 1})
+    assert messages[1] == _activity("m1", content={"v": 4})
+    assert messages[2] is stored[2]
+    assert stored[0] == _activity("c1")
+
+
+def test_a_stored_message_the_run_changes_only_later_stays_as_stored_until_then() -> None:
+    stored = [_activity("c1")]
+    events = [*_said("m1"), _drawn("c1", {"v": 2})]
+
+    before, _ = replay_head(log_of([SUBAGENT_RUN[0], *events]), stored, after=4)
+    after, _ = replay_head(log_of([SUBAGENT_RUN[0], *events]), stored, after=5)
+
+    assert [m["id"] for m in before[1]["messages"]] == ["c1", "m1"]
+    assert before[1]["messages"][0] is stored[0]
+    assert after[1]["messages"][0]["content"] == {"v": 2}
+
+
+def test_a_message_the_run_echoes_is_updated_like_a_stored_one() -> None:
+    echoed = [_activity("c1")]
+    started = {**SUBAGENT_RUN[0], "input": {"messages": echoed}}
+
+    head, _ = replay_head(log_of([started, _drawn("c1", {"v": 2})]), [], after=99)
+
+    assert head[1]["messages"] == [_activity("c1", content={"v": 2})]
+
+
+def test_a_snapshot_that_replaces_nothing_still_draws_an_activity_the_client_lacks() -> None:
+    assert _replayed([_drawn("c1", replace=False)]) == [_activity("c1")]
+
+
+def test_a_delta_on_a_stored_activity_with_no_content_patches_an_empty_one() -> None:
+    stored = [{"id": "c1", "role": "activity", "activityType": "chart"}]
+    op = {"op": "add", "path": "/v", "value": 5}
+
+    (message,) = _replayed([_patched("c1", op)], stored)
+
+    assert message == _activity("c1", content={"v": 5})
+
+
+def test_a_message_both_stored_and_echoed_is_updated_from_the_stored_one() -> None:
+    stored = [_activity("c1", content={"v": "stored"})]
+    started = {**SUBAGENT_RUN[0], "input": {"messages": [_activity("c1", content={"v": "echo"})]}}
+    op = {"op": "add", "path": "/w", "value": 5}
+
+    head, _ = replay_head(log_of([started, _patched("c1", op)]), stored, after=99)
+
+    assert head[1]["messages"] == [_activity("c1", content={"v": "stored", "w": 5})]

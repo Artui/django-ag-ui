@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import copy
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from typing import Any
 
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
+
+from django_ag_ui.agent.apply_json_patch import apply_json_patch
 
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 
@@ -28,14 +32,18 @@ def replay_head(
     terminal = next((e.seq for e in log if e.event.get("type") in _TERMINAL), None)
     cut = after if terminal is None else min(after, terminal - 1)
     cut = max(min(cut, log[-1].seq), log[0].seq)
-    whole, prefix = _Fold(), _Fold()
+    first = log[0].event
+    echoed = (first.get("input") or {}).get("messages") or []
+    held = [*stored, *echoed]
+    known: dict[Any, dict[str, Any]] = {}
+    for message in held:
+        known.setdefault(message.get("id"), message)
+    whole, prefix = _Fold(known), _Fold(known)
     for entry in log[1:]:
         whole.add(entry.event)
         if entry.seq <= cut:
             prefix.add(entry.event)
-    first = log[0].event
-    echoed = (first.get("input") or {}).get("messages") or []
-    prior = [m for m in [*stored, *echoed] if m.get("id") not in whole.ids()]
+    prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in whole.ids()]
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": _unique([*prior, *prefix.messages])}
     return [first, snapshot, *prefix.reopen()], cut
 
@@ -43,8 +51,10 @@ def replay_head(
 class _Fold:
     """The client reducer's view of a run's events: its messages and what is still open."""
 
-    def __init__(self) -> None:
+    def __init__(self, known: Mapping[Any, dict[str, Any]]) -> None:
         self.messages: list[dict[str, Any]] = []
+        self.revised: dict[Any, dict[str, Any]] = {}
+        self._known = known
         self._open: dict[tuple[Any, Any], tuple[int, dict[str, Any]]] = {}
         self._seen = 0
 
@@ -87,6 +97,10 @@ class _Fold:
             _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
             self._result(event)
+        elif kind == "ACTIVITY_SNAPSHOT":
+            self._snapshot(event)
+        elif kind == "ACTIVITY_DELTA":
+            self._delta(event)
 
     def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
         self.messages.append(_tag({"id": message_id, "role": role, "content": ""}, event))
@@ -111,6 +125,57 @@ class _Fold:
             "content": event["content"],
         }
         self.messages.append(_carry(_tag(message, event), event))
+
+    def _held(self, message_id: str) -> dict[str, Any] | None:
+        """The message the client holds under ``message_id``: this run's, else a prior one."""
+        at = self._at(message_id)
+        if at is not None:
+            return self.messages[at]
+        return self.revised.get(message_id, self._known.get(message_id))
+
+    def _at(self, message_id: str) -> int | None:
+        return next((i for i, m in enumerate(self.messages) if m["id"] == message_id), None)
+
+    def _put(self, message: dict[str, Any]) -> None:
+        """Keep ``message`` where its id sits: in this run's list, over a prior one, or last."""
+        at = self._at(message["id"])
+        if at is not None:
+            self.messages[at] = message
+        elif message["id"] in self._known:
+            self.revised[message["id"]] = message
+        else:
+            self.messages.append(message)
+
+    def _snapshot(self, event: dict[str, Any]) -> None:
+        held = self._held(event["messageId"])
+        replace = event.get("replace") is not False
+        existing = held if held is not None and held.get("role") == "activity" else None
+        if existing is not None and not replace:
+            message = {**existing}
+        elif held is None or replace:
+            kept = {} if existing is None else existing
+            base = {k: v for k, v in kept.items() if k != "subagentRunId"}
+            new = {
+                "id": event["messageId"],
+                "role": "activity",
+                "activityType": event["activityType"],
+            }
+            message = _tag({**base, **new, "content": copy.deepcopy(event["content"])}, event)
+        else:
+            return
+        self._put(_carry(message, event))
+
+    def _delta(self, event: dict[str, Any]) -> None:
+        held = self._held(event["messageId"])
+        if held is None or held.get("role") != "activity":
+            return
+        message = _carry({**held}, event)
+        content = {} if held.get("content") is None else held["content"]
+        patch = [] if event.get("patch") is None else event["patch"]
+        with suppress(ValueError):
+            message["content"] = apply_json_patch(content, patch)
+            message["activityType"] = event["activityType"]
+        self._put(message)
 
     def _by_id(self, message_id: str) -> dict[str, Any]:
         return next(m for m in self.messages if m["id"] == message_id)
