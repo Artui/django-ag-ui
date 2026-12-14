@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -523,20 +525,31 @@ def test_a_snapshot_nested_deeper_than_a_copy_can_follow_still_replays() -> None
     assert message["id"] == "c1"
 
 
-def _deepest_event_json_can_write() -> int:
-    low, high = 1, 100_000
-    while low < high:
-        middle = (low + high + 1) // 2
-        try:
-            json.dumps({"content": _nest(middle)})
-            low = middle
-        except RecursionError:
-            high = middle - 1
-    return low
+_NEST_LIMIT = 20
 
 
-def test_an_activity_the_head_would_nest_too_deep_to_encode_is_left_out_not_sent() -> None:
-    log = log_of([SUBAGENT_RUN[0], _drawn("c1", _nest(_deepest_event_json_can_write()))])
+def _levels(value: Any) -> int:
+    if isinstance(value, dict):
+        return 1 + max(map(_levels, value.values()), default=0)
+    if isinstance(value, list):
+        return 1 + max(map(_levels, value), default=0)
+    return 0
+
+
+def _json_of_bounded_depth(value: Any) -> str:
+    if _levels(value) > _NEST_LIMIT:
+        raise RecursionError
+    return json.dumps(value)
+
+
+def test_an_activity_the_head_would_nest_too_deep_to_encode_is_left_out_not_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    encoder = SimpleNamespace(dumps=_json_of_bounded_depth)
+    monkeypatch.setattr(sys.modules[_Fold.__module__], "json", encoder)
+    content = _nest(_NEST_LIMIT - 2)
+    assert _json_of_bounded_depth({"content": content})
+    log = log_of([SUBAGENT_RUN[0], _drawn("c1", content)])
 
     raised, head = False, []
     try:
