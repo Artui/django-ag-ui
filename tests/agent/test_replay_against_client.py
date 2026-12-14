@@ -12,7 +12,10 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai import RunContext
+from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.replay_head import replay_head
@@ -350,3 +353,141 @@ def test_a_run_that_updates_stored_messages_replays_them_where_the_client_holds_
     assert points == {"a1": [3], "x1": [2], "y1": [8], "z1": [9]}
     assert [m.get("metadata") for m in messages[1:5]] == [{"c": 2}, {"s": 1}, {"d": 1}, {"z": 3}]
     assert messages[5] == stored[5]
+
+
+def _enqueuing_server(
+    run_store: DefaultRunStore, conversations: DefaultConversationStore
+) -> AGUIServer:
+    tools = FunctionToolset()
+
+    @tools.tool
+    def note(ctx: RunContext[Any]) -> ToolReturn:
+        """Leave a note for the next turn."""
+        ctx.enqueue("a note from the tool")
+        return ToolReturn(return_value="noted")
+
+    turns = {"n": 0}
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        if turns["n"] % 2:
+            yield "Noting that"
+            yield {1: DeltaToolCall(name="note", json_args="{}", tool_call_id=f"n{turns['n']}")}
+        else:
+            yield "Noted"
+
+    return AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=conversations,
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+
+
+@pytest.mark.parametrize("runs", [1, 2])
+@pytest.mark.django_db(transaction=True)
+async def test_a_finished_run_that_enqueued_replays_from_every_seq_as_it_streamed(
+    tmp_path: Path, runs: int
+) -> None:
+    run_store = DefaultRunStore()
+    conversations = DefaultConversationStore()
+    server = _enqueuing_server(run_store, conversations)
+    held: list[dict[str, Any]] = []
+    for number in range(1, runs + 1):
+        prompt = {"id": f"u-r{number}", "role": "user", "content": "hi"}
+        posted = json.loads(_body(f"r{number}")) | {"messages": [*held, prompt]}
+        request = _factory().post("/agent/", data=posted, content_type="application/json")
+        live = await _drain(await _route(server, "endpoint")(request))
+        await _settled(run_store, request)
+        log = await run_store.read(f"r{number}", request=request)
+        cases: dict[str, Any] = {"live": {"streams": [live], "messages": [*held, prompt]}}
+        for after in range(len(log) + 1):
+            replay = await _replay(server, after)
+            seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
+            cases[f"fresh-{after}"] = {"streams": [replay], "messages": held}
+            cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [*held, prompt]}
+
+        (tmp_path / f"run-{number}").mkdir()
+        results = _verify(cases, tmp_path / f"run-{number}")["results"]
+
+        assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+        held = results["live"]["messages"]
+        for name, result in results.items():
+            assert result["messages"] == held, (number, name)
+    assert [m["role"] for m in held] == [
+        "user",
+        "assistant",
+        "tool",
+        "activity",
+        "assistant",
+    ] * runs
+
+
+def _after_the_run(
+    run: list[dict[str, Any]], before: list[dict[str, Any]], fresh: list[dict[str, Any]], path: Path
+) -> list[dict[str, Any]]:
+    live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, path)
+    stored = live["results"]["live"]["messages"]
+    log = log_of(run)
+    cases: dict[str, Any] = {}
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, stored, after=after)
+        replay = _sse([*head, *(e.event for e in log[cut:])])
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": fresh}
+        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": before}
+
+    results = _verify(cases, path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    for name, result in results.items():
+        assert result["messages"] == stored, name
+    return stored
+
+
+_THREAD = [
+    {"id": "u0", "role": "user", "content": "before"},
+    {"id": "e1", "role": "activity", "activityType": "chart", "content": {"series": []}},
+]
+_NEW = {"id": "u1", "role": "user", "content": "now"}
+_CALL = {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [{"id": "k1", "type": "function", "function": {"name": "ask", "arguments": "{}"}}],
+}
+_ANSWER = {"id": "t1", "role": "tool", "toolCallId": "k1", "content": "yes"}
+
+
+@pytest.mark.parametrize(
+    ("echoed", "before", "fresh"),
+    [
+        ([_NEW], [*_THREAD, _NEW], _THREAD),
+        ([], [*_THREAD, _NEW], [*_THREAD, _NEW]),
+        ([*_THREAD, _NEW], [*_THREAD, _NEW], _THREAD),
+        ([_ANSWER], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL]),
+        ([], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL, _ANSWER]),
+    ],
+    ids=["new turn", "nothing", "whole thread", "resumed", "resumed with nothing"],
+)
+def test_a_finished_runs_own_activity_replays_from_every_seq_whatever_it_echoed(
+    tmp_path: Path, echoed: list[dict[str, Any]], before: list[dict[str, Any]], fresh: list[Any]
+) -> None:
+    sent = {"threadId": "t1", "runId": "r1", "messages": echoed, "tools": [], "context": []}
+    started = {**_begin()[0], "input": sent}
+    run = [
+        started,
+        *_text("m1", "Plotted"),
+        _chart("c1", [1, 2]),
+        _chart("e1", [5], replace=False, metadata={"k": 1}),
+        _patch("c1", _op("replace", "/series/0/points", value=[3])),
+        *_text("m2", "done"),
+        *_finish(),
+    ]
+
+    messages = _after_the_run(run, before, fresh, tmp_path)
+
+    assert [m["id"] for m in messages][-3:] == ["m1", "c1", "m2"]
+    assert messages[1]["id"] == "e1"
+    assert messages[1]["metadata"] == {"k": 1}
