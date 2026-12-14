@@ -209,3 +209,135 @@ async def test_a_reattach_mid_run_from_every_seq_passes_the_real_client(
     for name, result in results.items():
         assert result["messages"] == results["after"]["messages"], name
     assert [m["role"] for m in results["after"]["messages"]] == ["user", "reasoning", "assistant"]
+
+
+def _chart(message_id: str, points: list[int], **more: Any) -> dict[str, Any]:
+    content = {"series": [{"name": "a", "points": points}]}
+    return {
+        "type": "ACTIVITY_SNAPSHOT",
+        "messageId": message_id,
+        "activityType": "chart",
+        "content": content,
+    } | more
+
+
+def _patch(message_id: str, *ops: dict[str, Any], **more: Any) -> dict[str, Any]:
+    event = {"type": "ACTIVITY_DELTA", "messageId": message_id, "activityType": "chart"}
+    return event | {"patch": list(ops)} | more
+
+
+def _op(kind: str, path: str, **more: Any) -> dict[str, Any]:
+    return {"op": kind, "path": path} | more
+
+
+def _begin() -> list[dict[str, Any]]:
+    return [{"type": "RUN_STARTED", "threadId": "t1", "runId": "r1"}]
+
+
+def _finish() -> list[dict[str, Any]]:
+    return [{"type": "RUN_FINISHED", "threadId": "t1", "runId": "r1"}]
+
+
+def _text(message_id: str, text: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "TEXT_MESSAGE_START", "messageId": message_id, "role": "assistant"},
+        {"type": "TEXT_MESSAGE_CONTENT", "messageId": message_id, "delta": text},
+        {"type": "TEXT_MESSAGE_END", "messageId": message_id},
+    ]
+
+
+def _every_cut(
+    run: list[dict[str, Any]], stored: list[dict[str, Any]], tmp_path: Path
+) -> list[dict[str, Any]]:
+    log = log_of(run)
+    live = {"streams": [_sse(run)], "messages": stored}
+    cases: dict[str, Any] = {"live": live}
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, stored, after=after)
+        replay = _sse([*head, *(e.event for e in log[cut:])])
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": stored}
+        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": stored}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    for name, result in results.items():
+        assert result["messages"] == results["live"]["messages"], name
+    return results["live"]["messages"]
+
+
+def test_a_run_that_draws_and_redraws_activities_replays_from_every_seq(tmp_path: Path) -> None:
+    surface = {"type": "ACTIVITY_SNAPSHOT", "messageId": "s1", "activityType": "a2ui-surface"}
+    run = [
+        *_begin(),
+        _chart("c1", [1, 2]),
+        *_text("m1", "Plotted"),
+        _patch("c1", _op("replace", "/series/0/points", value=[3, 4]), metadata={"k": 1}),
+        surface | {"content": {"v": 1}, "metadata": {"a": 1}},
+        surface | {"content": {"v": 2}, "replace": False, "metadata": {"b": 2}},
+        _patch("s1", _op("add", "/list", value=[]), _op("add", "/list/-", value=1)),
+        _patch("s1", _op("add", "/list/0", value=0), _op("copy", "/first", **{"from": "/list/0"})),
+        _patch("s1", _op("move", "/w", **{"from": "/v"}), _op("test", "/w", value=1)),
+        _patch("s1", _op("remove", "/first"), _op("replace", "/list/1", value=9)),
+        _patch("s1", _op("test", "/w", value=2), metadata={"c": 3}),
+        _patch("s1", _op("remove", "/nowhere"), metadata={"d": 4}),
+        _patch("nowhere", _op("add", "/x", value=1), metadata={"e": 5}),
+        _patch("m1", _op("add", "/x", value=1), metadata={"f": 6}),
+        surface | {"messageId": "m1", "content": {"v": 3}, "replace": False},
+        _chart("c1", [5], activityType="chart2", metadata={"g": 7}),
+        surface | {"messageId": "m1", "content": {"v": 4}, "metadata": {"h": 8}},
+        *_finish(),
+    ]
+
+    messages = _every_cut(run, [], tmp_path)
+
+    by_id = {m["id"]: m for m in messages}
+    assert [m["id"] for m in messages] == ["c1", "m1", "s1"]
+    assert by_id["c1"]["activityType"] == "chart2"
+    assert by_id["c1"]["content"]["series"][0]["points"] == [5]
+    assert by_id["c1"]["metadata"] == {"k": 1, "g": 7}
+    assert by_id["s1"]["content"] == {"list": [0, 9], "w": 1}
+    assert by_id["s1"]["metadata"] == {"a": 1, "b": 2, "c": 3, "d": 4}
+    assert (by_id["m1"]["role"], by_id["m1"]["content"]) == ("activity", {"v": 4})
+
+
+def test_a_run_that_updates_stored_messages_replays_them_where_the_client_holds_them(
+    tmp_path: Path,
+) -> None:
+    def chart(message_id: str, points: list[int], **more: Any) -> dict[str, Any]:
+        return (
+            {"id": message_id, "role": "activity", "activityType": "chart"}
+            | {"content": {"series": [{"points": points}]}}
+            | more
+        )
+
+    stored = [
+        {"id": "u1", "role": "user", "content": "hi"},
+        {"id": "a1", "role": "assistant", "content": "earlier"},
+        chart("x1", [1], metadata={"s": 1}),
+        chart("y1", [7]),
+        chart("z1", [6]),
+        {"id": "a2", "role": "assistant", "content": "later"},
+    ]
+    run = [
+        *_begin(),
+        _chart("x1", [2]),
+        _patch("y1", _op("replace", "/series/0/points", value=[8]), metadata={"d": 1}),
+        _chart("a1", [3], metadata={"c": 2}),
+        _patch("a2", _op("add", "/x", value=1)),
+        _chart("a2", [4], replace=False),
+        *_text("m1", "done"),
+        _chart("z1", [5], replace=False, metadata={"z": 3}),
+        _patch("z1", _op("replace", "/series/0/points", value=[9])),
+        *_finish(),
+    ]
+
+    messages = _every_cut(run, stored, tmp_path)
+
+    assert [m["id"] for m in messages] == ["u1", "a1", "x1", "y1", "z1", "a2", "m1"]
+    points = {
+        m["id"]: m["content"]["series"][0]["points"] for m in messages if "series" in m["content"]
+    }
+    assert points == {"a1": [3], "x1": [2], "y1": [8], "z1": [9]}
+    assert [m.get("metadata") for m in messages[1:5]] == [{"c": 2}, {"s": 1}, {"d": 1}, {"z": 3}]
+    assert messages[5] == stored[5]
