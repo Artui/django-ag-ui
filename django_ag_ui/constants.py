@@ -19,6 +19,9 @@ MCP_APPS_ACTIVITY_TYPE = "mcp-apps"
 CONNECT_DOMAINS_FIELD = "connectDomains"
 """The key of a connector view activity's content that lists the origins its view may reach."""
 
+A2UI_VERSION_1_0 = "1.0"
+"""The ``version`` an A2UI 1.0 operation is stamped with, the only one a saved widget holds."""
+
 A2UI_RENDER_TOOL_NAME = "render_a2ui"
 """The name the server's A2UI tool is offered under, the middleware's own."""
 
@@ -178,6 +181,7 @@ __all__ = [
     "A2UI_RENDER_GUIDE_V0_9",
     "A2UI_RENDER_TOOL_NAME",
     "A2UI_SURFACE_ID_PREFIX",
+    "A2UI_VERSION_1_0",
     "CONNECT_DOMAINS_FIELD",
     "CONTRACT_VERSION",
     "DETACH_PROP",

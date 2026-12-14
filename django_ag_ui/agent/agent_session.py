@@ -23,6 +23,7 @@ from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.ui._utils import get_ui_message_id
 
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
@@ -327,6 +328,7 @@ class AgentSession:
                         kept,
                         self._source_messages,
                         reserved={message.id for message in new_turn},
+                        named={name for message in history if (name := get_ui_message_id(message))},
                     )
                     kept = full_transcript(
                         kept,

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.108.0] — 2026-12-14
+
+### Fixed
+
+- **Two replies with the same text no longer cost a stored thread one of its turns.** Resuming a
+  run after its thread had branched, or forking it into a new thread, could match a reply to
+  another turn's reply by its text alone ("Done.", a canned refusal). The stored thread then
+  lost the real prompt, or showed one the run never saw. A reply now takes no stored id when its
+  own prompt is missing from the stored thread. What the model was sent was always right.
+- **A chat that reconnects mid-run keeps which model wrote each message.** A client that opened
+  the events route partway through a run, or came back to it, was handed the earlier messages
+  without the `model_id` (and the `model_fallback` mark when a fallback answered), the citations
+  and a tool result's `outcome` or `answered_by` that the live stream had put on them, so a model
+  badge or a citation vanished on a replay. The same held for the `connector` stamp on a tool
+  call. The replay now sends each message and tool call with the metadata its events carried.
+- **Saving a surface drawn in A2UI v0.9 is a `400` that says why.** A catalog that declares no
+  `protocolVersion`, or `v0.9`, draws v0.9 operations, and `POST widgets/` kept them with a `201`
+  although a widget holds A2UI 1.0 only, so the element it wrote might not draw it. The refusal
+  names no `field`, comes before the throttle, the model and the policy, and stores nothing,
+  for a live save and a snapshot alike.
+- **A caller who may not write is offered no save mode, and a live save of theirs is a `403` at
+  once.** The list's `modes` asked the policy only `allows_shared_snapshot`, and a live save asked
+  `can_write` after the recipe was written, so a refused caller was offered modes and then paid a
+  model call and a throttle place for a `403`. Both now ask `can_write` of a widget not saved
+  yet, and `modes` holds empty lists where it refuses every one. **If your `can_write` reads what
+  a widget holds, check it:** for `modes` it sees only the scope, the mode and `saved_by`, with no
+  title, no catalog and `[]` for operations. For the early answer to a live save it sees those,
+  the title, the operations and the catalog. Neither has a recipe or actions, so `get_recipe()`
+  is `None` there, for a live widget too.
+
+### Changed
+
+- **Fetching one saved widget loads one widget.** The route loaded every widget the policy's
+  `visible` returned, surface and all, to find one id. Where `visible` is a queryset it now reads
+  only the primary keys, then loads the one asked for; a list, or a queryset that takes no
+  `filter()` (sliced, combined), is still walked.
+
 ## [0.107.0] — 2026-12-14
 
 ### Added
@@ -5799,7 +5836,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...HEAD
+[0.108.0]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/Artui/django-ag-ui/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/Artui/django-ag-ui/compare/v0.104.0...v0.105.0

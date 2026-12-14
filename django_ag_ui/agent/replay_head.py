@@ -83,6 +83,8 @@ class _Fold:
             self._start_call(event)
         elif kind == "TOOL_CALL_ARGS":
             self._call(event["toolCallId"])["function"]["arguments"] += event["delta"]
+        elif kind == "TEXT_MESSAGE_END":
+            _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
             self._result(event)
 
@@ -99,7 +101,7 @@ class _Fold:
             self.messages.append(parent)
         call = {"id": call_id, "type": "function"}
         call["function"] = {"name": event["toolCallName"], "arguments": ""}
-        parent.setdefault("toolCalls", []).append(call)
+        parent.setdefault("toolCalls", []).append(_carry(call, event))
 
     def _result(self, event: dict[str, Any]) -> None:
         message = {
@@ -108,7 +110,7 @@ class _Fold:
             "role": event.get("role") or "tool",
             "content": event["content"],
         }
-        self.messages.append(_tag(message, event))
+        self.messages.append(_carry(_tag(message, event), event))
 
     def _by_id(self, message_id: str) -> dict[str, Any]:
         return next(m for m in self.messages if m["id"] == message_id)
@@ -132,6 +134,13 @@ def _tag(target: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
     """``target`` carrying ``event``'s subagent, as the client's reducer attributes it."""
     if event.get("subagentRunId") is not None:
         target["subagentRunId"] = event["subagentRunId"]
+    return target
+
+
+def _carry(target: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
+    """``target`` with ``event``'s metadata merged in key by key, as the client's reducer does."""
+    if event.get("metadata") is not None:
+        target["metadata"] = {**target.get("metadata", {}), **event["metadata"]}
     return target
 
 

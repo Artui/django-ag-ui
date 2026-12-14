@@ -16,4 +16,4 @@ npm ci
 ```
 
 `node_modules/` is git-ignored. Without node or `node_modules` the tests skip,
-so CI does not run them; run them locally after a change to the replay.
+which the `replay` job in CI counts as a failure.

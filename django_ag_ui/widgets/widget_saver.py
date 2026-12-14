@@ -24,9 +24,11 @@ from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 
 from django_ag_ui.agent.types.widget_tools import WidgetTools
+from django_ag_ui.constants import A2UI_VERSION_1_0
 from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
+from django_ag_ui.widgets.utils import may_save
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
 _logger = logging.getLogger("django_ag_ui.widgets")
@@ -35,6 +37,7 @@ _FAILED = frozenset(
     {CompileStatus.TIMED_OUT, CompileStatus.MODEL_FAILED, CompileStatus.UNAVAILABLE}
 )
 _BIND_FAILED = frozenset({BindStatus.TIMED_OUT, BindStatus.MODEL_FAILED})
+_NOT_1_0 = "only a surface drawn in A2UI 1.0 can be saved; this one's catalog does not declare 1.0"
 
 
 class WidgetSaver:
@@ -64,8 +67,20 @@ class WidgetSaver:
         )
         if surface is None:
             raise WidgetRequestError(404, "no stored run drew that surface")
+        if any(operation.get("version") != A2UI_VERSION_1_0 for operation in surface.operations):
+            raise WidgetRequestError(400, _NOT_1_0)
         recipe, actions = None, {}
         if mode is WidgetMode.LIVE:
+            if not await sync_to_async(may_save, thread_sensitive=True)(
+                self._policy,
+                request,
+                scope,
+                mode,
+                title=fields["title"].strip(),
+                operations=surface.operations,
+                catalog_id=_catalog_id(surface.operations),
+            ):
+                raise WidgetRequestError(403, "this caller may not save a widget here")
             recipe, actions = await self._compile(request, surface, fields["timezone"], scope)
         draft = WidgetDraft(
             title=fields["title"],
@@ -138,6 +153,12 @@ class WidgetSaver:
         wait = await sync_to_async(throttle.consume, thread_sensitive=True)(request)
         if wait is not None:
             raise WidgetRequestError(429, "too many live saves; try again later", retry_after=wait)
+
+
+def _catalog_id(operations: list[dict[str, Any]]) -> str:
+    """The catalog the surface names, as ``save_widget`` reads it."""
+    created = (operation.get("createSurface") or {} for operation in operations)
+    return next((body["catalogId"] for body in created if body.get("catalogId")), "")
 
 
 def _storable(text: str) -> bool:
