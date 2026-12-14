@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another turn's reply by its text alone ("Done.", a canned refusal). The stored thread then
   lost the real prompt, or showed one the run never saw. A reply now takes no stored id when its
   own prompt is missing from the stored thread. What the model was sent was always right.
+- **A chat that reconnects mid-run keeps which model wrote each message.** A client that opened
+  the events route partway through a run, or came back to it, was handed the earlier messages
+  without the `model_id` (and the `model_fallback` mark when a fallback answered), the citations
+  and a tool result's `outcome` or `answered_by` that the live stream had put on them, so a model
+  badge or a citation vanished on a replay. The replay now sends each message with the metadata
+  its events carried.
 
 ## [0.107.0] — 2026-12-14
 

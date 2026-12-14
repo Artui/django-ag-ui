@@ -166,3 +166,53 @@ def test_a_tool_call_hung_on_an_assistant_message_joins_it() -> None:
             ],
         }
     ]
+
+
+_ANSWERED = {"model_id": "openai:gpt-5", "model_fallback": True}
+
+
+def _messages_after(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *events]), [], after=len(events) + 1)
+    return head[1]["messages"]
+
+
+def test_a_replayed_message_carries_the_metadata_its_events_streamed() -> None:
+    messages = _messages_after(
+        [
+            {"type": "TEXT_MESSAGE_START", "messageId": "m1", "role": "assistant"},
+            {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "hi"},
+            {"type": "TEXT_MESSAGE_END", "messageId": "m1", "metadata": _ANSWERED},
+            {"type": "TEXT_MESSAGE_START", "messageId": "m2", "role": "assistant"},
+            {"type": "TEXT_MESSAGE_END", "messageId": "m2"},
+            {"type": "TOOL_CALL_START", "toolCallId": "c1", "toolCallName": "f"},
+            {"type": "TOOL_CALL_END", "toolCallId": "c1"},
+            {
+                "type": "TOOL_CALL_RESULT",
+                "messageId": "tr1",
+                "toolCallId": "c1",
+                "content": "x",
+                "metadata": {"outcome": "denied"},
+            },
+        ]
+    )
+
+    assert [(m["id"], m.get("metadata")) for m in messages] == [
+        ("m1", _ANSWERED),
+        ("m2", None),
+        ("c1", None),
+        ("tr1", {"outcome": "denied"}),
+    ]
+    assert "metadata" not in messages[1]
+
+
+def test_later_metadata_on_a_message_overrides_key_by_key_as_the_client_merges_it() -> None:
+    first = {"model_id": "a", "kept": 1}
+    messages = _messages_after(
+        [
+            {"type": "TEXT_MESSAGE_START", "messageId": "m1", "role": "assistant"},
+            {"type": "TEXT_MESSAGE_END", "messageId": "m1", "metadata": first},
+            {"type": "TEXT_MESSAGE_END", "messageId": "m1", "metadata": {"model_id": "b"}},
+        ]
+    )
+
+    assert messages[0]["metadata"] == {"model_id": "b", "kept": 1}
