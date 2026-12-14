@@ -790,20 +790,24 @@ in the conversation row, ships back to the browser on every thread load, and is
 posted again by the client on every turn after a reload. A 2.6 MB PDF is roughly
 3.5 MB of base64 in a single row.
 
-The bytes are therefore taken off the run's own new messages on the way to the
-store, and off everything the server loaded into a resumed run's snapshot when
-that is dumped into the row. They still reach the model during the run, which is
-the only place they were ever needed.
+The bytes are therefore taken off the user messages among the run's own new messages
+on the way to the store, and off the user messages the server loaded into a resumed
+run's snapshot when that is dumped into the row. They still reach the model during
+the run, which is the only place they were ever needed. This covers files in user
+messages only: a file a host tool returns as its own value, bare or inside a dict,
+stays in the tool result, and so does a file in a message a tool queued with
+`ctx.enqueue`, which is kept in the stored activity.
 
 **A resume writes the client's inline files back to the stored thread.** The
 snapshot a run is resumed from holds the files the client sent as well as those
 the server loaded, sometimes in one message. A run therefore records a digest of
 each inline file its client posts, and a later resume or fork stores those files
 again, under the message id they came with, in whichever thread it runs in. Every
-other inline file in the snapshot is left out: an attachment `read_attachment`
-returned, or a file a capability added to the prompt. So resuming a run whose
-prompt was a pasted image keeps the image, even after a fork of an earlier run in
-the same thread has cut that turn from the row.
+other inline file in a user message of the snapshot is left out: an attachment
+`read_attachment` returned, a file a capability added to the prompt, or one a
+queued message carried. So resuming a run whose prompt was a pasted image keeps the
+image, even after a fork of an earlier run in the same thread has cut that turn
+from the row.
 
 Once the row has lost such a file, a resume cannot bring it back from:
 
@@ -811,7 +815,12 @@ Once the row has lost such a file, a resume cannot bring it back from:
 - several prompts sent in one turn, of which only the last keeps its inline
   files, and an earlier one that was only a file is left out of the thread;
 - a prompt that resumed a run the model never finished answering, such as one
-  that failed after a tool call.
+  that failed after a tool call;
+- a prompt to which a capability adds a prompt of its own: the client's image is
+  lost;
+- an image prompt whose run failed before any reply, when the next turn posts the
+  whole thread: the two prompts load as one request, and after a fork and a resume
+  the first keeps only its text, under a new id.
 
 With or without files, when a host's capability folds the history into a summary
 and the replies are word for word the same, a resume can match the wrong reply
