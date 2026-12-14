@@ -842,13 +842,13 @@ async def test_a_cancelled_run_keeps_the_same_prefix() -> None:
 # re-posted on every turn after a reload. The bytes never travel the live event
 # stream, so a same-session follow-up already re-reads the file server-side.
 #
-# The rule these pin is one-sided on purpose: **the server never persists bytes
-# it generated, and never discards bytes the client sent.** So a run's own new
-# messages and a resumed run's dumped snapshot are stripped, and the posted
-# history is not touched at all — an inline image a front end sends reaches the
-# model and the row exactly as sent. Rows written before the strip existed are
-# cleaned at rest by ``manage.py agent_store_strip_inline_bytes``, not by the run
-# loop rewriting what a client posted.
+# The rule these pin is one-sided on purpose: **the server never persists bytes it
+# generated, and never discards bytes the client sent.** So a run's own new messages are
+# stripped, a resumed run's dumped snapshot keeps only the files the client is recorded as
+# sending, and the posted history is not touched at all — an inline image a front end sends
+# reaches the model and the row exactly as sent. Rows written before the strip existed are
+# cleaned at rest by ``manage.py agent_store_strip_inline_bytes``, not by the run loop
+# rewriting what a client posted.
 
 PDF_B64 = "JVBERi0xLjQgZmFrZQ=="
 PNG_B64 = "iVBORw0KGgoAAAANSUhEUg=="
@@ -965,6 +965,22 @@ async def test_a_resumed_runs_server_history_is_dumped_without_its_bytes() -> No
     assert PDF_B64 not in json.dumps(conversation.messages)
     contents = [message["content"] for message in conversation.messages]
     assert contents[:3] == ["older question", "older answer", "hi"]
+
+
+async def test_a_file_under_a_client_id_is_stripped_when_no_run_recorded_who_sent_it() -> None:
+    from pydantic_ai.ui._utils import set_ui_message_id
+
+    shown = BinaryContent(data=b"unknown sender", media_type="image/png")
+    request = ModelRequest(parts=[UserPromptPart(content=["see", shown])])
+    set_ui_message_id(request, "older")
+    history = [request, ModelResponse(parts=[TextPart(content="older answer")])]
+    store = _RecordingStore()
+
+    await _events(_session(conversation_store=store, message_history=history))
+
+    (conversation,) = store.saved
+    older = conversation.messages[0]
+    assert (older["id"], older["content"]) == ("older", [{"type": "text", "text": "see"}])
 
 
 # --- a tool call's outcome, as the stored thread keeps it ------------------------

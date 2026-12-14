@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import asyncio
+import json
+from base64 import b64encode
 from typing import Any
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django_spec_agents.contrib.store.default_attachment_store import DefaultAttachmentStore
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.exceptions import CallDeferred
+from pydantic_ai.messages import BinaryContent, ModelRequest, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -145,3 +153,324 @@ async def test_an_image_sent_after_a_steered_turn_stays_in_the_thread() -> None:
     await _turn(view, "three", "r3", source="r2")
 
     assert [m["id"] for m in _row(store) if m["role"] == "user"] == ["u-r1", "u-r2", "u-r3"]
+
+
+_PNG, _OTHER_PNG = "aGkK", "Ym9v"
+_PDF = b"%PDF-1.4 read by the server"
+
+
+def _image(value: str = _PNG) -> dict[str, Any]:
+    return {"type": "image", "source": {"type": "data", "value": value, "mimeType": "image/png"}}
+
+
+_LINKED = {
+    "type": "image",
+    "source": {"type": "url", "value": "https://example.com/a.png", "mimeType": "image/png"},
+}
+
+
+def _captioned(text: str) -> list[dict[str, Any]]:
+    return [{"type": "text", "text": text}, _image()]
+
+
+def _scripted(user: Any, store: _ThreadStore, steps: Any, **options: Any) -> DjangoAGUIView:
+    """A view whose model streams ``steps`` in turn: a text, or the tool calls of one response."""
+    return DjangoAGUIView(
+        _registry(),
+        model=_answering(*steps),
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+        **options,
+    )
+
+
+async def _say(
+    view: Any, run: str, content: Any, source: str | None = None, *, seen: Any = (), **into: str
+) -> None:
+    """Post one prompt as ``u-<run>``, after ``seen`` and resuming ``source`` when given."""
+    message = {"id": f"u-{run}", "role": "user", "content": content}
+    body = _body([*seen, message], run_id=run, **into)
+    options = {} if source is None else {"resume_from": source}
+    assert "RUN_ERROR" not in await _drain(await view(_post(body), **options))
+
+
+def _users(row: list[dict[str, Any]]) -> list[tuple[str, Any]]:
+    return [(message["id"], message["content"]) for message in row if message["role"] == "user"]
+
+
+def _noting() -> FunctionToolset[Any]:
+    toolset: FunctionToolset[Any] = FunctionToolset()
+
+    @toolset.tool
+    def note(ctx: RunContext[Any]) -> str:
+        ctx.enqueue("and be quick")
+        return "noted"
+
+    return toolset
+
+
+_NOTE = {0: DeltaToolCall(name="note", json_args="{}", tool_call_id="c1")}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("steered", [False, True])
+async def test_resuming_an_image_run_after_a_fork_keeps_the_image_and_not_the_fork(
+    steered: bool,
+) -> None:
+    store = _ThreadStore()
+    steps = [*([_NOTE] if steered else []), *["same"] * 4]
+    view = _scripted(await _user_named("forker"), store, steps, toolsets=[_noting()])
+    await _say(view, "r1", "one")
+    first = list(_row(store))
+    await _say(view, "r2", [_image()], seen=first)
+    await _say(view, "r4", "branch", "r1", seen=first)
+    await _say(view, "r5", "five", "r2")
+
+    assert _users(_row(store)) == [("u-r1", "one"), ("u-r2", [_image()]), ("u-r5", "five")]
+    assert [text for text in _contents(_row(store), "assistant") if text] == ["same"] * 3
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("prompt", "branch", "answers", "thread"),
+    [
+        (_captioned("two"), "branch", ("a", "b", "c", "d"), "t1"),
+        (_captioned("two"), [_image(_OTHER_PNG)], ("same",) * 4, "t1"),
+        ([_image()], [_image(_OTHER_PNG)], ("same",) * 4, "t1"),
+        ([_image()], "branch", ("a", "b", "c", "d"), "t1"),
+        ([_image()], "branch", ("same",) * 4, "t2"),
+        ([_LINKED, _image()], "branch", ("same",) * 4, "t1"),
+    ],
+    ids=[
+        "captioned",
+        "captioned-image-branch",
+        "image-branch",
+        "different",
+        "new-thread",
+        "linked",
+    ],
+)
+async def test_a_resumed_image_prompt_is_stored_whole_after_a_fork(
+    prompt: Any, branch: Any, answers: Any, thread: str
+) -> None:
+    store = _ThreadStore()
+    view = _scripted(await _user_named("resumer"), store, answers)
+    await _say(view, "r1", "one")
+    await _say(view, "r2", prompt, "r1")
+    await _say(view, "r4", branch, "r1")
+    await _say(view, "r5", "five", "r2", thread_id=thread)
+
+    row = _row(store, thread)
+    assert _users(row) == [("u-r1", "one"), ("u-r2", prompt), ("u-r5", "five")]
+    assert _contents(row, "assistant") == [answers[0], answers[1], answers[3]]
+
+
+class _FoldsTheMiddle(AbstractCapability[Any]):
+    async def before_model_request(self, ctx: Any, request_context: Any) -> Any:
+        if len(request_context.messages) > 3:
+            note = ModelRequest(parts=[UserPromptPart("All of it so far, in short.")])
+            request_context.messages = [request_context.messages[0], note]
+            ctx.messages[:] = request_context.messages
+        return request_context
+
+
+async def _folded_thread(prompt: Any, answers: Any) -> list[dict[str, Any]]:
+    """The row after four turns on a host that folds history, the second being ``prompt``."""
+    store = _ThreadStore()
+    view = _scripted(await _user_named("folding"), store, answers, capabilities=[_FoldsTheMiddle()])
+    await _say(view, "r1", "one")
+    await _say(view, "r2", prompt, "r1")
+    await _say(view, "r3", "three", "r2")
+    await _say(view, "r4", "four", "r3")
+    return _row(store)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("prompt", ["two", _captioned("two"), [_image()]])
+async def test_a_folded_history_with_different_replies_keeps_the_stored_thread(prompt: Any) -> None:
+    """A guard: the stored row answers here, whatever the resumed history has lost."""
+    row = await _folded_thread(prompt, ("a", "b", "c", "d"))
+
+    assert [content for _, content in _users(row)] == ["one", prompt, "three", "four"]
+    assert _contents(row, "assistant") == ["a", "b", "c", "d"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.xfail(strict=True, reason="identical replies to a folded history cannot be told apart")
+async def test_a_folded_history_with_identical_replies_keeps_the_stored_thread() -> None:
+    row = await _folded_thread("two", ("same",) * 4)
+
+    assert [content for _, content in _users(row)] == ["one", "two", "three", "four"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_of_prompts_sent_in_one_turn_only_the_last_keeps_its_image() -> None:
+    store = _ThreadStore()
+    view = _scripted(await _user_named("batcher"), store, ("a", "b", "c", "d", "e"))
+    await _say(view, "r1", "one")
+    earlier = {"id": "u-earlier", "role": "user", "content": _captioned("both")}
+    await _say(view, "r2", [_image(_OTHER_PNG)], "r1", seen=[earlier])
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r2")
+
+    contents = [content for _, content in _users(_row(store))]
+    assert contents == ["one", [{"type": "text", "text": "both"}], [_image(_OTHER_PNG)], "five"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_text_sent_after_an_image_in_one_turn_is_stored_as_sent() -> None:
+    store = _ThreadStore()
+    view = _scripted(await _user_named("then-text"), store, ("a", "b", "c", "d"))
+    await _say(view, "r1", "one")
+    earlier = {"id": "u-earlier", "role": "user", "content": _captioned("look")}
+    await _say(view, "r2", "and this", "r1", seen=[earlier])
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r2")
+
+    texts = [content for _, content in _users(_row(store))]
+    assert texts == ["one", [{"type": "text", "text": "look"}], "and this", "five"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_resuming_again_and_again_stores_the_image_once() -> None:
+    store = _ThreadStore()
+    view = _scripted(await _user_named("again"), store, ["same"] * 9)
+    await _say(view, "r1", "one")
+    await _say(view, "r2", [_image()], "r1")
+    for turn in range(3):
+        await _say(view, f"branch-{turn}", "branch", "r1")
+        await _say(view, f"next-{turn}", "next", f"next-{turn - 1}" if turn else "r2")
+
+        assert json.dumps(_row(store)).count(_PNG) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_another_user_cannot_resume_an_image_run_into_their_thread() -> None:
+    store = _ThreadStore()
+    await _say(_scripted(await _user_named("owner"), store, ["a"]), "r1", [_image()])
+    other = _scripted(await _user_named("stranger"), store, ["b"])
+    body = _body([_user("u-r2", "two")], run_id="r2", thread_id="t2")
+
+    response = await other(_post(body), resume_from="r1")
+
+    assert response.status_code == 404
+    assert "t2" not in store.rows
+
+
+# --- What the server loads is never stored -----------------------------------------
+
+
+async def _uploaded(user: Any, data: bytes, mime: str) -> str:
+    request = _post(b"{}")
+    request.user = user
+    upload = SimpleUploadedFile("shown", data, mime)
+    return (await DefaultAttachmentStore().save(upload, request=request)).id
+
+
+def _reading(attachment_id: str) -> DeltaToolCall:
+    args = json.dumps({"attachment_id": attachment_id})
+    return DeltaToolCall(name="read_attachment", json_args=args, tool_call_id="c-read")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_attachment_the_server_read_is_not_stored_by_a_resume() -> None:
+    store, user = _ThreadStore(), await _user_named("attacher")
+    reading = {0: _reading(await _uploaded(user, _PDF, "application/pdf"))}
+    view = _scripted(
+        user,
+        store,
+        ["a", reading, "b", "c", "d"],
+        attachment_store=DefaultAttachmentStore(),
+    )
+    await _say(view, "r1", "one")
+    await _say(view, "r2", _captioned("compare"), "r1")
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r2")
+
+    assert _users(_row(store))[1] == ("u-r2", _captioned("compare"))
+    assert len(_users(_row(store))) == 3
+    assert b64encode(_PDF).decode() not in json.dumps(_row(store))
+
+
+async def _parked(user: Any, thread_id: str) -> None:
+    request = _post(b"{}")
+    request.user = user
+    for _ in range(300):
+        state = await DefaultRunStore().get(thread_id, request=request)
+        if state is not None and state.status is ThreadRunStatus.WAITING:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("the run never parked")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_file_read_beside_an_answered_question_is_not_stored_under_the_answer() -> None:
+    toolset: FunctionToolset[Any] = FunctionToolset()
+
+    @toolset.tool_plain
+    def ask() -> str:
+        raise CallDeferred
+
+    store, user = _ThreadStore(), await _user_named("asked")
+    reading = _reading(await _uploaded(user, _PDF, "application/pdf"))
+    asking = DeltaToolCall(name="ask", json_args="{}", tool_call_id="c-ask")
+    view = _scripted(
+        user,
+        store,
+        ["a", {0: reading, 1: asking}, "b", "c", "d"],
+        attachment_store=DefaultAttachmentStore(),
+        run_store=DefaultRunStore(),
+        toolsets=[toolset],
+    )
+    await _say(view, "r1", "one")
+    await _say(view, "r2", "two", "r1")
+    await _parked(user, "t1")
+    answer = {"id": "answer", "role": "tool", "toolCallId": "c-ask", "content": "red"}
+    await _drain(await view(_post(_body([answer], run_id="r3")), resume_from="r2"))
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r3")
+
+    assert _users(_row(store)) == [("u-r1", "one"), ("u-r2", "two"), ("u-r5", "five")]
+    assert b64encode(_PDF).decode() not in json.dumps(_row(store))
+
+
+class _ResolvesTheReference(AbstractCapability[Any]):
+    """Puts a server's file into the prompt that shows an image, or beside it in its request."""
+
+    def __init__(self, data: bytes, mime: str, *, beside: bool) -> None:
+        self._file, self._beside = BinaryContent(data=data, media_type=mime), beside
+
+    async def before_model_request(self, ctx: Any, request_context: Any) -> Any:
+        request = request_context.messages[-1]
+        shown = request.parts[-1]
+        if not isinstance(shown.content, str):
+            if self._beside:
+                request.parts = [*request.parts, UserPromptPart([self._file])]
+            else:
+                shown.content = [*shown.content, self._file]
+        return request_context
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("data", "mime", "beside", "stored"),
+    [
+        (_PDF, "application/pdf", False, _captioned("see")),
+        (b"hi\n", "image/png", False, _captioned("see")),
+        (_PDF, "application/pdf", True, [{"type": "text", "text": "see"}]),
+    ],
+    ids=["another-file", "the-same-bytes", "a-prompt-of-its-own"],
+)
+async def test_a_file_the_host_adds_to_the_clients_prompt_is_not_stored_by_a_resume(
+    data: bytes, mime: str, beside: bool, stored: Any
+) -> None:
+    store = _ThreadStore()
+    resolves = _ResolvesTheReference(data, mime, beside=beside)
+    view = _scripted(await _user_named("host"), store, "abcd", capabilities=[resolves])
+    await _say(view, "r1", "one")
+    await _say(view, "r2", _captioned("see"), "r1")
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r2")
+
+    assert [content for _, content in _users(_row(store))] == ["one", stored, "five"]

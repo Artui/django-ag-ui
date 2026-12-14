@@ -3,7 +3,11 @@ from __future__ import annotations
 import contextlib
 import json
 import time
+from base64 import b64decode
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any, cast
 
 from ag_ui.core import ActivityMessage, BaseEvent, Message, RunErrorEvent, RunStartedEvent
@@ -22,7 +26,7 @@ from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, UserPromptPart
 from pydantic_ai.ui._utils import get_ui_message_id
 
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
@@ -158,7 +162,7 @@ class AgentSession:
         self._token = CancellationToken()
         self._ended: RunOutcome | None = None
         self._forward_reasoning = config.forward_reasoning
-        self._adapter = OutcomeAGUIAdapter(
+        self._adapter = _ClientFilesAdapter(
             agent,
             run_input,
             manage_system_prompt=cast("Any", config.manage_system_prompt),
@@ -320,7 +324,7 @@ class AgentSession:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages
                 )
-                kept = strip_binary_content(OutcomeAGUIAdapter.dump_messages(history))
+                kept = _dumped_without_server_files(history)
                 if self._source_messages:
                     kept = lend_answered_by(kept, self._source_messages)
                     kept = with_stored_joins(kept, self._source_messages)
@@ -489,6 +493,61 @@ class AgentSession:
             await finalize(f"run failed: {message}", persist=persist)
 
         return _on_error
+
+
+_CLIENT_FILES = "django_ag_ui_client_files"
+
+
+@dataclass
+class _ClientFilesAdapter(OutcomeAGUIAdapter):
+    """Marks each request it loads with the digests of the inline files the client sent in it."""
+
+    @classmethod
+    def load_messages(cls, messages: Sequence[Message], **kwargs: Any) -> list[ModelMessage]:
+        loaded = super().load_messages(messages, **kwargs)
+        for message in loaded:
+            digests = [
+                sha256(item.data).hexdigest()
+                for part in message.parts
+                if isinstance(part, UserPromptPart)
+                for item in part.content
+                if isinstance(item, BinaryContent)
+            ]
+            if digests:
+                message.metadata = {**(message.metadata or {}), _CLIENT_FILES: digests}
+        return loaded
+
+
+def _dumped_without_server_files(history: Sequence[ModelMessage]) -> list[Message]:
+    """``history`` as messages, keeping of its inline files only each one the client sent."""
+    sent = {
+        get_ui_message_id(message): digests
+        for message in history
+        if (digests := (message.metadata or {}).get(_CLIENT_FILES))
+    }
+    kept: list[Message] = []
+    for message in OutcomeAGUIAdapter.dump_messages(history):
+        if message.id not in sent or not isinstance(message.content, list):
+            kept += strip_binary_content([message])
+            continue
+        left = Counter(sent[message.id])
+        parts = []
+        for part in message.content:
+            digest = _digest(part)
+            if digest is None or left[digest]:
+                left[digest] -= 1
+                parts.append(part)
+        if parts:
+            kept.append(message.model_copy(update={"content": parts}))
+    return kept
+
+
+def _digest(part: Any) -> str | None:
+    """The digest of the bytes ``part`` holds inline, or ``None`` when it holds none."""
+    source = getattr(part, "source", None)
+    if source is None or source.type != "data":
+        return None
+    return sha256(b64decode(source.value)).hexdigest()
 
 
 __all__ = ["AgentSession"]

@@ -791,9 +791,28 @@ posted again by the client on every turn after a reload. A 2.6 MB PDF is roughly
 3.5 MB of base64 in a single row.
 
 The bytes are therefore taken off the run's own new messages on the way to the
-store, and off a resumed run's server-loaded snapshot when that is dumped into
-the row. They still reach the model during the run, which is the only place they
-were ever needed.
+store, and off everything the server loaded into a resumed run's snapshot when
+that is dumped into the row. They still reach the model during the run, which is
+the only place they were ever needed.
+
+**A resume writes the client's inline files back to the stored thread.** The
+snapshot a run is resumed from holds the files the client sent as well as those
+the server loaded, sometimes in one message. A run therefore records a digest of
+each inline file its client posts, and a later resume or fork stores those files
+again, under the message id they came with, in whichever thread it runs in. Every
+other inline file in the snapshot is left out: an attachment `read_attachment`
+returned, or a file a capability added to the prompt. So resuming a run whose
+prompt was a pasted image keeps the image, even after a fork of an earlier run in
+the same thread has cut that turn from the row.
+
+Three limits:
+
+- A run recorded before 0.109.0 has no digests, so once the row has lost such a
+  file, resuming the run does not bring it back.
+- Of several prompts sent in one turn, only the last keeps its inline files.
+- When a host's capability folds the history into a summary and the replies are
+  word for word the same, a resume can match the wrong reply and drop turns from
+  the stored thread.
 
 **What the server does not touch is the history the client posted.** The rule is
 that the server never persists bytes it generated and never discards bytes the
