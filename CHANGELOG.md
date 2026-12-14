@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Saving, refreshing or clicking a widget never runs a capability given as a function.** Such a
-  function is meant for a run, and one with an `id` was called outside any. A refresh or a click
-  that needs its tool is now `unavailable` instead of `failed`, and the audit line says why.
+- **The audit line says why a widget could not reach a capability given as a function.** Only a run
+  may call such a function, so a refresh or a click that needs its tool is `unavailable`, as before.
+  The line used to say that the toolset no longer offered the tool.
 
 ## [0.108.0] — 2026-12-14
 

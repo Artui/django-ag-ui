@@ -18,7 +18,7 @@ from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.connectors import ConnectorLimits, ConnectorToolset, snapshot_tool
 from django_spec_mcp import MCPServer
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.capabilities import Capability
+from pydantic_ai.capabilities import Capability, DynamicCapability
 from pydantic_ai.toolsets import FunctionToolset, WrapperToolset
 
 from django_ag_ui.connectors import ConnectorMount
@@ -162,6 +162,28 @@ async def test_a_widget_reads_through_the_toolset_a_capability_brings(
     assert refreshed == REFRESHED
 
 
+async def test_a_refresh_never_runs_a_capability_that_became_a_function() -> None:
+    ana, ran, audit = await person("ana"), [], _Audit()
+    looks = Capability[Any](toolsets=[_looking()])
+
+    def brought(ctx: RunContext[Any]) -> Capability[Any]:
+        ran.append(ctx)
+        return looks
+
+    compiler = Compiler({"/total": TOTAL}).model
+    await _save_and_refresh(serve(model=MODEL, compiler=compiler, capabilities=[looks]), ana)
+    cache.clear()
+    later = DynamicCapability[Any](brought, id="looking")
+    server = serve(model=MODEL, compiler=compiler, capabilities=[later], audit_logger=audit)
+    widget = await Widget.objects.aget()
+
+    refreshed = read(await send(server, ana, "post", f"widgets/{widget.pk}/refresh/"))
+
+    assert refreshed == {"paths": [{"path": "/total", "status": "unavailable"}]}
+    assert ran == []
+    assert "a capability given as a function" in audit.events[-1].error
+
+
 class _Watching(WrapperToolset[Any]):
     """Notes whether each step of a call is told of the capabilities the agent has."""
 
@@ -215,9 +237,11 @@ class _Desk(AgentDeps):
 class _Audit:
     def __init__(self) -> None:
         self.named: list[str] = []
+        self.events: list[Any] = []
 
     def record(self, event: Any) -> None:
         self.named.append(event.tool_name)
+        self.events.append(event)
 
 
 async def test_a_widgets_calls_carry_the_mounts_deps_and_reach_its_audit_logger() -> None:
