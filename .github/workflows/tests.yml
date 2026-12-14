@@ -146,6 +146,38 @@ jobs:
           print("BASE IMPORT OK", django.get_version(), django_ag_ui.__version__)
           PY
 
+  replay:
+    name: replay against the real client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install
+        run: uv sync --all-groups
+      - name: Install the verifier's client
+        working-directory: tests/fixtures/replay_verify
+        run: npm ci
+      # A bare pytest exits 0 when every test skips, which is what a missing node or
+      # node_modules does to this file, so the junit report must show tests that ran.
+      - name: pytest, none skipped
+        run: |
+          uv run --no-sync pytest tests/agent/test_replay_against_client.py --no-cov \
+            --junitxml=replay.xml
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse("replay.xml").getroot().find("testsuite")
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          print(f"{tests} tests, {skipped} skipped")
+          sys.exit(0 if tests > 0 and skipped == 0 else 1)
+          PY
+
   test:
     name: ${{ matrix.python-version }} / Django ${{ matrix.django-version }}
     runs-on: ubuntu-latest
@@ -365,7 +397,7 @@ jobs:
     # always(), never !cancelled(): a skipped job reports a skipped check, and
     # branch protection counts a skipped required check as passing.
     if: always()
-    needs: [lint, docs, floor, release-branch, test]
+    needs: [lint, docs, floor, release-branch, replay, test]
     runs-on: ubuntu-latest
     steps:
       # Pass on an exact `success` from every job above, rather than failing on

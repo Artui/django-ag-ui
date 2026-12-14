@@ -26,7 +26,7 @@ _USER = {"id": "u-r1", "role": "user", "content": "hi"}
 
 pytestmark = pytest.mark.skipif(
     shutil.which("node") is None or not (_HARNESS / "node_modules").is_dir(),
-    reason="needs node and `npm ci` in tests/fixtures/replay_verify (not run in CI)",
+    reason="needs node and `npm ci` in tests/fixtures/replay_verify; the CI replay job runs it",
 )
 
 
