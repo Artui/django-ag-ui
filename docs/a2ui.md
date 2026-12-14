@@ -62,7 +62,8 @@ catalog the client has registered.
 
 The catalog's `protocolVersion` decides the wire version. `"1.0"` (or a semver
 spelling such as `1.0.0`) stamps `"1.0"` on the operations. Anything else,
-including no declaration, stamps `"v0.9"`.
+including no declaration, stamps `"v0.9"`. A surface stamped `"v0.9"` can be drawn but not
+[saved as a widget](widgets.md#saving), which holds A2UI 1.0 only.
 
 ### How the model learns the components
 

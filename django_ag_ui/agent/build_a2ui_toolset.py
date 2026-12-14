@@ -15,10 +15,10 @@ from django_ag_ui.constants import (
     A2UI_RENDER_TOOL_NAME,
     A2UI_SCHEMA_CONTEXT_DESCRIPTION,
     A2UI_SURFACE_ID_PREFIX,
+    A2UI_VERSION_1_0,
 )
 
 _V0_9 = "v0.9"
-_V1_0 = "1.0"
 _DECLARED_VERSION = re.compile(r"v?(\d+)\.(\d+)(?:\.\d+)?(?:[-+].*)?", re.IGNORECASE | re.ASCII)
 _LITERALS = ("literalString", "literalNumber", "literalBoolean")
 _V09_UNDER_V1 = (
@@ -38,8 +38,8 @@ def build_a2ui_toolset(run_input: Any) -> FunctionToolset[Any] | None:
         return None
     validate = a2ui_validator()
     protocol = _normalize_protocol_version(catalog.get("protocolVersion")) or _V0_9
-    label = "1.0" if protocol == _V1_0 else "v0.9"
-    guide = A2UI_RENDER_GUIDE_1_0 if protocol == _V1_0 else A2UI_RENDER_GUIDE_V0_9
+    label = "1.0" if protocol == A2UI_VERSION_1_0 else "v0.9"
+    guide = A2UI_RENDER_GUIDE_1_0 if protocol == A2UI_VERSION_1_0 else A2UI_RENDER_GUIDE_V0_9
 
     async def render_a2ui(
         ctx: RunContext[Any], surfaceId: Any = None, components: Any = None, data: Any = None
@@ -101,7 +101,7 @@ def _normalize_protocol_version(value: Any) -> str | None:
     match = _DECLARED_VERSION.fullmatch(value.strip())
     if match is None:
         return None
-    return {(0, 9): _V0_9, (1, 0): _V1_0}.get((int(match[1]), int(match[2])))
+    return {(0, 9): _V0_9, (1, 0): A2UI_VERSION_1_0}.get((int(match[1]), int(match[2])))
 
 
 def _argument_problems(surface_id: Any, data: Any) -> list[str]:
@@ -148,7 +148,7 @@ def _is_v09_binding(node: dict[str, Any]) -> bool:
 def _protocol_mismatch(protocol: str, components: list[Any]) -> list[str]:
     """The ``protocolMismatchErrors`` rule: bindings must be spelled as the catalog declares."""
     v09, v1 = _protocol_markers(components)
-    if protocol == _V1_0 and v09 > 0 and v1 == 0:
+    if protocol == A2UI_VERSION_1_0 and v09 > 0 and v1 == 0:
         return [f"components: {_V09_UNDER_V1}"]
     if protocol == _V0_9 and v1 > 0:
         return [f"components: {_V1_UNDER_V09}"]

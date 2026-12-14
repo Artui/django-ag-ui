@@ -6,7 +6,9 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
-from django.db.models import prefetch_related_objects
+from django.core.exceptions import ValidationError
+from django.db import NotSupportedError
+from django.db.models import QuerySet, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
@@ -214,7 +216,15 @@ class WidgetsView:
         return {"widgets": rows, "modes": offered_modes(self._policy, request)}
 
     def _find(self, request: HttpRequest, widget_id: str) -> AbstractWidget:
-        for widget in self._policy.visible(request):
+        visible = self._policy.visible(request)
+        if isinstance(visible, QuerySet):
+            try:
+                visible = visible.filter(pk=widget_id)
+            except (ValueError, ValidationError):
+                raise WidgetRequestError(404, "not found") from None
+            except (TypeError, NotSupportedError):  # a sliced or combined queryset: walk it
+                pass
+        for widget in visible:
             if str(widget.pk) == widget_id:
                 return widget
         raise WidgetRequestError(404, "not found")

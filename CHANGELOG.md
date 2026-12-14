@@ -20,6 +20,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a tool result's `outcome` or `answered_by` that the live stream had put on them, so a model
   badge or a citation vanished on a replay. The replay now sends each message with the metadata
   its events carried.
+- **Saving a surface drawn in A2UI v0.9 is a `400` that says why.** A catalog that declares no
+  `protocolVersion`, or `v0.9`, draws v0.9 operations, and `POST widgets/` kept them with a `201`
+  although a widget holds A2UI 1.0 only, so the element it wrote might not draw it. The refusal
+  names no `field`, comes before the throttle, the model and the policy, and stores nothing,
+  for a live save and a snapshot alike.
+- **A caller who may not write is offered no save mode, and a live save of theirs is a `403` at
+  once.** The list's `modes` asked the policy only `allows_shared_snapshot`, and a live save asked
+  `can_write` after the recipe was written, so a refused caller was offered modes and then paid a
+  model call and a throttle place for a `403`. Both now ask `can_write` of a blank widget with
+  its scope, mode and `saved_by` set, and `modes` holds empty lists where it refuses every one.
+
+### Changed
+
+- **Fetching one saved widget loads one row.** The route walked every widget the policy's
+  `visible` returned to find one id. Where `visible` is a queryset it is now filtered by
+  primary key first; a list, or a queryset that takes no `filter()` (sliced, combined), is still
+  walked, and an id whose text is not the widget's own (` 1`, `01`) is still a `404`.
 
 ## [0.107.0] — 2026-12-14
 

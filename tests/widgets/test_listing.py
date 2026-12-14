@@ -8,11 +8,12 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
+from django.db.models.signals import post_init
 from django.utils import timezone
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
-from tests.widgetapp.models import Widget, WidgetPin
+from tests.widgetapp.models import OwnerWidgetPolicy, Widget, WidgetPin
 from tests.widgetapp.people import TOTAL, person, read, reads, recipe, saved, send, serve
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -78,6 +79,14 @@ async def test_the_modes_offered_follow_the_policy() -> None:
     assert await modes(desk) == {"personal": both, "shared": both}
 
 
+async def test_a_caller_the_policy_lets_write_nothing_is_offered_no_mode() -> None:
+    guest = await person("guest", last_name="guests")
+
+    body = read(await send(serve(), guest, "get", "widgets/"), "list")
+
+    assert body["modes"] == {"personal": [], "shared": []}
+
+
 async def test_a_fetched_snapshot_is_as_it_was_saved_for_every_viewer() -> None:
     ana, bob = await person("ana"), await person("bob")
     still = await saved(ana, mode="snapshot", scope="shared", recipe=None)
@@ -135,6 +144,72 @@ async def test_only_who_may_write_a_widget_deletes_it() -> None:
     assert (refused.status_code, deleted.status_code) == (403, 204)
     read(refused, "error")
     assert not await Widget.objects.aexists()
+
+
+_VISIBLE = OwnerWidgetPolicy.visible
+
+
+async def test_fetching_one_widget_loads_one_row_of_those_the_caller_can_see() -> None:
+    ana, server = await person("ana"), serve()
+    rows = [await saved(ana, {"total": at}, scope="shared", recipe=BOUND) for at in range(50)]
+    loaded: list[Any] = []
+
+    def count(instance: Any, **_: Any) -> None:
+        loaded.append(instance)
+
+    post_init.connect(count, sender=Widget)
+    try:
+        body = read(await send(server, ana, "get", f"widgets/{rows[-1].pk}/"), "detail")
+    finally:
+        post_init.disconnect(count, sender=Widget)
+
+    assert (body["id"], len(loaded)) == (str(rows[-1].pk), 1)
+
+
+def _as_list(policy: OwnerWidgetPolicy, request: Any) -> Any:
+    return list(_VISIBLE(policy, request))
+
+
+def _sliced(policy: OwnerWidgetPolicy, request: Any) -> Any:
+    return _VISIBLE(policy, request)[:100]
+
+
+def _combined(policy: OwnerWidgetPolicy, request: Any) -> Any:
+    mine = Widget.objects.filter(scope="personal", owner=request.user)
+    return mine.union(Widget.objects.filter(scope="shared"))
+
+
+@pytest.mark.parametrize("visible", [None, _as_list, _sliced, _combined])
+async def test_a_policy_that_cannot_be_filtered_is_still_walked_for_the_one_widget(
+    monkeypatch: pytest.MonkeyPatch, visible: Any
+) -> None:
+    if visible is not None:
+        monkeypatch.setattr(OwnerWidgetPolicy, "visible", visible)
+    ana, bob, server = await person("ana"), await person("bob"), serve()
+    mine, hers = await saved(ana), await saved(bob)
+
+    found = await send(server, ana, "get", f"widgets/{mine.pk}/")
+    hidden = await send(server, ana, "get", f"widgets/{hers.pk}/")
+
+    assert (found.status_code, hidden.status_code) == (200, 404)
+    assert read(found, "detail")["id"] == str(mine.pk)
+
+
+@pytest.mark.parametrize("visible", [None, _as_list, _sliced, _combined])
+@pytest.mark.parametrize(
+    "spelled", [" {}", "0{}", "{} ", "+{}", "{}.0", "nope", "{}\x00", "9" * 40]
+)
+async def test_an_id_the_walk_would_not_match_by_its_text_is_a_404(
+    monkeypatch: pytest.MonkeyPatch, visible: Any, spelled: str
+) -> None:
+    if visible is not None:
+        monkeypatch.setattr(OwnerWidgetPolicy, "visible", visible)
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana)
+
+    answer = await send(server, ana, "get", f"widgets/{spelled.format(widget.pk)}/")
+
+    assert answer.status_code == 404
 
 
 @pytest.mark.parametrize(

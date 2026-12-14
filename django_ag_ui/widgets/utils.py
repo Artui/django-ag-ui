@@ -93,15 +93,48 @@ def refresh_seconds(policy: WidgetPolicy[Any], request: HttpRequest, widget: Abs
     return math.ceil(widget_refresh_interval(policy, request, widget).total_seconds())
 
 
-def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, list[str]]:
-    """The modes this caller may try in each scope; the policy is asked of a blank snapshot."""
+def blank_widget(
+    policy: WidgetPolicy[Any],
+    request: HttpRequest,
+    scope: WidgetScope,
+    mode: WidgetMode,
+    **content: Any,
+) -> AbstractWidget:
+    """What the policy is asked about before a save: its saver is set as ``save_widget`` sets it."""
     blank = policy.new_widget(request)
-    blank.scope, blank.mode = WidgetScope.SHARED, WidgetMode.SNAPSHOT
-    shared = ["live", "snapshot"] if policy.allows_shared_snapshot(request, blank) else ["live"]
-    return {"personal": ["live", "snapshot"], "shared": shared}
+    for name, value in {"scope": scope, "mode": mode, "saved_by": request.user, **content}.items():
+        setattr(blank, name, value)
+    return blank
+
+
+def may_save(
+    policy: WidgetPolicy[Any],
+    request: HttpRequest,
+    scope: WidgetScope,
+    mode: WidgetMode,
+    **content: Any,
+) -> bool:
+    """Whether the policy lets this caller write a new widget of this scope and mode at all."""
+    return policy.can_write(request, blank_widget(policy, request, scope, mode, **content))
+
+
+def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, list[str]]:
+    """The modes this caller may try in each scope, none where the policy refuses a write."""
+    offered: dict[str, list[str]] = {}
+    for scope in WidgetScope:
+        modes = [mode for mode in WidgetMode if may_save(policy, request, scope, mode)]
+        shared = scope is WidgetScope.SHARED and WidgetMode.SNAPSHOT in modes
+        if shared and not policy.allows_shared_snapshot(
+            request, blank_widget(policy, request, scope, WidgetMode.SNAPSHOT)
+        ):
+            modes.remove(WidgetMode.SNAPSHOT)
+        offered[str(scope)] = [str(mode) for mode in modes]
+    return offered
 
 
 __all__ = [
+    "blank_widget",
+    "may_save",
     "offered_modes",
     "readable_recipe",
     "refresh_seconds",

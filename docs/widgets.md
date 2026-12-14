@@ -67,6 +67,11 @@ stored runs and takes the surface and the calls from there, so nothing in the bo
 change what a widget holds: a recipe or a binding that is sent is ignored. A run the step store
 no longer has, pruned for example, can no longer be saved from, and the answer is a `404`.
 
+A widget holds A2UI 1.0 only. A surface drawn from a catalog that declares no
+`protocolVersion`, or `v0.9` (see [A2UI](a2ui.md)), is refused with a `400` that says why and
+names no `field`, since nothing in the request is at fault. It is refused, live or snapshot,
+before the throttle, the model or the policy is asked, and nothing is stored.
+
 **A live widget** gets a recipe: which calls to make again, and how to compute each value from
 their results. A model writes it, and the server keeps only the paths that gave the widget's
 own data again from the chat's own results. The rest are frozen at their saved value.
@@ -76,12 +81,17 @@ own data again from the chat's own results. The rest are frozen at their saved v
 | No path and no button could be bound | `400`, `field` is `mode` |
 | The widget is shared and a path stayed frozen | `400`, `field` is `scope` |
 | The model failed or ran out of time, and what was proven is not enough to save | `503` |
+| The surface was drawn in A2UI v0.9 | `400`, no `field` |
 | The policy's `can_write` refuses | `403` |
 
 **A snapshot** keeps its data as it was saved. It asks no model, it is dated, and refreshing it
 or clicking one of its buttons is a `409`. A shared one shows every viewer the saver's own data, so it is a `403` unless the
 policy's `allows_shared_snapshot` says otherwise. The list's `modes` tells the page which modes
-to offer in each scope. `can_write` still decides each save.
+to offer in each scope: the ones for which `can_write` admits a new widget of that scope and
+mode, asked of `new_widget` with only its scope, its mode and the caller as `saved_by` set (so a
+caller who may write nothing is offered none, as empty lists). `can_write` still decides each save, and a live save
+it refuses is a `403` before the throttle is spent or any model is asked. That early answer
+also sees the title and the operations, but no recipe or actions, which do not exist yet.
 
 ### The model that writes recipes
 
