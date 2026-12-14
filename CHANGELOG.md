@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.48.0**, in the core dependency and in the `[mcp]`, `[specs]`
+  and `[connectors]` extras.
+
+### Fixed
+
+- **Saving, refreshing or clicking a widget never runs a capability given as a function.** Such a
+  function is meant for a run, and one with an `id` was called outside any. A refresh or a click
+  that needs its tool is now `unavailable` instead of `failed`, and the audit line says why.
+
 ## [0.108.0] — 2026-12-14
 
 ### Fixed

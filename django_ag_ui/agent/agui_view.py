@@ -57,7 +57,6 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
-from django_ag_ui.agent.capability_toolset import CapabilityToolset
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
@@ -686,20 +685,15 @@ class DjangoAGUIView:
     def viewer_tools(self, request: HttpRequest, client_tools: Iterable[str]) -> WidgetTools:
         """What a run of this caller's would call tools with, for a call no run makes."""
         connectors = self._connector_toolsets(self._run_connectors(request, client_tools))
+        agent = self._agent()
         return WidgetTools(
-            toolsets=[*self._agents_own_toolsets(), *self._run_toolsets(request), *connectors],
+            toolsets=[*agent.toolsets, *self._run_toolsets(request), *connectors],
+            capabilities=[agent.root_capability],
             deps=self._build_deps(request),
             guard=ToolGuard(self._registry, config=self._config.tool_guard),
             audit_logger=self._resolve_audit_logger(),
             prompts=self._config.approval_prompts,
         )
-
-    def _agents_own_toolsets(self) -> list[CapabilityToolset]:
-        """The agent's toolsets, its capabilities' included, usable outside a run."""
-        agent, found = self._agent(), []
-        agent.root_capability.apply(found.append)
-        known = {each.id or f"<unnamed:{at}>": each for at, each in enumerate(found)}
-        return [CapabilityToolset(toolset, known) for toolset in agent.toolsets]
 
     def require_recipe_model(self) -> None:
         """Refuse a widgets mount with no model to write recipes with, when it is built."""
