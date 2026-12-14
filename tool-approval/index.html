@@ -1015,6 +1015,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../widgets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved widgets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mcp-apps/" class="md-nav__link">
         
   
@@ -1260,8 +1287,8 @@ packages:</p>
   <em>require approval</em>, so instead of executing they <strong>defer</strong> and the run finishes
   on an interrupt.</li>
 <li><strong>Client (the web component):</strong> it renders an inline approval card and, on the
-  user's decision, resumes the run with the answer. Requires
-  <code>@artooi/ag-ui-web-component &gt;= 0.11.0</code> — no configuration, the gate is driven
+  user's decision, resumes the run with the answer. Any version of
+  <code>@artooi/agents-web-components</code> does this — no configuration, the gate is driven
   entirely by the server.</li>
 </ul>
 <h2 id="turn-the-gate-on">Turn the gate on<a class="headerlink" href="#turn-the-gate-on" title="Permanent link">&para;</a></h2>
@@ -1440,10 +1467,10 @@ keeps the agent's message list; a hand-rolled client has to remember it.</p>
 <code>ToolReturnPart.outcome</code> is <code>"denied"</code> — not an error, and not a stopped run. Read
 the outcome rather than the message text if your model or script reacts to
 refusals.</p>
-<p>The web component does exactly this; see its
-<a href="https://github.com/Artui/ag-ui-web-component#server-side-tool-approval-interrupts">README</a>
-for the client-side hooks (<code>resolveInterrupts</code>, <code>requestApproval</code>) and how to
-restyle or fully replace the approval card.</p>
+<p>The web component does exactly this; its
+<a href="https://artui.github.io/agents-web-components/concepts/#server-side-tool-approval-interrupts">core concepts</a>
+describe the approval card, and
+<a href="https://artui.github.io/agents-web-components/api/"><code>requestApproval</code></a> is the function that draws it.</p>
 <h2 id="asking-the-user-a-question-ask_user">Asking the user a question — <code>ask_user</code><a class="headerlink" href="#asking-the-user-a-question-ask_user" title="Permanent link">&para;</a></h2>
 <p>Approval answers yes/no. When the agent needs a <strong>typed answer</strong> — pick one of
 these options, or type something — the web component ships a built-in <code>ask_user</code>
@@ -1452,7 +1479,7 @@ setup is required, and nothing new crosses the wire (it rides the ordinary
 frontend-tool path). The agent calls
 <code>ask_user(question, options?, allow_custom?)</code> and the user's answer comes back as
 the tool result. See the web component's
-<a href="https://github.com/Artui/ag-ui-web-component#asking-the-user-a-question-ask_user">README</a>.</p>
+<a href="https://artui.github.io/agents-web-components/concepts/#asking-the-user-a-question-ask_user">core concepts</a>.</p>
 <h2 id="security-note">Security note<a class="headerlink" href="#security-note" title="Permanent link">&para;</a></h2>
 <p><code>TOOL_GUARD</code> is a <strong>UX gate</strong>, not an authorization boundary. It asks the acting
 user to confirm an action <em>they are already allowed to take</em>. It does not decide

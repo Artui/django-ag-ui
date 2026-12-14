@@ -1430,6 +1430,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../widgets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved widgets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mcp-apps/" class="md-nav__link">
         
   
@@ -2207,6 +2234,12 @@ agent bridges to <em>which</em> MCP server. See
 <td>A reattach served by the process that owns the run follows it from memory. See <a href="#live_reattach"><code>LIVE_REATTACH</code></a>.</td>
 </tr>
 <tr>
+<td><code>WIDGET_COMPILER_MODEL</code></td>
+<td><code>str</code></td>
+<td><code>None</code></td>
+<td>The model that writes a live widget's recipe when it is saved (a string or a pre-built <code>Model</code>). <code>None</code> uses the model the caller's runs use. See <a href="../widgets/#the-model-that-writes-recipes">Saved widgets</a>.</td>
+</tr>
+<tr>
 <td><code>TRANSCRIPTION_MAX_BYTES</code></td>
 <td><code>int</code></td>
 <td><code>26214400</code></td>
@@ -2335,6 +2368,10 @@ believes it configured, and a warning would scroll past in a deploy log.</p>
 <tr>
 <td><code>transcription_backend=...</code></td>
 <td>Speech-to-text backend for voice input (voice off when unset).</td>
+</tr>
+<tr>
+<td><code>widgets=WidgetMount(...)</code></td>
+<td>Serves saved widgets at <code>widgets/</code>; needs <code>step_store=</code> (see <a href="../widgets/">Saved widgets</a>).</td>
 </tr>
 <tr>
 <td><code>mcp_server=...</code></td>
