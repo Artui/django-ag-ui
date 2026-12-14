@@ -297,25 +297,63 @@ async def test_a_folded_history_with_different_replies_keeps_the_stored_thread(p
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.xfail(strict=True, reason="identical replies to a folded history cannot be told apart")
-async def test_a_folded_history_with_identical_replies_keeps_the_stored_thread() -> None:
+async def test_a_folded_history_with_identical_replies_can_lose_stored_turns() -> None:
     row = await _folded_thread("two", ("same",) * 4)
 
-    assert [content for _, content in _users(row)] == ["one", "two", "three", "four"]
+    assert [content for _, content in _users(row)] == ["one", "four"]
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_of_prompts_sent_in_one_turn_only_the_last_keeps_its_image() -> None:
+@pytest.mark.parametrize(
+    ("earlier", "left"),
+    [(_captioned("both"), [[{"type": "text", "text": "both"}]]), ([_image()], [])],
+    ids=["captioned", "image-only"],
+)
+async def test_of_prompts_sent_in_one_turn_only_the_last_keeps_its_image(
+    earlier: Any, left: Any
+) -> None:
     store = _ThreadStore()
     view = _scripted(await _user_named("batcher"), store, ("a", "b", "c", "d", "e"))
     await _say(view, "r1", "one")
-    earlier = {"id": "u-earlier", "role": "user", "content": _captioned("both")}
-    await _say(view, "r2", [_image(_OTHER_PNG)], "r1", seen=[earlier])
+    sent = {"id": "u-earlier", "role": "user", "content": earlier}
+    await _say(view, "r2", [_image(_OTHER_PNG)], "r1", seen=[sent])
     await _say(view, "r4", "branch", "r1")
     await _say(view, "r5", "five", "r2")
 
     contents = [content for _, content in _users(_row(store))]
-    assert contents == ["one", [{"type": "text", "text": "both"}], [_image(_OTHER_PNG)], "five"]
+    assert contents == ["one", *left, [_image(_OTHER_PNG)], "five"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_image_sent_after_a_run_that_failed_unanswered_is_lost_to_a_fork() -> None:
+    async def stream(messages: Any, info: Any) -> Any:
+        if len(messages) == 5 and len(messages[-1].parts) == 1:
+            raise RuntimeError("the provider went away")
+        if len(messages) == 3 and messages[-1].parts[-1].content == "two":
+            yield _NOTE
+        else:
+            yield "same"
+
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    toolset.tool_plain(lambda: "noted", name="note")
+    store, user = _ThreadStore(), await _user_named("retrier")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream),
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+        toolsets=[toolset],
+    )
+    await _say(view, "r1", "one")
+    failed = _body([_user("u-r2", "two")], run_id="r2")
+    assert "RUN_ERROR" in await _drain(await view(_post(failed), resume_from="r1"))
+    await _say(view, "r3", _captioned("again"), "r2")
+    await _say(view, "r4", "branch", "r1")
+    await _say(view, "r5", "five", "r3")
+
+    contents = [content for _, content in _users(_row(store))]
+    assert contents == ["one", "two", [{"type": "text", "text": "again"}], "five"]
 
 
 @pytest.mark.django_db(transaction=True)

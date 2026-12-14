@@ -805,14 +805,17 @@ returned, or a file a capability added to the prompt. So resuming a run whose
 prompt was a pasted image keeps the image, even after a fork of an earlier run in
 the same thread has cut that turn from the row.
 
-Three limits:
+Once the row has lost such a file, a resume cannot bring it back from:
 
-- A run recorded before 0.109.0 has no digests, so once the row has lost such a
-  file, resuming the run does not bring it back.
-- Of several prompts sent in one turn, only the last keeps its inline files.
-- When a host's capability folds the history into a summary and the replies are
-  word for word the same, a resume can match the wrong reply and drop turns from
-  the stored thread.
+- a run recorded before 0.109.0, which has no digests;
+- several prompts sent in one turn, of which only the last keeps its inline
+  files, and an earlier one that was only a file is left out of the thread;
+- a prompt that resumed a run the model never finished answering, such as one
+  that failed after a tool call.
+
+With or without files, when a host's capability folds the history into a summary
+and the replies are word for word the same, a resume can match the wrong reply
+and drop turns from the stored thread.
 
 **What the server does not touch is the history the client posted.** The rule is
 that the server never persists bytes it generated and never discards bytes the
