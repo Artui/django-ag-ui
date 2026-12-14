@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A client that joins a run late gets the charts and surfaces drawn before it joined.** The events
+  route opens with the run's messages, and left its activities out. A new client showed none of
+  them until the thread was loaded again, and one that reconnected could lose the one it held when
+  the thread had another. The opening messages now hold each activity as the live client does,
+  updates included.
 - **The audit line says why a widget could not reach a capability given as a function.** Only a run
   may call such a function, so a refresh or a click that needs its tool is `unavailable`, as before.
   The line used to say that the toolset no longer offered the tool.
