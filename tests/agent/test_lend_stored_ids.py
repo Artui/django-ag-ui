@@ -326,3 +326,54 @@ def test_a_system_message_is_never_lent_an_id() -> None:
     stored = [SystemMessage(id="stored", role="system", content="rules")]
 
     assert _ids(lend_stored_ids(dumped, stored)) == ["fresh"]
+
+
+_BRANCHED: list[Message] = [
+    _user("u1", "one"),
+    _text("a1", "ok"),
+    _user("u4", "branch"),
+    ReasoningMessage(id="t4", role="reasoning", content="hm"),
+    _text("a4", "same"),
+]
+
+
+def _left_out(*extra: Message) -> list[Message]:
+    reasoning = ReasoningMessage(id="fresh-t", role="reasoning", content="hm")
+    return [_user("u1", "one"), _text("fresh-1", "ok"), _user("u2", "two"), *extra, reasoning]
+
+
+def test_a_reply_to_a_named_prompt_the_row_lacks_takes_no_stored_id() -> None:
+    dumped = [*_left_out(), _text("fresh-2", "same")]
+
+    lent = lend_stored_ids(dumped, _BRANCHED, named={"u1", "u2"})
+
+    assert _ids(lent) == ["u1", "a1", "u2", "fresh-t", "fresh-2"]
+
+
+def test_a_second_prompt_the_row_lacks_does_not_bring_the_turn_back() -> None:
+    dumped = [*_left_out(_user("fresh-u", "and also")), _text("fresh-2", "same")]
+
+    lent = lend_stored_ids(dumped, _BRANCHED, named={"u1", "u2"})
+
+    assert _ids(lent) == ["u1", "a1", "u2", "fresh-u", "fresh-t", "fresh-2"]
+
+
+def test_a_tool_step_of_a_turn_the_row_lacks_still_takes_its_stored_ids() -> None:
+    dumped = [_user("u2", "two"), _calls("fresh-1", "call-a"), _tool("fresh-2", "call-a")]
+    stored = [_user("u1", "one"), _calls("streamed-calls", "call-a"), _tool("result-a", "call-a")]
+
+    lent = lend_stored_ids(dumped, stored, named={"u2"})
+
+    assert _ids(lent) == ["u2", "streamed-calls", "result-a"]
+
+
+def test_a_reply_takes_its_stored_id_again_from_the_next_prompt_the_row_holds() -> None:
+    dumped = [_user("u2", "two"), _text("fresh-2", "x"), _user("u4", "branch"), _text("f", "same")]
+
+    assert _ids(lend_stored_ids(dumped, _BRANCHED, named={"u2", "u4"}))[-1] == "a4"
+
+
+def test_a_reply_to_a_rewritten_prompt_that_names_no_turn_keeps_its_stored_id() -> None:
+    dumped = [_user("fresh", "a summary of it all"), _text("fresh-2", "same")]
+
+    assert _ids(lend_stored_ids(dumped, _BRANCHED, named={"u1"})) == ["fresh", "a4"]

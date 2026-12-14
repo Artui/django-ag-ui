@@ -16,9 +16,13 @@ from django_ag_ui.agent.view_stamp import view_stamp
 
 
 def lend_stored_ids(
-    messages: Sequence[Message], stored: Sequence[Message], *, reserved: Collection[str] = ()
+    messages: Sequence[Message],
+    stored: Sequence[Message],
+    *,
+    reserved: Collection[str] = (),
+    named: Collection[str] = (),
 ) -> list[Message]:
-    """``messages``, each under the id ``stored`` holds for the same message, where it holds one."""
+    """``messages`` under their ``stored`` ids, but no reply to a ``named`` prompt that has none."""
     rows: dict[str, list[tuple[object, str, int]]] = {}
     for position, message in enumerate(stored):
         keyed = _kind_and_key(message)
@@ -31,12 +35,14 @@ def lend_stored_ids(
     carried = {message.id for message in messages} - _freed(messages, activities, taken)
     held = {message.id for message in stored}
     out: list[Message] = []
+    strayed = False
     for position, message in enumerate(messages):
         if isinstance(message, ActivityMessage):
             lent = activities.get(position)
         elif isinstance(message, UserMessage):
             lent = _user_match(rows, cursors, message, held)
-        elif (keyed := _kind_and_key(message)) is None:
+            strayed = lent is None and (strayed or message.id in named)
+        elif (keyed := _kind_and_key(message)) is None or strayed and keyed[0] not in _ANCHORED:
             lent = None
         else:
             lent = _next_match(rows, cursors, *keyed, anchors=keyed[0] in _ANCHORED)

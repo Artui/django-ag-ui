@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two replies with the same text no longer cost a stored thread one of its turns.** Resuming a
+  run after its thread had branched, or forking it into a new thread, could match a reply to
+  another turn's reply by its text alone ("Done.", a canned refusal). The stored thread then
+  lost the real prompt, or showed one the run never saw. A reply now takes no stored id when its
+  own prompt is missing from the stored thread. What the model was sent was always right.
+
 ## [0.107.0] — 2026-12-14
 
 ### Added
