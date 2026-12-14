@@ -23,6 +23,7 @@ from django_spec_agents.widgets.types.widget_policy import WidgetPolicy
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 
+from django_ag_ui.agent.build_a2ui_toolset import _V1_0 as A2UI_1_0
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
@@ -35,6 +36,9 @@ _FAILED = frozenset(
     {CompileStatus.TIMED_OUT, CompileStatus.MODEL_FAILED, CompileStatus.UNAVAILABLE}
 )
 _BIND_FAILED = frozenset({BindStatus.TIMED_OUT, BindStatus.MODEL_FAILED})
+_NOT_1_0 = (
+    "only a surface drawn in A2UI 1.0 can be saved; this one's catalog declares v0.9 or no version"
+)
 
 
 class WidgetSaver:
@@ -64,6 +68,8 @@ class WidgetSaver:
         )
         if surface is None:
             raise WidgetRequestError(404, "no stored run drew that surface")
+        if any(operation.get("version") != A2UI_1_0 for operation in surface.operations):
+            raise WidgetRequestError(400, _NOT_1_0)
         recipe, actions = None, {}
         if mode is WidgetMode.LIVE:
             recipe, actions = await self._compile(request, surface, fields["timezone"], scope)

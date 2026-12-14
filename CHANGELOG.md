@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saving a surface drawn in A2UI v0.9 is a `400` that says why.** A catalog that declares no
+  `protocolVersion`, or `v0.9`, draws v0.9 operations, and `POST widgets/` kept them with a `201`
+  although a widget holds A2UI 1.0 only, so the element it wrote might not draw it. The refusal
+  names no `field`, comes before the throttle, the model and the policy, and stores nothing,
+  for a live save and a snapshot alike.
+
 ## [0.107.0] — 2026-12-14
 
 ### Added

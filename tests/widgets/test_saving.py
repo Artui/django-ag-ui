@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +18,7 @@ from pydantic_ai.messages import ModelRequest, ToolReturnPart
 from django_ag_ui.agent.a2ui_activity import a2ui_activity
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.constants import A2UI_SCHEMA_CONTEXT_DESCRIPTION
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget
 from tests.widgetapp.people import (
     DATA,
@@ -32,6 +35,7 @@ from tests.widgetapp.people import (
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
+_CATALOG = Path(__file__).parent.parent / "fixtures/a2ui_middleware/basic_catalog_1_0.json"
 
 
 @pytest.fixture(autouse=True)
@@ -307,7 +311,7 @@ async def test_a_surface_no_widget_can_hold_is_a_400_that_blames_no_key_of_the_r
 ) -> None:
     ana, server = await person("ana"), serve()
     await chat(server, ana)
-    painted = a2ui_activity([{}], message_id="a2ui-surface-draw-1")
+    painted = a2ui_activity([{"version": "1.0"}], message_id="a2ui-surface-draw-1")
     part = ToolReturnPart("render_a2ui", "Rendered", "draw-1", metadata=[painted])
 
     async def latest(self: Any, **kwargs: Any) -> Any:
@@ -332,3 +336,60 @@ async def test_a_save_never_binds_a_tool_the_mounts_guard_would_ask_about() -> N
 
     assert (response.status_code, read(response, "error")["field"]) == (400, "mode")
     assert compiler.asked == 0
+
+
+_NOT_1_0 = (
+    "only a surface drawn in A2UI 1.0 can be saved; this one's catalog declares v0.9 or no version"
+)
+
+
+def _drawn_in(declared: str | None) -> tuple[Any, dict[str, Any]]:
+    """A chat's model and posted catalog for a catalog declaring ``declared``, or nothing."""
+    catalog = json.loads(_CATALOG.read_text())
+    catalog.pop("protocolVersion")
+    if declared is not None:
+        catalog["protocolVersion"] = declared
+    text = {"id": "t", "component": "Text", "text": {"path": "/total"}}
+    surface = SURFACE | {"components": [SURFACE["components"][0], text]}
+    entry = {"description": A2UI_SCHEMA_CONTEXT_DESCRIPTION, "value": json.dumps(catalog)}
+    draws = chatting(("list_orders", {}, "call-1"), ("render_a2ui", surface, "draw-1"))
+    return draws, {"context": [entry]}
+
+
+@pytest.mark.parametrize("declared", [None, "v0.9", "0.9"])
+@pytest.mark.parametrize("mode", ["live", "snapshot"])
+async def test_a_surface_drawn_in_a2ui_v0_9_is_refused_and_nothing_is_kept(
+    declared: str | None, mode: str
+) -> None:
+    ana, compiler = await person("ana"), Compiler({"/total": TOTAL})
+    drawn, posted = _drawn_in(declared)
+    server = serve(model=drawn, compiler=compiler.model)
+    await chat(server, ana, **posted)
+
+    response = await send(server, ana, "post", "widgets/", asking(mode=mode))
+
+    assert response.status_code == 400, response.content
+    assert read(response, "error") == {"error": _NOT_1_0}
+    assert (compiler.asked, await Widget.objects.acount()) == (0, 0)
+
+
+async def test_a_refused_v0_9_save_spends_no_place_of_the_throttle() -> None:
+    ana = await person("ana")
+    drawn, posted = _drawn_in("v0.9")
+    throttle = FixedWindowThrottle(max_runs=1, per_seconds=60)
+    server = serve(
+        model=drawn, compiler=Compiler({"/total": TOTAL}).model, mount={"throttle": throttle}
+    )
+    await chat(server, ana, **posted)
+    await chat(serve(), ana, thread="t2", run="r2")
+
+    refused = await send(server, ana, "post", "widgets/", asking())
+    kept = await send(
+        serve(compiler=Compiler({"/total": TOTAL}).model, mount={"throttle": throttle}),
+        ana,
+        "post",
+        "widgets/",
+        asking(threadId="t2"),
+    )
+
+    assert (refused.status_code, kept.status_code) == (400, 201)
