@@ -123,6 +123,10 @@ second. What the first one read is kept for five minutes and for one second requ
 The calls run with what a run of that viewer's would have: the same `deps_factory`, the
 viewer's own connectors, the same permissions, tool guard and audit logger.
 
+One source of tools is out of reach: a capability you pass as a **function**, which exists only
+inside a run. A widget cannot call the tools such a capability brings, so a path they feed stays
+frozen. Pass the capability itself instead.
+
 ## Buttons
 
 In a chat, a button on a surface tells the agent something, and the agent decides what to do.
