@@ -178,11 +178,14 @@ class _Fold:
         self._put(message)
 
     def _by_id(self, message_id: str) -> dict[str, Any]:
-        return next(m for m in self.messages if m["id"] == message_id)
+        """The message text goes to: a throwaway for an activity, whose text the client ignores."""
+        message = next(m for m in self.messages if m["id"] == message_id)
+        return {"content": ""} if message["role"] == "activity" else message
 
     def _call(self, call_id: str) -> dict[str, Any]:
+        """The call arguments go to: a throwaway once an activity has replaced its message."""
         calls = (c for m in self.messages for c in m.get("toolCalls", ()))
-        return next(c for c in calls if c["id"] == call_id)
+        return next((c for c in calls if c["id"] == call_id), {"function": {"arguments": ""}})
 
 
 def _key(opener: str, event: dict[str, Any]) -> Any:

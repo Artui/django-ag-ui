@@ -319,6 +319,19 @@ def test_a_snapshot_over_a_message_that_is_no_activity_replaces_it_or_leaves_it(
     assert "metadata" not in left[0]
 
 
+def test_an_activity_drawn_over_an_open_message_ignores_the_rest_of_it() -> None:
+    start, *rest = _said("m1")
+    call = {"type": "TOOL_CALL_START", "toolCallId": "t1", "toolCallName": "look"}
+    args = {"type": "TOOL_CALL_ARGS", "toolCallId": "t1", "delta": "{}"}
+    start_call = call | {"parentMessageId": "m2"}
+
+    said = _replayed([start, _drawn("m1"), *[e | {"metadata": {"k": 1}} for e in rest]])
+    called = _replayed([*_said("m2"), start_call, _drawn("m2"), args])
+
+    assert said == [_activity("m1")]
+    assert called == [_activity("m2")]
+
+
 def test_a_delta_patches_the_content_and_names_the_activity_type_it_carries() -> None:
     op = {"op": "replace", "path": "/v", "value": 5}
 

@@ -301,6 +301,15 @@ def test_a_run_that_draws_and_redraws_activities_replays_from_every_seq(tmp_path
     assert (by_id["m1"]["role"], by_id["m1"]["content"]) == ("activity", {"v": 4})
 
 
+def test_an_activity_drawn_over_an_open_message_replays_from_every_seq(tmp_path: Path) -> None:
+    start, *rest = _text("m1", "Plotted")
+    run = [*_begin(), start, _chart("m1", [1]), *rest, *_finish()]
+
+    (message,) = _every_cut(run, [], tmp_path)
+
+    assert (message["role"], message["content"]["series"][0]["points"]) == ("activity", [1])
+
+
 def test_a_run_that_updates_stored_messages_replays_them_where_the_client_holds_them(
     tmp_path: Path,
 ) -> None:
