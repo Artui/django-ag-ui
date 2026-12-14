@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ValidationError
-from django.db import NotSupportedError
+from django.db import DataError, NotSupportedError
 from django.db.models import QuerySet, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
@@ -219,8 +219,8 @@ class WidgetsView:
         visible = self._policy.visible(request)
         if isinstance(visible, QuerySet):
             try:
-                visible = visible.filter(pk=widget_id)
-            except (ValueError, ValidationError):
+                visible = list(visible.filter(pk=widget_id))
+            except (ValueError, ValidationError, OverflowError, DataError):
                 raise WidgetRequestError(404, "not found") from None
             except (TypeError, NotSupportedError):  # a sliced or combined queryset: walk it
                 pass
