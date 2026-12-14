@@ -196,7 +196,9 @@ async def test_a_policy_that_cannot_be_filtered_is_still_walked_for_the_one_widg
 
 
 @pytest.mark.parametrize("visible", [None, _as_list, _sliced, _combined])
-@pytest.mark.parametrize("spelled", [" {}", "0{}", "{} ", "+{}", "{}.0", "nope", "{}\x00"])
+@pytest.mark.parametrize(
+    "spelled", [" {}", "0{}", "{} ", "+{}", "{}.0", "nope", "{}\x00", "9" * 40]
+)
 async def test_an_id_the_walk_would_not_match_by_its_text_is_a_404(
     monkeypatch: pytest.MonkeyPatch, visible: Any, spelled: str
 ) -> None:

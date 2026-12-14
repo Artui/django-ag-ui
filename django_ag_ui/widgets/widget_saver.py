@@ -23,8 +23,8 @@ from django_spec_agents.widgets.types.widget_policy import WidgetPolicy
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 
-from django_ag_ui.agent.build_a2ui_toolset import _V1_0 as A2UI_1_0
 from django_ag_ui.agent.types.widget_tools import WidgetTools
+from django_ag_ui.constants import A2UI_VERSION_1_0
 from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
@@ -69,10 +69,15 @@ class WidgetSaver:
         )
         if surface is None:
             raise WidgetRequestError(404, "no stored run drew that surface")
-        if any(operation.get("version") != A2UI_1_0 for operation in surface.operations):
+        if any(operation.get("version") != A2UI_VERSION_1_0 for operation in surface.operations):
             raise WidgetRequestError(400, _NOT_1_0)
         if not await sync_to_async(may_save, thread_sensitive=True)(
-            self._policy, request, scope, mode
+            self._policy,
+            request,
+            scope,
+            mode,
+            title=fields["title"].strip(),
+            operations=surface.operations,
         ):
             raise WidgetRequestError(403, "this caller may not save a widget here")
         recipe, actions = None, {}

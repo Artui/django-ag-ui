@@ -421,3 +421,21 @@ async def test_a_refused_v0_9_save_spends_no_place_of_the_throttle() -> None:
     )
 
     assert (refused.status_code, kept.status_code) == (400, 201)
+
+
+async def test_the_policy_is_asked_early_about_a_widget_its_caller_is_saving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def only_the_saver(self: Any, request: Any, widget: Widget) -> bool:
+        content = widget.title == "Orders" and bool(widget.operations)
+        return widget.saved_by_id == request.user.pk and content == (request.method == "POST")
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", only_the_saver)
+    ana, server = await person("ana"), serve(compiler=Compiler({"/total": TOTAL}).model)
+    await chat(server, ana)
+
+    modes = read(await send(server, ana, "get", "widgets/"), "list")["modes"]
+    response = await send(server, ana, "post", "widgets/", asking())
+
+    assert modes["personal"] == ["live", "snapshot"]
+    assert response.status_code == 201, response.content

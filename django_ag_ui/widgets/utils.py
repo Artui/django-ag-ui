@@ -94,19 +94,28 @@ def refresh_seconds(policy: WidgetPolicy[Any], request: HttpRequest, widget: Abs
 
 
 def blank_widget(
-    policy: WidgetPolicy[Any], request: HttpRequest, scope: WidgetScope, mode: WidgetMode
+    policy: WidgetPolicy[Any],
+    request: HttpRequest,
+    scope: WidgetScope,
+    mode: WidgetMode,
+    **content: Any,
 ) -> AbstractWidget:
-    """What the policy is asked about before a widget has any content: only its scope and mode."""
+    """What the policy is asked about before a save: its saver is set as ``save_widget`` sets it."""
     blank = policy.new_widget(request)
-    blank.scope, blank.mode = scope, mode
+    for name, value in {"scope": scope, "mode": mode, "saved_by": request.user, **content}.items():
+        setattr(blank, name, value)
     return blank
 
 
 def may_save(
-    policy: WidgetPolicy[Any], request: HttpRequest, scope: WidgetScope, mode: WidgetMode
+    policy: WidgetPolicy[Any],
+    request: HttpRequest,
+    scope: WidgetScope,
+    mode: WidgetMode,
+    **content: Any,
 ) -> bool:
     """Whether the policy lets this caller write a new widget of this scope and mode at all."""
-    return policy.can_write(request, blank_widget(policy, request, scope, mode))
+    return policy.can_write(request, blank_widget(policy, request, scope, mode, **content))
 
 
 def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, list[str]]:

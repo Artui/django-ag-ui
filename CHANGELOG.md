@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once.** The list's `modes` asked the policy only `allows_shared_snapshot`, and a live save asked
   `can_write` after the recipe was written, so a refused caller was offered modes and then paid a
   model call and a throttle place for a `403`. Both now ask `can_write` of a blank widget with
-  its scope and mode set, and `modes` holds empty lists where it refuses every one.
+  its scope, mode and `saved_by` set, and `modes` holds empty lists where it refuses every one.
 
 ### Changed
 

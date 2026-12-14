@@ -88,9 +88,10 @@ own data again from the chat's own results. The rest are frozen at their saved v
 or clicking one of its buttons is a `409`. A shared one shows every viewer the saver's own data, so it is a `403` unless the
 policy's `allows_shared_snapshot` says otherwise. The list's `modes` tells the page which modes
 to offer in each scope: the ones for which `can_write` admits a new widget of that scope and
-mode, asked of `new_widget` with only its scope and mode set (so a caller who may write
-nothing is offered none, as empty lists). `can_write` still decides each save, and a live save
-it refuses is a `403` before the throttle is spent or any model is asked.
+mode, asked of `new_widget` with only its scope, its mode and the caller as `saved_by` set (so a
+caller who may write nothing is offered none, as empty lists). `can_write` still decides each save, and a live save
+it refuses is a `403` before the throttle is spent or any model is asked. That early answer
+also sees the title and the operations, but no recipe or actions, which do not exist yet.
 
 ### The model that writes recipes
 
