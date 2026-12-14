@@ -188,7 +188,7 @@ class WidgetsView:
         widget.delete()
 
     def _pin(self, request: HttpRequest, widget: AbstractWidget) -> None:
-        pin = {"user_id": request.user.pk, "widget_id": widget.pk}
+        pin: dict[str, Any] = {"user_id": request.user.pk, "widget_id": widget.pk}
         if request.method == "PUT":
             self._mount.pins._default_manager.get_or_create(**pin)
         else:
