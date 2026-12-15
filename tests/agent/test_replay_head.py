@@ -795,6 +795,8 @@ _FOLDED = [
 def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
     events = [
         *_said("m1"),
+        {"type": "REASONING_MESSAGE_START", "messageId": "z1"},
+        {"type": "REASONING_MESSAGE_END", "messageId": "z1", "metadata": {"e": 1}},
         {
             "type": "TOOL_CALL_START",
             "toolCallId": "k1",
@@ -813,8 +815,9 @@ def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
         ids_only.add(event)
         full.add(event)
 
-    assert [m["content"] for m in ids_only.messages] == ["", {"v": 1}]
-    assert [m["content"] for m in full.messages] == ["hi", {"v": 1, "w": 3}]
+    assert [m["content"] for m in ids_only.messages] == ["", "", {"v": 1}]
+    assert [m["content"] for m in full.messages] == ["hi", "", {"v": 1, "w": 3}]
+    assert [m.get("metadata") for m in (ids_only.messages[1], full.messages[1])] == [None, {"e": 1}]
     assert ["encryptedValue" in f.messages[0] for f in (ids_only, full)] == [False, True]
     assert ids_only.messages[0]["toolCalls"][0]["function"]["arguments"] == ""
     assert "metadata" not in ids_only.messages[0]
