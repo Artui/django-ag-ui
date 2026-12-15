@@ -48,7 +48,8 @@ class WidgetsView:
     deletes only what its ``can_write`` admits:
 
     - ``GET    widgets/``               the caller's widgets and the modes they may save;
-    - ``POST   widgets/``               save a surface the agent drew in the caller's thread;
+    - ``POST   widgets/``               save a surface the agent drew in the caller's thread, once
+      for each ``saveKey``;
     - ``GET    widgets/<id>/``          the operations that draw it, as this viewer may see them;
     - ``DELETE widgets/<id>/``          delete it;
     - ``POST   widgets/<id>/refresh/``  read its bound data again, as this viewer;
@@ -84,7 +85,7 @@ class WidgetsView:
         in_thread = sync_to_async(tools, thread_sensitive=True)
         self._tools = in_thread
         self._saver = WidgetSaver(
-            mount, policy, step_store=step_store, tools=in_thread, model=model
+            mount, policy, step_store=step_store, tools=in_thread, model=model, find=self._find
         )
         self._refresher = WidgetRefresher(mount, namespace=namespace, tools=in_thread)
         self._get_user = get_user
@@ -120,10 +121,10 @@ class WidgetsView:
             return JsonResponse(await sync_to_async(self._list, thread_sensitive=True)(request))
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])
-        widget = await self._saver.save(request, _body(request))
+        widget, is_new = await self._saver.save(request, _body(request))
         row = await sync_to_async(widget_row, thread_sensitive=True)(widget)
         kept = {"paths": widget_paths(widget), "actions": widget_actions(widget)}
-        return JsonResponse(row | kept, status=201)
+        return JsonResponse(row | kept, status=201 if is_new else 200)
 
     async def _item(
         self, request: HttpRequest, widget_id: str, action: str | None
@@ -268,7 +269,8 @@ class WidgetsView:
 
 
 def _refused(error: WidgetRequestError) -> JsonResponse:
-    body = {"error": str(error)} | ({} if error.field is None else {"field": error.field})
+    said = {"field": error.field, "reason": error.reason}
+    body = {"error": str(error)} | {key: text for key, text in said.items() if text is not None}
     response = JsonResponse(body, status=error.status)
     if error.retry_after is not None:
         response["Retry-After"] = str(error.retry_after)

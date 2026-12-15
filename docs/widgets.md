@@ -46,7 +46,7 @@ urlpatterns = [path("agent/", agent.urls)]
 | `widget_policy()` on the model | Every route goes through it. A model without one is refused too. |
 | A model for the recipes | See [below](#the-model-that-writes-recipes). |
 | A system that can start the recipe evaluator | Expressions run in a child process started from `sys.executable`. Where that is not a Python, as under some servers, pass `WidgetMount(evaluator=RecipeEvaluator(interpreter=...))`. Windows is not supported, and macOS puts no memory limit on it. |
-| A cache all your processes share | The time between refreshes, the values last shown and a refresh waiting for the browser are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
+| A cache all your processes share | The time between refreshes, the values last shown, a refresh waiting for the browser and the [save keys](#saving-once) are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
 
 | Route | Name | Methods |
 | --- | --- | --- |
@@ -101,6 +101,41 @@ widget's content must allow for it:
 | The save itself | Everything, the recipe and actions included |
 
 Before the save itself there is no recipe, so `get_recipe()` is `None` even for a live widget.
+
+### Saving once
+
+A live save may take a minute, and its answer can be lost on the way. A page that sends a `saveKey`
+with the save can send the same request again without making a second widget. The key is optional: 1
+to 128 characters of `A-Z a-z 0-9 _ -`, such as a UUID, made once for each save.
+
+| The save is sent again | Answer |
+| --- | --- |
+| With the same body | `200` with the first widget, in the shape of the `201` |
+| With another body | `409`, `reason` is `body_changed` |
+| While the first one runs, whatever the body | `409`, `reason` is `still_saving` |
+| After the first one was refused | It is a new save |
+| After its widget was deleted, or hidden from this person | It is a new save |
+
+A `saveKey` of another form is a `400` whose `field` is `saveKey`. A repeat does not count against
+the mount's `throttle`.
+
+- **A key belongs to one signed-in person at one URL**, its host included. The same key from someone
+  else, or at another mount, is another key. A visitor who is not signed in saves nothing, so has no
+  key to share.
+- **A key is kept for 24 hours** from the save.
+- **A browser that leaves settles its key too.** While the recipe is being written, the save stops,
+  no widget is made, and the key is free again. Once the widget is being stored, that finishes, and
+  a repeat answers with it. Whether a disconnect reaches a running save at all depends on your
+  Django version and server. Where it does not, the save runs to its end.
+- **A save that died**, in a restart for example, lets its key go within ten minutes. One that
+  somehow runs for longer leaves the key to the save that took it since.
+
+!!! warning "The protection is as good as your cache"
+    Keys are in Django's `default` cache and nowhere else. It must be one that all your processes
+    share and whose `add` is atomic, such as Redis or Memcached. With `LocMemCache` and several
+    processes a repeat may reach a process that has not seen the key, and the file-based and dummy
+    caches do not hold one save back for another. A key the cache evicts or loses is new again, so a
+    repeat then makes a second widget.
 
 ### The model that writes recipes
 

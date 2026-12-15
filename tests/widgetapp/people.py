@@ -181,14 +181,20 @@ def serve(
 
 
 async def send(
-    server: AGUIServer, user: Any, method: str, path: str, body: Any = None, **extra: Any
+    server: AGUIServer,
+    user: Any,
+    method: str,
+    path: str,
+    body: Any = None,
+    at: str = "",
+    **extra: Any,
 ) -> HttpResponseBase:
-    """One request as ``user``, through the mount's own routes."""
+    """One request as ``user``, through the mount's own routes, served under ``at``."""
     match = URLResolver(RegexPattern(r"^"), server.urls[0]).resolve(path.partition("?")[0])
     if method in ("post", "put") and "data" not in extra:
         extra = {"data": json.dumps({} if body is None else body)} | extra
         extra = {"content_type": "application/json"} | extra
-    request = getattr(AsyncRequestFactory(), method)(f"/{path}", **extra)
+    request = getattr(AsyncRequestFactory(), method)(f"/{at}{path}", **extra)
     request.user = user
     return await match.func(request, *match.args, **match.kwargs)
 
