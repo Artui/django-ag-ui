@@ -9,6 +9,7 @@ from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
+from pydantic_ai.exceptions import ModelContextWindowExceededError
 from pydantic_ai.messages import (
     CompactionPart,
     ModelMessage,
@@ -158,6 +159,23 @@ async def test_each_strategy_compacts_a_long_thread_on_the_wire(
     assert [snapshot["activityType"] for snapshot in snapshots] == [COMPACTION_ACTIVITY_TYPE]
     assert snapshots[0]["content"]["before"] > snapshots[0]["content"]["after"]
     assert not _written(body)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_compacted_request_the_provider_refuses_as_too_long_reports_once() -> None:
+    seen: list[list[ModelMessage]] = []
+
+    def refuses_once(messages: list[ModelMessage], info: Any) -> Any:
+        if len(seen) == 1:
+            raise ModelContextWindowExceededError("m", "too long")
+        return _stream("done")
+
+    view, store = await _view("refused", _sliding, refuses_once, seen)
+    body = await _drain(await view(_post(_body(_long_thread(), run_id="r1"))))
+
+    assert len(seen) == 2
+    assert [s["activityType"] for s in _activity_snapshots(body)] == [COMPACTION_ACTIVITY_TYPE]
+    assert _row(store)[-1]["content"] == "done"
 
 
 def _ids(row: list[dict[str, Any]]) -> list[str]:

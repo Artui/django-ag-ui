@@ -29,8 +29,8 @@ server = AGUIServer(
 ```
 
 `CompactionThreshold` takes `tokens`, or a `fraction` of the model's context window. A
-fraction needs a known window: where pydantic-ai does not know the model's, set
-`context_window` beside it, or the threshold warns once and never asks.
+fraction needs a known window: where pydantic-ai does not know the model's, set the
+threshold's `context_window` too, or it warns once and never asks.
 
 !!! note "Upgrading from harness 0.80 or earlier"
 
