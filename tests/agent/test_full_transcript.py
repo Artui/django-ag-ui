@@ -5,6 +5,7 @@ from ag_ui.core import AssistantMessage, FunctionCall, Message, ToolCall, ToolMe
 
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
+from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 
 
 def _user(message_id: str, content: str) -> UserMessage:
@@ -119,3 +120,20 @@ def test_identical_answers_bind_after_the_tool_step_the_dump_keeps(step: Message
     ]
 
     assert _ids(_resumed([step, _answer("fresh")], row))[-1] == "a2"
+
+
+def test_every_message_a_tool_sent_in_a_row_follows_the_answer_it_came_with() -> None:
+    sent = [
+        AssistantMessage(
+            id=f"m{n}", role="assistant", content="x", metadata={SENT_BY_TOOL_FIELD: True}
+        )
+        for n in (1, 2)
+    ]
+    row: list[Message] = [_user("u1", "one"), _answer("a1"), *sent]
+
+    assert _ids(full_transcript([_user("u1", "one"), _answer("a1")], row)) == [
+        "u1",
+        "a1",
+        "m1",
+        "m2",
+    ]

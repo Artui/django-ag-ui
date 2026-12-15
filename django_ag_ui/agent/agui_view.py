@@ -355,6 +355,9 @@ class DjangoAGUIView:
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
             stored_messages = None if stored is None else messages_from_jsonable(stored.messages)
+        elif source_messages:
+            lent = lend_sent_by_tool(run_input.messages, source_messages)
+            run_input = run_input.model_copy(update={"messages": lent})
         options = {
             "resume_from": resume_from,
             "a2ui": a2ui,
