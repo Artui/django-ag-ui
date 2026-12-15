@@ -56,7 +56,7 @@ class CompactionObserver(WrapperCapability[Any]):
     @property
     def _has_compact_history(self) -> bool:
         """The wrapped answer: core takes the override below for a strategy that can compact."""
-        return True
+        return self.wrapped._has_compact_history
 
     async def before_model_request(self, ctx: Any, request_context: Any) -> Any:
         before = _counted(request_context.messages)
