@@ -162,11 +162,15 @@ await fetch("/agent/resume/abc/", {
 ```
 
 The new run records its own events and snapshots under its `run_id`, with
-`parent_run_id` set to the source — so the parent's ledger is **never mutated** (a
-fork branches; a resume continues). `resume` and `fork` are two names for the one
-mechanism — the harness's `continue_run` and `fork_run` are data-identical — so
-pick the verb that matches your intent, and target a new `threadId` when you want
-the branch to live in its own conversation.
+`parent_run_id` set to the source — so the parent's ledger is **never mutated**.
+`resume` and `fork` seed the run in the same way; they differ in the thread they may
+write to:
+
+- **A resume continues.** It may be posted with the `threadId` of the run's own thread,
+  which afterwards holds what that run left plus the new exchange. Turns after that run
+  are no longer in the thread.
+- **A fork branches.** It has to be posted with a `threadId` the server holds nothing
+  for. The run and its thread stay as they were.
 
 The new run's `RUN_STARTED` names the source as `parentRunId`, the protocol's lineage
 field, so a client sees the branch on the stream itself without reading `runs/`.
@@ -181,20 +185,23 @@ kept. A headless run resumed with `answers=` and a child session's first run car
     one it picked into whatever thread is open — which is how a user reading
     thread B could pick a run from thread A and lose B's turns entirely.
 
-    So when a `conversation_store` is configured and the `threadId` you post
-    already has a stored conversation that the source run does not belong to,
-    the endpoint answers **`409`** and streams nothing:
+    So with a `conversation_store` configured, a post that would lose turns
+    answers **`409`** and streams nothing:
 
     ```json
     {"error": "resuming that run would overwrite this thread",
      "run_id": "abc", "thread_id": "t2"}
     ```
 
-    Continuing a run in its own thread is unaffected, and so is branching one
-    into a `threadId` that holds nothing yet — the refusal is about overwriting,
-    not about crossing threads. A client that offers cross-thread checkpoints
-    should switch to the row's own `thread_id` (`runs/` reports it) or open a
-    new thread before resuming. Endpoints with no conversation store have
+    | Route | Refused when the posted `threadId` |
+    | --- | --- |
+    | `resume/<run_id>/` | is a stored thread the run does not belong to |
+    | `fork/<run_id>/` | is any stored thread, the run's own included |
+
+    `run_id` is the run you asked to resume or fork, and "stored" means stored for
+    the person asking. A client that offers cross-thread checkpoints should switch
+    to the row's own `thread_id` (`runs/` reports it) before resuming, and generate
+    a new `threadId` before forking. Endpoints with no conversation store have
     nothing to overwrite and are never refused.
 
 **The server holds a resumed run's history.** The run continues from the
@@ -233,6 +240,28 @@ the row still keeps every earlier turn (see [Compaction](compaction.md)).
     client-side rule rather than a detail of this endpoint: **read the event
     stream, not `response.ok`.** A client that checks only the status scores these
     runs as successes.
+
+### Two forks into one new thread
+
+With a [`run_store`](detached-runs.md) and a signed-in caller, a run claims its thread
+before it starts, and a fork looks for a stored conversation again once it holds the
+claim. So of two forks posted at once with the same new `threadId`, one runs:
+
+- While the first is running, the second answers the `409` every busy thread answers,
+  `{"error": "the thread has a run in progress", "thread_id": "t2", "run_id": "def"}`.
+  Here `run_id` is the run that holds the thread, not the one you forked.
+- Once the first has ended and its thread is stored, the second answers the `409` above.
+
+A [queued](queued-runs.md) fork is checked at the same two moments, before anything is
+enqueued. The second look uses the request a worker would get, the mount's
+`headless_request`.
+
+Without a run store, or for an anonymous caller, nothing claims the thread. A fork into a
+thread already stored is still refused, but two forks posted at once into one new thread
+both run, and the one saved last is what the thread holds. The same is true of a
+conversation store that answers from a copy the request read earlier, as
+`DjangoSessionConversationStore` does from the session: its second look cannot see what
+the first fork saved. Generate a fresh `threadId` for each fork and neither case arises.
 
 ## Discovering what can be resumed
 
