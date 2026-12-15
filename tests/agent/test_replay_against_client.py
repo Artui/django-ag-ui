@@ -128,7 +128,7 @@ async def test_a_signed_thought_and_a_failed_call_replay_from_every_seq_with_the
 ) -> None:
     tools, turns = FunctionToolset(), {"n": 0}
 
-    @tools.tool
+    @tools.tool_plain
     def lookup() -> str:
         """Look it up."""
         raise ToolFailed("no such city")
