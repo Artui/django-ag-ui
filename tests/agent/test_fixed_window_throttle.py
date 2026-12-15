@@ -17,6 +17,14 @@ def _clear_cache() -> Any:
     cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _still_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Whole minutes are the window, so a test spanning a boundary would get a fresh counter.
+    monkeypatch.setattr(
+        "django_ag_ui.agent.fixed_window_throttle.time", SimpleNamespace(time=lambda: 1_000_020.0)
+    )
+
+
 def _request(*, user: Any = None, ip: str = "203.0.113.9") -> Any:
     request = RequestFactory().post("/agent/")
     request.META["REMOTE_ADDR"] = ip
@@ -39,7 +47,7 @@ class TestTheWindow:
 
         retry_after = throttle.consume(request)
         assert retry_after is not None
-        assert 1 <= retry_after <= 60
+        assert retry_after == 60
 
     def test_never_reports_zero(self) -> None:
         # A client reads 0 as retry immediately: a limiter must not turn a limit into a busy loop.
@@ -134,10 +142,7 @@ def test_an_eviction_between_add_and_incr_is_treated_as_a_fresh_window(
     def _evicted(key: str) -> int:
         raise ValueError(f"key {key!r} not found")
 
-    monkeypatch.setattr(
-        "django_ag_ui.agent.fixed_window_throttle.cache.incr", _evicted, raising=True
-    )
-
-    assert throttle.consume(request) is None
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr("django_ag_ui.agent.fixed_window_throttle.cache.incr", _evicted)
+        assert throttle.consume(request) is None
     assert throttle.consume(request) is None

@@ -8,11 +8,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ag_ui.core import (
+    ReasoningMessageContentEvent,
+    ReasoningMessageEndEvent,
+    ReasoningMessageStartEvent,
+    TextMessageContentEvent,
+    TextMessageEndEvent,
+    TextMessageStartEvent,
+)
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai import RunContext
+from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
@@ -118,6 +128,54 @@ async def test_a_replay_from_every_seq_passes_the_real_client(tmp_path: Path) ->
     roles = [m["role"] for m in expected]
     assert roles == ["user", "reasoning", "reasoning", "assistant", "tool", "assistant"]
     for name, result in results.items():
+        assert result["messages"] == expected, name
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_signed_thought_and_a_failed_call_replay_from_every_seq_with_their_values(
+    tmp_path: Path,
+) -> None:
+    tools, turns = FunctionToolset(), {"n": 0}
+
+    @tools.tool_plain
+    def lookup() -> str:
+        """Look it up."""
+        raise ToolFailed("no such city")
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        yield {0: DeltaThinkingPart(content="a thought")}
+        yield {0: DeltaThinkingPart(signature=f"signed-{turns['n']}")}
+        if turns["n"] == 1:
+            yield {1: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="c1")}
+        else:
+            yield "Not found"
+
+    run_store = DefaultRunStore()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
+    live = await _drain(await _route(server, "endpoint")(request))
+    await _settled(run_store, request)
+    log = await run_store.read("r1", request=request)
+    cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
+    for after in range(len(log) + 1):
+        cases[f"fresh-{after}"] = {"streams": [await _replay(server, after)], "messages": []}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    expected = results["live"]["messages"]
+    signed = [m["role"] for m in expected if "encryptedValue" in m]
+    assert signed == ["reasoning", "tool", "reasoning"]
+    for name, result in results.items():
+        assert result["ok"], (name, result.get("error"))
         assert result["messages"] == expected, name
 
 
@@ -313,6 +371,37 @@ def test_an_activity_drawn_over_an_open_message_replays_from_every_seq(tmp_path:
     assert (message["role"], message["content"]["series"][0]["points"]) == ("activity", [1])
 
 
+def _opened_call(call_id: str, parent: str) -> list[dict[str, Any]]:
+    start = {"type": "TOOL_CALL_START", "toolCallId": call_id, "toolCallName": "f"}
+    args = {"type": "TOOL_CALL_ARGS", "toolCallId": call_id, "delta": "{}"}
+    return [
+        start | {"parentMessageId": parent},
+        args,
+        {"type": "TOOL_CALL_END", **{"toolCallId": call_id}},
+    ]
+
+
+def test_a_message_started_under_the_id_of_an_activity_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    run = [*_begin(), _chart("c1", [1]), *_text("c1", "hello"), *_finish()]
+
+    (message,) = _every_cut(run, [], tmp_path)
+
+    assert (message["role"], message["content"]["series"][0]["points"]) == ("activity", [1])
+
+
+def test_a_tool_call_started_under_the_id_of_an_activity_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    run = [*_begin(), _chart("c1", [1]), *_opened_call("k1", "c1"), *_finish()]
+
+    activity, call = _every_cut(run, [], tmp_path)
+
+    assert (activity["id"], activity["role"]) == ("c1", "activity")
+    assert (call["id"], call["toolCalls"][0]["id"]) == ("k1", "k1")
+
+
 def test_a_run_that_updates_stored_messages_replays_them_where_the_client_holds_them(
     tmp_path: Path,
 ) -> None:
@@ -408,6 +497,7 @@ async def test_a_finished_run_that_enqueued_replays_from_every_seq_as_it_streame
             replay = await _replay(server, after)
             seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
             cases[f"fresh-{after}"] = {"streams": [replay], "messages": held}
+            cases[f"empty-{after}"] = {"streams": [replay], "messages": []}
             cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [*held, prompt]}
 
         (tmp_path / f"run-{number}").mkdir()
@@ -466,10 +556,18 @@ _ANSWER = {"id": "t1", "role": "tool", "toolCallId": "k1", "content": "yes"}
         ([_NEW], [*_THREAD, _NEW], _THREAD),
         ([], [*_THREAD, _NEW], [*_THREAD, _NEW]),
         ([*_THREAD, _NEW], [*_THREAD, _NEW], _THREAD),
+        ([_NEW], [*_THREAD, _NEW], []),
         ([_ANSWER], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL]),
         ([], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL, _ANSWER]),
     ],
-    ids=["new turn", "nothing", "whole thread", "resumed", "resumed with nothing"],
+    ids=[
+        "new turn",
+        "nothing",
+        "whole thread",
+        "new turn, empty client",
+        "resumed",
+        "resumed with nothing",
+    ],
 )
 def test_a_finished_runs_own_activity_replays_from_every_seq_whatever_it_echoed(
     tmp_path: Path, echoed: list[dict[str, Any]], before: list[dict[str, Any]], fresh: list[Any]
@@ -491,3 +589,70 @@ def test_a_finished_runs_own_activity_replays_from_every_seq_whatever_it_echoed(
     assert [m["id"] for m in messages][-3:] == ["m1", "c1", "m2"]
     assert messages[1]["id"] == "e1"
     assert messages[1]["metadata"] == {"k": 1}
+
+
+async def _tool_events(events: list[Any], tmp_path: Path) -> list[dict[str, Any]]:
+    tools = FunctionToolset()
+
+    @tools.tool_plain
+    def emit() -> ToolReturn:
+        """Send these events."""
+        return ToolReturn(return_value="ok", metadata=events)
+
+    turns = {"n": 0}
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        if turns["n"] == 1:
+            yield "Sending"
+            yield {1: DeltaToolCall(name="emit", json_args="{}", tool_call_id="k1")}
+        else:
+            yield "done"
+
+    run_store = DefaultRunStore()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=NullConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
+    live = await _drain(await _route(server, "endpoint")(request))
+    await _settled(run_store, request)
+    log = await run_store.read("r1", request=request)
+    cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
+    for after in range(len(log) + 1):
+        replay = await _replay(server, after)
+        seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
+        cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [_USER]}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    for name, result in results.items():
+        assert result["messages"] == results["live"]["messages"], name
+    return results["live"]["messages"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_metadata_a_host_tool_puts_on_a_message_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    events = [
+        ReasoningMessageStartEvent(message_id="r1", metadata={"s": 1}),
+        ReasoningMessageContentEvent(message_id="r1", delta="thinking"),
+        ReasoningMessageEndEvent(message_id="r1", metadata={"e": 1}),
+        TextMessageStartEvent(message_id="m1", role="assistant", metadata={"start": 1}),
+        TextMessageContentEvent(message_id="m1", delta="hello"),
+        TextMessageEndEvent(message_id="m1", metadata={"end": 2}),
+    ]
+
+    messages = await _tool_events(events, tmp_path)
+
+    by_id = {m["id"]: m.get("metadata") for m in messages}
+    assert by_id["r1"] == {"s": 1, "e": 1}
+    assert by_id["m1"] == {"start": 1, "end": 2}
