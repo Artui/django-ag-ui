@@ -608,14 +608,39 @@ async def test_a_file_a_tool_returns_stays_in_its_tool_result_after_a_resume(nes
     assert [b64encode(_SERVER_FILE).decode() in content for content in results] == [True]
 
 
+def _enqueuing_only_a_file() -> FunctionToolset[Any]:
+    toolset: FunctionToolset[Any] = FunctionToolset()
+
+    @toolset.tool
+    def note(ctx: RunContext[Any]) -> str:
+        ctx.enqueue(BinaryContent(data=_SERVER_FILE, media_type="image/png"), priority="when_idle")
+        return "noted"
+
+    return toolset
+
+
 @pytest.mark.django_db(transaction=True)
-async def test_a_file_a_tool_enqueued_stays_in_the_stored_activity() -> None:
+async def test_a_file_a_tool_enqueued_is_not_stored_in_the_activity_it_streamed_as() -> None:
     store = _ThreadStore()
     steps = [_NOTE, "a", "a-idle"]
     view = _scripted(await _user_named("queuer"), store, steps, toolsets=[_enqueuing_a_file()])
     await _say(view, "r1", "one")
 
-    activities = [message for message in _row(store) if message["role"] == "activity"]
-    assert [b64encode(_SERVER_FILE).decode() in json.dumps(a["content"]) for a in activities] == [
-        True
+    (activity,) = [message for message in _row(store) if message["role"] == "activity"]
+    assert b64encode(_SERVER_FILE).decode() not in json.dumps(_row(store))
+    assert [m["content"] for m in activity["content"]["messages"]] == [
+        [{"type": "text", "text": "look"}]
     ]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_activity_of_only_a_file_is_not_stored() -> None:
+    store = _ThreadStore()
+    steps = [_NOTE, "a", "a-idle", "b"]
+    toolsets = [_enqueuing_only_a_file()]
+    view = _scripted(await _user_named("fileonly"), store, steps, toolsets=toolsets)
+    await _say(view, "r1", "one")
+    await _say(view, "r2", "two", "r1")
+
+    assert b64encode(_SERVER_FILE).decode() not in json.dumps(_row(store))
+    assert [m["role"] for m in _row(store) if m["role"] == "activity"] == []

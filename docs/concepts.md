@@ -667,14 +667,19 @@ name a message in two threads. Key anything you attach to a message, such as a
 rating, by thread and message id together, as the web component's
 `ag-ui-feedback` example does with `threadId` and `messageId`.
 
-**A stored thread holds no file bytes the server itself produced.** The base64 a
-`read_attachment` return serialises into is removed before the run's messages
-reach the store, and a message that was *only* those bytes is dropped rather than
-kept as an empty turn. Text parts survive, and so does the tool message
-describing what was read, so the thread still reads as a record of the exchange.
+**A stored thread holds no file bytes the server itself produced, but for a file a
+host tool returns as its own value.** The base64 a `read_attachment` return
+serialises into is removed before the run's messages reach the store, and so is
+that of a file a tool queued with `ctx.enqueue`, inside the activity it is stored
+as. A message that was *only* those bytes is dropped rather than kept as an empty
+turn, and an activity left with no message goes with it. Text parts survive, and
+so does the tool message describing what was read, so the thread still reads as a
+record of the exchange. A file a host tool returns as its own value is the one
+exception: it [stays in its tool result](#bytes-reach-the-model-not-the-row).
 
 The rule is deliberately one-sided: **the server never persists bytes it
-generated, and never discards bytes the client sent.** Inline content a front end
+generated, bar that tool-result exception, and never discards bytes the client
+sent.** Inline content a front end
 posts is stored exactly as it arrived, the same way message ids and the
 attachment refs are. See [File uploads](#file-uploads) for what that means
 for a follow-up question, and for how rows written before this existed are
@@ -794,9 +799,10 @@ The bytes are therefore taken off the user messages among the run's own new mess
 on the way to the store, and off the user messages the server loaded into a resumed
 run's snapshot when that is dumped into the row. They still reach the model during
 the run, which is the only place they were ever needed. This covers files in user
-messages only: a file a host tool returns as its own value, bare or inside a dict,
-stays in the tool result, and so does a file in a message a tool queued with
-`ctx.enqueue`, which is kept in the stored activity.
+messages and in the messages a tool queued with `ctx.enqueue`, which are stored
+inside an activity, where the same bytes are taken off. A file a host tool returns
+as its own value, bare or inside a dict, is the exception: it stays in the tool
+result. A file given by URL is a reference, and is kept.
 
 **A resume writes the client's inline files back to the stored thread.** The
 snapshot a run is resumed from holds the files the client sent as well as those
@@ -827,8 +833,9 @@ and the replies are word for word the same, a resume can match the wrong reply
 and drop turns from the stored thread.
 
 **What the server does not touch is the history the client posted.** The rule is
-that the server never persists bytes it generated and never discards bytes the
-client sent, so an inline image a front end puts in a message reaches both the
+that the server never persists bytes it generated (bar a file a host tool returns
+as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row))
+and never discards bytes the client sent, so an inline image a front end puts in a message reaches both the
 model and the row untouched. Stripping the posted history too would have been the
 tidier symmetry and the wrong one:
 [`ALLOW_UPLOADED_FILES`](configuration.md#allow_uploaded_files) governs provider
@@ -843,7 +850,8 @@ with django-spec-agents'
 `django_spec_agents.contrib.store` app installed, `manage.py
 agent_store_strip_inline_bytes` (`--dry-run` to see what it would reclaim) does
 structural JSON surgery on the stored rows, keeping every message id and every
-attachment ref intact. The attachments themselves are untouched in the
+attachment ref intact. It does not look inside an activity, so a file a tool queued
+before 0.110.0 stays in its row. The attachments themselves are untouched in the
 attachment store, so the model still reaches every file by id.
 
 **What changes for a reader.** A follow-up question about the same file, asked

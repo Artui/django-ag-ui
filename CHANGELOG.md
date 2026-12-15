@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed or denied tool call, or a call of one of pydantic-ai's own tool kinds had those messages
   without their `encryptedValue`, so what it posted next had lost the thought's signature or the
   call's outcome.
+- **A file a tool queues with `ctx.enqueue` is no longer left in the stored thread.** Its base64
+  stayed in the row, inside the `pydantic_ai_enqueued_messages` activity the delivery is stored
+  as, and went to the browser on every thread load. The bytes are now taken off that activity as
+  off a user message: text and files given by URL stay, and a delivered message that was only a
+  file is dropped, with the activity if it held nothing else. A file a host tool returns as its own
+  value still stays in its tool result. Rows already stored keep their
+  bytes: `agent_store_strip_inline_bytes` does not look inside an activity.
 
 ## [0.109.0] — 2026-12-14
 
