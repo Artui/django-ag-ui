@@ -41,7 +41,7 @@ dependencies = [
     # policies, audit, user resolution, and the storage contracts. It is the
     # merge of django-pydantic-agent, the host, and djangorestframework-pydantic-ai,
     # which it carries as ``django_spec_agents.spec_tools`` behind ``[specs]``.
-    # Floored at 0.48.0 (its reasons close this note; the older ones run oldest-first).
+    # Floored at 0.49.0 (its reasons close this note; the older ones run oldest-first).
     # 0.20.1 was the first of those, where ``HeadlessFiring`` carries the ``run_id`` a queued
     # start claimed and ``run_to_first_stop`` adopts it, and a child's report is
     # framed on pydantic-ai-harness 0.70 (on 0.20.0 it raised there and was lost).
@@ -177,7 +177,11 @@ dependencies = [
     # Held by ``tests/widgets/test_acting.py``.
     # 0.48.0's ``capabilities=`` on the widget calls, which reaches the tools a capability brings.
     # Held by ``tests/widgets/test_tool_sources.py``.
-    "django-spec-agents>=0.48.0",
+    # 0.49.0's ``build_tool_catalog(user=, request=)``, which lists the tools as the caller may
+    # see them and raises without a user where the listing depends on one, and the widget calls'
+    # ``call_limit=`` and ``one_click=``. Held by ``tests/agent/test_tools_view.py`` and
+    # ``tests/widgets/``.
+    "django-spec-agents>=0.49.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the
     # extras below (or install the provider lib yourself).
@@ -264,31 +268,32 @@ openai = ["pydantic-ai-slim[openai]>=2,<3"]
 google = ["pydantic-ai-slim[google]>=2,<3"]
 # In-process bridge that exposes a django-spec-mcp server's tools as a
 # Pydantic-AI toolset (``mcp_server=``). Floored with the core dependency
-# above, at 0.48.0, for the reasons given there; its own ``[mcp]`` extra floors
+# above, at 0.49.0, for the reasons given there; its own ``[mcp]`` extra floors
 # django-spec-mcp.
-mcp = ["django-spec-agents[mcp]>=0.48.0"]
+mcp = ["django-spec-agents[mcp]>=0.49.0"]
 # Expose django-service-specs specs directly as agent tools via django-spec-agents'
 # ``spec_tools.SpecCapability`` -- no MCP server in the path (service_specs=).
-# Floored with the core dependency above, at 0.48.0, for the reasons given there.
-specs = ["django-spec-agents[specs]>=0.48.0"]
+# Floored with the core dependency above, at 0.49.0, for the reasons given there.
+specs = ["django-spec-agents[specs]>=0.49.0"]
 # User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
 # connector models, resolver and OAuth flow, which bring fastmcp's client and
-# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.48.0, for
+# pydantic-ai's MCP toolset. Floored with the core dependency above, at 0.49.0, for
 # the reasons given there (from 0.34.0 every call asks unless always allowed, and only
 # a person approves it).
-connectors = ["django-spec-agents[connectors]>=0.48.0"]
+connectors = ["django-spec-agents[connectors]>=0.49.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
 # persistence, compaction, subagents, and the rest of the graduated set. Attach
-# via capabilities=. Floored at 0.69: ``RelevanceCompaction`` first ships in
-# 0.60 and ``CompactOnRequest`` in 0.62, and from 0.52 each harness release
-# pins pydantic-ai-slim to its own minor, so with the core floor at 2.69 the
-# lowest harness that resolves is 0.69. ``[code-mode]`` and the dev pin follow.
-harness = ["pydantic-ai-harness>=0.69"]
+# via capabilities=. Floored at 0.81, where a compaction strategy takes its
+# trigger from ``CompactionThreshold`` instead of ``max_messages=`` and the like,
+# so no one configuration works on both sides of it. Each harness release pins
+# pydantic-ai-slim to its own minor, so this extra needs slim 2.81 while the core
+# floor stays 2.69. ``[code-mode]`` and the dev pin follow.
+harness = ["pydantic-ai-harness>=0.81"]
 # CodeMode as well — wrapping many tools (e.g. the MCP bridge) into one
 # sandboxed `run_code`. Separate because the sandbox (`pydantic-monty`) is
 # 7.5 MB installed, which a project wiring step persistence should not pay for
 # a capability it never configures. `[harness]` required it until this split.
-code-mode = ["pydantic-ai-harness[code-mode]>=0.69"]
+code-mode = ["pydantic-ai-harness[code-mode]>=0.81"]
 # The A2UI component validator the render tool checks a surface with; pure Python,
 # no dependencies. Capped below 0.1 because a 0.0.x line may change shape.
 a2ui = ["ag-ui-a2ui-toolkit>=0.0.6,<0.1"]
@@ -319,9 +324,9 @@ dev = [
     "django-stubs>=5.0",
     # The [specs], [mcp] and [connectors] extras' backing package, so the spec
     # capability, the spec-mcp bridge, the connectors and their tests run in dev.
-    "django-spec-agents[specs,mcp,connectors]>=0.48.0",
+    "django-spec-agents[specs,mcp,connectors]>=0.49.0",
     # The [harness] extra's backing package, so the CodeMode recipe test runs in dev.
-    "pydantic-ai-harness[code-mode]>=0.69",
+    "pydantic-ai-harness[code-mode]>=0.81",
     # The [a2ui] extra's backing package, so the render tool's validation runs in dev.
     "ag-ui-a2ui-toolkit>=0.0.6,<0.1",
     # Provider libs so the API_KEY / PROVIDER model-building path is exercised
