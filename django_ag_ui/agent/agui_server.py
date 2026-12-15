@@ -60,6 +60,7 @@ from django_ag_ui.agent.cancel_view import CancelView
 from django_ag_ui.agent.capabilities_view import CapabilitiesView
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
 from django_ag_ui.agent.events_view import EventsView
+from django_ag_ui.agent.fork_view import ForkView
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.run_owner import RunOwner
@@ -70,6 +71,7 @@ from django_ag_ui.agent.types.spec_capability_source import SpecCapabilitySource
 from django_ag_ui.agent.types.spec_toolset_source import SpecToolsetSource
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.agent.unstored_queue import UnstoredQueue
 from django_ag_ui.agent.utils import claim_headless, give_back, kept_for_worker, queued_record
 from django_ag_ui.check_no_dotted_paths import check_no_dotted_paths
 from django_ag_ui.check_removed_settings import check_removed_settings
@@ -303,7 +305,8 @@ class AGUIServer:
     mount: ``resume/<run_id>/`` and ``fork/<run_id>/`` seed a new run with a prior
     run's last continuable snapshot, and ``runs/`` indexes the user's runs so a
     client can *discover* what it may resume rather than only continuing a run
-    whose id it still holds. Pass
+    whose id it still holds. A fork opens a new thread: posted to one the caller
+    already has stored, the run's own included, it answers ``409``. Pass
     ``DefaultStepStore``
     (its constructor *is* the factory) for the reference model-backed store, or
     any such callable. Requires the ``django-ag-ui[harness]`` extra.
@@ -541,6 +544,13 @@ class AGUIServer:
             None if routine_model is None else self._mount_routines(routine_model)
         )
         self._queued = self._queued_start(firing_queue)
+        self._fork_queued = (
+            None
+            if firing_queue is None
+            else self._queued_start(
+                UnstoredQueue(firing_queue, self._conversation_store, self.headless_request)
+            )
+        )
         self._route_names: tuple[str, ...] | None = None
         self._threads_view = (
             None
@@ -1134,12 +1144,16 @@ class AGUIServer:
             ),
         ]
         if self._step_store is not None:
-            # Two names for one mechanism: ``continue_run`` and ``fork_run`` are data-identical.
+            # One mechanism, but a fork may not land on a stored thread, its run's own included.
             patterns.append(
                 path("resume/<str:resume_from>/", self._view, name="resume"),
             )
             patterns.append(
-                path("fork/<str:resume_from>/", self._view, name="fork"),
+                path(
+                    "fork/<str:resume_from>/",
+                    ForkView(self._view, queued=self._fork_queued),
+                    name="fork",
+                ),
             )
             patterns.append(
                 path(
