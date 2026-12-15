@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, cast
 
 from ag_ui.core import (
+    ActivityMessage,
     ActivitySnapshotEvent,
     BaseEvent,
     Message,
@@ -15,6 +16,7 @@ from ag_ui.core import (
 )
 from pydantic_ai.messages import (
     EnqueuedMessagesEvent,
+    FilePart,
     FunctionToolResultEvent,
     ModelMessage,
     ModelResponse,
@@ -106,6 +108,18 @@ class _OutcomeEventStream(AGUIEventStream[Any, Any]):
         async for event in super().handle_text_end(part, followed_by_text):
             cited = stamp_citations(event, self._citations)
             yield stamp_model_id(cited, serving.model_id, fallback=serving.fallback)
+
+    async def handle_file(self, part: FilePart) -> AsyncIterator[BaseEvent]:
+        # Upstream streams nothing for a file, so this sends what its dump stores.
+        if not self.preserve_file_data:
+            return
+        self.new_message_id()
+        response = ModelResponse(parts=[part])
+        for dumped in AGUIAdapter._dump_response_parts(response, preserve_file_data=True):
+            file = cast("ActivityMessage", dumped)
+            yield ActivitySnapshotEvent(
+                message_id=file.id, activity_type=file.activity_type, content=file.content
+            )
 
     async def handle_enqueued_messages(
         self, event: EnqueuedMessagesEvent

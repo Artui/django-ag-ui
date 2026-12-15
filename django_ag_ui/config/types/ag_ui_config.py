@@ -215,5 +215,17 @@ class AGUIConfig:
     (``WIDGET_COMPILER_MODEL``): what ``model`` takes. ``None`` uses the model the
     caller's runs use."""
 
+    preserve_file_data: bool = False
+    """Whether a file the model makes is streamed and stored, as Pydantic-AI's
+    ``AGUIAdapter.preserve_file_data`` (``PRESERVE_FILE_DATA``). Each one becomes a
+    ``pydantic_ai_file`` activity holding the file as a base64 ``data:`` URL. Off by
+    default, when a file the model makes reaches neither the client nor the thread."""
+
+    store_file_data: bool = True
+    """Whether the stored thread keeps those files (``STORE_FILE_DATA``). ``False``
+    takes each ``pydantic_ai_file`` activity out of a thread when it is saved, so a
+    file is streamed and not kept. A reference to a provider's uploaded file holds no
+    bytes and stays either way."""
+
 
 __all__ = ["AGUIConfig"]
