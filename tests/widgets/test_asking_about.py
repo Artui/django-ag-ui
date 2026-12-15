@@ -147,6 +147,36 @@ async def test_a_policy_that_denies_the_person_is_refused_as_a_missing_widget_is
     assert "Payroll" not in denied
 
 
+async def test_a_denied_read_leaves_one_line_naming_neither_the_title_nor_the_data(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ana = await person("ana")
+    widget = await saved(ana, {"total": SECRET}, title="Payroll")
+
+    def denies(self: OwnerWidgetPolicy, request: Any) -> Any:
+        raise PermissionDenied("Payroll 987654")
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "visible", denies)
+    with caplog.at_level(logging.INFO, logger="django_ag_ui.widgets.widget_reader"):
+        await chat(serve(model=READS), ana, **about(widget))
+
+    (line,) = [r for r in caplog.records if r.name == "django_ag_ui.widgets.widget_reader"]
+    assert line.levelno == logging.WARNING
+    assert str(widget.pk) in line.getMessage()
+    assert "Payroll" not in line.getMessage() + str(line.exc_info)
+    assert str(SECRET) not in line.getMessage() + str(line.exc_info)
+
+
+async def test_a_missing_widget_leaves_no_line(caplog: pytest.LogCaptureFixture) -> None:
+    ana = await person("ana")
+    widget = await saved(ana)
+
+    with caplog.at_level(logging.INFO, logger="django_ag_ui.widgets.widget_reader"):
+        await chat(serve(model=READS), ana, **about(widget, id="no-such-widget"))
+
+    assert [r for r in caplog.records if r.name == "django_ag_ui.widgets.widget_reader"] == []
+
+
 async def test_a_policy_that_defers_the_saver_field_does_not_fail_the_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -270,6 +300,40 @@ async def test_a_reading_and_a_refresh_share_one_interval() -> None:
     assert orders.called == ["ana"]
     assert again["paths"][0]["status"] == "ok"
     assert refreshed.status_code == 429
+
+
+class Held(Orders):
+    """Orders whose call waits until the test lets it go, so a refresh can be caught running."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started, self.release = asyncio.Event(), asyncio.Event()
+
+    async def list_orders(self, ctx: Any) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+        self.started.set()
+        await asyncio.wait_for(self.release.wait(), 10)
+        return super().list_orders(ctx)
+
+
+@pytest.mark.parametrize(("viewer", "status"), [("ana", "saved"), ("bob", "unread")])
+async def test_a_read_while_the_pages_refresh_runs_says_the_value_is_not_in_yet(
+    viewer: str, status: str
+) -> None:
+    ana, bob, held = await person("ana"), await person("bob"), Held()
+    server = serve(held, model=READS)
+    widget = await saved(ana, {"total": SECRET}, scope="shared", recipe=BOUND)
+    me = ana if viewer == "ana" else bob
+
+    refresh = asyncio.create_task(send(server, me, "post", f"widgets/{widget.pk}/refresh/"))
+    await asyncio.wait_for(held.started.wait(), 10)
+    during = json.loads(answered(await chat(server, me, **about(widget))))
+    held.release.set()
+    assert (await refresh).status_code == 200
+    after = json.loads(answered(await chat(server, me, run="r2", **about(widget))))
+
+    assert during["paths"][0]["status"] == status
+    assert after["paths"][0]["status"] == "ok"
+    assert held.called == [viewer]
 
 
 @pytest.mark.parametrize(
