@@ -46,7 +46,7 @@ urlpatterns = [path("agent/", agent.urls)]
 | `widget_policy()` on the model | Every route goes through it. A model without one is refused too. |
 | A model for the recipes | See [below](#the-model-that-writes-recipes). |
 | A system that can start the recipe evaluator | Expressions run in a child process started from `sys.executable`. Where that is not a Python, as under some servers, pass `WidgetMount(evaluator=RecipeEvaluator(interpreter=...))`. Windows is not supported, and macOS puts no memory limit on it. |
-| A cache all your processes share | The time between refreshes, the values last shown and a refresh waiting for the browser are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
+| A cache all your processes share | The time between refreshes, the values last shown, a refresh waiting for the browser and the [save keys](#saving-once) are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
 
 | Route | Name | Methods |
 | --- | --- | --- |
@@ -102,6 +102,41 @@ widget's content must allow for it:
 
 Before the save itself there is no recipe, so `get_recipe()` is `None` even for a live widget.
 
+### Saving once
+
+A live save may take a minute, and its answer can be lost on the way. A page that sends a `saveKey`
+with the save can send the same request again without making a second widget. The key is optional: 1
+to 128 characters of `A-Z a-z 0-9 _ -`, such as a UUID, made once for each save.
+
+| The save is sent again | Answer |
+| --- | --- |
+| With the same body | `200` with the first widget, in the shape of the `201` |
+| With another body | `409`, `reason` is `body_changed` |
+| While the first one runs, whatever the body | `409`, `reason` is `still_saving` |
+| After the first one was refused | It is a new save |
+| After its widget was deleted, or hidden from this person | It is a new save |
+
+A `saveKey` of another form is a `400` whose `field` is `saveKey`. A repeat does not count against
+the mount's `throttle`.
+
+- **A key belongs to one signed-in person at one URL**, its host included. The same key from someone
+  else, or at another mount, is another key. A visitor who is not signed in saves nothing, so has no
+  key to share.
+- **A key is kept for 24 hours** from the save.
+- **A browser that leaves settles its key too.** While the recipe is being written, the save stops,
+  no widget is made, and the key is free again. Once the widget is being stored, that finishes, and
+  a repeat answers with it. Whether a disconnect reaches a running save at all depends on your
+  Django version and server. Where it does not, the save runs to its end.
+- **A save that died**, in a restart for example, lets its key go within ten minutes. One that
+  somehow runs for longer leaves the key to the save that took it since.
+
+!!! warning "The protection is as good as your cache"
+    Keys are in Django's `default` cache and nowhere else. It must be one that all your processes
+    share and whose `add` is atomic, such as Redis or Memcached. With `LocMemCache` and several
+    processes a repeat may reach a process that has not seen the key, and the file-based and dummy
+    caches do not hold one save back for another. A key the cache evicts or loses is new again, so a
+    repeat then makes a second widget.
+
 ### The model that writes recipes
 
 A live save asks a model for the recipe, with up to three drafts, and once more for the
@@ -141,6 +176,22 @@ second. What the first one read is kept for five minutes and for one second requ
 
 The calls run with what a run of that viewer's would have: the same `deps_factory`, the
 viewer's own connectors, the same permissions, tool guard and audit logger.
+
+### How many calls a widget may make
+
+A live widget reads at most 8 different calls. A path that needs one more is frozen when the widget
+is saved. Raise the limit for larger widgets, up to 50:
+
+```python
+WidgetMount(model=Widget, pins=WidgetPin, call_limit=12)
+```
+
+A limit outside 1 to 50 is refused when the mount is built. The limit applies to a save only: a
+widget saved under a higher one still refreshes after you lower it.
+
+!!! warning "Every refresh pays for every call"
+    The calls run one after another, on every refresh, for each viewer. A widget of 50 calls that
+    take 100 ms each keeps its viewer waiting for more than 5 seconds, and ten viewers make 500 calls.
 
 One source of tools is out of reach: a capability you pass as a **function**, which exists only
 inside a run. A widget cannot call the tools such a capability brings, so a path they feed stays
@@ -190,12 +241,48 @@ WidgetMount(
     tell whether the tool does what the button says. List only tools you would accept on any
     button, and bind the ones that matter yourself.
 
-**Every click asks first.** The first `POST` runs nothing and answers `consent`, with the tool, all
-of its arguments and a token. The page shows them, and sends the click again with the token when the
+**Every click asks first**, unless you [say otherwise](#one-click). The first `POST` runs nothing
+and answers `consent`, with the tool, all of its arguments and a token. The page shows them, and sends the click again with the token when the
 person agrees. The question on the card is your `APPROVAL_PROMPTS` entry for the tool, or its
 `confirm=` text. The token names that one call: if the widget, the viewer, the tool, an argument or
 the question has changed, the server asks again. It works more than once, so a page that sends it
 twice runs the tool twice.
+
+### One click
+
+For work such as an approval queue, a button can run its tool on the click alone. Name its action in
+`one_click`, beside the binding you wrote for it:
+
+```python
+WidgetMount(
+    model=Widget,
+    pins=WidgetPin,
+    actions={
+        "approve": ActionBinding(
+            tool="approve_invoice",
+            toolset="invoices",
+            context={"invoice": "/invoice", "amount": "/amount"},
+        ),
+    },
+    one_click=["approve"],
+)
+```
+
+- Only a binding you wrote runs this way. A name that `actions` does not hold is refused when the
+  mount is built, and a button a model bound always asks.
+- It is read from the mount at each click and never stored, so you withdraw it by taking the name
+  out. It holds only while the widget still has your binding for that name. A widget saved before
+  you changed the binding, or with one a model proposed, asks until it is saved again.
+- The viewer's permissions, the checks on the arguments and the audit line stay. The line says
+  `answered_by="host"`, since nobody was asked.
+- It covers a connector's tool too, even where the viewer never chose "always allow" for it.
+
+!!! warning "Nobody sees the arguments first"
+    The page may show data that has changed since. Send the amount or the version the person saw, as
+    `amount` above, and have the tool refuse when it is no longer right. A repeated post, such as a
+    double click, runs the tool twice, so make the tool refuse the second one where that matters.
+
+### Who the tool runs as
 
 The tool runs as the person who clicked, with their permissions and the mount's audit logger. The
 binding is read from the saved widget, so a tool sent with a click is ignored.
