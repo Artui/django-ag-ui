@@ -888,3 +888,125 @@ async def test_a_run_drawing_ever_deeper_content_replays_from_every_seq_through_
         assert frames[-1]["type"] == "RUN_FINISHED", after
 
     assert deltas == 3
+
+
+def _mused(message_id: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "REASONING_MESSAGE_START", "messageId": message_id, "role": "reasoning"},
+        {"type": "REASONING_MESSAGE_CONTENT", "messageId": message_id, "delta": "hmm"},
+        {"type": "REASONING_MESSAGE_END", "messageId": message_id},
+    ]
+
+
+def _asked(call_id: str, **start: Any) -> list[dict[str, Any]]:
+    result = {"messageId": f"{call_id}-result", "toolCallId": call_id, "content": "ok"}
+    return [
+        {"type": "TOOL_CALL_START", "toolCallId": call_id, "toolCallName": "ask", **start},
+        {"type": "TOOL_CALL_ARGS", "toolCallId": call_id, "delta": "{}"},
+        {"type": "TOOL_CALL_END", "toolCallId": call_id},
+        {"type": "TOOL_CALL_RESULT", **result},
+    ]
+
+
+_LATE_THOUGHT = [
+    *_said("m1"),
+    *_asked("k1", parentMessageId="m1"),
+    *_asked("k2"),
+    _drawn("c1"),
+    _drawn("c2", replace=False),
+    *_mused("r1"),
+    *_said("m2"),
+    *_mused("r2"),
+]
+_THOUGHT_ROW = [_PROMPT, *({"id": i, "role": "reasoning", "content": "hmm"} for i in ("r1", "r2"))]
+
+
+def test_a_stored_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it() -> None:
+    head, cut = replay_head(_own_run(*_LATE_THOUGHT, echoed=[_PROMPT]), _THOUGHT_ROW, after=0)
+
+    unfilled = {"id": "k2", "type": "function", "function": {"name": "ask", "arguments": ""}}
+    assert cut == 1
+    assert head[1:] == [
+        {
+            "type": "MESSAGES_SNAPSHOT",
+            "messages": [
+                _PROMPT,
+                {"id": "m1", "role": "assistant", "content": "", "toolCalls": []},
+                {"id": "k2", "role": "assistant", "toolCalls": [unfilled]},
+                {"id": "c1", "role": "assistant", "content": ""},
+                _activity("c2"),
+                {"id": "r1", "role": "reasoning", "content": ""},
+            ],
+        }
+    ]
+
+
+def test_a_message_the_cut_has_reached_is_not_blanked_by_the_stand_ins() -> None:
+    log = _own_run(*_LATE_THOUGHT, echoed=[_PROMPT])
+
+    head, cut = replay_head(log, _THOUGHT_ROW, after=3)
+
+    assert cut == 3
+    assert [(m["id"], m.get("content")) for m in head[1]["messages"][:2]] == [
+        ("u1", "hi"),
+        ("m1", "hi"),
+    ]
+    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "c1", "c2", "r1"]
+
+
+def test_a_thought_drawn_over_before_the_cut_leaves_the_next_one_to_stand_in() -> None:
+    log = _own_run(*_mused("r1"), _drawn("r1"), *_said("m1"), *_mused("r2"), echoed=[_PROMPT])
+
+    head, _ = replay_head(log, [*_THOUGHT_ROW[:1], _THOUGHT_ROW[2]], after=5)
+
+    assert [(m["id"], m["role"]) for m in head[1]["messages"]] == [
+        ("u1", "user"),
+        ("r1", "activity"),
+        ("m1", "assistant"),
+        ("r2", "reasoning"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stored", "after"),
+    [
+        ([_PROMPT], 0),
+        ([_PROMPT, {"id": "m1", "role": "assistant", "content": "hi"}], 0),
+        ([{"id": "r0", "role": "reasoning", "content": "before"}, *_THOUGHT_ROW], 0),
+        ([{"id": "r0", "role": "reasoning", "content": "before"}, _PROMPT], 0),
+        (_THOUGHT_ROW, 1 + len(_LATE_THOUGHT)),
+    ],
+    ids=["no row yet", "row with no thought", "earlier thought", "only an earlier one", "past it"],
+)
+def test_a_snapshot_the_client_already_drops_its_thoughts_for_has_no_stand_ins(
+    stored: list[dict[str, Any]], after: int
+) -> None:
+    log = _own_run(*_LATE_THOUGHT, echoed=[_PROMPT])
+    sent = {e.event.get("messageId") for e in log if e.seq <= after}
+
+    head, _ = replay_head(log, stored, after=after)
+
+    kept = {"u1", "r0", "k2", *sent}
+    assert [m["id"] for m in head[1]["messages"] if m["id"] not in kept] == []
+    assert "metadata" not in head[1]
+
+
+@pytest.mark.parametrize(
+    ("stored", "after", "gone"),
+    [
+        ([_PROMPT, *_OWN], 0, ["chart"]),
+        ([_PROMPT, *_OWN], 5, None),
+        ([_PROMPT, _OWN[0]], 0, None),
+        ([*_EARLIER, _PROMPT, *_OWN], 0, None),
+    ],
+    ids=["stored", "already drawn", "not stored", "beside an earlier one"],
+)
+def test_a_stored_activity_the_run_has_not_drawn_yet_is_declared_gone(
+    stored: list[dict[str, Any]], after: int, gone: list[str] | None
+) -> None:
+    head, _ = replay_head(
+        _own_run(*_said("m1"), _drawn("c1"), echoed=[_PROMPT]), stored, after=after
+    )
+
+    declared = head[1].get("metadata", {}).get("@ag-ui/client", {})
+    assert declared.get("authoritativeActivityTypes") == gone

@@ -23,6 +23,8 @@ _ID_FREE = frozenset(
         "REASONING_ENCRYPTED_VALUE",
     }
 )
+# The client keeps the copies it holds of a role a snapshot lacks, less activity types named here.
+_GONE = "authoritativeActivityTypes"
 # What an activity event may raise on input the client would shrug off.
 _REFUSED = (RecursionError, KeyError, TypeError, ValueError)
 
@@ -60,10 +62,41 @@ def replay_head(
         whole.add(entry.event)
         if entry.seq <= cut:
             prefix.add(entry.event)
-    prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in whole.ids()]
-    snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": _unique([*prior, *prefix.messages])}
+    made = whole.ids()
+    prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in made]
+    opening = _unique([*prior, *prefix.messages])
+    stale = {m.get("role") for m in stored} - {m.get("role") for m in opening}
+    if "reasoning" in stale:
+        opening = _unique([*opening, *_placeholders(log, cut)])
+    snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
+    if "activity" in stale:
+        drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
+        snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
     started = {k: v for k, v in first.items() if k != "input"}
     return [started, snapshot, *prefix.reopen()], cut
+
+
+def _placeholders(log: Sequence[RunLogEntry], cut: int) -> list[dict[str, Any]]:
+    """The run's messages, blank, to its first reasoning past ``cut``; a result finds its call."""
+    thinks = (e.seq for e in log if e.event.get("type") == "REASONING_MESSAGE_START")
+    upto = next((seq for seq in thinks if seq > cut), cut)
+    fold = _Fold({}, ids_only=True)
+    for entry in log[1:]:
+        if entry.seq <= upto:
+            fold.add(entry.event)
+    merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
+    started = [m for m in fold.messages if m["role"] != "tool"]
+    return [m if m["id"] in merged else _blank(m) for m in started]
+
+
+def _blank(message: dict[str, Any]) -> dict[str, Any]:
+    """``message`` for its events to fill; a call under its own id stays, for want of a parent."""
+    if message["role"] == "activity":
+        return {"id": message["id"], "role": "assistant", "content": ""}
+    if "toolCalls" in message:
+        calls = [c for c in message["toolCalls"] if c["id"] == message["id"]]
+        return {**message, "toolCalls": calls}
+    return message
 
 
 class _Fold:
