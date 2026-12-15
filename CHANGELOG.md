@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.112.0] — 2026-12-15
+
 ### Added
 
 - **A file the model makes can reach the chat and the stored thread.** Set
@@ -6115,7 +6117,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/Artui/django-ag-ui/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/Artui/django-ag-ui/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...v0.109.0
