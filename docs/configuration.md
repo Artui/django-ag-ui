@@ -855,9 +855,12 @@ To clean every stored thread at once, run `manage.py agent_store_strip_inline_by
 --include-preserved` (add `--dry-run` to see what it would reclaim). Without
 `--include-preserved` the command leaves these files alone and prints how many it
 left. A cleaned file keeps its place in the thread as a
-`django_spec_agents_stripped_file` activity with no `url`. The model is not given
-that file again, after a resume or a fork either, and a client that still holds the
-original cannot put it back. The bytes removed from the thread cannot be restored.
+`django_spec_agents_stripped_file` activity with no `url`. While the thread holds
+that record, the model is not given the file again, after a resume or a fork
+either, and a client that still holds the original cannot put it back. If the turn
+is later edited out of the thread, the record goes with it, and resuming or forking
+the run that made the file brings the file back from the step store's snapshot. The
+bytes removed from the thread cannot be restored.
 
 **Two other stores keep the bytes whichever way this is set.** A run store's log
 holds the activity as it streamed until the log is pruned, so a client that joins

@@ -25,8 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   snapshots keep them.
 - **Files already stored can be cleaned from every thread.** Run
   `manage.py agent_store_strip_inline_bytes --include-preserved`, which django-spec-agents ships
-  since 0.50.0. A cleaned thread still resumes, forks and replays, the model is not given a cleaned
-  file again, and a client that still holds the original cannot put it back.
+  since 0.50.0. A cleaned thread still resumes, forks and replays. While the thread holds the cleaned
+  file's record, the model is not given the file again, and a client that still holds the original
+  cannot put it back. The command does not clean a step store's snapshots, so a run whose turn was
+  since edited out of the thread brings its file back when you resume or fork it.
 - **`DrawnSurfaces` brings the surfaces the agent drew back after a reload.** With a
   `conversation_store=`, a reloaded chat lost them, so they could not be saved as widgets.
   `AGUIServer(step_store=steps, thread_activity_source=DrawnSurfaces(steps))` puts each one back

@@ -187,6 +187,8 @@ AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(step
 - It takes the place of the copy a client posted back with a later turn, so what is shown is what a
   save stores.
 - A run the step store no longer has gives nothing back.
+- A forked thread gets back only what its own runs drew. A surface drawn before the fork stays with
+  the thread it was drawn in, and can be saved there.
 - Reading a thread costs at most two more reads of the step store for each of its runs, however many
   tools they called.
 - A mount takes one source. If you [put charts back](charts.md#putting-a-pushed-chart-back-on-reload)
