@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic_ai.messages import (
+    CapabilityLoadDeltaPart,
     CompactionPart,
     LoadCapabilityCallPart,
     LoadCapabilityReturnPart,
@@ -43,6 +44,20 @@ def test_a_load_before_the_last_compaction_is_not_kept() -> None:
     compacted = ModelResponse(parts=[CompactionPart(content="summary")])
     history = [*_typed("agenda-tips", "c1"), compacted, *_typed("tips", "c2")]
     assert kept_guides(history, _GUIDES) == ("tips",)
+
+
+def test_a_load_recorded_again_after_a_compaction_is_kept() -> None:
+    note = ModelRequest(parts=[CompactionPart(content="3 left out.", kind="truncation")])
+    again = ModelRequest(
+        parts=[CapabilityLoadDeltaPart(loaded=["agenda-tips"]), CapabilityLoadDeltaPart(loaded=[])]
+    )
+    history = [*_typed("agenda-tips", "c1"), note, again, *_typed("tips", "c2")]
+    assert kept_guides(history, _GUIDES) == ("agenda-tips", "tips")
+
+
+def test_a_recorded_load_of_something_other_than_a_guide_or_twice_is_not_kept() -> None:
+    again = ModelRequest(parts=[CapabilityLoadDeltaPart(loaded=["tips", "summarize", "tips"])])
+    assert kept_guides([again, *_typed("tips", "c1")], _GUIDES) == ("tips",)
 
 
 def test_a_wire_load_counts_by_its_object_result() -> None:

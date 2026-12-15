@@ -26,7 +26,7 @@ from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardCon
 from pydantic import ValidationError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from django_ag_ui import CompactionObserver, ToolRegistry
+from django_ag_ui import ToolRegistry
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.utils import is_permission_refusal
@@ -768,7 +768,7 @@ async def test_a_queued_fork_refused_on_the_worker_gives_its_claim_back() -> Non
             return holder["queue"].enqueue(spec_name, params, actor=actor)
 
     model, runs = _Model(), _Runs()
-    server = _server(model, _Late(), run_store=runs, capabilities=[CompactionObserver(_sliding())])
+    server = _server(model, _Late(), run_store=runs, capabilities=_sliding())
     holder["queue"] = WorkerQueue(AGUIHeadlessRunner(server))
     agent, fork = _route(server, "endpoint"), _route(server, "fork")
     await _drain(await agent(_post(_turn("r1", "t1", _long_thread(), detach=False))))
