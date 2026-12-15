@@ -743,6 +743,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Resume and fork">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#two-forks-into-one-new-thread" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two forks into one new thread
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1189,6 +1206,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Resume and fork">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#two-forks-into-one-new-thread" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two forks into one new thread
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1371,11 +1405,16 @@ snapshot:</p>
 </span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="p">});</span>
 </span></code></pre></div>
 <p>The new run records its own events and snapshots under its <code>run_id</code>, with
-<code>parent_run_id</code> set to the source — so the parent's ledger is <strong>never mutated</strong> (a
-fork branches; a resume continues). <code>resume</code> and <code>fork</code> are two names for the one
-mechanism — the harness's <code>continue_run</code> and <code>fork_run</code> are data-identical — so
-pick the verb that matches your intent, and target a new <code>threadId</code> when you want
-the branch to live in its own conversation.</p>
+<code>parent_run_id</code> set to the source — so the parent's ledger is <strong>never mutated</strong>.
+<code>resume</code> and <code>fork</code> seed the run in the same way; they differ in the thread they may
+write to:</p>
+<ul>
+<li><strong>A resume continues.</strong> It may be posted with the <code>threadId</code> of the run's own thread,
+  which afterwards holds what that run left plus the new exchange. Turns after that run
+  are no longer in the thread.</li>
+<li><strong>A fork branches.</strong> It has to be posted with a <code>threadId</code> the server holds nothing
+  for. The run and its thread stay as they were.</li>
+</ul>
 <p>The new run's <code>RUN_STARTED</code> names the source as <code>parentRunId</code>, the protocol's lineage
 field, so a client sees the branch on the stream itself without reading <code>runs/</code>.
 pydantic-ai's adapter never sets it, so the mount stamps it on every run started through
@@ -1388,17 +1427,33 @@ another thread's run <strong>replaces</strong> what that thread held. <code>runs
 every run the owner has across all their threads, while a client resumes the
 one it picked into whatever thread is open — which is how a user reading
 thread B could pick a run from thread A and lose B's turns entirely.</p>
-<p>So when a <code>conversation_store</code> is configured and the <code>threadId</code> you post
-already has a stored conversation that the source run does not belong to,
-the endpoint answers <strong><code>409</code></strong> and streams nothing:</p>
+<p>So with a <code>conversation_store</code> configured, a post that would lose turns
+answers <strong><code>409</code></strong> and streams nothing:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"error"</span><span class="p">:</span><span class="w"> </span><span class="s2">"resuming that run would overwrite this thread"</span><span class="p">,</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w"> </span><span class="nt">"run_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"abc"</span><span class="p">,</span><span class="w"> </span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t2"</span><span class="p">}</span>
 </span></code></pre></div>
-<p>Continuing a run in its own thread is unaffected, and so is branching one
-into a <code>threadId</code> that holds nothing yet — the refusal is about overwriting,
-not about crossing threads. A client that offers cross-thread checkpoints
-should switch to the row's own <code>thread_id</code> (<code>runs/</code> reports it) or open a
-new thread before resuming. Endpoints with no conversation store have
+<table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Refused when the posted <code>threadId</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>resume/&lt;run_id&gt;/</code></td>
+<td>is a stored thread the run does not belong to</td>
+</tr>
+<tr>
+<td><code>fork/&lt;run_id&gt;/</code></td>
+<td>is any stored thread, the run's own included</td>
+</tr>
+</tbody>
+</table>
+<p><code>run_id</code> is the run you asked to resume or fork, and "stored" means stored for
+the person asking. A client that offers cross-thread checkpoints should switch
+to the row's own <code>thread_id</code> (<code>runs/</code> reports it) before resuming, and generate
+a new <code>threadId</code> before forking. Endpoints with no conversation store have
 nothing to overwrite and are never refused.</p>
 </div>
 <p><strong>The server holds a resumed run's history.</strong> The run continues from the
@@ -1437,6 +1492,25 @@ client-side rule rather than a detail of this endpoint: <strong>read the event
 stream, not <code>response.ok</code>.</strong> A client that checks only the status scores these
 runs as successes.</p>
 </div>
+<h3 id="two-forks-into-one-new-thread">Two forks into one new thread<a class="headerlink" href="#two-forks-into-one-new-thread" title="Permanent link">&para;</a></h3>
+<p>With a <a href="../detached-runs/"><code>run_store</code></a> and a signed-in caller, a run claims its thread
+before it starts, and a fork looks for a stored conversation again once it holds the
+claim. So of two forks posted at once with the same new <code>threadId</code>, one runs:</p>
+<ul>
+<li>While the first is running, the second answers the <code>409</code> every busy thread answers,
+  <code>{"error": "the thread has a run in progress", "thread_id": "t2", "run_id": "def"}</code>.
+  Here <code>run_id</code> is the run that holds the thread, not the one you forked.</li>
+<li>Once the first has ended and its thread is stored, the second answers the <code>409</code> above.</li>
+</ul>
+<p>A <a href="../queued-runs/">queued</a> fork is checked at the same two moments, before anything is
+enqueued. The second look uses the request a worker would get, the mount's
+<code>headless_request</code>.</p>
+<p>Without a run store, or for an anonymous caller, nothing claims the thread. A fork into a
+thread already stored is still refused, but two forks posted at once into one new thread
+both run, and the one saved last is what the thread holds. The same is true of a
+conversation store that answers from a copy the request read earlier, as
+<code>DjangoSessionConversationStore</code> does from the session: its second look cannot see what
+the first fork saved. Generate a fresh <code>threadId</code> for each fork and neither case arises.</p>
 <h2 id="discovering-what-can-be-resumed">Discovering what can be resumed<a class="headerlink" href="#discovering-what-can-be-resumed" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>

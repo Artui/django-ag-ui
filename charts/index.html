@@ -1462,7 +1462,8 @@ already in a variable.</p>
 <p><strong>Send a chart id you can reproduce.</strong> <code>chart_id</code> is the chart's identity across
 both the run and the restore, so store it with the row rather than minting a new
 one on read. Two entries under one id collapse into one — first position, last
-content — which is what the browser does with the pair anyway.</p>
+content — which is what the browser does with the pair anyway. An entry also
+replaces, in place, the copy a client posted back with a later turn.</p>
 <p>Both routes involve a tool call — the difference is what crosses it. The agent
 route sends the numbers <em>through</em> the model; the push route attaches them to a
 tool the agent called for its own reasons, so the model reads one sentence while

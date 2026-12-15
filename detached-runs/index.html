@@ -766,6 +766,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Read a run&#39;s events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-client-that-already-holds-the-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A client that already holds the run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-the-messages-can-differ" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the messages can differ
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1286,6 +1314,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Read a run&#39;s events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-client-that-already-holds-the-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A client that already holds the run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-the-messages-can-differ" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the messages can differ
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1547,7 +1603,8 @@ then follows it to its end:</p>
    after the last answer the client posted, without inline file bytes) where the row does
    not hold it yet, without the messages this run streams, followed by the run's messages
    as they stood at <code>after</code>. A run still in flight shows the question it is answering this
-   way, before the conversation row is saved.</li>
+   way, before the conversation row is saved. Once the row is saved, the snapshot can also
+   hold <a href="#a-client-that-already-holds-the-run">blank messages</a> for the events to fill.</li>
 <li>The start event of each item still open at <code>after</code>: a text message, a tool call with
    its arguments so far in one <code>TOOL_CALL_ARGS</code>, a reasoning span or message, a step, or
    a subagent.</li>
@@ -1555,12 +1612,43 @@ then follows it to its end:</p>
    until <code>RUN_FINISHED</code> or <code>RUN_ERROR</code>.</li>
 </ol>
 <p>The replay passes <code>@ag-ui/client</code>'s <code>verifyEvents</code> from any <code>after</code>, and leaves a fresh
-client with the messages a client that watched the whole run holds. A client that
-reconnects can send the last <code>id:</code> it received. The items are re-opened after the
+client with the messages a client that watched the whole run holds. The same is true of a
+client that loaded the stored conversation first, except for the place of an activity that
+conversation <a href="#a-client-that-already-holds-the-run">does not hold</a>. A client
+that reconnects can send the last <code>id:</code> it received. The items are re-opened after the
 snapshot, not before, because the client's reducer would otherwise mark a tool call
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
 an extension of the protocol.</p>
-<p>The messages can differ in two cases, both of which need a host tool to stream AG-UI
+<p><code>after=0</code> is also the first view of a run queued for a worker. The stream waits for the
+run's first event. If a run ends with no <code>RUN_FINISHED</code> or <code>RUN_ERROR</code> in its log, the
+stream closes on a <code>RUN_ERROR</code> with the message <code>the run ended without finishing</code> and a
+<code>code</code> that is the thread's end reason, or its status. A lapsed lease, for example,
+gives <code>interrupted</code>.</p>
+<h4 id="a-client-that-already-holds-the-run">A client that already holds the run<a class="headerlink" href="#a-client-that-already-holds-the-run" title="Permanent link">&para;</a></h4>
+<p><code>@ag-ui/client</code> drops the messages it holds that a snapshot leaves out, except those of a
+role the snapshot has none of: it keeps its own <code>reasoning</code> and <code>activity</code> messages then. A
+client that loaded the finished run's row would keep the run's reasoning, and the replayed
+events would write the same text into it again. So where the stored conversation holds
+reasoning or activities of this run, and the snapshot as described above has none of that
+role:</p>
+<ul>
+<li><strong>For reasoning, the snapshot also holds the run's messages after <code>after</code>, up to and
+  including its next reasoning message, as blanks.</strong> A text or reasoning message has an empty
+  <code>content</code>, an assistant message has no tool calls yet, and an activity is an empty assistant
+  message under its id. Two are not blank: a call that shares its message's id is there with
+  empty arguments, and an activity the run draws with <code>replace: false</code> is there with its
+  content. Tool results are left out, unless there is such an activity. No event is skipped:
+  each blank is filled by the run's own events, which follow.</li>
+<li><strong>For activities, the snapshot's <code>metadata</code> is
+  <code>{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}</code></strong>, naming the types of the stored
+  activities. It tells the client that an activity of these types which the snapshot leaves out
+  is gone, and the run's events draw it again in its place.</li>
+</ul>
+<p>A stored conversation does not hold every activity: a chart a tool pushed, for example, is
+<a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">not in it</a>. A client that loaded the
+thread gets such an activity of the run once, but not always in the order the run drew it.</p>
+<h4 id="where-the-messages-can-differ">Where the messages can differ<a class="headerlink" href="#where-the-messages-can-differ" title="Permanent link">&para;</a></h4>
+<p>The messages can differ in two more cases, both of which need a host tool to stream AG-UI
 events of its own through <code>ToolReturn.metadata</code>:</p>
 <ul>
 <li><strong>An activity sent under the id of the message that holds a tool call still open.</strong> The
@@ -1570,11 +1658,6 @@ events of its own through <code>ToolReturn.metadata</code>:</p>
   both under that id. A replay can drop the call or show the activity twice.</li>
 </ul>
 <p>Give each activity an id that nothing else in the thread uses, and neither can happen.</p>
-<p><code>after=0</code> is also the first view of a run queued for a worker. The stream waits for the
-run's first event. If a run ends with no <code>RUN_FINISHED</code> or <code>RUN_ERROR</code> in its log, the
-stream closes on a <code>RUN_ERROR</code> with the message <code>the run ended without finishing</code> and a
-<code>code</code> that is the thread's end reason, or its status. A lapsed lease, for example,
-gives <code>interrupted</code>.</p>
 <h3 id="how-a-reader-follows-a-run">How a reader follows a run<a class="headerlink" href="#how-a-reader-follows-a-run" title="Permanent link">&para;</a></h3>
 <p>The stream follows a run that is still going in one of two ways:</p>
 <ul>

@@ -714,6 +714,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#preserve_file_data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PRESERVE_FILE_DATA
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#store_file_data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        STORE_FILE_DATA
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#live_reattach" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1862,6 +1884,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#preserve_file_data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PRESERVE_FILE_DATA
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#store_file_data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        STORE_FILE_DATA
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#live_reattach" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2226,6 +2270,18 @@ agent bridges to <em>which</em> MCP server. See
 <td><code>bool</code></td>
 <td><code>False</code></td>
 <td>Put the run's token usage on <code>RUN_FINISHED</code>. See <a href="#include_usage"><code>INCLUDE_USAGE</code></a>.</td>
+</tr>
+<tr>
+<td><code>PRESERVE_FILE_DATA</code></td>
+<td><code>bool</code></td>
+<td><code>False</code></td>
+<td>Stream and store the files the model makes, such as an image. See <a href="#preserve_file_data"><code>PRESERVE_FILE_DATA</code></a>.</td>
+</tr>
+<tr>
+<td><code>STORE_FILE_DATA</code></td>
+<td><code>bool</code></td>
+<td><code>True</code></td>
+<td>With <code>PRESERVE_FILE_DATA</code>, keep those files in the stored thread (<code>False</code> only streams them). See <a href="#store_file_data"><code>STORE_FILE_DATA</code></a>.</td>
 </tr>
 <tr>
 <td><code>LIVE_REATTACH</code></td>
@@ -2854,8 +2910,10 @@ a <a href="../concepts/#bytes-reach-the-model-not-the-row">stored thread</a> doe
 that attachment's base64, and a reloaded conversation re-reads the file
 server-side instead of re-uploading it. Inline content the <em>client</em> posted is
 stored as sent; rows written by an earlier release are cleaned by <code>manage.py
-agent_store_strip_inline_bytes</code>, which django-spec-agents ships. It does not look
-inside an activity, so a file a tool queued with <code>ctx.enqueue</code> stays in an old row.</p>
+agent_store_strip_inline_bytes</code>, which django-spec-agents ships. It also cleans a
+file a tool queued with <code>ctx.enqueue</code>, inside the activity it is stored as. A file
+kept by <a href="#preserve_file_data"><code>PRESERVE_FILE_DATA</code></a> is left alone unless you add
+<code>--include-preserved</code>.</p>
 <p>The package ships an abstract
 <a class="autorefs autorefs-internal" title="ModelAttachmentStore" href="../api/#django_ag_ui.ModelAttachmentStore"><code>ModelAttachmentStore</code></a> base you can subclass
 with your own model + storage. For a ready-made store, opt into the
@@ -2953,15 +3011,90 @@ default; enable it only for a client you are content to tell.</p>
 that ends in <code>RUN_ERROR</code> carries none either: AG-UI's <code>RUN_ERROR</code> has no usage
 field, so a failed run's cost is the audit record's to keep. Usage covers this
 run only, not the conversation before it.</p>
+<h2 id="preserve_file_data"><code>PRESERVE_FILE_DATA</code><a class="headerlink" href="#preserve_file_data" title="Permanent link">&para;</a></h2>
+<p>Whether a file the model makes, such as an image, reaches the client and the
+stored thread. Off by default, when such a file reaches neither. Set it to
+<code>True</code>, or pass <code>build_ag_ui_config(preserve_file_data=True)</code> for one endpoint.
+It turns on Pydantic-AI's <code>AGUIAdapter.preserve_file_data</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>    <span class="s2">"PRESERVE_FILE_DATA"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>  <span class="c1"># stream and store the files the model makes</span>
+</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Each file is sent as one <code>ACTIVITY_SNAPSHOT</code> of type <code>pydantic_ai_file</code>, whose
+content holds the file as a base64 <code>data:</code> URL in <code>url</code>, with its <code>media_type</code>.
+The thread stores the same activity under the same id.</p>
+<p><strong><code>agents-web-components</code> does not draw such a file yet.</strong> Until it does, only a
+client that reads the activity itself shows the file.</p>
+<p><strong>Keeping the files makes large rows and large thread loads.</strong> Base64 adds a
+third to each file's size. The row holds every file the thread's answers made,
+the row is written again after each run, and a thread load sends all of them to
+the browser. The model is also sent its earlier files on each later turn, which
+costs input tokens. Set <a href="#store_file_data"><code>STORE_FILE_DATA</code></a> to <code>False</code> to
+stream the files and keep none.</p>
+<p><strong>A file activity a client posts is never read.</strong> The server drops each one
+before the run, inside a queued delivery too, and puts back the files its own
+stored thread holds. So a client cannot put a file into the model's history, and
+need not post the files back. With no stored thread to read, the model is not
+given its earlier files.</p>
+<div class="admonition warning">
+<p class="admonition-title">Two limits of that check</p>
+<ul>
+<li><strong>It is in <code>DjangoAGUIView</code>, not in <code>AgentSession</code>.</strong> If you build an
+  <a class="autorefs autorefs-internal" title="AgentSession" href="../api/#django_ag_ui.AgentSession"><code>AgentSession</code></a> yourself from messages a client
+  posted, take every <code>pydantic_ai_file</code> and <code>pydantic_ai_uploaded_file</code> activity
+  out of them first, also inside a queued delivery. Otherwise a client can put a
+  file of its choice, or a reference to someone else's uploaded file, into the
+  model's history.</li>
+<li><strong>It trusts what the thread already holds.</strong> django-ag-ui before 0.112.0 stored
+  such an activity as the client posted it, though the model was never given it.
+  Once you turn this setting on, the model is given it like any other stored
+  file. Only that person's own thread can hold one.</li>
+</ul>
+</div>
+<p>The setting also stores the provider's uploaded files a message refers to, as
+<code>pydantic_ai_uploaded_file</code> activities. They hold a reference and no bytes, and
+the model is given one again only with
+<a href="#allow_uploaded_files"><code>ALLOW_UPLOADED_FILES</code></a>.</p>
+<h2 id="store_file_data"><code>STORE_FILE_DATA</code><a class="headerlink" href="#store_file_data" title="Permanent link">&para;</a></h2>
+<p>Whether the stored thread keeps the files <code>PRESERVE_FILE_DATA</code> streams. On by
+default. Set it to <code>False</code>, or pass <code>build_ag_ui_config(store_file_data=False)</code>,
+and each file's activity is taken out of the thread when the thread is saved. The
+rest of the thread is unchanged, and a <code>pydantic_ai_uploaded_file</code> reference stays.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>    <span class="s2">"PRESERVE_FILE_DATA"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>    <span class="s2">"STORE_FILE_DATA"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>  <span class="c1"># show a file as it is made, and keep none</span>
+</span><span id="__span-25-4"><a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>A user who opens the thread later does not see the file, and the model is not given
+it again on a later turn. Turning the
+setting off takes the files out of an older thread the next time that thread is
+saved.</p>
+<p>To clean every stored thread at once, run <code>manage.py agent_store_strip_inline_bytes
+--include-preserved</code> (add <code>--dry-run</code> to see what it would reclaim). Without
+<code>--include-preserved</code> the command leaves these files alone and prints how many it
+left. A cleaned file keeps its place in the thread as a
+<code>django_spec_agents_stripped_file</code> activity with no <code>url</code>. While the thread holds
+that record, the model is not given the file again, after a resume or a fork
+either, and a client that still holds the original cannot put it back. If the turn
+is later edited out of the thread, the record goes with it, and resuming or forking
+the run that made the file brings the file back from the step store's snapshot. The
+bytes removed from the thread cannot be restored.</p>
+<p><strong>Two other stores keep the bytes whichever way this is set.</strong> A run store's log
+holds the activity as it streamed until the log is pruned, so a client that joins
+late gets what the live client got. A step store's snapshots hold the run's whole
+history, and a run resumed or forked from one gives the model its files again,
+except those the command above cleaned. The command does not touch either store: a
+run log keeps a cleaned file's bytes until <code>manage.py agent_store_prune_run_logs</code>
+removes the log, and a snapshot keeps them too.</p>
 <h2 id="live_reattach"><code>LIVE_REATTACH</code><a class="headerlink" href="#live_reattach" title="Permanent link">&para;</a></h2>
 <p>Whether a reattach to a detached run (<code>threads/&lt;id&gt;/events/</code>) follows the run from memory
 when this process owns it. It is on by default. A reattach in the owning process reads the
 log once, for its replay, and then takes the run's new entries from the owner as they are
 written. Any other reattach reads the run store, waiting on its <code>wait</code> when it has one. See
 <a href="../detached-runs/#how-a-reader-follows-a-run">How a reader follows a run</a>.</p>
-<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>    <span class="s2">"LIVE_REATTACH"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>  <span class="c1"># every reattach reads the run store</span>
-</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a><span class="p">}</span>
+<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>    <span class="s2">"LIVE_REATTACH"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>  <span class="c1"># every reattach reads the run store</span>
+</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>A miss always falls back to the store, so leaving it on costs nothing where it never hits.
 Turn it off when a reattach never reaches the process that owns the run, for example
@@ -2970,9 +3103,9 @@ behind a load balancer that spreads requests over many workers.</p>
 <p>How long the SSE response may be silent before the endpoint writes a comment
 frame into it, keeping the connection alive across proxies that close idle ones.
 Defaults to <code>15.0</code>; set <code>0</code> to disable.</p>
-<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>    <span class="s2">"HEARTBEAT_SECONDS"</span><span class="p">:</span> <span class="mf">15.0</span><span class="p">,</span>
-</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a><span class="p">}</span>
+<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>    <span class="s2">"HEARTBEAT_SECONDS"</span><span class="p">:</span> <span class="mf">15.0</span><span class="p">,</span>
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <p><strong>The failure this prevents does not look like a timeout.</strong> An agent run is
 silent while the model thinks and while a slow tool call runs — no bytes leave
@@ -2983,7 +3116,7 @@ defaults to the same 60. Past that the connection is closed mid-run, and what
 you observe is "long answers never arrive", which points at the model rather
 than at the network.</p>
 <p>What goes on the wire is an <strong>SSE comment</strong>:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>: django-ag-ui heartbeat
+<div class="language-text highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>: django-ag-ui heartbeat
 </span></code></pre></div>
 <p>A line beginning with a colon is ignored by the event-stream specification, so
 a conformant parser drops it before any handler sees it. <code>@ag-ui/client</code>, which
@@ -3019,9 +3152,9 @@ loop that drains the response, and the body ends once the run's end is recorded.
 endpoint already warns when it is served that way.</p>
 <h2 id="run_timeout_seconds"><code>RUN_TIMEOUT_SECONDS</code><a class="headerlink" href="#run_timeout_seconds" title="Permanent link">&para;</a></h2>
 <p>The longest one run may take, in seconds. Unset (or <code>0</code>) means no bound.</p>
-<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>    <span class="s2">"RUN_TIMEOUT_SECONDS"</span><span class="p">:</span> <span class="mi">120</span><span class="p">,</span>
-</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="p">}</span>
+<div class="language-python highlight"><span class="filename">settings.py</span><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>    <span class="s2">"RUN_TIMEOUT_SECONDS"</span><span class="p">:</span> <span class="mi">120</span><span class="p">,</span>
+</span><span id="__span-29-3"><a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>The value is passed as <code>timeout=</code> to pydantic-ai on every run of the endpoint. A run
 that passes it is cancelled rather than failed: the stream ends with <code>RUN_FINISHED</code>,
@@ -3048,11 +3181,11 @@ transcribe endpoint answers <code>410 Gone</code>.</p>
 — self-configuring from the <code>OPENAI_API_KEY</code> environment variable (requires the
 <code>[openai]</code> extra). Subclass it to change the model or point at another
 OpenAI-compatible server (Azure OpenAI, Groq, a local Whisper server):</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.contrib.transcription.openai_transcription_backend</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>    <span class="n">OpenAITranscriptionBackend</span><span class="p">,</span>
-</span><span id="__span-28-3"><a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a><span class="p">)</span>
-</span><span id="__span-28-4"><a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a>
-</span><span id="__span-28-5"><a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">transcription_backend</span><span class="o">=</span><span class="n">OpenAITranscriptionBackend</span><span class="p">())</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.contrib.transcription.openai_transcription_backend</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>    <span class="n">OpenAITranscriptionBackend</span><span class="p">,</span>
+</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="p">)</span>
+</span><span id="__span-30-4"><a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a>
+</span><span id="__span-30-5"><a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">transcription_backend</span><span class="o">=</span><span class="n">OpenAITranscriptionBackend</span><span class="p">())</span>
 </span></code></pre></div>
 <div class="admonition warning">
 <p class="admonition-title"><code>base_url</code> and <code>api_key</code> travel together</p>
@@ -3061,10 +3194,10 @@ OpenAI-compatible server (Azure OpenAI, Groq, a local Whisper server):</p>
 the environment. Pointing a subclass at another vendor without setting a key
 hands that vendor the OpenAI credential on every clip — and shows only a
 <code>401</code> for it, which is not a hint that a secret has already left.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">GroqTranscription</span><span class="p">(</span><span class="n">OpenAITranscriptionBackend</span><span class="p">):</span>
-</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>    <span class="n">model</span> <span class="o">=</span> <span class="s2">"whisper-large-v3"</span>
-</span><span id="__span-29-3"><a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a>    <span class="n">base_url</span> <span class="o">=</span> <span class="s2">"https://api.groq.com/openai/v1"</span>
-</span><span id="__span-29-4"><a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a>    <span class="n">api_key</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"GROQ_API_KEY"</span><span class="p">]</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">GroqTranscription</span><span class="p">(</span><span class="n">OpenAITranscriptionBackend</span><span class="p">):</span>
+</span><span id="__span-31-2"><a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a>    <span class="n">model</span> <span class="o">=</span> <span class="s2">"whisper-large-v3"</span>
+</span><span id="__span-31-3"><a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a>    <span class="n">base_url</span> <span class="o">=</span> <span class="s2">"https://api.groq.com/openai/v1"</span>
+</span><span id="__span-31-4"><a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a>    <span class="n">api_key</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"GROQ_API_KEY"</span><span class="p">]</span>
 </span></code></pre></div>
 </div>
 <p>Each clip is sent to whatever the backend calls, and the package keeps no copy of
@@ -3115,9 +3248,9 @@ argument validation and permission checks apply. See
 <a href="../concepts/#tool-metadata-catalog">tool metadata catalog</a> (mounted automatically
 by <code>AGUIServer</code>), which reads each tool's <code>display_name</code> / <code>display_description</code>
 as the web component's card label.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.mcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">server</span> <span class="k">as</span> <span class="n">mcp_server</span>
-</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>
-</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">mcp_server</span><span class="o">=</span><span class="n">mcp_server</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-32-1"><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.mcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">server</span> <span class="k">as</span> <span class="n">mcp_server</span>
+</span><span id="__span-32-2"><a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>
+</span><span id="__span-32-3"><a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">mcp_server</span><span class="o">=</span><span class="n">mcp_server</span><span class="p">)</span>
 </span></code></pre></div>
 <p>A drf-mcp server is not taken: <code>drf_mcp_server=</code>, its keyword until 0.74.0,
 raises <code>TypeError</code> as any keyword the constructor does not take. Moving is a
@@ -3156,25 +3289,25 @@ ungated tool: off HTTP there is no view whose policy it could inherit, so it
 would be callable by whatever the model decides to call. A spec any caller may
 call says so, with <code>permissions=[Unrestricted()]</code>. A value in the mapping that
 is not a spec at all raises <code>TypeError</code> naming the tool.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="c1"># myproject/specs.py</span>
-</span><span id="__span-31-2"><a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_service_specs</span><span class="w"> </span><span class="kn">import</span> <span class="n">SelectorKind</span><span class="p">,</span> <span class="n">SelectorSpec</span><span class="p">,</span> <span class="n">ServiceSpec</span>
-</span><span id="__span-31-3"><a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a>
-</span><span id="__span-31-4"><a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a><span class="c1"># A PermissionCheck of the project's own: the kernel ships only Unrestricted.</span>
-</span><span id="__span-31-5"><a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.permissions</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsAuthenticated</span>
-</span><span id="__span-31-6"><a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a>
-</span><span id="__span-31-7"><a id="__codelineno-31-7" name="__codelineno-31-7" href="#__codelineno-31-7"></a><span class="n">SPECS</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-31-8"><a id="__codelineno-31-8" name="__codelineno-31-8" href="#__codelineno-31-8"></a>    <span class="s2">"list_orders"</span><span class="p">:</span> <span class="n">SelectorSpec</span><span class="p">(</span>
-</span><span id="__span-31-9"><a id="__codelineno-31-9" name="__codelineno-31-9" href="#__codelineno-31-9"></a>        <span class="n">kind</span><span class="o">=</span><span class="n">SelectorKind</span><span class="o">.</span><span class="n">LIST</span><span class="p">,</span>
-</span><span id="__span-31-10"><a id="__codelineno-31-10" name="__codelineno-31-10" href="#__codelineno-31-10"></a>        <span class="n">selector</span><span class="o">=</span><span class="n">list_orders</span><span class="p">,</span>
-</span><span id="__span-31-11"><a id="__codelineno-31-11" name="__codelineno-31-11" href="#__codelineno-31-11"></a>        <span class="n">presenter</span><span class="o">=</span><span class="n">OrderPresenter</span><span class="p">(),</span>
-</span><span id="__span-31-12"><a id="__codelineno-31-12" name="__codelineno-31-12" href="#__codelineno-31-12"></a>        <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="n">IsAuthenticated</span><span class="p">()],</span>
-</span><span id="__span-31-13"><a id="__codelineno-31-13" name="__codelineno-31-13" href="#__codelineno-31-13"></a>    <span class="p">),</span>
-</span><span id="__span-31-14"><a id="__codelineno-31-14" name="__codelineno-31-14" href="#__codelineno-31-14"></a>    <span class="s2">"create_order"</span><span class="p">:</span> <span class="n">ServiceSpec</span><span class="p">(</span>
-</span><span id="__span-31-15"><a id="__codelineno-31-15" name="__codelineno-31-15" href="#__codelineno-31-15"></a>        <span class="n">service</span><span class="o">=</span><span class="n">create_order</span><span class="p">,</span>
-</span><span id="__span-31-16"><a id="__codelineno-31-16" name="__codelineno-31-16" href="#__codelineno-31-16"></a>        <span class="n">validator</span><span class="o">=</span><span class="n">CreateOrderValidator</span><span class="p">(),</span>
-</span><span id="__span-31-17"><a id="__codelineno-31-17" name="__codelineno-31-17" href="#__codelineno-31-17"></a>        <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="n">IsAuthenticated</span><span class="p">()],</span>
-</span><span id="__span-31-18"><a id="__codelineno-31-18" name="__codelineno-31-18" href="#__codelineno-31-18"></a>    <span class="p">),</span>
-</span><span id="__span-31-19"><a id="__codelineno-31-19" name="__codelineno-31-19" href="#__codelineno-31-19"></a><span class="p">}</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="c1"># myproject/specs.py</span>
+</span><span id="__span-33-2"><a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_service_specs</span><span class="w"> </span><span class="kn">import</span> <span class="n">SelectorKind</span><span class="p">,</span> <span class="n">SelectorSpec</span><span class="p">,</span> <span class="n">ServiceSpec</span>
+</span><span id="__span-33-3"><a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a>
+</span><span id="__span-33-4"><a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a><span class="c1"># A PermissionCheck of the project's own: the kernel ships only Unrestricted.</span>
+</span><span id="__span-33-5"><a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.permissions</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsAuthenticated</span>
+</span><span id="__span-33-6"><a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a>
+</span><span id="__span-33-7"><a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a><span class="n">SPECS</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-33-8"><a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a>    <span class="s2">"list_orders"</span><span class="p">:</span> <span class="n">SelectorSpec</span><span class="p">(</span>
+</span><span id="__span-33-9"><a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a>        <span class="n">kind</span><span class="o">=</span><span class="n">SelectorKind</span><span class="o">.</span><span class="n">LIST</span><span class="p">,</span>
+</span><span id="__span-33-10"><a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a>        <span class="n">selector</span><span class="o">=</span><span class="n">list_orders</span><span class="p">,</span>
+</span><span id="__span-33-11"><a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a>        <span class="n">presenter</span><span class="o">=</span><span class="n">OrderPresenter</span><span class="p">(),</span>
+</span><span id="__span-33-12"><a id="__codelineno-33-12" name="__codelineno-33-12" href="#__codelineno-33-12"></a>        <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="n">IsAuthenticated</span><span class="p">()],</span>
+</span><span id="__span-33-13"><a id="__codelineno-33-13" name="__codelineno-33-13" href="#__codelineno-33-13"></a>    <span class="p">),</span>
+</span><span id="__span-33-14"><a id="__codelineno-33-14" name="__codelineno-33-14" href="#__codelineno-33-14"></a>    <span class="s2">"create_order"</span><span class="p">:</span> <span class="n">ServiceSpec</span><span class="p">(</span>
+</span><span id="__span-33-15"><a id="__codelineno-33-15" name="__codelineno-33-15" href="#__codelineno-33-15"></a>        <span class="n">service</span><span class="o">=</span><span class="n">create_order</span><span class="p">,</span>
+</span><span id="__span-33-16"><a id="__codelineno-33-16" name="__codelineno-33-16" href="#__codelineno-33-16"></a>        <span class="n">validator</span><span class="o">=</span><span class="n">CreateOrderValidator</span><span class="p">(),</span>
+</span><span id="__span-33-17"><a id="__codelineno-33-17" name="__codelineno-33-17" href="#__codelineno-33-17"></a>        <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="n">IsAuthenticated</span><span class="p">()],</span>
+</span><span id="__span-33-18"><a id="__codelineno-33-18" name="__codelineno-33-18" href="#__codelineno-33-18"></a>    <span class="p">),</span>
+</span><span id="__span-33-19"><a id="__codelineno-33-19" name="__codelineno-33-19" href="#__codelineno-33-19"></a><span class="p">}</span>
 </span></code></pre></div>
 <p><strong>A tool's description is declared, not read from its docstring.</strong> A spec tool
 takes its description from the <code>descriptions=</code> entry of a <code>SpecToolset</code> you
@@ -3182,7 +3315,7 @@ build; an undescribed spec emits an <code>UndescribedToolWarning</code> and reac
 model with none, since a docstring is written for the next developer, not for a
 model. <code>spec_docstring_descriptions=True</code> turns the docstring back on as the
 fallback for a mapping or a <code>SpecRegistry</code> passed directly:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-32-1"><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">SPECS</span><span class="p">,</span> <span class="n">spec_docstring_descriptions</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-34-1"><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">SPECS</span><span class="p">,</span> <span class="n">spec_docstring_descriptions</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 <p>A pre-built <code>SpecToolset</code> / <code>SpecCapability</code> carries its own
 <code>docstring_descriptions=</code>, so passing both raises <code>ImproperlyConfigured</code> at
@@ -3198,12 +3331,12 @@ the run continues. A refusal of a call's target, a bare <code>NotPermitted</code
 a <code>call_seeds</code> override, or <code>require_permissions=False</code> while migrating a
 registry too large to guard in one commit? <strong>Build the toolset yourself and pass
 it to <code>service_specs=</code>.</strong></p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.spec_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpecToolset</span>
-</span><span id="__span-33-2"><a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>
-</span><span id="__span-33-3"><a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a><span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-33-4"><a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-33-5"><a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a>    <span class="n">service_specs</span><span class="o">=</span><span class="n">SpecToolset</span><span class="p">(</span><span class="n">SPECS</span><span class="p">,</span> <span class="n">max_page_size</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">require_permissions</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
-</span><span id="__span-33-6"><a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-35-1"><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.spec_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpecToolset</span>
+</span><span id="__span-35-2"><a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a>
+</span><span id="__span-35-3"><a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a><span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-35-4"><a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-35-5"><a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a>    <span class="n">service_specs</span><span class="o">=</span><span class="n">SpecToolset</span><span class="p">(</span><span class="n">SPECS</span><span class="p">,</span> <span class="n">max_page_size</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">require_permissions</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+</span><span id="__span-35-6"><a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>A <code>SpecCapability</code> is accepted the same way, so <code>defer_loading</code> composes too.</p>
 <p><strong>Custom wording reaches the model only through an object you built.</strong> Each
@@ -3220,15 +3353,15 @@ yours only through one of these:</p>
 <p>A mapping or a <code>SpecRegistry</code> passed directly gets the default wording, because
 the endpoint builds that capability itself and passes no <code>conventions=</code>. To
 reword a registry's tools, wrap the registry in a toolset of your own:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-34-1"><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.spec_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentConventions</span><span class="p">,</span> <span class="n">SpecToolset</span>
-</span><span id="__span-34-2"><a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a>
-</span><span id="__span-34-3"><a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a><span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-34-4"><a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-34-5"><a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a>    <span class="n">service_specs</span><span class="o">=</span><span class="n">SpecToolset</span><span class="p">(</span>
-</span><span id="__span-34-6"><a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a>        <span class="n">spec_registry</span><span class="p">,</span>
-</span><span id="__span-34-7"><a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a>        <span class="n">conventions</span><span class="o">=</span><span class="n">AgentConventions</span><span class="p">(</span><span class="n">missing_arguments</span><span class="o">=</span><span class="s2">"Send </span><span class="si">{names}</span><span class="s2"> as well."</span><span class="p">),</span>
-</span><span id="__span-34-8"><a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a>    <span class="p">),</span>
-</span><span id="__span-34-9"><a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-36-1"><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.spec_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentConventions</span><span class="p">,</span> <span class="n">SpecToolset</span>
+</span><span id="__span-36-2"><a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a>
+</span><span id="__span-36-3"><a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a><span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-36-4"><a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-36-5"><a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a>    <span class="n">service_specs</span><span class="o">=</span><span class="n">SpecToolset</span><span class="p">(</span>
+</span><span id="__span-36-6"><a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a>        <span class="n">spec_registry</span><span class="p">,</span>
+</span><span id="__span-36-7"><a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a>        <span class="n">conventions</span><span class="o">=</span><span class="n">AgentConventions</span><span class="p">(</span><span class="n">missing_arguments</span><span class="o">=</span><span class="s2">"Send </span><span class="si">{names}</span><span class="s2"> as well."</span><span class="p">),</span>
+</span><span id="__span-36-8"><a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a>    <span class="p">),</span>
+</span><span id="__span-36-9"><a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>The two packages each export their own <code>AgentConventions</code>, configured
 separately: <code>django_spec_agents.spec_tools</code>'s for <code>service_specs=</code>, and
@@ -3247,33 +3380,33 @@ precedence.</p>
 <code>permissions</code> check, and it may have been built with
 <code>require_permissions=False</code> deliberately — validating again on arrival would
 take that decision back and leave no route to it at all.</p>
-<div class="language-python highlight"><span class="filename">urls.py</span><pre><span></span><code><span id="__span-35-1"><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.spec_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpecToolset</span>
-</span><span id="__span-35-2"><a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.specs</span><span class="w"> </span><span class="kn">import</span> <span class="n">SPECS</span>
-</span><span id="__span-35-3"><a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a>
-</span><span id="__span-35-4"><a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a><span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-35-5"><a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-35-6"><a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a>    <span class="n">service_specs</span><span class="o">=</span><span class="n">SpecToolset</span><span class="p">(</span>
-</span><span id="__span-35-7"><a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a>        <span class="n">SPECS</span><span class="p">,</span>
-</span><span id="__span-35-8"><a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a>        <span class="n">descriptions</span><span class="o">=</span><span class="p">{</span>
-</span><span id="__span-35-9"><a id="__codelineno-35-9" name="__codelineno-35-9" href="#__codelineno-35-9"></a>            <span class="s2">"list_orders"</span><span class="p">:</span> <span class="s2">"List the caller's orders, newest first."</span><span class="p">,</span>
-</span><span id="__span-35-10"><a id="__codelineno-35-10" name="__codelineno-35-10" href="#__codelineno-35-10"></a>            <span class="s2">"create_order"</span><span class="p">:</span> <span class="s2">"Place a new order for the caller."</span><span class="p">,</span>
-</span><span id="__span-35-11"><a id="__codelineno-35-11" name="__codelineno-35-11" href="#__codelineno-35-11"></a>        <span class="p">},</span>
-</span><span id="__span-35-12"><a id="__codelineno-35-12" name="__codelineno-35-12" href="#__codelineno-35-12"></a>    <span class="p">),</span>
-</span><span id="__span-35-13"><a id="__codelineno-35-13" name="__codelineno-35-13" href="#__codelineno-35-13"></a><span class="p">)</span>
+<div class="language-python highlight"><span class="filename">urls.py</span><pre><span></span><code><span id="__span-37-1"><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.spec_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpecToolset</span>
+</span><span id="__span-37-2"><a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.specs</span><span class="w"> </span><span class="kn">import</span> <span class="n">SPECS</span>
+</span><span id="__span-37-3"><a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a>
+</span><span id="__span-37-4"><a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a><span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-37-5"><a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-37-6"><a id="__codelineno-37-6" name="__codelineno-37-6" href="#__codelineno-37-6"></a>    <span class="n">service_specs</span><span class="o">=</span><span class="n">SpecToolset</span><span class="p">(</span>
+</span><span id="__span-37-7"><a id="__codelineno-37-7" name="__codelineno-37-7" href="#__codelineno-37-7"></a>        <span class="n">SPECS</span><span class="p">,</span>
+</span><span id="__span-37-8"><a id="__codelineno-37-8" name="__codelineno-37-8" href="#__codelineno-37-8"></a>        <span class="n">descriptions</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-37-9"><a id="__codelineno-37-9" name="__codelineno-37-9" href="#__codelineno-37-9"></a>            <span class="s2">"list_orders"</span><span class="p">:</span> <span class="s2">"List the caller's orders, newest first."</span><span class="p">,</span>
+</span><span id="__span-37-10"><a id="__codelineno-37-10" name="__codelineno-37-10" href="#__codelineno-37-10"></a>            <span class="s2">"create_order"</span><span class="p">:</span> <span class="s2">"Place a new order for the caller."</span><span class="p">,</span>
+</span><span id="__span-37-11"><a id="__codelineno-37-11" name="__codelineno-37-11" href="#__codelineno-37-11"></a>        <span class="p">},</span>
+</span><span id="__span-37-12"><a id="__codelineno-37-12" name="__codelineno-37-12" href="#__codelineno-37-12"></a>    <span class="p">),</span>
+</span><span id="__span-37-13"><a id="__codelineno-37-13" name="__codelineno-37-13" href="#__codelineno-37-13"></a><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="declaring-specs-once-across-transports">Declaring specs once, across transports<a class="headerlink" href="#declaring-specs-once-across-transports" title="Permanent link">&para;</a></h3>
 <p>If the same specs are also exposed by another transport, keep them in a
 <a href="https://artui.github.io/django-service-specs/registry/"><code>SpecRegistry</code></a>
 and pass that instead — each transport then reads one source rather than
 repeating the list:</p>
-<div class="language-python highlight"><span class="filename">urls.py</span><pre><span></span><code><span id="__span-36-1"><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.registry</span><span class="w"> </span><span class="kn">import</span> <span class="n">registry</span>
-</span><span id="__span-36-2"><a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a>
-</span><span id="__span-36-3"><a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry_of_tools</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">registry</span><span class="p">)</span>
+<div class="language-python highlight"><span class="filename">urls.py</span><pre><span></span><code><span id="__span-38-1"><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.registry</span><span class="w"> </span><span class="kn">import</span> <span class="n">registry</span>
+</span><span id="__span-38-2"><a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a>
+</span><span id="__span-38-3"><a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry_of_tools</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">registry</span><span class="p">)</span>
 </span></code></pre></div>
 <p>A filtered view is itself a registry, so two endpoints can be given different
 projections with no shared state:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-37-1"><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a><span class="n">internal</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">tools</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">spec_registry</span><span class="p">)</span>
-</span><span id="__span-37-2"><a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a><span class="n">public</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">tools</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">spec_registry</span><span class="o">.</span><span class="n">by_tag</span><span class="p">(</span><span class="s2">"public"</span><span class="p">))</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-39-1"><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a><span class="n">internal</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">tools</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">spec_registry</span><span class="p">)</span>
+</span><span id="__span-39-2"><a id="__codelineno-39-2" name="__codelineno-39-2" href="#__codelineno-39-2"></a><span class="n">public</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">tools</span><span class="p">,</span> <span class="n">service_specs</span><span class="o">=</span><span class="n">spec_registry</span><span class="o">.</span><span class="n">by_tag</span><span class="p">(</span><span class="s2">"public"</span><span class="p">))</span>
 </span></code></pre></div>
 <p>Either shape is normalised into a plain mapping once, at construction.</p>
 <p>The spec tools' card labels are surfaced to the web component through the same
@@ -3284,20 +3417,20 @@ attachments, transcribe) share <strong>one authentication seam</strong>, and it 
 <strong>closed</strong> — <code>require_authenticated</code> is <code>True</code>, so an anonymous visitor gets a
 <code>401</code> from every route without anything being configured. <code>AGUIServer</code> forwards
 the seam to every view it builds, including the agent endpoint:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-38-1"><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.urls</span><span class="w"> </span><span class="kn">import</span> <span class="n">path</span>
-</span><span id="__span-38-2"><a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a>
-</span><span id="__span-38-3"><a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
-</span><span id="__span-38-4"><a id="__codelineno-38-4" name="__codelineno-38-4" href="#__codelineno-38-4"></a>
-</span><span id="__span-38-5"><a id="__codelineno-38-5" name="__codelineno-38-5" href="#__codelineno-38-5"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-38-6"><a id="__codelineno-38-6" name="__codelineno-38-6" href="#__codelineno-38-6"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-38-7"><a id="__codelineno-38-7" name="__codelineno-38-7" href="#__codelineno-38-7"></a>    <span class="n">csrf_exempt</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># cookie auth: enforce CSRF</span>
-</span><span id="__span-38-8"><a id="__codelineno-38-8" name="__codelineno-38-8" href="#__codelineno-38-8"></a>    <span class="c1"># require_authenticated=False,          # opt into anonymous runs</span>
-</span><span id="__span-38-9"><a id="__codelineno-38-9" name="__codelineno-38-9" href="#__codelineno-38-9"></a>    <span class="c1"># authorize=lambda r: r.user.is_staff,  # 403 for a non-staff user</span>
-</span><span id="__span-38-10"><a id="__codelineno-38-10" name="__codelineno-38-10" href="#__codelineno-38-10"></a>    <span class="c1"># get_user=lambda r: token_user(r),     # establish the acting user</span>
-</span><span id="__span-38-11"><a id="__codelineno-38-11" name="__codelineno-38-11" href="#__codelineno-38-11"></a><span class="p">)</span>
-</span><span id="__span-38-12"><a id="__codelineno-38-12" name="__codelineno-38-12" href="#__codelineno-38-12"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="__span-38-13"><a id="__codelineno-38-13" name="__codelineno-38-13" href="#__codelineno-38-13"></a>    <span class="n">path</span><span class="p">(</span><span class="s2">"agent/"</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">urls</span><span class="p">),</span>
-</span><span id="__span-38-14"><a id="__codelineno-38-14" name="__codelineno-38-14" href="#__codelineno-38-14"></a><span class="p">]</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-40-1"><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.urls</span><span class="w"> </span><span class="kn">import</span> <span class="n">path</span>
+</span><span id="__span-40-2"><a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>
+</span><span id="__span-40-3"><a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-40-4"><a id="__codelineno-40-4" name="__codelineno-40-4" href="#__codelineno-40-4"></a>
+</span><span id="__span-40-5"><a id="__codelineno-40-5" name="__codelineno-40-5" href="#__codelineno-40-5"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-40-6"><a id="__codelineno-40-6" name="__codelineno-40-6" href="#__codelineno-40-6"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-40-7"><a id="__codelineno-40-7" name="__codelineno-40-7" href="#__codelineno-40-7"></a>    <span class="n">csrf_exempt</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># cookie auth: enforce CSRF</span>
+</span><span id="__span-40-8"><a id="__codelineno-40-8" name="__codelineno-40-8" href="#__codelineno-40-8"></a>    <span class="c1"># require_authenticated=False,          # opt into anonymous runs</span>
+</span><span id="__span-40-9"><a id="__codelineno-40-9" name="__codelineno-40-9" href="#__codelineno-40-9"></a>    <span class="c1"># authorize=lambda r: r.user.is_staff,  # 403 for a non-staff user</span>
+</span><span id="__span-40-10"><a id="__codelineno-40-10" name="__codelineno-40-10" href="#__codelineno-40-10"></a>    <span class="c1"># get_user=lambda r: token_user(r),     # establish the acting user</span>
+</span><span id="__span-40-11"><a id="__codelineno-40-11" name="__codelineno-40-11" href="#__codelineno-40-11"></a><span class="p">)</span>
+</span><span id="__span-40-12"><a id="__codelineno-40-12" name="__codelineno-40-12" href="#__codelineno-40-12"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-40-13"><a id="__codelineno-40-13" name="__codelineno-40-13" href="#__codelineno-40-13"></a>    <span class="n">path</span><span class="p">(</span><span class="s2">"agent/"</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">urls</span><span class="p">),</span>
+</span><span id="__span-40-14"><a id="__codelineno-40-14" name="__codelineno-40-14" href="#__codelineno-40-14"></a><span class="p">]</span>
 </span></code></pre></div>
 <ul>
 <li><strong><code>require_authenticated</code></strong> (default <code>True</code>) → an anonymous request gets
@@ -3354,7 +3487,7 @@ stores (<code>ModelConversationStore</code> / <code>ModelAttachmentStore</code> 
 <code>contrib.store</code> reference implementations) treat anonymous requests. It exists
 because owner scoping alone can't isolate anonymous visitors from one another —
 they have no user id.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-39-1"><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(</span><span class="n">allow_anonymous</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-41-1"><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(</span><span class="n">allow_anonymous</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
 </span></code></pre></div>
 <ul>
 <li><strong><code>False</code> (default)</strong> — anonymous store operations are <strong>refused</strong>
@@ -3386,13 +3519,13 @@ went with it, along with the results of every other tool in the same round. One
 broken integration cost the whole turn.</p>
 <p>With the policy on, the failing call comes back to the model marked failed and
 naming the tool, and the run carries on.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-40-1"><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-40-2"><a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>    <span class="c1"># ...</span>
-</span><span id="__span-40-3"><a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>    <span class="s2">"TOOL_FAILURE"</span><span class="p">:</span> <span class="p">{</span>
-</span><span id="__span-40-4"><a id="__codelineno-40-4" name="__codelineno-40-4" href="#__codelineno-40-4"></a>        <span class="s2">"ENABLED"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>  <span class="c1"># default; False restores the failing run</span>
-</span><span id="__span-40-5"><a id="__codelineno-40-5" name="__codelineno-40-5" href="#__codelineno-40-5"></a>        <span class="s2">"INCLUDE_DETAIL"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>  <span class="c1"># default; True sends the exception text to the model</span>
-</span><span id="__span-40-6"><a id="__codelineno-40-6" name="__codelineno-40-6" href="#__codelineno-40-6"></a>    <span class="p">},</span>
-</span><span id="__span-40-7"><a id="__codelineno-40-7" name="__codelineno-40-7" href="#__codelineno-40-7"></a><span class="p">}</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-42-1"><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-42-2"><a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a>    <span class="c1"># ...</span>
+</span><span id="__span-42-3"><a id="__codelineno-42-3" name="__codelineno-42-3" href="#__codelineno-42-3"></a>    <span class="s2">"TOOL_FAILURE"</span><span class="p">:</span> <span class="p">{</span>
+</span><span id="__span-42-4"><a id="__codelineno-42-4" name="__codelineno-42-4" href="#__codelineno-42-4"></a>        <span class="s2">"ENABLED"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>  <span class="c1"># default; False restores the failing run</span>
+</span><span id="__span-42-5"><a id="__codelineno-42-5" name="__codelineno-42-5" href="#__codelineno-42-5"></a>        <span class="s2">"INCLUDE_DETAIL"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>  <span class="c1"># default; True sends the exception text to the model</span>
+</span><span id="__span-42-6"><a id="__codelineno-42-6" name="__codelineno-42-6" href="#__codelineno-42-6"></a>    <span class="p">},</span>
+</span><span id="__span-42-7"><a id="__codelineno-42-7" name="__codelineno-42-7" href="#__codelineno-42-7"></a><span class="p">}</span>
 </span></code></pre></div>
 <p><strong><code>INCLUDE_DETAIL</code> is off by default, and the split is deliberate.</strong> Whether the
 run survives is a reliability question; whether an exception's text reaches the
@@ -3506,14 +3639,14 @@ mechanism the web component already applies to client-registered destructive
 tools, now for server-side ones. The wire stays vanilla AG-UI. For the full
 end-to-end flow (what the user sees, custom clients, <code>ask_user</code>), see
 <a href="../tool-approval/">Tool approval</a>.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-41-1"><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-41-2"><a id="__codelineno-41-2" name="__codelineno-41-2" href="#__codelineno-41-2"></a>    <span class="c1"># …</span>
-</span><span id="__span-41-3"><a id="__codelineno-41-3" name="__codelineno-41-3" href="#__codelineno-41-3"></a>    <span class="s2">"TOOL_GUARD"</span><span class="p">:</span> <span class="p">{</span>
-</span><span id="__span-41-4"><a id="__codelineno-41-4" name="__codelineno-41-4" href="#__codelineno-41-4"></a>        <span class="s2">"ENABLED"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-41-5"><a id="__codelineno-41-5" name="__codelineno-41-5" href="#__codelineno-41-5"></a>        <span class="s2">"EXEMPT"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"refresh_cache"</span><span class="p">],</span>  <span class="c1"># never gate these, even if destructive</span>
-</span><span id="__span-41-6"><a id="__codelineno-41-6" name="__codelineno-41-6" href="#__codelineno-41-6"></a>        <span class="s2">"REQUIRE_APPROVAL"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"export_pii"</span><span class="p">],</span>  <span class="c1"># always gate these, even if not destructive</span>
-</span><span id="__span-41-7"><a id="__codelineno-41-7" name="__codelineno-41-7" href="#__codelineno-41-7"></a>    <span class="p">},</span>
-</span><span id="__span-41-8"><a id="__codelineno-41-8" name="__codelineno-41-8" href="#__codelineno-41-8"></a><span class="p">}</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-43-1"><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-43-2"><a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>    <span class="c1"># …</span>
+</span><span id="__span-43-3"><a id="__codelineno-43-3" name="__codelineno-43-3" href="#__codelineno-43-3"></a>    <span class="s2">"TOOL_GUARD"</span><span class="p">:</span> <span class="p">{</span>
+</span><span id="__span-43-4"><a id="__codelineno-43-4" name="__codelineno-43-4" href="#__codelineno-43-4"></a>        <span class="s2">"ENABLED"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-43-5"><a id="__codelineno-43-5" name="__codelineno-43-5" href="#__codelineno-43-5"></a>        <span class="s2">"EXEMPT"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"refresh_cache"</span><span class="p">],</span>  <span class="c1"># never gate these, even if destructive</span>
+</span><span id="__span-43-6"><a id="__codelineno-43-6" name="__codelineno-43-6" href="#__codelineno-43-6"></a>        <span class="s2">"REQUIRE_APPROVAL"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"export_pii"</span><span class="p">],</span>  <span class="c1"># always gate these, even if not destructive</span>
+</span><span id="__span-43-7"><a id="__codelineno-43-7" name="__codelineno-43-7" href="#__codelineno-43-7"></a>    <span class="p">},</span>
+</span><span id="__span-43-8"><a id="__codelineno-43-8" name="__codelineno-43-8" href="#__codelineno-43-8"></a><span class="p">}</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -3569,10 +3702,10 @@ AG-UI client handles the interrupt itself.</p>
 <p>What a gated tool's approval card <strong>asks</strong>, by tool name. Without one, the
 question is the call spelled out — <code>Approve export_pii({"scope": "all"})?</code> —
 which is accurate and not something to put in front of a person.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-42-1"><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-42-2"><a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a>    <span class="c1"># …</span>
-</span><span id="__span-42-3"><a id="__codelineno-42-3" name="__codelineno-42-3" href="#__codelineno-42-3"></a>    <span class="s2">"APPROVAL_PROMPTS"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"export_pii"</span><span class="p">:</span> <span class="s2">"Export every personal record in scope?"</span><span class="p">},</span>
-</span><span id="__span-42-4"><a id="__codelineno-42-4" name="__codelineno-42-4" href="#__codelineno-42-4"></a><span class="p">}</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-44-1"><a id="__codelineno-44-1" name="__codelineno-44-1" href="#__codelineno-44-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-44-2"><a id="__codelineno-44-2" name="__codelineno-44-2" href="#__codelineno-44-2"></a>    <span class="c1"># …</span>
+</span><span id="__span-44-3"><a id="__codelineno-44-3" name="__codelineno-44-3" href="#__codelineno-44-3"></a>    <span class="s2">"APPROVAL_PROMPTS"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"export_pii"</span><span class="p">:</span> <span class="s2">"Export every personal record in scope?"</span><span class="p">},</span>
+</span><span id="__span-44-4"><a id="__codelineno-44-4" name="__codelineno-44-4" href="#__codelineno-44-4"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>A registry tool's own <code>@tool(confirm=...)</code> is folded in automatically, so this
 only needs entries for tools whose schema carries none — a spec tool reaching the
