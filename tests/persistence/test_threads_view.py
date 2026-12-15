@@ -471,6 +471,21 @@ async def test_an_activity_replaces_the_copy_the_stored_thread_holds() -> None:
     assert body["messages"][2]["content"]["series"] == [{"label": "after", "points": [1.0]}]
 
 
+async def test_an_activity_sharing_a_text_messages_id_does_not_replace_the_message() -> None:
+    source = _StubActivitySource([ThreadActivity(_chart("a1", "drawn"), after_message_id="a2")])
+
+    body = await _read_thread(source)
+
+    said = [m for m in body["messages"] if m["id"] == "a1"]
+    assert [(m["role"], m.get("content")) for m in said][0] == ("assistant", "Here you go.")
+    assert [m["id"] for m in body["messages"] if m["role"] != "activity"] == [
+        "u1",
+        "a1",
+        "u2",
+        "a2",
+    ]
+
+
 async def test_several_activities_share_one_anchor_in_order() -> None:
     source = _StubActivitySource(
         [
