@@ -33,6 +33,7 @@ from django_ag_ui.widgets.utils import (
     widget_paths,
     widget_row,
 )
+from django_ag_ui.widgets.widget_reader import WidgetReader
 from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from django_ag_ui.widgets.widget_saver import WidgetSaver
@@ -88,6 +89,9 @@ class WidgetsView:
             mount, policy, step_store=step_store, tools=in_thread, model=model, find=self._find
         )
         self._refresher = WidgetRefresher(mount, namespace=namespace, tools=in_thread)
+        self._reader = WidgetReader(
+            policy, refresher=self._refresher, find=self._find, detail=self._detail
+        )
         self._get_user = get_user
         self._authorize_predicate = authorize
         self.csrf_exempt = csrf_exempt is True
@@ -115,6 +119,10 @@ class WidgetsView:
             return _refused(WidgetRequestError(400, str(error), field=field))
         except WidgetWriteRefusedError as error:
             return _refused(WidgetRequestError(403, str(error)))
+
+    def _toolset(self, request: HttpRequest, run_input: Any) -> Any:
+        """The ``read_widget`` toolset of a run whose context names a widget, else ``None``."""
+        return self._reader.toolset(request, run_input)
 
     async def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":
