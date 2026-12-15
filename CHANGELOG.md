@@ -73,6 +73,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A replay shows a run's reasoning once to a client that already holds the run.** With a
+  conversation store, a client that had loaded a finished run's stored messages and then read
+  `threads/<id>/events/` from before the run's reasoning showed that reasoning twice, whether the
+  model or a host tool sent it. The opening `MESSAGES_SNAPSHOT` now also holds the run's messages up
+  to its next reasoning message, blank, and the events that follow fill them. A stored activity had
+  a like fault and could end up out of its place: the snapshot's `metadata` now names the stored
+  activity types under `@ag-ui/client`, so the client drops its copies and the run draws them again.
+  No event is skipped, and a client that starts empty ends with the same messages as before. Checked
+  against `@ag-ui/client` 1.0.4 and 1.0.5.
 - **An activity from a `thread_activity_source=` replaces the copy the stored thread holds under the
   same id**, in place. Once the chat had posted the activity back with a later turn, a reload
   returned it twice.
