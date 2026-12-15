@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from copy import deepcopy
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +18,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.apply_json_patch import apply_json_patch
 from django_ag_ui.agent.replay_head import _Fold, replay_head
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _settled
@@ -146,8 +148,42 @@ def test_a_run_started_echoing_its_input_adds_the_messages_the_store_lacks() -> 
 
     head, _ = replay_head(log_of([started, *SUBAGENT_RUN[1:]]), [echo[0]], after=1)
 
-    assert head[0] is started
+    assert head[0] == SUBAGENT_RUN[0]
+    assert "input" in started
     assert head[1]["messages"] == echo
+
+
+def _encrypted(subtype: str, entity_id: str, value: str = "sealed") -> dict[str, Any]:
+    event = {"type": "REASONING_ENCRYPTED_VALUE", "subtype": subtype}
+    return event | {"entityId": entity_id, "encryptedValue": value}
+
+
+def test_an_encrypted_value_is_kept_on_the_message_or_the_call_it_names() -> None:
+    call = {"type": "TOOL_CALL_START", "toolCallId": "k1", "toolCallName": "find"}
+    events = [*_said("m1"), call | {"parentMessageId": "m1"}]
+    events += [_encrypted("tool-call", "k1", "for the call"), _encrypted("message", "m1")]
+
+    (message,) = _replayed(events)
+
+    assert message["encryptedValue"] == "sealed"
+    assert [c["encryptedValue"] for c in message["toolCalls"]] == ["for the call"]
+
+
+@pytest.mark.parametrize("subtype", ["message", "tool-call"])
+def test_an_encrypted_value_for_an_activity_or_for_nothing_is_ignored(subtype: str) -> None:
+    drawn = _drawn("c1")
+
+    messages = _replayed([drawn, _encrypted(subtype, "c1"), _encrypted(subtype, "nowhere")])
+
+    assert messages == _replayed([drawn])
+
+
+def test_an_encrypted_value_past_the_cut_is_not_in_the_head() -> None:
+    log = log_of([SUBAGENT_RUN[0], *_said("m1"), _encrypted("message", "m1")])
+
+    head, _ = replay_head(log, [], after=len(log) - 1)
+
+    assert "encryptedValue" not in head[1]["messages"][0]
 
 
 def test_a_tool_call_with_no_arguments_yet_is_reopened_without_an_args_event() -> None:
@@ -499,8 +535,33 @@ def test_a_delta_with_no_activity_type_changes_the_metadata_but_not_the_content(
     assert message == _activity("c1", metadata={"k": 1})
 
 
+_NEST_LIMIT = 20
+
+
+def _levels(value: Any) -> int:
+    if isinstance(value, dict):
+        return 1 + max(map(_levels, value.values()), default=0)
+    if isinstance(value, list):
+        return 1 + max(map(_levels, value), default=0)
+    return 0
+
+
+def _copy_of_bounded_depth(value: Any) -> Any:
+    if _levels(value) > _NEST_LIMIT:
+        raise RecursionError
+    return deepcopy(value)
+
+
+@pytest.fixture
+def bounded_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A patch's copy that gives up at ``_NEST_LIMIT``, whatever Python's recursion limit is."""
+    copier = SimpleNamespace(deepcopy=_copy_of_bounded_depth)
+    monkeypatch.setattr(sys.modules[apply_json_patch.__module__], "copy", copier)
+
+
+@pytest.mark.usefixtures("bounded_copy")
 def test_a_patch_that_cannot_be_applied_to_content_too_deep_to_copy_keeps_the_content() -> None:
-    stored = [_activity("c1", content=_nest(550))]
+    stored = [_activity("c1", content=_nest(_NEST_LIMIT + 1))]
 
     (message,) = _replayed([_patched("c1", _OP, metadata={"k": 1})], stored)
 
@@ -523,17 +584,6 @@ def test_a_snapshot_nested_deeper_than_a_copy_can_follow_still_replays() -> None
     (message,) = _replayed([_drawn("c1", _nest(550))])
 
     assert message["id"] == "c1"
-
-
-_NEST_LIMIT = 20
-
-
-def _levels(value: Any) -> int:
-    if isinstance(value, dict):
-        return 1 + max(map(_levels, value.values()), default=0)
-    if isinstance(value, list):
-        return 1 + max(map(_levels, value), default=0)
-    return 0
 
 
 def _json_of_bounded_depth(value: Any) -> str:
@@ -745,6 +795,8 @@ _FOLDED = [
 def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
     events = [
         *_said("m1"),
+        {"type": "REASONING_MESSAGE_START", "messageId": "z1"},
+        {"type": "REASONING_MESSAGE_END", "messageId": "z1", "metadata": {"e": 1}},
         {
             "type": "TOOL_CALL_START",
             "toolCallId": "k1",
@@ -753,6 +805,7 @@ def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
         },
         {"type": "TOOL_CALL_ARGS", "toolCallId": "k1", "delta": "{}"},
         {"type": "TEXT_MESSAGE_END", "messageId": "m1", "metadata": {"k": 1}},
+        _encrypted("message", "m1"),
         _drawn("c1"),
         _patched("c1", _OP),
     ]
@@ -762,8 +815,10 @@ def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
         ids_only.add(event)
         full.add(event)
 
-    assert [m["content"] for m in ids_only.messages] == ["", {"v": 1}]
-    assert [m["content"] for m in full.messages] == ["hi", {"v": 1, "w": 3}]
+    assert [m["content"] for m in ids_only.messages] == ["", "", {"v": 1}]
+    assert [m["content"] for m in full.messages] == ["hi", "", {"v": 1, "w": 3}]
+    assert [m.get("metadata") for m in (ids_only.messages[1], full.messages[1])] == [None, {"e": 1}]
+    assert ["encryptedValue" in f.messages[0] for f in (ids_only, full)] == [False, True]
     assert ids_only.messages[0]["toolCalls"][0]["function"]["arguments"] == ""
     assert "metadata" not in ids_only.messages[0]
 

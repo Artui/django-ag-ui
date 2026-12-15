@@ -11,6 +11,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The README opens with what the package does and a recording of it.** The feature list follows the quick start.
 
+## [0.110.0] — 2026-12-15
+
+### Changed
+
+- **The `RUN_STARTED` that opens an event-stream replay carries no `input`.** The
+  `MESSAGES_SNAPSHOT` right after it holds the run's new turn. Read the turn there, or from the
+  events route's JSON page, whose `RUN_STARTED` is unchanged.
+
+### Fixed
+
+- **A client that joins a thread's later run with no messages shows them in the stored order.** The
+  events route repeated the run's new prompt in its `RUN_STARTED`, so such a client put that prompt
+  above the earlier history. A client that had already loaded the thread was not affected.
+- **A replay keeps the opaque values a run sent.** A client that joined after a signed thought, a
+  failed or denied tool call, or a call of one of pydantic-ai's own tool kinds had those messages
+  without their `encryptedValue`, so what it posted next had lost the thought's signature or the
+  call's outcome.
+- **A replay keeps the metadata a host tool put on a message.** A host tool can send a text or
+  reasoning message of its own, with `metadata` on its start or, for a reasoning message, its end.
+  A client that joined once the message was past had it without that metadata.
+- **A file a tool queues with `ctx.enqueue` is no longer left in the stored thread.** Its base64
+  stayed in the row, inside the `pydantic_ai_enqueued_messages` activity the delivery is stored
+  as, and went to the browser on every thread load. The bytes are now taken off that activity as
+  off a user message: text and files given by URL stay, and a delivered message that was only a
+  file is dropped, with the activity if it held nothing else. A file a host tool returns as its own
+  value still stays in its tool result, and a run store's log keeps the activity as it streamed
+  until the log is pruned, so a replay matches what the live client got. Rows already stored keep
+  their bytes: `agent_store_strip_inline_bytes` does not look inside an activity.
+
 ## [0.109.0] — 2026-12-14
 
 ### Changed
@@ -5866,7 +5895,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.109.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.110.0...HEAD
+[0.110.0]: https://github.com/Artui/django-ag-ui/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/Artui/django-ag-ui/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/Artui/django-ag-ui/compare/v0.106.0...v0.107.0

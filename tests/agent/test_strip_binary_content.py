@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ag_ui.core import AssistantMessage, Message, ToolMessage, UserMessage
+import pytest
+from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage, UserMessage
+from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 _PDF_B64 = "JVBERi0xLjQgZmFrZQ=="
 
@@ -133,3 +136,91 @@ def test_only_the_emptied_message_is_dropped_from_a_thread() -> None:
     stripped = strip_binary_content([kept_before, tool_note, _user([_document_part()])])
 
     assert stripped == [kept_before, tool_note]
+
+
+def _delivery(*entries: Any, kind: str = ENQUEUED_MESSAGES_ACTIVITY_TYPE) -> ActivityMessage:
+    return ActivityMessage.model_validate(
+        {
+            "id": "q1",
+            "role": "activity",
+            "activityType": kind,
+            "content": {"messages": list(entries)},
+        }
+    )
+
+
+def _queued(content: Any, id: str = "e1") -> dict[str, Any]:
+    return {"id": id, "role": "user", "content": content}
+
+
+def test_a_delivery_keeps_its_text_and_loses_its_bytes() -> None:
+    (kept,) = strip_binary_content([_delivery(_queued([_text_part(), _document_part()]))])
+
+    assert kept.content == {"messages": [_queued([_text_part()])]}
+    assert _PDF_B64 not in kept.model_dump_json()
+
+
+def test_a_delivery_does_not_change_the_activity_it_was_given() -> None:
+    activity = _delivery(_queued([_text_part(), _document_part()]))
+
+    strip_binary_content([activity])
+
+    assert _PDF_B64 in activity.model_dump_json()
+
+
+def test_a_delivered_message_of_only_bytes_is_dropped_and_its_neighbours_kept() -> None:
+    activity = _delivery(_queued([_document_part()], "e1"), _queued("a note", "e2"))
+
+    (kept,) = strip_binary_content([activity])
+
+    assert kept.content == {"messages": [_queued("a note", "e2")]}
+
+
+def test_a_delivery_of_only_bytes_is_dropped_whole() -> None:
+    assert strip_binary_content([_delivery(_queued([_document_part()]))]) == []
+
+
+def test_a_delivery_of_text_and_urls_is_passed_through_untouched() -> None:
+    activity = _delivery(_queued("plain"), _queued([_text_part(), _url_image_part()], "e2"))
+
+    (kept,) = strip_binary_content([activity])
+
+    assert kept is activity
+
+
+@pytest.mark.parametrize(
+    "messages", [None, "text", [], ["a string"], [{"id": "e1"}], [{"content": 1}]]
+)
+def test_a_delivery_of_another_shape_is_passed_through_untouched(messages: Any) -> None:
+    activity = ActivityMessage(
+        id="q1",
+        role="activity",
+        activity_type=ENQUEUED_MESSAGES_ACTIVITY_TYPE,
+        content={"messages": messages},
+    )
+
+    (kept,) = strip_binary_content([activity])
+
+    assert kept is activity
+
+
+def test_a_delivery_with_a_part_that_is_not_an_object_keeps_that_part() -> None:
+    (kept,) = strip_binary_content([_delivery(_queued(["stray", {"type": "image", "source": 1}]))])
+
+    assert kept.content == {"messages": [_queued(["stray", {"type": "image", "source": 1}])]}
+
+
+def test_an_activity_of_another_type_keeps_its_bytes() -> None:
+    activity = _delivery(_queued([_document_part()]), kind="mcp-apps")
+
+    (kept,) = strip_binary_content([activity])
+
+    assert kept is activity
+
+
+def test_a_stripped_delivery_loads_as_the_text_that_was_queued() -> None:
+    stripped = strip_binary_content([_delivery(_queued([_text_part(), _document_part()]))])
+
+    (request,) = AGUIAdapter.load_messages(stripped)
+
+    assert [part.content for part in request.parts] == ["here is the file"]

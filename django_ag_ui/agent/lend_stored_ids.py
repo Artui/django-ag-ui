@@ -101,7 +101,7 @@ def _paired_activities(
         if isinstance(message, ActivityMessage):
             dumped.setdefault(message.activity_type, []).append((position, message))
     held: dict[str, list[ActivityMessage]] = {}
-    for message in stored:
+    for message in strip_binary_content(stored):
         if isinstance(message, ActivityMessage):
             held.setdefault(message.activity_type, []).append(message)
     paired: dict[int, ActivityMessage] = {}

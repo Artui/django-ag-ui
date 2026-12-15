@@ -11,14 +11,16 @@ from django_ag_ui.agent.apply_json_patch import apply_json_patch
 
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _MAKES = frozenset({"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_RESULT"})
-# Events that change a message's text, arguments, metadata or content, never an id or a role.
+# Events that change what a message holds, never an id or a role.
 _ID_FREE = frozenset(
     {
         "TEXT_MESSAGE_CONTENT",
         "REASONING_MESSAGE_CONTENT",
         "TOOL_CALL_ARGS",
         "TEXT_MESSAGE_END",
+        "REASONING_MESSAGE_END",
         "ACTIVITY_DELTA",
+        "REASONING_ENCRYPTED_VALUE",
     }
 )
 # What an activity event may raise on input the client would shrug off.
@@ -39,7 +41,7 @@ _CLOSERS = {closer: opener for opener, (_, closers) in _OPENERS.items() for clos
 def replay_head(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], *, after: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """The events opening a replay from ``after``, and the last seq they stand for."""
+    """A replay's opening events (no echoed prompt, which would go first), and their last seq."""
     if not log:
         return [], 0
     terminal = next((e.seq for e in log if e.event.get("type") in _TERMINAL), None)
@@ -60,7 +62,8 @@ def replay_head(
             prefix.add(entry.event)
     prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in whole.ids()]
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": _unique([*prior, *prefix.messages])}
-    return [first, snapshot, *prefix.reopen()], cut
+    started = {k: v for k, v in first.items() if k != "input"}
+    return [started, snapshot, *prefix.reopen()], cut
 
 
 class _Fold:
@@ -111,10 +114,12 @@ class _Fold:
             self._start_call(event)
         elif kind == "TOOL_CALL_ARGS":
             self._call(event["toolCallId"])["function"]["arguments"] += event["delta"]
-        elif kind == "TEXT_MESSAGE_END":
+        elif kind == "TEXT_MESSAGE_END" or kind == "REASONING_MESSAGE_END":
             _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
             self._result(event)
+        elif kind == "REASONING_ENCRYPTED_VALUE":
+            self._encrypted(event)
         elif kind == "ACTIVITY_SNAPSHOT":
             with suppress(*_REFUSED):
                 self._snapshot(event)
@@ -123,7 +128,8 @@ class _Fold:
                 self._delta(event)
 
     def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
-        self.messages.append(_tag({"id": message_id, "role": role, "content": ""}, event))
+        message = _tag({"id": message_id, "role": role, "content": ""}, event)
+        self.messages.append(_carry(message, event))
 
     def _start_call(self, event: dict[str, Any]) -> None:
         call_id = event["toolCallId"]
@@ -145,6 +151,16 @@ class _Fold:
             "content": event["content"],
         }
         self.messages.append(_carry(_tag(message, event), event))
+
+    def _encrypted(self, event: dict[str, Any]) -> None:
+        """Keep an opaque value on the call or message it names, as the client's reducer does."""
+        entity_id = event["entityId"]
+        if event["subtype"] == "tool-call":
+            self._call(entity_id)["encryptedValue"] = event["encryptedValue"]
+            return
+        at = self._at(entity_id)
+        if at is not None and self.messages[at]["role"] != "activity":
+            self.messages[at]["encryptedValue"] = event["encryptedValue"]
 
     def _held(self, message_id: str) -> dict[str, Any] | None:
         """The message the client holds under ``message_id``: this run's, else a prior one."""

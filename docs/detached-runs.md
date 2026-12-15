@@ -118,13 +118,14 @@ store. How it follows a live run is in [How a reader follows a run](#how-a-reade
 With `Accept: text/event-stream` the answer is an AG-UI stream that replays the run and
 then follows it to its end:
 
-1. The run's `RUN_STARTED`. Its `input` carries the run's new turn (the messages after
-   the last answer the client posted, without inline file bytes, tools, context or
-   state), so a run still in flight can show the question it is answering before the
-   conversation row is saved.
-2. A `MESSAGES_SNAPSHOT`: the stored conversation, then the new turn where the row does
-   not hold it yet, without the messages this run streams, followed by the run's
-   messages as they stood at `after`.
+1. The run's `RUN_STARTED`, without its `input`. A client adds the messages of an `input`
+   before it reads the snapshot, so one that held nothing would show the new prompt above
+   the earlier history. The JSON answer below keeps the `input`.
+2. A `MESSAGES_SNAPSHOT`: the stored conversation, then the run's new turn (the messages
+   after the last answer the client posted, without inline file bytes) where the row does
+   not hold it yet, without the messages this run streams, followed by the run's messages
+   as they stood at `after`. A run still in flight shows the question it is answering this
+   way, before the conversation row is saved.
 3. The start event of each item still open at `after`: a text message, a tool call with
    its arguments so far in one `TOOL_CALL_ARGS`, a reasoning span or message, a step, or
    a subagent.
@@ -137,6 +138,17 @@ reconnects can send the last `id:` it received. The items are re-opened after th
 snapshot, not before, because the client's reducer would otherwise mark a tool call
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
 an extension of the protocol.
+
+The messages can differ in two cases, both of which need a host tool to stream AG-UI
+events of its own through `ToolReturn.metadata`:
+
+- **An activity sent under the id of the message that holds a tool call still open.** The
+  activity replaces that message for a client that watched the run. A replay opened before
+  the call ends shows the call again, in a message of its own.
+- **A tool call whose own id is also an activity's id.** A client that watched the run holds
+  both under that id. A replay can drop the call or show the activity twice.
+
+Give each activity an id that nothing else in the thread uses, and neither can happen.
 
 `after=0` is also the first view of a run queued for a worker. The stream waits for the
 run's first event. If a run ends with no `RUN_FINISHED` or `RUN_ERROR` in its log, the

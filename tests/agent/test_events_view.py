@@ -153,8 +153,8 @@ async def test_a_running_first_runs_replay_opens_with_the_users_turn() -> None:
 
     assert events[1]["type"] == "MESSAGES_SNAPSHOT"
     assert events[1]["messages"][0] == {"id": "u-r1", "role": "user", "content": "hi"}
-    assert events[0]["input"]["messages"] == [events[1]["messages"][0]]
-    assert events[0]["input"]["tools"] == []
+    assert events[0]["type"] == "RUN_STARTED"
+    assert "input" not in events[0]
 
 
 @pytest.mark.django_db(transaction=True)

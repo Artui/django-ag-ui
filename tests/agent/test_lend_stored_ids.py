@@ -196,6 +196,21 @@ def test_only_a_view_has_a_connector_stamp_to_set_aside() -> None:
     assert lend_stored_ids(dumped, stored) == dumped
 
 
+def test_a_queued_delivery_stored_with_its_file_still_lends_its_id() -> None:
+    image = {"type": "image", "source": {"type": "data", "value": "Ynl0ZXM=", "mimeType": "a/b"}}
+    text = {"type": "text", "text": "look"}
+    only_a_file = {"id": "q0", "role": "user", "content": [image]}
+    both = {"id": "q1", "role": "user", "content": [text, image]}
+    stored = [
+        _activity("kept-0", "pydantic_ai_enqueued_messages", messages=[only_a_file]),
+        _activity("kept-1", "pydantic_ai_enqueued_messages", messages=[both]),
+    ]
+    stripped = {**both, "content": [text]}
+    dumped = [_activity("fresh", "pydantic_ai_enqueued_messages", messages=[stripped])]
+
+    assert [m.id for m in lend_stored_ids(dumped, stored)] == ["kept-1"]
+
+
 def test_an_activity_whose_content_differs_keeps_its_id() -> None:
     dumped = [_activity("fresh", "pydantic_ai_compaction", content="first")]
     stored = [_activity("streamed", "pydantic_ai_compaction", content="rewritten")]
