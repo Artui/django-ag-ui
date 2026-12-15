@@ -40,7 +40,7 @@ _CLOSERS = {closer: opener for opener, (_, closers) in _OPENERS.items() for clos
 def replay_head(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], *, after: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """The events opening a replay from ``after``, and the last seq they stand for."""
+    """A replay's opening events (no echoed prompt, which would go first), and their last seq."""
     if not log:
         return [], 0
     terminal = next((e.seq for e in log if e.event.get("type") in _TERMINAL), None)
@@ -61,7 +61,6 @@ def replay_head(
             prefix.add(entry.event)
     prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in whole.ids()]
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": _unique([*prior, *prefix.messages])}
-    # The client would put an echoed prompt above the history the snapshot then adds.
     started = {k: v for k, v in first.items() if k != "input"}
     return [started, snapshot, *prefix.reopen()], cut
 
