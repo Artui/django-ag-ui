@@ -677,9 +677,15 @@ so does the tool message describing what was read, so the thread still reads as 
 record of the exchange. A file a host tool returns as its own value is the one
 exception: it [stays in its tool result](#bytes-reach-the-model-not-the-row).
 
-The rule is deliberately one-sided: **the server never persists bytes it
-generated, bar that tool-result exception, and never discards bytes the client
-sent.** Inline content a front end
+The run log is the one other place such a file sits. With a run store, a file
+queued by `ctx.enqueue` stays as base64 in the log's activity, because the events
+route replays that activity to a client that joins late, as the live client got it.
+It stays until the log is pruned: with the default run store, a day after the run
+ends, and only when the host schedules `manage.py agent_store_prune_run_logs`.
+
+The rule is deliberately one-sided: **a stored thread never holds bytes the server
+generated, bar that tool-result exception, and the server never discards bytes the
+client sent.** Inline content a front end
 posts is stored exactly as it arrived, the same way message ids and the
 attachment refs are. See [File uploads](#file-uploads) for what that means
 for a follow-up question, and for how rows written before this existed are
@@ -833,9 +839,9 @@ and the replies are word for word the same, a resume can match the wrong reply
 and drop turns from the stored thread.
 
 **What the server does not touch is the history the client posted.** The rule is
-that the server never persists bytes it generated (bar a file a host tool returns
-as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row))
-and never discards bytes the client sent, so an inline image a front end puts in a message reaches both the
+that a stored thread never holds bytes the server generated (bar a file a host tool
+returns as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row))
+and the server never discards bytes the client sent, so an inline image a front end puts in a message reaches both the
 model and the row untouched. Stripping the posted history too would have been the
 tidier symmetry and the wrong one:
 [`ALLOW_UPLOADED_FILES`](configuration.md#allow_uploaded_files) governs provider

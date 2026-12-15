@@ -649,10 +649,11 @@ out-of-band and travel as lightweight refs). A consumer that registers its own
 For a PDF or an image the tool returns the file's bytes so the model can actually
 see it. Those bytes are removed again before the run's messages are persisted, so
 a [stored thread](concepts.md#bytes-reach-the-model-not-the-row) does not carry
-base64 the server produced, and a reloaded conversation re-reads the file
+that attachment's base64, and a reloaded conversation re-reads the file
 server-side instead of re-uploading it. Inline content the *client* posted is
 stored as sent; rows written by an earlier release are cleaned by `manage.py
-agent_store_strip_inline_bytes`, which django-spec-agents ships.
+agent_store_strip_inline_bytes`, which django-spec-agents ships. It does not look
+inside an activity, so a file a tool queued with `ctx.enqueue` stays in an old row.
 
 The package ships an abstract
 [`ModelAttachmentStore`][django_ag_ui.ModelAttachmentStore] base you can subclass

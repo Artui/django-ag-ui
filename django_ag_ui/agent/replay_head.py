@@ -18,6 +18,7 @@ _ID_FREE = frozenset(
         "REASONING_MESSAGE_CONTENT",
         "TOOL_CALL_ARGS",
         "TEXT_MESSAGE_END",
+        "REASONING_MESSAGE_END",
         "ACTIVITY_DELTA",
         "REASONING_ENCRYPTED_VALUE",
     }
@@ -113,7 +114,7 @@ class _Fold:
             self._start_call(event)
         elif kind == "TOOL_CALL_ARGS":
             self._call(event["toolCallId"])["function"]["arguments"] += event["delta"]
-        elif kind == "TEXT_MESSAGE_END":
+        elif kind == "TEXT_MESSAGE_END" or kind == "REASONING_MESSAGE_END":
             _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
             self._result(event)
@@ -127,7 +128,8 @@ class _Fold:
                 self._delta(event)
 
     def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
-        self.messages.append(_tag({"id": message_id, "role": role, "content": ""}, event))
+        message = _tag({"id": message_id, "role": role, "content": ""}, event)
+        self.messages.append(_carry(message, event))
 
     def _start_call(self, event: dict[str, Any]) -> None:
         call_id = event["toolCallId"]
