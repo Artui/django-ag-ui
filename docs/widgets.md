@@ -142,6 +142,22 @@ second. What the first one read is kept for five minutes and for one second requ
 The calls run with what a run of that viewer's would have: the same `deps_factory`, the
 viewer's own connectors, the same permissions, tool guard and audit logger.
 
+### How many calls a widget may make
+
+A live widget reads at most 8 different calls. A path that needs one more is frozen when the widget
+is saved. Raise the limit for larger widgets, up to 50:
+
+```python
+WidgetMount(model=Widget, pins=WidgetPin, call_limit=12)
+```
+
+A limit outside 1 to 50 is refused when the mount is built. The limit applies to a save only: a
+widget saved under a higher one still refreshes after you lower it.
+
+!!! warning "Every refresh pays for every call"
+    The calls run one after another, on every refresh, for each viewer. A widget of 50 calls that
+    take 100 ms each keeps its viewer waiting for more than 5 seconds, and ten viewers make 500 calls.
+
 One source of tools is out of reach: a capability you pass as a **function**, which exists only
 inside a run. A widget cannot call the tools such a capability brings, so a path they feed stays
 frozen when the widget is saved. A saved widget that needs one, because the capability became a

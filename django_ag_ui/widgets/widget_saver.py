@@ -115,6 +115,7 @@ class WidgetSaver:
             guard=tools.guard,
             read_only_tools=self._mount.read_only_tools,
             client_tools=self._mount.client_tools,
+            call_limit=self._mount.call_limit,
         )
         binding = bind_actions(
             surface.operations,
