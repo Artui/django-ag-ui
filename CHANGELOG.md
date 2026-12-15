@@ -46,6 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now answers `refused`. So does every tool hidden by a code mode of your own. A filter that leaves
   the tool visible, and `ToolSearch`, change nothing, and neither does a project with no such
   capability. django-spec-agents 0.50.0 alone already does this, without this release.
+- **A denied widget read leaves a log line.** When your widget policy raises `PermissionDenied`,
+  `read_widget` still answers as it does for a missing widget, and now logs one warning with the
+  person and the widget id, never its title, its data or the exception's words.
+- **`read_widget` says a refresh may still be running.** The tool's description and the widgets page
+  now tell the model that `unread` or `saved` can mean the page's own refresh has not finished, and
+  to read again.
 
 ## [0.111.0] — 2026-12-15
 
