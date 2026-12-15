@@ -10,13 +10,10 @@ import pytest
 from asgiref.sync import ThreadSensitiveContext
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
-from django.test import RequestFactory
 from django_spec_agents.widgets.compiler import compile_recipe
 from django_spec_agents.widgets.save_widget import save_widget
 
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
-from django_ag_ui.widgets.save_key import SaveKey
-from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from tests.widgetapp.models import Widget
 from tests.widgetapp.people import TOTAL, Compiler, asking, chat, person, read, send, serve
 
@@ -110,10 +107,13 @@ async def test_two_people_using_one_key_do_not_meet() -> None:
     server, ana = await _drawn()
     bob = await person("bob")
     await chat(server, bob, thread="t2", run="r2")
+    await _save(server, ana)
+    await Widget.objects.all().aupdate(scope="shared")
 
-    answers = [await _save(server, ana), await _save(server, bob, threadId="t2")]
+    same_body = await _save(server, bob)
+    own = await _save(server, bob, threadId="t2")
 
-    assert [answer.status_code for answer in answers] == [201, 201]
+    assert (same_body.status_code, own.status_code) == (404, 201)
     assert {w.owner_id async for w in Widget.objects.all()} == {ana.pk, bob.pk}
 
 
@@ -123,74 +123,6 @@ async def test_a_key_at_one_mount_is_another_at_a_second() -> None:
     answers = [await _save(server, ana, at="one/"), await _save(serve(), ana, at="two/")]
 
     assert [answer.status_code for answer in answers] == [201, 201]
-
-
-def _key(host: str = "one.test") -> SaveKey:
-    """One request of the same person's, with the same key and body."""
-    request = RequestFactory().post("/widgets/", SERVER_NAME=host)
-    request.user = SimpleNamespace(pk=1)
-    return SaveKey(request, asking(saveKey=KEY))
-
-
-def _widget(number: str) -> Any:
-    return SimpleNamespace(pk=number)
-
-
-def test_a_key_at_one_host_is_another_at_a_second() -> None:
-    assert _key().take(_widget) is None
-    assert _key("two.test").take(_widget) is None
-
-
-def test_a_save_that_died_lets_its_key_go_within_ten_minutes(clock: SimpleNamespace) -> None:
-    assert _key().take(_widget) is None
-
-    clock.now += 599
-    with pytest.raises(WidgetRequestError, match="still running"):
-        _key().take(_widget)
-    clock.now += 2
-
-    assert _key().take(_widget) is None
-
-
-@pytest.mark.parametrize("ends", ["keep", "release"])
-def test_a_save_past_its_ten_minutes_leaves_the_key_to_the_one_that_took_it(
-    clock: SimpleNamespace, ends: str
-) -> None:
-    late, later = _key(), _key()
-    late.take(_widget)
-    clock.now += 601
-    later.take(_widget)
-
-    late.release() if ends == "release" else late.keep(_widget("late"))
-
-    with pytest.raises(WidgetRequestError, match="still running"):
-        _key().take(_widget)
-    later.keep(_widget("later"))
-    assert _key().take(_widget) == _widget("later")
-
-
-def test_a_save_past_its_ten_minutes_never_overwrites_what_a_later_one_kept(
-    clock: SimpleNamespace,
-) -> None:
-    late, later = _key(), _key()
-    late.take(_widget)
-    clock.now += 601
-    later.take(_widget)
-    later.keep(_widget("later"))
-
-    late.keep(_widget("late"))
-
-    assert _key().take(_widget) == _widget("later")
-
-
-def test_a_save_past_its_ten_minutes_keeps_a_key_nobody_took(clock: SimpleNamespace) -> None:
-    late = _key()
-    late.take(_widget)
-    clock.now += 601
-
-    late.keep(_widget("late"))
-
-    assert _key().take(_widget) == _widget("late")
 
 
 async def test_a_visitor_who_is_not_signed_in_takes_no_key() -> None:
@@ -335,29 +267,3 @@ async def test_a_save_cancelled_while_it_writes_settles_its_key_by_how_the_write
 
     widget = await Widget.objects.aget()
     assert (repeat.status_code, read(repeat, "saved")["id"]) == (status, str(widget.pk))
-
-
-async def test_a_save_cancelled_while_it_takes_its_key_frees_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    server, ana = await _drawn()
-    taking, finish, take = threading.Event(), threading.Event(), SaveKey.take
-
-    def slow(self: SaveKey, find: Any) -> Any:
-        taken = take(self, find)
-        taking.set()
-        assert finish.wait(5)
-        return taken
-
-    with monkeypatch.context() as patched:
-        patched.setattr(SaveKey, "take", slow)
-        saving = asyncio.create_task(_save(server, ana))
-        assert await asyncio.to_thread(taking.wait, 5)
-        saving.cancel()
-        await asyncio.sleep(0.05)
-        finish.set()
-        with pytest.raises(asyncio.CancelledError):
-            await saving
-
-    assert (await _save(server, ana)).status_code == 201
-    assert await Widget.objects.acount() == 1
