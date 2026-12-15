@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from asgiref.sync import sync_to_async
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
 from django_spec_agents.persistence.utils import owner_id_for
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
@@ -87,7 +88,7 @@ class WidgetReader:
         """`test_the_agent_gets_the_part_...` needs the keys, `test_a_snapshot_...` the mode."""
         try:
             widget = await self._find(request, widget_id)
-        except WidgetRequestError:
+        except (WidgetRequestError, PermissionDenied):
             return _REFUSAL
         keys = _KEYS.get(include, _SURFACE_KEYS)
         if "data" in keys and widget.mode != WidgetMode.SNAPSHOT:
@@ -98,10 +99,11 @@ class WidgetReader:
                 await self._refresher.first_leg(request, widget, seconds)
         shown = await self._refresher.last_shown(request, widget)
         detail = await self._detail(request, widget, shown)
+        saver = await sync_to_async(is_saver, thread_sensitive=True)(request, widget)
         read = detail | {
             "operations": _without_data(detail["operations"]),
             "data": _data_writes(detail["operations"]),
-            "paths": _with_status(detail["paths"], shown, saver=is_saver(request, widget)),
+            "paths": _with_status(detail["paths"], shown, saver=saver),
         }
         return {key: read[key] for key in (*_WIDGET_KEYS, *keys) if key in read}
 
