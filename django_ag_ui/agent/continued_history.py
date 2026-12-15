@@ -3,7 +3,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TypeGuard
 
-from ag_ui.core import AssistantMessage, Message, ToolMessage
+from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage
+from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
+    STRIPPED_FILE_ACTIVITY_TYPE,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -62,10 +65,20 @@ def _after_last_response(posted: Sequence[Message], files: bool) -> int:
         message = posted[index]
         if isinstance(message, ToolMessage):
             continue
+        if _is_cleaned_file(message):
+            return index + 1
         loaded = AGUIAdapter.load_messages([message], preserve_file_data=files)
         if any(isinstance(held, ModelResponse) for held in loaded):
             return index + 1
     return 0
+
+
+def _is_cleaned_file(message: Message) -> bool:
+    """Whether ``message`` is the record of a file the model answered with, which loads nothing."""
+    return (
+        isinstance(message, ActivityMessage)
+        and message.activity_type == STRIPPED_FILE_ACTIVITY_TYPE
+    )
 
 
 def _turn_id(
