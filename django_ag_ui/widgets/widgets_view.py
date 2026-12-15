@@ -15,7 +15,9 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.run_widget_action import run_widget_action
 from django_spec_agents.widgets.actions.types.action_status import ActionStatus
+from django_spec_agents.widgets.actions.utils import dump_binding
 from django_spec_agents.widgets.invalid_widget_error import InvalidWidgetError
+from django_spec_agents.widgets.recipe.same_value import same_value
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_write_refused_error import WidgetWriteRefusedError
@@ -50,7 +52,8 @@ class WidgetsView:
     - ``GET    widgets/<id>/``          the operations that draw it, as this viewer may see them;
     - ``DELETE widgets/<id>/``          delete it;
     - ``POST   widgets/<id>/refresh/``  read its bound data again, as this viewer;
-    - ``POST   widgets/<id>/actions/``  take a click on it: ask this viewer, then call the tool;
+    - ``POST   widgets/<id>/actions/``  take a click on it: ask this viewer, unless the mount's
+      ``one_click`` names it, then call the tool;
     - ``PUT`` and ``DELETE`` on ``widgets/<id>/pin/``  this viewer's own pin.
 
     Every route needs a signed-in user, whatever the mount's ``require_authenticated`` says: a
@@ -177,6 +180,7 @@ class WidgetsView:
             deps=tools.deps,
             audit_logger=tools.audit_logger,
             consent=consent,
+            one_click=self._runs_on_click(widget, name),
             prompts=tools.prompts,
         )
         if result.status is ActionStatus.OK:
@@ -192,6 +196,12 @@ class WidgetsView:
         if card.prompt is not None:
             asked["prompt"] = card.prompt
         return answer | {"consent": asked}
+
+    def _runs_on_click(self, widget: AbstractWidget, name: str) -> bool:
+        """`test_every_other_button_...` needs the name, `..._another_binding_...` the rest."""
+        return name in self._mount.one_click and same_value(
+            widget.actions.get(name), dump_binding(self._mount.actions[name])
+        )
 
     def _list(self, request: HttpRequest) -> dict[str, Any]:
         widgets = list(self._policy.visible(request))

@@ -206,12 +206,48 @@ WidgetMount(
     tell whether the tool does what the button says. List only tools you would accept on any
     button, and bind the ones that matter yourself.
 
-**Every click asks first.** The first `POST` runs nothing and answers `consent`, with the tool, all
-of its arguments and a token. The page shows them, and sends the click again with the token when the
+**Every click asks first**, unless you [say otherwise](#one-click). The first `POST` runs nothing
+and answers `consent`, with the tool, all of its arguments and a token. The page shows them, and sends the click again with the token when the
 person agrees. The question on the card is your `APPROVAL_PROMPTS` entry for the tool, or its
 `confirm=` text. The token names that one call: if the widget, the viewer, the tool, an argument or
 the question has changed, the server asks again. It works more than once, so a page that sends it
 twice runs the tool twice.
+
+### One click
+
+For work such as an approval queue, a button can run its tool on the click alone. Name its action in
+`one_click`, beside the binding you wrote for it:
+
+```python
+WidgetMount(
+    model=Widget,
+    pins=WidgetPin,
+    actions={
+        "approve": ActionBinding(
+            tool="approve_invoice",
+            toolset="invoices",
+            context={"invoice": "/invoice", "amount": "/amount"},
+        ),
+    },
+    one_click=["approve"],
+)
+```
+
+- Only a binding you wrote runs this way. A name that `actions` does not hold is refused when the
+  mount is built, and a button a model bound always asks.
+- It is read from the mount at each click and never stored, so you withdraw it by taking the name
+  out. It holds only while the widget still has your binding for that name. A widget saved before
+  you changed the binding, or with one a model proposed, asks until it is saved again.
+- The viewer's permissions, the checks on the arguments and the audit line stay. The line says
+  `answered_by="host"`, since nobody was asked.
+- It covers a connector's tool too, even where the viewer never chose "always allow" for it.
+
+!!! warning "Nobody sees the arguments first"
+    The page may show data that has changed since. Send the amount or the version the person saw, as
+    `amount` above, and have the tool refuse when it is no longer right. A repeated post, such as a
+    double click, runs the tool twice, so make the tool refuse the second one where that matters.
+
+### Who the tool runs as
 
 The tool runs as the person who clicked, with their permissions and the mount's audit logger. The
 binding is read from the saved widget, so a tool sent with a click is ignored.
