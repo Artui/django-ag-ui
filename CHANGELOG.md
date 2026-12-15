@@ -18,8 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `actions=`, or the mount is refused when it is built. Every other button still asks, and so does a
   named one on a widget that holds another binding for it, such as one a model proposed earlier. It
   covers a connector's tool too, even where the viewer never chose "always allow". What you give up:
-  nobody sees the arguments first. Send the amount or version the person saw and have the tool refuse
-  when it has changed. A repeated post runs the tool twice.
+  nobody sees the arguments first, and a tool that `TOOL_GUARD` holds for approval runs without one.
+  Send the amount or version the person saw and have the tool refuse when it has changed. A repeated
+  post runs the tool twice.
 - **A save sent twice makes one widget.** A save may carry a `saveKey`, made once by the page. A
   repeat with the same body answers `200` with the first widget and does not count against the
   mount's `throttle`. One with another body is a `409` with `"reason": "body_changed"`, and one sent
@@ -40,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing. In the page, set `chat-about` and hand the event's `detail` to `chatAbout()`. To ask the
   person before each reading, name `read_widget` in `TOOL_GUARD["REQUIRE_APPROVAL"]`. A tool of yours
   or of the page that is already called `read_widget` stays, and this one is then not offered. Rename
-  yours if it is inside a toolset you wrap, or a run about a widget ends with an error. See
+  yours if a capability brings it or it is inside a toolset you wrap, or a run about a widget ends
+  with an error. See
   [Asking the chat about a widget](https://artui.github.io/django-ag-ui/widgets/#asking-the-chat-about-a-widget).
 
 ### Changed
