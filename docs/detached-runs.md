@@ -139,6 +139,17 @@ snapshot, not before, because the client's reducer would otherwise mark a tool c
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
 an extension of the protocol.
 
+The messages can differ in two cases, both of which need a host tool to stream AG-UI
+events of its own through `ToolReturn.metadata`:
+
+- **An activity sent under the id of the message that holds a tool call still open.** The
+  activity replaces that message for a client that watched the run. A replay opened before
+  the call ends shows the call again, in a message of its own.
+- **A tool call whose own id is also an activity's id.** A client that watched the run holds
+  both under that id. A replay can drop the call or show the activity twice.
+
+Give each activity an id that nothing else in the thread uses, and neither can happen.
+
 `after=0` is also the first view of a run queued for a worker. The stream waits for the
 run's first event. If a run ends with no `RUN_FINISHED` or `RUN_ERROR` in its log, the
 stream closes on a `RUN_ERROR` with the message `the run ended without finishing` and a
