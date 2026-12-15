@@ -2466,6 +2466,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.constants.SENT_BY_TOOL_FIELD" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SENT_BY_TOOL_FIELD
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.ToolsView" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5830,6 +5841,17 @@
     <span class="md-ellipsis">
       
         ENQUEUED_MESSAGES_ACTIVITY_TYPE
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.constants.SENT_BY_TOOL_FIELD" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SENT_BY_TOOL_FIELD
       
     </span>
   </a>
@@ -9614,9 +9636,13 @@ one shared credential.</p>
 ask the page to run: whoever refreshes is sent the arguments the saver's chat gave them.
 <code>action_tools</code> names the writing tools a model may bind a saved widget's buttons to, none
 by default, and <code>actions</code> binds buttons itself, by the name each sends, before any model
-is asked. Every click asks the viewer first.
+is asked. Every click asks the viewer first, except on an action <code>one_click</code> names: that one
+runs on the click alone, so nobody sees its arguments before they are used. It must be in
+<code>actions</code>, and holds only while the widget still has your binding for it.
 <code>throttle</code> limits live saves, each of which asks a model. One <code>evaluator</code> serves the whole
-process, so pass yours if you already have one.</p>
+process, so pass yours if you already have one.
+<code>call_limit</code> is how many different tool calls a live widget may read, from 1 to 50 and 8 by
+default: each refresh makes them again one after another, for each viewer.</p>
 
 
 
@@ -9668,11 +9694,13 @@ below. It finds a widget only among those the policy's <code>visible</code> retu
 deletes only what its <code>can_write</code> admits:</p>
 <ul>
 <li><code>GET    widgets/</code>               the caller's widgets and the modes they may save;</li>
-<li><code>POST   widgets/</code>               save a surface the agent drew in the caller's thread;</li>
+<li><code>POST   widgets/</code>               save a surface the agent drew in the caller's thread, once
+  for each <code>saveKey</code>;</li>
 <li><code>GET    widgets/&lt;id&gt;/</code>          the operations that draw it, as this viewer may see them;</li>
 <li><code>DELETE widgets/&lt;id&gt;/</code>          delete it;</li>
 <li><code>POST   widgets/&lt;id&gt;/refresh/</code>  read its bound data again, as this viewer;</li>
-<li><code>POST   widgets/&lt;id&gt;/actions/</code>  take a click on it: ask this viewer, then call the tool;</li>
+<li><code>POST   widgets/&lt;id&gt;/actions/</code>  take a click on it: ask this viewer, unless the mount's
+  <code>one_click</code> names it, then call the tool;</li>
 <li><code>PUT</code> and <code>DELETE</code> on <code>widgets/&lt;id&gt;/pin/</code>  this viewer's own pin.</li>
 </ul>
 <p>Every route needs a signed-in user, whatever the mount's <code>require_authenticated</code> says: a
@@ -12087,6 +12115,34 @@ changes, so a child in a scope no mount serves raises <code>LookupError</code> a
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="django_ag_ui.constants.SENT_BY_TOOL_FIELD" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">SENT_BY_TOOL_FIELD</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.constants.SENT_BY_TOOL_FIELD" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">SENT_BY_TOOL_FIELD</span> <span class="o">=</span> <span class="s1">'sent_by_tool'</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The <code>metadata</code> key set to <code>true</code> on a message a host tool sent itself, streamed and stored.</p>
+<p>A tool sends one by putting AG-UI message events in its <code>ToolReturn.metadata</code>. The thread
+keeps it where it streamed, and a later run leaves every message carrying the mark out of what
+the model reads. It is absent on a message the model gave. A client can set it on what it posts,
+so it is no proof of who wrote a message.</p>
+
+    </div>
+
+</div>
+
 <div class="doc doc-object doc-class">
 
 
@@ -12110,6 +12166,10 @@ the view uses. <code>GET</code> returns the
 list the web
 component fetches via <code>data-tools-url</code> to label tool-call cards for
 server-side tools (whose schema never reaches the browser).</p>
+<p>The MCP server's tools are the ones its own listing shows the caller: the user
+<code>get_user</code> returned, else <code>request.user</code>, else an <code>AnonymousUser</code>. A tool its
+<code>tool_gate</code> (or listing permissions) hides from them is left out, so the catalog
+names no tool the caller cannot see.</p>
 <p>The catalog names every server tool the agent can wield — an inventory worth
 gating — so the view carries the same authentication seam as
 <code>DjangoAGUIView</code> (<code>require_authenticated</code> / <code>get_user</code>, sync or async)
@@ -14438,8 +14498,9 @@ classify them.</p>
     <div class="doc doc-contents ">
 
         <p>Who approved a gated call in the person's place, such as <code>routine:&lt;id&gt;</code> or
-<code>reviewer:&lt;model&gt;</code>, read from the call's <code>answered_by</code> metadata. <code>None</code> for a
-call that needed no approval or that a person approved.</p>
+<code>reviewer:&lt;model&gt;</code>, read from the call's <code>answered_by</code> metadata, or <code>host</code> for a
+saved widget's button that runs on one click. <code>None</code> for a call that needed no
+approval or that a person approved.</p>
 
     </div>
 
@@ -17846,7 +17907,9 @@ guides.</p>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">mcp_server</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">service_specs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">user</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">request</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
@@ -17865,11 +17928,10 @@ carried through when the source has one.</p>
 <p><code>arguments</code> maps a top-level argument to what its input schema says about
 showing it, and nothing else: its <code>title</code>, its <code>format</code>, its choices as
 <code>oneOf: [{"const", "title"?}]</code> and <code>x-hidden: true</code>. The schema is the
-registry binding's <code>input_schema</code>, or the kernel's
-<code>spec_caller_input_schema</code> for an MCP server's tool (under the server's
-<code>pool_seeds</code> and the binding's <code>server_arguments</code>) and for a service
-spec, each under the stamp its route lists the tool with, so a FilterSet's
-<code>filters_for_call</code> keeps here what that route's listing keeps.
+registry binding's <code>input_schema</code>, the <code>inputSchema</code> an MCP server lists
+for its tool, or the kernel's <code>spec_caller_input_schema</code> for a service spec
+under the stamp the agent lists it with, so a FilterSet's <code>filters_for_call</code>
+keeps here what each route's listing keeps.
 A <code>$ref</code> and a nullable union are read through. A title that only
 prettifies the key, as pydantic's are, is left out, and so are choices
 whose titles only repeat their values. Lazy strings are rendered in the
@@ -17882,12 +17944,19 @@ entry with no such argument has no <code>arguments</code> key.</p>
 or a page's rows and is absent for a single row. A registry tool, and a
 spec with no field to describe, has no <code>result</code> key. It is for a display
 only: the schemas the model and an MCP client read are unchanged.</p>
+<p><strong>An MCP server's tools are the ones its own listing shows <code>user</code></strong>, with the
+arguments it shows them: its <code>tool_gate</code>, <code>FILTER_LISTINGS_BY_PERMISSIONS</code>
+and <code>PER_CALLER_TOOL_SCHEMAS</code> all apply. A tool that an <code>affordances</code>
+condition makes unavailable right now is kept. The agent offers no other tool
+under a hidden tool's name, so a service spec sharing it is left out too.
+A server with none of the three lists the same tools for everyone, and needs
+no <code>user</code>. Its checks may query, so call this off the event loop.</p>
 <p><strong>The catalog covers these sources and no others.</strong> A tool attached through
 a transport's <code>capabilities=</code> / <code>toolsets=</code> is not listed and its card
 falls back to a prettified name — a degraded label, not a broken call.
 Enumerating those is not possible here: pydantic-ai exposes tool names only
 through <code>AbstractToolset.get_tools</code>, which is async and needs a
-<code>RunContext</code>, while this runs at configuration time with no run in sight.
+<code>RunContext</code>, while this runs in a view with no run in sight.
 Route spec tools through a transport's <code>service_specs=</code> to keep labels.</p>
 
 
@@ -17953,6 +18022,39 @@ selector's docstring, for the person reading the tool card.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>user</code>
+            </td>
+            <td>
+                  <code><span title="typing.Any">Any</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Whose view of the MCP server's tools to show. For a visitor who is not
+logged in, pass an <code>AnonymousUser</code>: <code>None</code> means nobody was named.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>request</code>
+            </td>
+            <td>
+                  <code><span title="typing.Any">Any</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The caller's request, which a gate or a check may read.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -17973,6 +18075,29 @@ selector's docstring, for the person reading the tool card.</p>
             <td>
               <div class="doc-md-description">
                 <p>One entry per tool, in that source order.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The server's listing depends on the caller, and no <code>user</code> was given.</p>
               </div>
             </td>
           </tr>

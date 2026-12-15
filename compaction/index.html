@@ -559,6 +559,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What reaches the client">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-numbers-count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the numbers count
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1145,6 +1162,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What reaches the client">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-numbers-count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the numbers count
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1206,84 +1240,112 @@ where the seam lives: see
 <a href="https://artui.github.io/django-spec-agents/integrations/#harness-upstream-capabilities">django-spec-agents' integrations guide</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"django-ag-ui[harness]"</span>
 </span></code></pre></div>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">SlidingWindowCompaction</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span><span class="n">capabilities</span><span class="o">=</span><span class="p">[</span><span class="n">SlidingWindowCompaction</span><span class="p">(</span><span class="n">max_messages</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">keep_messages</span><span class="o">=</span><span class="mi">40</span><span class="p">)])</span>
+<p>Compaction takes two capabilities: pydantic-ai's <code>CompactionThreshold</code> decides <strong>when</strong> to
+compact, and a strategy decides <strong>what to keep</strong>.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.capabilities</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactionThreshold</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">SlidingWindowCompaction</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span><span class="n">CompactionThreshold</span><span class="p">(</span><span class="n">tokens</span><span class="o">=</span><span class="mi">100_000</span><span class="p">),</span> <span class="n">SlidingWindowCompaction</span><span class="p">(</span><span class="n">keep_messages</span><span class="o">=</span><span class="mi">40</span><span class="p">)],</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">)</span>
 </span></code></pre></div>
+<p><code>CompactionThreshold</code> takes <code>tokens</code>, or a <code>fraction</code> of the model's context window. A
+fraction needs a known window: where pydantic-ai does not know the model's, set the
+threshold's <code>context_window</code> too, or it warns once and never asks.</p>
 <div class="admonition note">
-<p class="admonition-title">Upgrading from harness 0.12</p>
-<p>This strategy was called <code>SlidingWindow</code> before harness 0.13 renamed it to
-<code>SlidingWindowCompaction</code>. The old name survives as a deprecated alias that
-warns on import and is slated for removal, so the examples here use the new
-one. The <code>[harness]</code> extra floors at <code>&gt;=0.69</code>, well past the rename.</p>
+<p class="admonition-title">Upgrading from harness 0.80 or earlier</p>
+<p>The <code>[harness]</code> extra needs <code>pydantic-ai-harness&gt;=0.81</code>, which needs
+<code>pydantic-ai-slim</code> 2.81. The package without the extra still runs on
+<code>pydantic-ai-slim</code> 2.69.</p>
+<p>From 0.81 a strategy no longer decides when to compact. <code>max_messages</code>, <code>max_tokens</code>
+and <code>max_fraction</code> on a strategy raise a <code>TypeError</code> when the server is built: remove
+them, and add a <code>CompactionThreshold</code> to the same list. There is no threshold in
+messages, so a <code>max_messages</code> becomes a number of <code>tokens</code> or a <code>fraction</code>.
+<code>CompactOnRequest</code> no longer takes a strategy: list the strategy next to it.</p>
+<p>A <code>CompactionObserver</code> stays around the strategy. Do not wrap <code>CompactionThreshold</code>
+or <code>CompactOnRequest</code> in one: they ask for a compaction and never do it, so there is
+nothing to observe.</p>
 </div>
 <h2 id="choosing-a-strategy">Choosing a strategy<a class="headerlink" href="#choosing-a-strategy" title="Permanent link">&para;</a></h2>
-<p>Every strategy is a capability, so each goes in the same <code>capabilities=</code> list. Three
-cover most mounts:</p>
+<p>Every strategy is a capability, so each goes in the same <code>capabilities=</code> list. Two cover
+most mounts:</p>
 <table>
 <thead>
 <tr>
 <th>Strategy</th>
-<th>When it compacts</th>
+<th>What it keeps</th>
 <th>What it writes</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>SlidingWindowCompaction</code></td>
-<td>the history passes a message or token count</td>
-<td>drops the oldest turns</td>
+<td>the newest messages and the first user message</td>
+<td>a note that says how many messages it left out</td>
 </tr>
 <tr>
 <td><code>RelevanceCompaction</code></td>
-<td>the history passes a token budget</td>
-<td>a judge model scores each step: it keeps what is needed verbatim and summarizes or truncates the rest</td>
+<td>the steps a judge model scores as needed, verbatim</td>
+<td>a summary of the rest, or shortened results without a <code>summarizer</code></td>
+</tr>
+</tbody>
+</table>
+<p>And two capabilities ask for a compaction. Use either, or both:</p>
+<table>
+<thead>
+<tr>
+<th>Trigger</th>
+<th>When it asks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CompactionThreshold</code></td>
+<td>the history passes a token count or a share of the context window</td>
 </tr>
 <tr>
 <td><code>CompactOnRequest</code></td>
 <td>the model calls its <code>compact_context</code> tool at a break in its task</td>
-<td>runs the strategy it wraps, before the next model request</td>
 </tr>
 </tbody>
 </table>
-<p>Both ship in pydantic-ai-harness from 0.62, and the <code>[harness]</code> extra floors it at 0.69.
-<code>RelevanceCompaction</code> calls its judge model once per step, so give it a small, fast
+<p><code>RelevanceCompaction</code> calls its judge model once per step, so give it a small, fast
 model:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactionObserver</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">RelevanceCompaction</span><span class="p">,</span> <span class="n">SummarizingCompaction</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>        <span class="n">CompactionObserver</span><span class="p">(</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>            <span class="n">RelevanceCompaction</span><span class="p">(</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>                <span class="s2">"anthropic:claude-haiku-5-5"</span><span class="p">,</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>                <span class="n">summarizer</span><span class="o">=</span><span class="n">SummarizingCompaction</span><span class="p">(</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>                    <span class="n">model</span><span class="o">=</span><span class="s2">"anthropic:claude-haiku-5-5"</span><span class="p">,</span> <span class="n">max_messages</span><span class="o">=</span><span class="mi">1</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>                <span class="p">),</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>                <span class="n">max_fraction</span><span class="o">=</span><span class="mf">0.8</span><span class="p">,</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.capabilities</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactionThreshold</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">RelevanceCompaction</span><span class="p">,</span> <span class="n">SummarizingCompaction</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>        <span class="n">CompactionThreshold</span><span class="p">(</span><span class="n">fraction</span><span class="o">=</span><span class="mf">0.8</span><span class="p">),</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>        <span class="n">CompactionObserver</span><span class="p">(</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>            <span class="n">RelevanceCompaction</span><span class="p">(</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>                <span class="s2">"anthropic:claude-haiku-5-5"</span><span class="p">,</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>                <span class="n">summarizer</span><span class="o">=</span><span class="n">SummarizingCompaction</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"anthropic:claude-haiku-5-5"</span><span class="p">),</span>
 </span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>            <span class="p">)</span>
-</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>        <span class="p">)</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>        <span class="p">),</span>
 </span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>    <span class="p">],</span>
 </span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="p">)</span>
 </span></code></pre></div>
-<p><code>CompactOnRequest</code> puts the timing in the model's hands. The strategy it wraps runs only
-when asked, so its own trigger is bypassed. <code>min_tokens</code> refuses a request that would
-save little, and <code>max_per_run</code> caps the requests in one run:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactOnRequest</span><span class="p">,</span> <span class="n">SummarizingCompaction</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>        <span class="n">CompactionObserver</span><span class="p">(</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>            <span class="n">CompactOnRequest</span><span class="p">(</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>                <span class="n">SummarizingCompaction</span><span class="p">(</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>                    <span class="n">model</span><span class="o">=</span><span class="s2">"anthropic:claude-haiku-5-5"</span><span class="p">,</span> <span class="n">max_messages</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">keep_messages</span><span class="o">=</span><span class="mi">6</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>                <span class="p">),</span>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>                <span class="n">min_tokens</span><span class="o">=</span><span class="mi">30_000</span><span class="p">,</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>                <span class="n">max_per_run</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>            <span class="p">)</span>
-</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>        <span class="p">)</span>
-</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>    <span class="p">],</span>
-</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="p">)</span>
+<p><code>CompactOnRequest</code> puts the timing in the model's hands. It only asks: the strategy beside
+it compacts, before the next model request. <code>min_tokens</code> refuses a request that would save
+little, and <code>max_per_run</code> caps the requests in one run. Without a <code>CompactionThreshold</code> in
+the list, the history is compacted only when the model asks, or when the model's provider
+refuses a request as too long:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactionObserver</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactOnRequest</span><span class="p">,</span> <span class="n">SummarizingCompaction</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>        <span class="n">CompactionObserver</span><span class="p">(</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>            <span class="n">SummarizingCompaction</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"anthropic:claude-haiku-5-5"</span><span class="p">,</span> <span class="n">keep_messages</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>        <span class="p">),</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>        <span class="n">CompactOnRequest</span><span class="p">(</span><span class="n">min_tokens</span><span class="o">=</span><span class="mi">30_000</span><span class="p">,</span> <span class="n">max_per_run</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="p">],</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>Compaction changes what the <strong>model</strong> sees; the stored conversation keeps every turn and
 step the run streamed. With step persistence, the two live in two stores:</p>
@@ -1296,10 +1358,16 @@ step the run streamed. With step persistence, the two live in two stores:</p>
   stores every reasoning, tool call and result it streamed, in the order it streamed them,
   under the ids it streamed them with.</li>
 </ul>
-<p>A strategy that summarizes (<code>SummarizingCompaction</code>, or <code>RelevanceCompaction</code> with a
-<code>summarizer</code>) writes its summary into the history as a <code>CompactionPart</code>. The summary
-lives only in the step store. It is never streamed and never stored in the row: the row
-is the transcript, and the summary is the model's view of it.</p>
+<p>Every strategy writes a <code>CompactionPart</code> into the history where the messages were. Its
+<code>kind</code> is <code>"summary"</code> from a strategy that summarizes (<code>SummarizingCompaction</code>, or
+<code>RelevanceCompaction</code> with a <code>summarizer</code>), and <code>"truncation"</code> from one that does not,
+such as <code>SlidingWindowCompaction</code>, whose part is a note such as "8 earlier messages
+(~900 tokens) were left out." The part lives only in the step store. It is never
+streamed and never stored in the row: the row is the transcript, and the part is the
+model's view of it.</p>
+<p>A <a href="../guides/">guide</a> the model loaded stays loaded when a compaction drops the messages
+that loaded it. pydantic-ai records the load again after the part, and a resumed run reads
+that record, so the guide is still offered there.</p>
 <p>An edit or regenerate of a turn the compaction dropped is refused. When the new turn
 resubmits a prompt the row holds but the snapshot no longer does, the run ends in
 <code>RUN_ERROR</code> before the model is called. The refused turn claims no run and is never
@@ -1311,27 +1379,33 @@ Edit a turn the snapshot still holds, or resume from an earlier run.</p>
 <p>That is the whole adoption. The rest of this page is about the one thing that
 composition alone cannot give you: <strong>telling the user it happened.</strong></p>
 <h2 id="why-an-indicator-needs-code-at-all">Why an indicator needs code at all<a class="headerlink" href="#why-an-indicator-needs-code-at-all" title="Permanent link">&para;</a></h2>
-<p>Compaction is deliberately invisible. It runs inside <code>before_model_request</code>,
-mutates the message list, and <strong>emits nothing</strong> — upstream calls it "transparent
-to the rest of the agent run". For the model that is exactly right. For a person
+<p>Compaction is deliberately invisible. It runs inside pydantic-ai's <code>compact_history</code>
+hook, between two model requests, and nothing about it reaches the AG-UI stream. For the
+model that is exactly right. For a person
 watching a long conversation it is not: earlier turns quietly stop informing the
 answers, with no explanation for the change in behaviour.</p>
-<p>Nothing in the AG-UI stream carries that signal, so <code>django-ag-ui</code> observes it and
-puts it on the wire.</p>
+<p>So <code>django-ag-ui</code> observes it and puts it on the wire.</p>
 <h2 id="turning-it-on">Turning it on<a class="headerlink" href="#turning-it-on" title="Permanent link">&para;</a></h2>
-<p>Wrap the compaction capability in <code>CompactionObserver</code>:</p>
+<p>Wrap the strategy in <code>CompactionObserver</code>, and leave the threshold bare:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactionObserver</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">SlidingWindowCompaction</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span><span class="n">CompactionObserver</span><span class="p">(</span><span class="n">SlidingWindowCompaction</span><span class="p">(</span><span class="n">max_messages</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">keep_messages</span><span class="o">=</span><span class="mi">40</span><span class="p">))],</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="p">)</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.capabilities</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompactionThreshold</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.compaction</span><span class="w"> </span><span class="kn">import</span> <span class="n">SlidingWindowCompaction</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">server</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>        <span class="n">CompactionThreshold</span><span class="p">(</span><span class="n">tokens</span><span class="o">=</span><span class="mi">100_000</span><span class="p">),</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>        <span class="n">CompactionObserver</span><span class="p">(</span><span class="n">SlidingWindowCompaction</span><span class="p">(</span><span class="n">keep_messages</span><span class="o">=</span><span class="mi">40</span><span class="p">)),</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="p">],</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>Opt-in by construction: pass the strategy unwrapped and you get today's behaviour
 with nothing emitted. Wrapping changes <strong>only</strong> what the client is told — the
 compaction itself is untouched, because <code>CompactionObserver</code> subclasses
-pydantic-ai's <code>WrapperCapability</code> and overrides one hook, delegating the rest of
-the protocol (ordering, deferral, hook introspection) to the wrapped capability.</p>
+pydantic-ai's <code>WrapperCapability</code>, measures around two hooks, and delegates the rest of
+the protocol (ordering, deferral, hook introspection) to the wrapped capability. The two
+hooks are <code>compact_history</code>, where every harness strategy compacts, and
+<code>before_model_request</code>, where a capability of your own may trim the history.</p>
 <h2 id="what-reaches-the-client">What reaches the client<a class="headerlink" href="#what-reaches-the-client" title="Permanent link">&para;</a></h2>
 <p>Each firing produces one standard AG-UI <code>ACTIVITY_SNAPSHOT</code> event:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span>
@@ -1349,15 +1423,22 @@ turn that ran with the shortened history, which is where a reader wants it.</p>
 the transcript, not a mutation of a previous one.</p>
 <p>Handle it with <code>@ag-ui/client</code>'s <code>onActivitySnapshotEvent</code>, matching on
 <code>activityType === "compaction"</code> (exported as <code>COMPACTION_ACTIVITY_TYPE</code>).</p>
+<h3 id="what-the-numbers-count">What the numbers count<a class="headerlink" href="#what-the-numbers-count" title="Permanent link">&para;</a></h3>
+<p><code>before</code> and <code>after</code> count the messages of the conversation, and <code>removed</code> is the
+difference: how many messages the model no longer sees. The note or summary a compaction
+writes is not one of them, nor is an earlier one, a message that holds only the system
+prompt, or a record pydantic-ai keeps of a loaded capability. So <code>removed</code> is the number a
+sliding window's first note gives, and a compaction that replaces one message with a note
+still reports <code>1</code>.</p>
+<p>One model request reports one compaction. When the provider refuses a compacted request as
+too long, pydantic-ai discards that compaction and compacts again, and the event carries
+the second.</p>
 <h2 id="what-it-does-not-detect">What it does not detect<a class="headerlink" href="#what-it-does-not-detect" title="Permanent link">&para;</a></h2>
-<p>Detection is a message-count comparison across the wrapped call, because that is
-all the upstream contract exposes — a strategy mutates <code>request_context.messages</code>
-and returns the context.</p>
-<p>So a strategy that <strong>rewrites</strong> history without shortening it does not register.
-<code>SummarizingCompaction</code> replacing twenty messages with one summary does (the
-count drops); a hypothetical strategy that swapped message <em>content</em> in place
-would not. That matches what the indicator claims — turns were dropped — rather
-than over-promising a general "history was modified" signal.</p>
+<p>Detection is a message-count comparison across the wrapped hook.</p>
+<p>So a strategy that <strong>rewrites</strong> history without dropping a message does not register.
+<code>SummarizingCompaction</code> replacing twenty messages with one summary does; <code>ClearToolResults</code>,
+which empties old tool results in place, does not. That matches what the indicator claims
+(turns were dropped) rather than over-promising a general "history was modified" signal.</p>
 <h2 id="concurrency">Concurrency<a class="headerlink" href="#concurrency" title="Permanent link">&para;</a></h2>
 <p>The observer records into a per-run <a href="https://docs.python.org/3/library/contextvars.html"><code>ContextVar</code></a>,
 not into itself. A consumer builds the capability once at configuration time and

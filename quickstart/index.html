@@ -1409,7 +1409,9 @@ browser.</p>
 <code>summary_template</code> fills a label from the call's arguments, and <code>arguments</code> says how to
 show each one. With
 <a href="../configuration/#mcp_server"><code>mcp_server=</code></a> set, the catalog also surfaces
-the MCP server's tools, using their <code>display_name</code> as the label. See
+the MCP server's tools, using their <code>display_name</code> as the label. It shows the tools
+as the caller may see them: a tool the server's <code>tool_gate</code> hides from the signed-in
+user, or from a visitor, is left out. See
 <a href="../concepts/#tool-metadata-catalog">Tool metadata catalog</a>.</p>
 <h2 id="what-next">What next<a class="headerlink" href="#what-next" title="Permanent link">&para;</a></h2>
 <ul>

@@ -2206,9 +2206,16 @@ fields as follows:</p>
 <p>Registry tools win on name collisions. The <code>display_name</code> /
 <code>display_description</code> are the MCP server's <strong>binding metadata</strong> (consumer-only, never on
 the MCP wire), so the catalog surfaces friendly labels for those tools too.</p>
+<p><strong>The MCP server's tools are the ones its own listing shows the caller.</strong> The view
+asks the server for the user the request was authorized as: the one your <code>get_user</code>
+hook returned, else <code>request.user</code>, else an <code>AnonymousUser</code> for a visitor who is not
+logged in. A tool the server's <code>tool_gate</code> or listing permissions hide from that
+caller is left out, and one they may see is kept, so the catalog never names a tool
+the caller cannot use. A server with no gate lists the same tools for everyone. The
+registry's tools are the same for every caller.</p>
 <p><code>ToolsView</code> (<code>django_ag_ui.ToolsView</code>) — a GET-only callable view holding the
 same <a class="autorefs autorefs-internal" title="ToolRegistry" href="../api/#django_ag_ui.ToolRegistry"><code>ToolRegistry</code></a> the agent uses — serves the
-catalog. <a class="autorefs autorefs-internal" title="AGUIServer" href="../api/#django_ag_ui.AGUIServer"><code>AGUIServer</code></a> builds it from the registry you
+catalog for the caller who asks. <a class="autorefs autorefs-internal" title="AGUIServer" href="../api/#django_ag_ui.AGUIServer"><code>AGUIServer</code></a> builds it from the registry you
 pass and mounts it at <code>&lt;prefix&gt;tools/</code> (named <code>tools</code>) automatically — no extra
 argument:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span>
@@ -2270,7 +2277,7 @@ tell for certain which streamed message a stored one is, it gives the stored one
 a fresh id instead: reasoning withheld by <code>FORWARD_REASONING</code>, which was never
 announced, and the rare run whose stored copy splits or joins messages
 differently from the stream -- text, thinking and then tool calls in one
-response, or a tool that streams a text message of its own. An id the client
+response. An id the client
 keys something by is then lost for that message rather than lent to its
 neighbour, so a rating never lands on the wrong answer.
 The check covers the run as a whole, since the stream marks no boundary between
@@ -2324,6 +2331,57 @@ dumped, and a message removed with <code>dequeue</code> never streams and is nev
 <code>@ag-ui/client</code> leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.</p>
+<p><strong>A message a host tool sends itself is stored, and the model never reads it.</strong> A tool can
+put a message of its own on the stream: pydantic-ai streams the AG-UI events in a
+<code>ToolReturn</code>'s <code>metadata</code> as they are, after the tool's result.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">uuid4</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ag_ui.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">TextMessageContentEvent</span><span class="p">,</span> <span class="n">TextMessageEndEvent</span><span class="p">,</span> <span class="n">TextMessageStartEvent</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolReturn</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="k">def</span><span class="w"> </span><span class="nf">import_rows</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">ToolReturn</span><span class="p">:</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="w">    </span><span class="sd">"""Import the uploaded rows."""</span>
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>    <span class="n">message_id</span> <span class="o">=</span> <span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span>
+</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>    <span class="k">return</span> <span class="n">ToolReturn</span><span class="p">(</span>
+</span><span id="__span-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a>        <span class="s2">"3 rows imported"</span><span class="p">,</span>
+</span><span id="__span-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>        <span class="n">metadata</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-11-13"><a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>            <span class="n">TextMessageStartEvent</span><span class="p">(</span><span class="n">message_id</span><span class="o">=</span><span class="n">message_id</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="p">{</span><span class="s2">"card"</span><span class="p">:</span> <span class="s2">"import"</span><span class="p">}),</span>
+</span><span id="__span-11-14"><a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a>            <span class="n">TextMessageContentEvent</span><span class="p">(</span><span class="n">message_id</span><span class="o">=</span><span class="n">message_id</span><span class="p">,</span> <span class="n">delta</span><span class="o">=</span><span class="s2">"Imported 3 rows."</span><span class="p">),</span>
+</span><span id="__span-11-15"><a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a>            <span class="n">TextMessageEndEvent</span><span class="p">(</span><span class="n">message_id</span><span class="o">=</span><span class="n">message_id</span><span class="p">),</span>
+</span><span id="__span-11-16"><a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>        <span class="p">],</span>
+</span><span id="__span-11-17"><a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a>    <span class="p">)</span>
+</span></code></pre></div>
+<p>The thread keeps that message after the tool's result, under the id it streamed with and
+with the <code>metadata</code>, <code>role</code> and <code>name</code> the tool gave it, whether the run completes, fails
+or is cancelled. A resumed run and a fork keep it too. A reasoning message a tool sends is
+kept the same way, unless <code>FORWARD_REASONING</code> is off, which keeps all reasoning off the stream
+and out of the thread. Results of parallel tools are stored in the order of their calls when the run
+completes, whatever order the results streamed in. A run that fails or is cancelled stores
+them in the order they streamed. Each message follows its own tool's result either way. Give
+each message a fresh id: a client adds the text of a second message under a used id to the
+first, and a reused id in a later turn stores two messages under that id.</p>
+<p>The server adds one key to the message's <code>metadata</code>, on the stream and in the store:
+<a class="autorefs autorefs-internal" title="SENT_BY_TOOL_FIELD
+
+
+  
+      module-attribute
+  " href="../api/#django_ag_ui.constants.SENT_BY_TOOL_FIELD"><code>SENT_BY_TOOL_FIELD</code></a> (<code>sent_by_tool</code>), set to
+<code>true</code>. A later run leaves every message carrying it out of what the model reads, whether the
+client posts the thread back or the server holds the history, so the model never takes the
+tool's words for its own. Put what the model must know in the tool's return value.</p>
+<p>A client that posts the message back without the mark changes nothing while the thread is
+stored: the server finds the mark on the stored message of the same id and role. With no
+conversation store there is nothing to find it on, and the model reads the message as it reads
+any other the client posts. A client can also set the mark on a message of its own, which keeps
+that message from the model, as leaving it out would. With a conversation store the mark is
+saved, so the model does not read that message on any later run either, even if the client
+drops the mark. So the mark is no proof that a tool wrote a message. On a tool call, a tool
+result or an activity the mark is ignored.</p>
+<p>Send the message as start, content and end events. One sent as <code>TEXT_MESSAGE_CHUNK</code> or
+<code>REASONING_MESSAGE_CHUNK</code> events is marked but not stored, and neither is one tagged with a
+<code>subagent_run_id</code>.</p>
 <p><strong>A stored activity survives the next turn.</strong> <code>@ag-ui/client</code> leaves every
 activity out of the messages it posts, so a client that managed its own history
 posted the next turn without the thread's compactions, charts, A2UI surfaces,
