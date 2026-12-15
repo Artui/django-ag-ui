@@ -18,6 +18,7 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from django_spec_mcp import MCPServer
 from pydantic_ai.capabilities import Capability
 from pydantic_ai.messages import ModelMessage, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -25,8 +26,10 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
+from django_ag_ui.answers.read_only_tools import ReadOnlyTools
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.connectors import ConnectorMount
+from tests.agent.test_tools_view import _rows_spec
 from tests.agent.worker_queue import WorkerQueue
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore
@@ -124,6 +127,38 @@ async def test_a_hidden_widget_and_one_that_does_not_exist_are_refused_alike() -
     assert "Payroll" not in hidden
     assert str(SECRET) not in hidden
     assert orders.called == []
+
+
+async def test_a_policy_that_denies_the_person_is_refused_as_a_missing_widget_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ana = await person("ana")
+    widget, server = await saved(ana, title="Payroll"), serve(model=READS)
+    missing = await chat(server, ana, **about(widget, id="no-such-widget"))
+
+    def denies(self: OwnerWidgetPolicy, request: Any) -> Any:
+        raise PermissionDenied("a reason the agent must not see")
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "visible", denies)
+    denied = await chat(server, ana, run="r2", **about(widget))
+
+    assert answered(denied) == answered(missing) == REFUSAL
+    assert "a reason" not in denied
+    assert "Payroll" not in denied
+
+
+async def test_a_policy_that_defers_the_saver_field_does_not_fail_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ana, visible = await person("ana"), OwnerWidgetPolicy.visible
+    widget = await saved(ana, {"total": 30}, recipe=BOUND)
+    monkeypatch.setattr(
+        OwnerWidgetPolicy, "visible", lambda self, request: visible(self, request).defer("saved_by")
+    )
+
+    body = json.loads(answered(await chat(serve(model=READS), ana, **about(widget))))
+
+    assert body["paths"][0] == {"path": "/total", "binding": "bound", "status": "ok"}
 
 
 async def test_an_access_that_ends_during_the_run_ends_the_reading() -> None:
@@ -397,7 +432,63 @@ async def test_the_posted_title_reaches_no_tool_description() -> None:
     assert "Posted title" not in described[0]
 
 
-@pytest.mark.parametrize("held_by", ["toolset", "registry", "page"])
+async def test_the_tool_declares_itself_read_only_to_whatever_asks() -> None:
+    ana, declared = await person("ana"), []
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        declared.extend(
+            ReadOnlyTools.declares_read_only(t)
+            for t in info.function_tools
+            if t.name == "read_widget"
+        )
+        yield "Here it is."
+
+    await chat(serve(model=FunctionModel(stream_function=stream)), ana, **about(await saved(ana)))
+
+    assert declared == [True]
+
+
+@pytest.mark.parametrize(
+    ("resume_with", "answer"),
+    [("same", "One"), ("other", "Two"), ("none", "Unknown tool name: 'read_widget'")],
+)
+async def test_an_approved_read_widget_reads_the_widget_the_resume_names(
+    resume_with: str, answer: str
+) -> None:
+    ana = await person("ana")
+    first, second = await saved(ana, title="One"), await saved(ana, title="Two")
+    guard = ToolGuardConfig(
+        enabled=True, exempt=frozenset(), require_approval=frozenset({"read_widget"})
+    )
+    server = serve(model=READS, config=build_ag_ui_config(tool_guard=guard))
+    held = events(await chat(server, ana, **about(first)))[-1]["outcome"]["interrupts"][0]
+    call = {"id": "w-1", "type": "function", "function": {"name": "read_widget", "arguments": "{}"}}
+    resumed = {
+        "threadId": "t1",
+        "runId": "r2",
+        "state": {},
+        "messages": [
+            {"id": "u-r1", "role": "user", "content": "How is this month?"},
+            {"id": "a1", "role": "assistant", "toolCalls": [call]},
+        ],
+        "tools": [],
+        "forwardedProps": {},
+        "resume": [
+            {"interruptId": held["id"], "status": "resolved", "payload": {"approved": True}}
+        ],
+        "context": []
+        if resume_with == "none"
+        else about(second if resume_with == "other" else first)["context"],
+    }
+    response: Any = await send(server, ana, "post", "", resumed)
+    frames = "".join([chunk.decode() async for chunk in response.streaming_content])
+
+    assert held["message"] == "Approve read_widget({})?"
+    assert answer in answered(frames)
+    assert "RUN_ERROR" not in frames
+
+
+@pytest.mark.parametrize("held_by", ["toolset", "registry", "page", "mcp", "specs"])
 async def test_a_tool_the_host_or_the_page_already_calls_read_widget_stays(held_by: str) -> None:
     ana, orders, listener = await person("ana"), Orders(), Listener()
     widget, registry = await saved(ana), ToolRegistry()
@@ -413,20 +504,39 @@ async def test_a_tool_the_host_or_the_page_already_calls_read_widget_stays(held_
         tool(registry)(read_widget)
     if held_by == "page":
         posted["tools"] = [{"name": "read_widget", "description": "", "parameters": {}}]
+    options: dict[str, Any] = {}
+    if held_by == "mcp":
+        options["mcp_server"] = MCPServer(name="host")
+        options["mcp_server"].register_tool(_rows_spec(), name="read_widget", description="Mine.")
+    if held_by == "specs":
+        options["service_specs"] = {"read_widget": _rows_spec()}
 
-    await chat(serve(orders, model=listener.model, registry=registry), ana, **posted)
+    await chat(serve(orders, model=listener.model, registry=registry, **options), ana, **posted)
 
     assert listener.offered[0].count("read_widget") == 1
 
 
-async def test_two_tools_of_the_name_end_the_run_where_the_hosts_is_in_a_wrapped_toolset() -> None:
-    ana, held = await person("ana"), FunctionToolset[Any](id="host")
+@pytest.mark.parametrize("how", ["filter", "capability", "filtered-capability"])
+async def test_two_tools_of_the_name_end_the_run_where_the_hosts_is_in_a_toolset_not_looked_into(
+    how: str,
+) -> None:
+    ana, orders, held = await person("ana"), Orders(), FunctionToolset[Any](id="host")
     held.add_function(lambda: "host", name="read_widget")
-    wrapped = Capability[Any](toolsets=[held.filtered(lambda ctx, tool_def: True)])
-    server = serve(model=READS, capabilities=[wrapped])
+    options: dict[str, Any] = {}
+    if how == "filter":
+        orders.toolset = held.filtered(lambda ctx, tool_def: True)
+    if how == "capability":
+        options["capabilities"] = [Capability[Any](toolsets=[held])]
+    if how == "filtered-capability":
+        wrapped = held.filtered(lambda ctx, tool_def: True)
+        options["capabilities"] = [Capability[Any](toolsets=[wrapped])]
+    server = serve(orders, model=READS, **options)
+    widget = await saved(ana)
 
     with pytest.raises(AssertionError, match="RUN_ERROR"):
-        await chat(server, ana, **about(await saved(ana)))
+        await chat(server, ana, **about(widget))
+
+    assert "RUN_ERROR" not in await chat(server, ana, run="r2")
 
 
 @pytest.mark.parametrize("mounted", [True, False])

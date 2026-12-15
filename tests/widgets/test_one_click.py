@@ -10,9 +10,11 @@ from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django_service_specs import Parameter, Parameters, PermissionCheck, ServiceSpec
 from django_spec_agents.connectors import ConnectorLimits, ConnectorToolset, snapshot_tool
+from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
 from pydantic_ai.toolsets import FunctionToolset
 
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.connectors import ConnectorMount
 from django_ag_ui.widgets import WidgetMount
 from tests.connectorapp.models import TenantConnectorPolicy
@@ -72,6 +74,22 @@ async def test_every_other_button_still_asks() -> None:
 
     assert (other["status"], withdrawn["status"]) == ("consent", "consent")
     assert orders.written == []
+
+
+@pytest.mark.parametrize("held_as", ["named", "destructive"])
+async def test_a_button_the_host_named_runs_a_tool_the_tool_guard_holds(held_as: str) -> None:
+    ana, orders = await person("ana"), Orders()
+    held = frozenset({"set_status"} if held_as == "named" else ())
+    guard = ToolGuardConfig(enabled=True, exempt=frozenset(), require_approval=held)
+    if held_as == "destructive":
+        orders.toolset.tools["set_status"].metadata = {"annotations": {"readOnlyHint": False}}
+    server = serve(orders, mount=MOUNT, config=build_ag_ui_config(tool_guard=guard))
+    widget = await saved(ana, actions=acts(mark_paid=PAYS, archive=PAYS))
+
+    answer = await _click(server, ana, widget)
+
+    assert answer == {"status": "ok"}
+    assert orders.written == [("ana", 7, "paid")]
 
 
 @pytest.mark.parametrize(

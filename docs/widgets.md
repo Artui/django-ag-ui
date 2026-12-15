@@ -276,6 +276,8 @@ WidgetMount(
 - The viewer's permissions, the checks on the arguments and the audit line stay. The line says
   `answered_by="host"`, since nobody was asked.
 - It covers a connector's tool too, even where the viewer never chose "always allow" for it.
+- It runs a tool that `TOOL_GUARD` holds, one that is destructive or named in `REQUIRE_APPROVAL`
+  too. Your `one_click` setting counts as the approval.
 
 !!! warning "Nobody sees the arguments first"
     The page may show data that has changed since. Send the amount or the version the person saw, as
@@ -320,11 +322,13 @@ The tool is offered on a run when all of this is true:
   cannot be read is ignored, and the run goes on without the tool. Of several, the first counts. The
   entry is read whatever `RUN_CONTEXT["CLIENT_CONTEXT"]` says.
 - The person is signed in.
-- No tool is called `read_widget` already. One in your registry, MCP server, specs or function
-  toolsets, or one the page declares, keeps the name. A connector's tool does not.
+- No tool is called `read_widget` already. One in your registry, MCP server or specs, in a function
+  toolset you pass in `toolsets=`, or one the page declares, keeps the name. A connector's tool does
+  not.
 
-A toolset you wrap, with a filter for example, is not looked into. If it holds a `read_widget`, rename
-that tool: two tools of one name end the run with an error.
+A toolset you wrap, with a filter for example, and a toolset a capability brings are not looked
+into. If one holds a `read_widget`, rename that tool: two tools of one name end the run with an
+error.
 
 A run with no such entry has no tool. A routine, and any other run that does not come from the chat,
 is such a run. A detached run that a worker starts for the browser keeps the entry, and gets the tool.
@@ -377,6 +381,9 @@ of its value:
 - **`TOOL_GUARD`** does not hold `read_widget`, as it only reads. To ask the person first, name it
   in `REQUIRE_APPROVAL`. A tool the guard holds is not called for a refresh, so its value is
   left out here too.
+  The card shows no arguments, so it does not say which widget. After the approval the run reads the
+  widget that its own `widget` entry names, and a resume with no entry has no tool. The policy
+  applies as on any call.
 - **The audit log** has one line for `read_widget`, and one for each tool the refresh called, with
   `started_by="widget"`.
 - **The `tools/` catalog** does not list it, since it is not on every run. A

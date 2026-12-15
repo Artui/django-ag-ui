@@ -12,7 +12,9 @@ from django.test import RequestFactory, override_settings
 from django.urls import path
 from django.urls.resolvers import RegexPattern, URLResolver
 from django.utils.translation import gettext_lazy as _
+from django_service_specs.validation.validator import Validator
 from django_spec_mcp import MCPServer
+from django_spec_mcp.config.build_mcp_config import build_mcp_config
 from pydantic import Field
 from pydantic_ai.models.test import TestModel
 
@@ -227,3 +229,86 @@ def test_a_server_with_no_gate_lists_the_same_tools_for_everyone() -> None:
     view = _mounted(server, require_authenticated=False)
     assert _names(view(RequestFactory().get("/agent/tools/"))) == ["public_rows"]
     assert _names(view(AuthedRequestFactory().get("/agent/tools/"))) == ["public_rows"]
+
+
+def _clerk() -> Any:
+    return SimpleNamespace(is_authenticated=True, pk=3, username="clerk", is_manager=False)
+
+
+class _Staff(kernel.PermissionCheck):
+    def has_permission(self, principal: Any, spec: Any) -> bool:
+        return bool(getattr(principal, "is_manager", False))
+
+
+class _DueDate(Validator):
+    def parameters(self, *, call_context: Any = None) -> Any:
+        found = [kernel.Parameter("due", "string", format="date")]
+        if (call_context or {}).get("boss"):
+            found.append(kernel.Parameter("secret_until", "string", format="date"))
+        return kernel.Parameters.of(*found)
+
+    def validate(self, *args: Any, **kwargs: Any) -> Any:
+        return {}
+
+
+def _staffed_server(**config: Any) -> MCPServer:
+    server = MCPServer(
+        name="staffed",
+        config=build_mcp_config(**config),
+        call_context_base=lambda request, token: {"boss": getattr(token.user, "is_manager", False)},
+    )
+    open_spec = kernel.ServiceSpec(
+        service=lambda **kwargs: {},
+        validator=_DueDate(),
+        permissions=[kernel.Unrestricted()],
+        atomic=False,
+    )
+    closed_spec = kernel.ServiceSpec(
+        service=lambda **kwargs: {}, permissions=[_Staff()], atomic=False
+    )
+    server.register_tool(open_spec, name="open", description="Open to all.")
+    server.register_tool(closed_spec, name="closed", description="Staff only.")
+    return server
+
+
+def _listed(view: Any, user: Any) -> dict[str, list[str]]:
+    request = RequestFactory().get("/agent/tools/")
+    request.user = user
+    entries = json.loads(view(request).content)
+    return {entry["name"]: sorted(entry.get("arguments", {})) for entry in entries}
+
+
+@override_settings(DJANGO_AG_UI={})
+def test_a_listing_filtered_by_permissions_shows_each_caller_the_tools_they_may_call() -> None:
+    view = _mounted(_staffed_server(filter_listings_by_permissions=True))
+
+    assert list(_listed(view, _manager())) == ["open", "closed"]
+    assert list(_listed(view, _clerk())) == ["open"]
+
+
+@override_settings(DJANGO_AG_UI={})
+def test_per_caller_tool_schemas_show_each_caller_the_arguments_they_may_pass() -> None:
+    view = _mounted(_staffed_server(per_caller_tool_schemas=True))
+
+    assert _listed(view, _manager())["open"] == ["due", "secret_until"]
+    assert _listed(view, _clerk())["open"] == ["due"]
+
+
+@override_settings(DJANGO_AG_UI={})
+def test_the_gate_reads_the_request_the_catalog_is_asked_over() -> None:
+    server = MCPServer(
+        name="tiered",
+        call_context_base=lambda request, token: {"tier": request.headers.get("X-Tier")},
+        tool_gate=lambda binding, context: (
+            binding.name != "gold_rows" or context.get("tier") == "gold"
+        ),
+    )
+    server.register_tool(_rows_spec(), name="gold_rows", description="Gold.", paginate=True)
+    view = _mounted(server)
+
+    gold = RequestFactory().get("/agent/tools/", headers={"X-Tier": "gold"})
+    plain = RequestFactory().get("/agent/tools/")
+    gold.user = plain.user = _manager()
+
+    assert _names(view(gold)) == ["gold_rows"]
+    assert _names(view(plain)) == []
