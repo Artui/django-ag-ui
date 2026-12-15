@@ -15,8 +15,11 @@ from ag_ui.core import (
     Message,
     ReasoningMessage,
     ReasoningMessageContentEvent,
+    ReasoningMessageEndEvent,
+    ReasoningMessageStartEvent,
     ReasoningStartEvent,
     TextMessageContentEvent,
+    TextMessageEndEvent,
     TextMessageStartEvent,
     ToolCall,
     ToolCallArgsEvent,
@@ -26,11 +29,16 @@ from ag_ui.core import (
     ToolMessage,
 )
 
+from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
 from django_ag_ui.agent.view_stamp import view_stamp
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, MCP_APPS_ACTIVITY_TYPE
+from django_ag_ui.persistence.utils import messages_from_jsonable
 
 _TOOL_EVENTS = (ToolCallStartEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCallResultEvent)
+_STARTS = (TextMessageStartEvent, ReasoningMessageStartEvent)
+_CONTENTS = (TextMessageContentEvent, ReasoningMessageContentEvent)
+_ENDS = (TextMessageEndEvent, ReasoningMessageEndEvent)
 
 _T = TypeVar("_T")
 _S = TypeVar("_S")
@@ -44,6 +52,19 @@ class _Draft:
     message_id: str
     text: list[str] = field(default_factory=list)
     tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class _Sent:
+    """A message a host tool put on the stream, built as the client builds it."""
+
+    opened: dict[str, Any]
+    text: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def message(self) -> Message:
+        built = {**self.opened, "content": "".join(self.text), "metadata": self.metadata}
+        return messages_from_jsonable([built])[0]
 
 
 @dataclass
@@ -67,7 +88,8 @@ class RunTranscript:
     """Accumulate a run's AG-UI events into the messages streamed so far."""
 
     def __init__(self) -> None:
-        self._items: list[_Draft | ToolMessage] = []
+        self._items: list[_Draft | _Sent | ToolMessage] = []
+        self._sent: dict[str, _Sent] = {}
         self._pending_calls: dict[str, _PendingCall] = {}
         # Kept apart from the drafts, whose keys are not ids the stream announced.
         self._call_parents: list[tuple[str, str | None]] = []
@@ -85,6 +107,8 @@ class RunTranscript:
     def add(self, event: BaseEvent) -> None:
         """Record one AG-UI event; content-free and sub-agent-tagged tool events are ignored."""
         if isinstance(event, _TOOL_EVENTS) and event.subagent_run_id is not None:
+            return
+        if self._add_sent(event):
             return
         if isinstance(event, TextMessageStartEvent):
             self._draft_for(event.message_id)
@@ -120,6 +144,31 @@ class RunTranscript:
             self._activities.setdefault(
                 event.message_id, _Activity(event.activity_type, None)
             ).content = None
+
+    def _add_sent(self, event: BaseEvent) -> bool:
+        """Record ``event`` if it is part of a message a host tool sent, and say whether it is."""
+        if isinstance(event, _STARTS) and is_sent_by_tool(event):
+            self._open_sent(event)
+        elif isinstance(event, ReasoningStartEvent):
+            return is_sent_by_tool(event)
+        elif not isinstance(event, (*_CONTENTS, *_ENDS)) or event.message_id not in self._sent:
+            return False
+        sent = self._sent[event.message_id]
+        if isinstance(event, _CONTENTS):
+            sent.text.append(event.delta)
+        sent.metadata.update(event.metadata or {})
+        return True
+
+    def _open_sent(self, event: TextMessageStartEvent | ReasoningMessageStartEvent) -> None:
+        """Keep a place for a tool's message, unless it is a sub-agent's, which is live only."""
+        if event.message_id in self._sent:
+            return
+        opened = {"id": event.message_id, "role": event.role or "assistant"}
+        if isinstance(event, TextMessageStartEvent) and event.name is not None:
+            opened["name"] = event.name
+        sent = self._sent[event.message_id] = _Sent(opened)
+        if event.subagent_run_id is None:
+            self._items.append(sent)
 
     def messages(self) -> list[Message]:
         """The reconstructed messages, in stream order, with the views the run showed."""
@@ -200,6 +249,32 @@ class RunTranscript:
         return {"content": {**message.content, **stamp}} if stamp else {}
 
     def with_streamed_steps(self, messages: Sequence[Message]) -> list[Message]:
+        """``messages`` under streamed ids, with what the run streamed and its dump lacks."""
+        return self._with_sent(self._with_cut_steps(messages))
+
+    def _with_sent(self, messages: list[Message]) -> list[Message]:
+        """``messages`` with each host tool's message after the streamed one it followed."""
+        ids = {message.id for message in messages}
+        callers = {
+            call.id: message.id
+            for message in messages
+            if isinstance(message, AssistantMessage)
+            for call in message.tool_calls or ()
+        }
+        followed: dict[str | None, list[Message]] = {}
+        last: str | None = None
+        for item in self._items:
+            if isinstance(item, _Sent):
+                followed.setdefault(last, []).append(item.message())
+                continue
+            held = item.id if isinstance(item, ToolMessage) else _held_id(item, callers)
+            last = held if held in ids else last
+        out = followed.pop(None, [])
+        for message in messages:
+            out += [message, *followed.pop(message.id, [])]
+        return out
+
+    def _with_cut_steps(self, messages: Sequence[Message]) -> list[Message]:
         """``messages`` under streamed ids, with the streamed steps a compaction cut from them."""
         lent = self.with_streamed_ids(messages)
         streamed = [message for message in self._steps() if _step_key(message) is not None]
@@ -232,7 +307,9 @@ class RunTranscript:
         out: list[Message] = []
         for slot in range(len(self._items) + 1):
             out.extend(thoughts.get(slot, []))
-            if slot < len(self._items) and (message := _message(self._items[slot])) is not None:
+            if slot == len(self._items) or isinstance(self._items[slot], _Sent):
+                continue
+            if (message := _message(self._items[slot])) is not None:
                 out.append(message)
         return out
 
@@ -302,10 +379,17 @@ class RunTranscript:
         return draft
 
 
-def _message(item: _Draft | ToolMessage) -> Message | None:
+def _held_id(draft: _Draft, callers: dict[str, str]) -> str | None:
+    """The id of the dumped message ``draft`` became, found by its call when it made one."""
+    return callers.get(draft.tool_calls[0].id) if draft.tool_calls else draft.message_id
+
+
+def _message(item: _Draft | _Sent | ToolMessage) -> Message | None:
     """The message ``item`` has streamed so far, or ``None`` while it holds nothing."""
     if isinstance(item, ToolMessage):
         return item
+    if isinstance(item, _Sent):
+        return item.message()
     content = "".join(item.text) or None
     tool_calls = list(item.tool_calls) or None
     if content is None and tool_calls is None:
@@ -331,9 +415,9 @@ def _step_key(message: Message) -> tuple[str, object] | None:
     return None
 
 
-def _is_text_draft(item: _Draft | ToolMessage) -> TypeGuard[_Draft]:
-    """Whether ``item`` is a streamed assistant message that carried no tool call."""
-    if isinstance(item, ToolMessage):
+def _is_text_draft(item: _Draft | _Sent | ToolMessage) -> TypeGuard[_Draft]:
+    """Whether ``item`` is a model's streamed message that carried no tool call."""
+    if not isinstance(item, _Draft):
         return False
     return not item.tool_calls
 

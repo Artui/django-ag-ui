@@ -16,11 +16,14 @@ from pydantic_ai.messages import (
 from pydantic_ai.ui._adapter import pending_tool_calls
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
+from django_ag_ui.agent.without_tool_messages import without_tool_messages
+
 
 def continued_history(
     history: Sequence[ModelMessage], posted: Sequence[Message]
 ) -> tuple[list[ModelMessage], list[Message]]:
     """The part of ``history`` a server-held run keeps, and the client's new turn as posted."""
+    posted = without_tool_messages(posted)
     new_turn = list(posted[_after_last_response(posted) :])
     turn_id = _turn_id(new_turn, posted, history)
     cut = None
