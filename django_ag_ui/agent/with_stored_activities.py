@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ag_ui.core import ActivityMessage, Message, UserMessage
+from ag_ui.core import ActivityMessage, Message, ReasoningMessage, UserMessage
 from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
     STRIPPED_FILE_ACTIVITY_TYPE,
 )
@@ -18,6 +18,8 @@ def with_stored_activities(posted: Sequence[Message], stored: Sequence[Message])
     if not stored or any(isinstance(m, ActivityMessage) and not _is_file(m) for m in posted):
         return list(posted)
     posted = [message for message in posted if not isinstance(message, ActivityMessage)]
+    ids = {message.id for message in posted}
+    stored = [m for m in stored if not (isinstance(m, ReasoningMessage) and m.id not in ids)]
     turns = [message for message in stored if not isinstance(message, ActivityMessage)]
     agreed = 0
     while agreed < min(len(turns), len(posted)) and turns[agreed].id == posted[agreed].id:

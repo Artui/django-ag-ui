@@ -81,6 +81,22 @@ class _AskedTwiceStore(DefaultConversationStore):
         return await super().exists(thread_id, request=request)
 
 
+class _HungSecondLookStore(DefaultConversationStore):
+    """Hangs on the second time it is asked whether a thread is stored, and says so."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked = 0
+        self.hung = asyncio.Event()
+
+    async def exists(self, thread_id: str, *, request: Any) -> bool:
+        self.asked += 1
+        if self.asked == 2:
+            self.hung.set()
+            await asyncio.sleep(60)
+        return await super().exists(thread_id, request=request)
+
+
 class _SignedInStore(_ThreadStore):
     """Refuses to say what an anonymous caller holds."""
 
@@ -339,6 +355,21 @@ async def test_a_fork_whose_second_look_fails_gives_the_claim_back() -> None:
 
     with pytest.raises(RuntimeError, match="the store is down"):
         await _fork(server, "r3", "t2")
+
+    assert (model.asked, await _state("t2")) == (2, None)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_fork_cancelled_during_its_second_look_gives_the_claim_back() -> None:
+    model, conversations = _Model(), _HungSecondLookStore()
+    server = _server(model, conversation_store=conversations)
+    await _two_turns(server)
+    fork = asyncio.ensure_future(_fork(server, "r3", "t2"))
+    await asyncio.wait_for(conversations.hung.wait(), timeout=10)
+
+    fork.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await fork
 
     assert (model.asked, await _state("t2")) == (2, None)
 
