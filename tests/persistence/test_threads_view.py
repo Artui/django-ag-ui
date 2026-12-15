@@ -457,6 +457,20 @@ async def test_repeated_id_keeps_the_first_position_and_the_last_content() -> No
     assert payload["messages"][2]["content"]["series"] == [{"label": "after", "points": [1.0]}]
 
 
+async def test_an_activity_replaces_the_copy_the_stored_thread_holds() -> None:
+    content = _chart("c1", "before").content
+    copy = {"id": "c1", "role": "activity", "activityType": CHART_ACTIVITY_TYPE, "content": content}
+    store = _two_turn_store()
+    store.conversations["t1"].messages.insert(2, copy)
+    source = _StubActivitySource([ThreadActivity(_chart("c1", "after"), after_message_id="a2")])
+    view = ThreadsView(store, thread_activity_source=source)
+
+    body = _body(await view(AuthedRequestFactory().get("/agent/threads/t1/"), thread_id="t1"))
+
+    assert [m["id"] for m in body["messages"]] == ["u1", "a1", "c1", "u2", "a2"]
+    assert body["messages"][2]["content"]["series"] == [{"label": "after", "points": [1.0]}]
+
+
 async def test_several_activities_share_one_anchor_in_order() -> None:
     source = _StubActivitySource(
         [

@@ -43,7 +43,8 @@ class ThreadActivitySource(Protocol):
     and its id is what
     [`ThreadActivity.after_message_id`][django_ag_ui.ThreadActivity] wants. They
     are the thread as stored; editing them changes nothing, since only the
-    returned activities are merged in.
+    returned activities are merged in. One whose id the thread already holds, since the
+    client posted it back with a later turn, replaces that copy in place.
 
     Async because it runs on the event loop, next to the store's own reads: a
     Django ORM lookup here needs the ``a``-prefixed queryset methods or
