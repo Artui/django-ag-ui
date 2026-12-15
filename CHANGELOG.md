@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `RUN_STARTED` that opens an event-stream replay carries no `input`.** The
+  `MESSAGES_SNAPSHOT` right after it holds the run's new turn. Read the turn there, or from the
+  events route's JSON page, whose `RUN_STARTED` is unchanged.
+
+### Fixed
+
+- **A client that joins a thread's later run with no messages shows them in the stored order.** The
+  events route repeated the run's new prompt in its `RUN_STARTED`, so such a client put that prompt
+  above the earlier history. A client that had already loaded the thread was not affected.
+- **A replay keeps the opaque values a run sent.** A client that joined after a signed thought, a
+  failed or denied tool call, or a call of one of pydantic-ai's own tool kinds had those messages
+  without their `encryptedValue`, so what it posted next had lost the thought's signature or the
+  call's outcome.
+
 ## [0.109.0] — 2026-12-14
 
 ### Changed

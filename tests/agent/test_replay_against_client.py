@@ -13,6 +13,7 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai import RunContext
+from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
@@ -118,6 +119,54 @@ async def test_a_replay_from_every_seq_passes_the_real_client(tmp_path: Path) ->
     roles = [m["role"] for m in expected]
     assert roles == ["user", "reasoning", "reasoning", "assistant", "tool", "assistant"]
     for name, result in results.items():
+        assert result["messages"] == expected, name
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_signed_thought_and_a_failed_call_replay_from_every_seq_with_their_values(
+    tmp_path: Path,
+) -> None:
+    tools, turns = FunctionToolset(), {"n": 0}
+
+    @tools.tool
+    def lookup() -> str:
+        """Look it up."""
+        raise ToolFailed("no such city")
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        yield {0: DeltaThinkingPart(content="a thought")}
+        yield {0: DeltaThinkingPart(signature=f"signed-{turns['n']}")}
+        if turns["n"] == 1:
+            yield {1: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="c1")}
+        else:
+            yield "Not found"
+
+    run_store = DefaultRunStore()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
+    live = await _drain(await _route(server, "endpoint")(request))
+    await _settled(run_store, request)
+    log = await run_store.read("r1", request=request)
+    cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
+    for after in range(len(log) + 1):
+        cases[f"fresh-{after}"] = {"streams": [await _replay(server, after)], "messages": []}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    expected = results["live"]["messages"]
+    signed = [m["role"] for m in expected if "encryptedValue" in m]
+    assert signed == ["reasoning", "tool", "reasoning"]
+    for name, result in results.items():
+        assert result["ok"], (name, result.get("error"))
         assert result["messages"] == expected, name
 
 
@@ -408,6 +457,7 @@ async def test_a_finished_run_that_enqueued_replays_from_every_seq_as_it_streame
             replay = await _replay(server, after)
             seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
             cases[f"fresh-{after}"] = {"streams": [replay], "messages": held}
+            cases[f"empty-{after}"] = {"streams": [replay], "messages": []}
             cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [*held, prompt]}
 
         (tmp_path / f"run-{number}").mkdir()
@@ -466,10 +516,18 @@ _ANSWER = {"id": "t1", "role": "tool", "toolCallId": "k1", "content": "yes"}
         ([_NEW], [*_THREAD, _NEW], _THREAD),
         ([], [*_THREAD, _NEW], [*_THREAD, _NEW]),
         ([*_THREAD, _NEW], [*_THREAD, _NEW], _THREAD),
+        ([_NEW], [*_THREAD, _NEW], []),
         ([_ANSWER], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL]),
         ([], [*_THREAD, _CALL, _ANSWER], [*_THREAD, _CALL, _ANSWER]),
     ],
-    ids=["new turn", "nothing", "whole thread", "resumed", "resumed with nothing"],
+    ids=[
+        "new turn",
+        "nothing",
+        "whole thread",
+        "new turn, empty client",
+        "resumed",
+        "resumed with nothing",
+    ],
 )
 def test_a_finished_runs_own_activity_replays_from_every_seq_whatever_it_echoed(
     tmp_path: Path, echoed: list[dict[str, Any]], before: list[dict[str, Any]], fresh: list[Any]

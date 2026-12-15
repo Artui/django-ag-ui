@@ -11,7 +11,7 @@ from django_ag_ui.agent.apply_json_patch import apply_json_patch
 
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _MAKES = frozenset({"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_RESULT"})
-# Events that change a message's text, arguments, metadata or content, never an id or a role.
+# Events that change what a message holds, never an id or a role.
 _ID_FREE = frozenset(
     {
         "TEXT_MESSAGE_CONTENT",
@@ -19,6 +19,7 @@ _ID_FREE = frozenset(
         "TOOL_CALL_ARGS",
         "TEXT_MESSAGE_END",
         "ACTIVITY_DELTA",
+        "REASONING_ENCRYPTED_VALUE",
     }
 )
 # What an activity event may raise on input the client would shrug off.
@@ -60,7 +61,9 @@ def replay_head(
             prefix.add(entry.event)
     prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in whole.ids()]
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": _unique([*prior, *prefix.messages])}
-    return [first, snapshot, *prefix.reopen()], cut
+    # The client would put an echoed prompt above the history the snapshot then adds.
+    started = {k: v for k, v in first.items() if k != "input"}
+    return [started, snapshot, *prefix.reopen()], cut
 
 
 class _Fold:
@@ -115,6 +118,8 @@ class _Fold:
             _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
             self._result(event)
+        elif kind == "REASONING_ENCRYPTED_VALUE":
+            self._encrypted(event)
         elif kind == "ACTIVITY_SNAPSHOT":
             with suppress(*_REFUSED):
                 self._snapshot(event)
@@ -145,6 +150,16 @@ class _Fold:
             "content": event["content"],
         }
         self.messages.append(_carry(_tag(message, event), event))
+
+    def _encrypted(self, event: dict[str, Any]) -> None:
+        """Keep an opaque value on the call or message it names, as the client's reducer does."""
+        entity_id = event["entityId"]
+        if event["subtype"] == "tool-call":
+            self._call(entity_id)["encryptedValue"] = event["encryptedValue"]
+            return
+        at = self._at(entity_id)
+        if at is not None and self.messages[at]["role"] != "activity":
+            self.messages[at]["encryptedValue"] = event["encryptedValue"]
 
     def _held(self, message_id: str) -> dict[str, Any] | None:
         """The message the client holds under ``message_id``: this run's, else a prior one."""
