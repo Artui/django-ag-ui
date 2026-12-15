@@ -34,6 +34,9 @@ from django_spec_agents.agent.types.agent_factory_fn import AgentFactoryFn
 from django_spec_agents.child_sessions.child_lineage_for import child_lineage_for
 from django_spec_agents.child_sessions.types.child_session_spend import ChildSessionSpend
 from django_spec_agents.child_sessions.types.inbound_queue import InboundQueue
+from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
+    STRIPPED_FILE_ACTIVITY_TYPE,
+)
 from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
 from django_spec_agents.persistence.null_attachment_store import NullAttachmentStore
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
@@ -83,6 +86,7 @@ from django_ag_ui.agent.utils import (
 )
 from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.agent.with_server_files import with_server_files
+from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
@@ -357,10 +361,13 @@ class DjangoAGUIView:
             run_input = _marked_by_server(run_input, stored)
             stored_messages = None if stored is None else messages_from_jsonable(stored.messages)
         elif source_messages:
+            message_history = without_cleaned_files(message_history, source_messages)
             lent = lend_sent_by_tool(run_input.messages, source_messages)
             run_input = run_input.model_copy(update={"messages": lent})
         own = stored_messages if message_history is None else source_messages
         messages = with_server_files(run_input.messages, own or [])
+        if message_history is not None:
+            messages = _after_cleaned_file(messages)
         run_input = run_input.model_copy(update={"messages": messages})
         options = {
             "resume_from": resume_from,
@@ -1053,6 +1060,14 @@ class _Ready:
         files = self.preserve_file_data
         posted = self.run_input.messages
         return compacted_away_turn(history, source, posted, preserve_file_data=files)
+
+
+def _after_cleaned_file(posted: list[Message]) -> list[Message]:
+    """What ``posted`` adds after its last cleaned file, an answer the adapter cannot see."""
+    kinds = [getattr(message, "activity_type", None) for message in reversed(posted)]
+    if STRIPPED_FILE_ACTIVITY_TYPE not in kinds:
+        return posted
+    return posted[len(posted) - kinds.index(STRIPPED_FILE_ACTIVITY_TYPE) :]
 
 
 def _stored_offered(stored: Conversation | None) -> list[str]:

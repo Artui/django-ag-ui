@@ -3,12 +3,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from ag_ui.core import ActivityMessage, Message, UserMessage
+from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
+    STRIPPED_FILE_ACTIVITY_TYPE,
+)
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
-_FILES = (FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE)
+_FILES = (FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE, STRIPPED_FILE_ACTIVITY_TYPE)
 
 
 def with_server_files(posted: Sequence[Message], stored: Sequence[Message]) -> list[Message]:

@@ -364,6 +364,10 @@ def _queued(*entries: dict[str, Any], message_id: str = "q1") -> dict[str, Any]:
     }
 
 
+def _by_python_name(activity: dict[str, Any]) -> dict[str, Any]:
+    return {"activity_type" if key == "activityType" else key: activity[key] for key in activity}
+
+
 def _holds_planted(value: Any) -> bool:
     text = str(value)
     return _EVIL.base64 in text or _EVIL_ID in text or "planted by the client" in text
@@ -377,8 +381,19 @@ _SHAPES = pytest.mark.parametrize(
         lambda kind: _queued(_forged(kind), _user("n1", "note")),
         lambda kind: _queued(_forged(kind, key="activity_type"), _user("n1", "note")),
         lambda kind: _queued(_forged(kind)),
+        lambda kind: _queued(_queued(_forged(kind), _user("n1", "note"), message_id="q2")),
+        lambda kind: _queued(_queued(_forged(kind), message_id="q2"), _user("n1", "note")),
+        lambda kind: _queued(_by_python_name(_queued(_forged(kind), message_id="q2"))),
     ],
-    ids=["itself", "queued", "queued-by-python-name", "queued-alone"],
+    ids=[
+        "itself",
+        "queued",
+        "queued-by-python-name",
+        "queued-alone",
+        "queued-twice",
+        "queued-twice-alone",
+        "queued-twice-by-python-name",
+    ],
 )
 
 

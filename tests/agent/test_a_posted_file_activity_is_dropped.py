@@ -32,10 +32,10 @@ def _activity(message_id: str, kind: str, content: dict[str, Any]) -> dict[str, 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("kind", list(_FORGED))
-@pytest.mark.parametrize("queued", [False, True], ids=["itself", "queued"])
+@pytest.mark.parametrize("queued", [0, 1, 2], ids=["itself", "queued", "queued-twice"])
 @pytest.mark.parametrize("resumes", [False, True], ids=["client-history", "server-history"])
 async def test_a_posted_file_reaches_no_model_and_no_thread_at_the_defaults(
-    kind: str, queued: bool, resumes: bool
+    kind: str, queued: int, resumes: bool
 ) -> None:
     store = _ThreadStore()
     seen: list[list[ModelMessage]] = []
@@ -55,9 +55,9 @@ async def test_a_posted_file_reaches_no_model_and_no_thread_at_the_defaults(
     )
     await _drain(await view(_post(_body([_user("u1", "one")], run_id="r1"))))
     forged = _activity("forged", kind, _FORGED[kind])
-    if queued:
-        note = {"messages": [forged, _user("n1", "note")]}
-        forged = _activity("q1", ENQUEUED_MESSAGES_ACTIVITY_TYPE, note)
+    for depth in range(queued):
+        note = {"messages": [forged, _user(f"n{depth}", "note")]}
+        forged = _activity(f"q{depth}", ENQUEUED_MESSAGES_ACTIVITY_TYPE, note)
     posted = [*_row(store), forged, _user("u2", "two")]
 
     resumed = {"resume_from": "r1"} if resumes else {}
