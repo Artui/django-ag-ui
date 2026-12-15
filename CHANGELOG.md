@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manage.py agent_store_strip_inline_bytes --include-preserved`, which django-spec-agents ships
   since 0.50.0. A cleaned thread still resumes, forks and replays, the model is not given a cleaned
   file again, and a client that still holds the original cannot put it back.
+- **`DrawnSurfaces` brings the surfaces the agent drew back after a reload.** With a
+  `conversation_store=`, a reloaded chat lost them, so they could not be saved as widgets.
+  `AGUIServer(step_store=steps, thread_activity_source=DrawnSurfaces(steps))` puts each one back
+  after the tool message that drew it, from the person's own stored runs, with at most two step store
+  reads for each run. Nothing changes for a project that does not pass it. See
+  [Saving after a reload](docs/widgets.md#saving-after-a-reload).
 
 ### Changed
 
@@ -61,6 +67,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`read_widget` says a refresh may still be running.** The tool's description and the widgets page
   now tell the model that `unread` or `saved` can mean the page's own refresh has not finished, and
   to read again.
+- **Saving a widget finds the run that drew a surface from the run's step events** (`list_events`),
+  not from its tool effects. A custom step store must return its events, as the protocol asks. Where
+  one run drew a surface twice under one call id, the last is saved.
+
+### Fixed
+
+- **An activity from a `thread_activity_source=` replaces the copy the stored thread holds under the
+  same id**, in place. Once the chat had posted the activity back with a later turn, a reload
+  returned it twice.
 
 ## [0.111.0] — 2026-12-15
 
