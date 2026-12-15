@@ -9,13 +9,89 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License](https://img.shields.io/pypi/l/django-ag-ui.svg)](LICENSE)
 
-Wire a [Pydantic-AI](https://ai.pydantic.dev) agent into any Django project and
-speak the [AG-UI](https://docs.ag-ui.com) protocol to a browser — a streaming
-agent endpoint, a typed tool registry, and the plumbing in between. No admin
-specifics; that lives in the downstream
-[`django-admin-agent`](https://github.com/Artui/django-admin-agent), and the
-browser half is
-[`@artooi/agents-web-components`](https://github.com/Artui/agents-web-components).
+Serve a [Pydantic AI](https://ai.pydantic.dev) agent from your Django project.
+
+Register functions as tools, mount one URL, and any front end that speaks the open
+[AG-UI](https://docs.ag-ui.com) protocol can stream the conversation. Tools run as the
+signed-in Django user, and anonymous requests are refused unless you allow them.
+
+![Asked to move an event on a scheduling board, the agent asks for confirmation and then moves it](https://raw.githubusercontent.com/Artui/django-ag-ui/main/docs/images/board-assistant.gif)
+
+Stored conversations, file uploads, voice input and rate limiting are there when you turn
+them on. For the browser half, use
+[`@artooi/agents-web-components`](https://github.com/Artui/agents-web-components), shown
+above, or any AG-UI client. If you want an agent in the Django admin, start with
+[`django-admin-agent`](https://github.com/Artui/django-admin-agent), which is built on this.
+
+Alpha: the API may change between minor releases.
+
+**Full documentation:** <https://artui.github.io/django-ag-ui/>
+
+```bash
+pip install "django-ag-ui[anthropic]"   # or [openai], or [google]
+# or, with uv:
+uv add "django-ag-ui[anthropic]"
+```
+
+> The core deps are `django-spec-agents`, `pydantic-ai-slim[ag-ui]` and
+> `ag-ui-protocol`. Slim ships no
+> model-provider library — pick one via a provider extra (`anthropic` /
+> `openai` / `google`).
+
+> **ASGI required.** The agent endpoint streams Server-Sent Events, which the
+> sync WSGI worker can't serve — deploy under Daphne / Uvicorn.
+
+---
+
+## Quick start
+
+Register a read-only tool, mount the endpoint, and point a browser AG-UI client
+at it.
+
+```python
+# tools.py
+from django_ag_ui import ToolRegistry, tool
+
+registry = ToolRegistry()
+
+
+@tool(registry)
+def count_active_users() -> int:
+    """How many users are currently active."""
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(is_active=True).count()
+```
+
+```python
+# urls.py
+from django.urls import path
+
+from django_ag_ui import AGUIServer
+
+from .tools import registry
+
+urlpatterns = [
+    path("agent/", AGUIServer(registry).urls),
+]
+```
+
+```python
+# settings.py
+DJANGO_AG_UI = {
+    "MODEL": "anthropic:claude-sonnet-4.6",  # any Pydantic-AI model string
+    # "API_KEY": os.environ["ANTHROPIC_API_KEY"],  # else inferred from env
+    # "MODEL_SETTINGS": {"temperature": 0.2},
+}
+```
+
+`POST`ing an AG-UI `RunAgentInput` to `/agent/` now streams the agent's run.
+Frontend-declared tools in the request are merged into the agent's catalog
+automatically; server-side tools run in-process. See the
+[docs](https://artui.github.io/django-ag-ui/) for the full settings reference,
+the persistence stores, and the MCP bridge.
+
+## Features
 
 - **Async AG-UI endpoint** — `DjangoAGUIView` wraps Pydantic-AI's `AGUIAdapter`
   and returns a `StreamingHttpResponse` of AG-UI events (SSE). Conversation
@@ -97,72 +173,6 @@ browser half is
   the chat: save it, pin it, read its data again as each viewer with no model in the loop, and let
   its buttons call a tool once the viewer agrees ([guide](https://artui.github.io/django-ag-ui/widgets/)).
 - **100% test coverage**, type-checked, Python 3.11–3.14, Django 4.2–6.0.
-
-**Full documentation:** <https://artui.github.io/django-ag-ui/>
-
-```bash
-pip install "django-ag-ui[anthropic]"   # or [openai], or [google]
-# or, with uv:
-uv add "django-ag-ui[anthropic]"
-```
-
-> The core deps are `django-spec-agents`, `pydantic-ai-slim[ag-ui]` and
-> `ag-ui-protocol`. Slim ships no
-> model-provider library — pick one via a provider extra (`anthropic` /
-> `openai` / `google`).
-
-> **ASGI required.** The agent endpoint streams Server-Sent Events, which the
-> sync WSGI worker can't serve — deploy under Daphne / Uvicorn.
-
----
-
-## Quick start
-
-Register a read-only tool, mount the endpoint, and point a browser AG-UI client
-at it.
-
-```python
-# tools.py
-from django_ag_ui import ToolRegistry, tool
-
-registry = ToolRegistry()
-
-
-@tool(registry)
-def count_active_users() -> int:
-    """How many users are currently active."""
-    from django.contrib.auth import get_user_model
-
-    return get_user_model().objects.filter(is_active=True).count()
-```
-
-```python
-# urls.py
-from django.urls import path
-
-from django_ag_ui import AGUIServer
-
-from .tools import registry
-
-urlpatterns = [
-    path("agent/", AGUIServer(registry).urls),
-]
-```
-
-```python
-# settings.py
-DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",  # any Pydantic-AI model string
-    # "API_KEY": os.environ["ANTHROPIC_API_KEY"],  # else inferred from env
-    # "MODEL_SETTINGS": {"temperature": 0.2},
-}
-```
-
-`POST`ing an AG-UI `RunAgentInput` to `/agent/` now streams the agent's run.
-Frontend-declared tools in the request are merged into the agent's catalog
-automatically; server-side tools run in-process. See the
-[docs](https://artui.github.io/django-ag-ui/) for the full settings reference,
-the persistence stores, and the MCP bridge.
 
 ## Security defaults
 
