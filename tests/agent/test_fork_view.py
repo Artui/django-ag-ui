@@ -163,6 +163,17 @@ async def test_a_fork_into_the_runs_own_thread_is_refused_and_every_turn_stays(
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_fork_into_the_runs_own_thread_is_refused_with_no_run_store_too() -> None:
+    server = _server(_Model(), run_store=None)
+    await _two_turns(server)
+
+    response = await _fork(server, "r3", "t1")
+
+    assert (response.status_code, json.loads(response.content)) == (409, _refused("t1"))
+    assert await _prompts("t1") == ["ask r1", "ask r2"]
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_fork_into_another_stored_thread_is_refused() -> None:
     server = _server(_Model())
     await _two_turns(server)
@@ -197,6 +208,26 @@ async def test_a_resume_of_an_earlier_run_still_rewrites_its_own_thread() -> Non
 
     assert response.status_code == 200
     assert await _prompts("t1") == ["ask r1", "ask r3"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_pasted_image_comes_back_after_a_resume_of_an_earlier_run_cut_its_turn() -> None:
+    server = _server(_Model())
+    resume = _route(server, "resume")
+    image = {"type": "data", "value": "aGk=", "mimeType": "image/png"}
+    pasted = [{"type": "image", "source": image}]
+    await _drain(await _route(server, "endpoint")(_turn("r1")))
+    prompt = json.loads(_body([{**_user("u-r2", ""), "content": pasted}], run_id="r2"))
+    await _drain(await resume(_post(json.dumps(prompt).encode()), resume_from="r1"))
+    with_image = await _prompts("t1")
+
+    await _drain(await resume(_turn("r3"), resume_from="r1"))
+    cut = await _prompts("t1")
+    await _drain(await resume(_turn("r4"), resume_from="r2"))
+
+    assert with_image is not None and "aGk=" in json.dumps(with_image)
+    assert cut == ["ask r1", "ask r3"]
+    assert await _prompts("t1") == [*with_image, "ask r4"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -268,12 +299,36 @@ async def test_a_fork_whose_thread_was_stored_before_its_claim_gives_the_claim_b
     conversations.between = first_fork
 
     response = await _fork(server, "r4", "t2", detach=detach)
+    await asyncio.sleep(0.1)
 
     assert (response.status_code, json.loads(response.content)) == (409, _refused("t2"))
     assert await _prompts("t2") == ["ask r1", "ask r3"]
     assert model.asked == 3
     state = await _state("t2")
     assert (state.status, state.last_run_id) == (ThreadRunStatus.IDLE, "r3")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_fork_losing_to_a_run_on_a_thread_stored_since_is_told_that_run() -> None:
+    model, conversations = _Model(), _RacedStore()
+    server = _server(model, conversation_store=conversations)
+    await _two_turns(server)
+    running: list[Any] = []
+
+    async def fork_then_go_on() -> None:
+        await _drain(await _fork(server, "r3", "t2"))
+        model.gate.clear()
+        running.append(await _route(server, "endpoint")(_turn("r5", "t2", detach=True)))
+
+    conversations.between = fork_then_go_on
+
+    response = await _fork(server, "r4", "t2")
+    state = await _state("t2")
+    model.gate.set()
+    await _drain(running[0])
+
+    assert (response.status_code, json.loads(response.content)["run_id"]) == (409, "r5")
+    assert state.active_run_id == "r5"
 
 
 @pytest.mark.django_db(transaction=True)
@@ -408,7 +463,8 @@ async def test_the_fork_route_runs_the_mounts_own_agent() -> None:
         return built[-1]
 
     server = _server(model, agent_factory=factory)
+    fork = _route(server, "fork")
     await _two_turns(server)
-    await _drain(await _fork(server, "r3", "t2"))
+    await _drain(await fork(_turn("r3", "t2"), resume_from="r1"))
 
     assert len(built) == 1
