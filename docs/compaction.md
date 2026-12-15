@@ -121,9 +121,9 @@ step the run streamed. With step persistence, the two live in two stores:
 
 Every strategy writes a `CompactionPart` into the history where the messages were. Its
 `kind` is `"summary"` from a strategy that summarizes (`SummarizingCompaction`, or
-`RelevanceCompaction` with a `summarizer`), and `"truncation"` from one that only leaves
-messages out, such as `SlidingWindowCompaction`, whose part is a note such as "8 earlier
-messages (~900 tokens) were left out." The part lives only in the step store. It is never
+`RelevanceCompaction` with a `summarizer`), and `"truncation"` from one that does not,
+such as `SlidingWindowCompaction`, whose part is a note such as "8 earlier messages
+(~900 tokens) were left out." The part lives only in the step store. It is never
 streamed and never stored in the row: the row is the transcript, and the part is the
 model's view of it.
 
