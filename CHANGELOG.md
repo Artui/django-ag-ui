@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A file the model makes can reach the chat and the stored thread.** Set
+  `DJANGO_AG_UI["PRESERVE_FILE_DATA"]` to `True`, or pass
+  `build_ag_ui_config(preserve_file_data=True)`, and each such file, for example an image, is
+  streamed as a `pydantic_ai_file` activity and stored under the same id. It is off by default, when
+  the file reaches neither. Two things to know before you turn it on. `agents-web-components` does
+  not draw such a file yet, so only a client that reads the activity shows it. And each file is kept
+  as base64 in the thread's row, which makes large rows and large thread loads, and the model is
+  sent its earlier files again on each later turn. See
+  [`PRESERVE_FILE_DATA`](docs/configuration.md#preserve_file_data).
+- **`STORE_FILE_DATA` chooses whether the thread keeps those files.** It is on by default. Set it to
+  `False` to stream a file and take its activity out of the thread when the thread is saved; the
+  rest of the thread is unchanged. Turning it off also cleans an older thread the next time that
+  thread is saved. A run store's log keeps the bytes until it is pruned, and a step store's
+  snapshots keep them.
+- **Files already stored can be cleaned from every thread.** Run
+  `manage.py agent_store_strip_inline_bytes --include-preserved`, which django-spec-agents ships
+  since 0.50.0. A cleaned thread still resumes, forks and replays, the model is not given a cleaned
+  file again, and a client that still holds the original cannot put it back.
+
+### Changed
+
+- **A file activity a client posts is dropped, whatever the settings.** The server takes every
+  `pydantic_ai_file` and `pydantic_ai_uploaded_file` activity out of the posted messages, and out of
+  a posted queued delivery, and puts back the ones its own stored thread holds. So a client cannot
+  put a file into the model's history. Before this, a posted one was stored in the thread as the
+  client sent it, though the model was never given it. A client that does not post such activities
+  sees no change.
+  This check is in `DjangoAGUIView`: if you build an `AgentSession` yourself from a client's
+  messages, take both activity types out first. An activity an older release stored this way is
+  trusted once you turn `PRESERVE_FILE_DATA` on, within that person's own thread.
+- **The floor on `django-spec-agents` is now `>=0.50.1`, and a saved widget follows the rules your
+  capabilities add.** If you pass `AGUIServer` a capability that wraps the agent's toolset
+  (`get_wrapper_toolset`), a refresh, a click and a save now go through it. A tool it hides, with
+  `filtered(...)` for example, or holds with `approval_required()`, used to refresh from a widget and
+  now answers `refused`. So does every tool hidden by a code mode of your own. A filter that leaves
+  the tool visible, and `ToolSearch`, change nothing, and neither does a project with no such
+  capability. django-spec-agents 0.50.0 alone already does this, without this release.
+
 ## [0.111.0] — 2026-12-15
 
 ### Added

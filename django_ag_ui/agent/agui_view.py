@@ -119,6 +119,11 @@ class DjangoAGUIView:
     over construction wholesale — see [`AGUIServer`][django_ag_ui.AGUIServer] for what
     that turns off.
 
+    ``widget_toolset`` takes the request and the run's input and returns the toolset
+    that reads the saved widget the run names (``read_widget``), or ``None`` for a run
+    that names none. ``AGUIServer`` sets it when it serves widgets; leave it unset
+    otherwise.
+
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
     middleware hasn't authenticated the request, that is ``AnonymousUser`` — a

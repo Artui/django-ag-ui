@@ -654,8 +654,10 @@ a [stored thread](concepts.md#bytes-reach-the-model-not-the-row) does not carry
 that attachment's base64, and a reloaded conversation re-reads the file
 server-side instead of re-uploading it. Inline content the *client* posted is
 stored as sent; rows written by an earlier release are cleaned by `manage.py
-agent_store_strip_inline_bytes`, which django-spec-agents ships. It does not look
-inside an activity, so a file a tool queued with `ctx.enqueue` stays in an old row.
+agent_store_strip_inline_bytes`, which django-spec-agents ships. It also cleans a
+file a tool queued with `ctx.enqueue`, inside the activity it is stored as. A file
+kept by [`PRESERVE_FILE_DATA`](#preserve_file_data) is left alone unless you add
+`--include-preserved`.
 
 The package ships an abstract
 [`ModelAttachmentStore`][django_ag_ui.ModelAttachmentStore] base you can subclass
@@ -812,6 +814,19 @@ stored thread holds. So a client cannot put a file into the model's history, and
 need not post the files back. With no stored thread to read, the model is not
 given its earlier files.
 
+!!! warning "Two limits of that check"
+
+    - **It is in `DjangoAGUIView`, not in `AgentSession`.** If you build an
+      [`AgentSession`][django_ag_ui.AgentSession] yourself from messages a client
+      posted, take every `pydantic_ai_file` and `pydantic_ai_uploaded_file` activity
+      out of them first, also inside a queued delivery. Otherwise a client can put a
+      file of its choice, or a reference to someone else's uploaded file, into the
+      model's history.
+    - **It trusts what the thread already holds.** django-ag-ui before 0.112.0 stored
+      such an activity as the client posted it, though the model was never given it.
+      Once you turn this setting on, the model is given it like any other stored
+      file. Only that person's own thread can hold one.
+
 The setting also stores the provider's uploaded files a message refers to, as
 `pydantic_ai_uploaded_file` activities. They hold a reference and no bytes, and
 the model is given one again only with
@@ -834,12 +849,23 @@ DJANGO_AG_UI = {
 A user who opens the thread later does not see the file, and the model is not given
 it again on a later turn. Turning the
 setting off takes the files out of an older thread the next time that thread is
-saved. `manage.py agent_store_strip_inline_bytes` does not look inside an activity.
+saved.
+
+To clean every stored thread at once, run `manage.py agent_store_strip_inline_bytes
+--include-preserved` (add `--dry-run` to see what it would reclaim). Without
+`--include-preserved` the command leaves these files alone and prints how many it
+left. A cleaned file keeps its place in the thread as a
+`django_spec_agents_stripped_file` activity with no `url`. The model is not given
+that file again, after a resume or a fork either, and a client that still holds the
+original cannot put it back. The bytes removed from the thread cannot be restored.
 
 **Two other stores keep the bytes whichever way this is set.** A run store's log
 holds the activity as it streamed until the log is pruned, so a client that joins
 late gets what the live client got. A step store's snapshots hold the run's whole
-history, and a run resumed or forked from one gives the model its files again.
+history, and a run resumed or forked from one gives the model its files again,
+except those the command above cleaned. The command does not touch either store: a
+run log keeps a cleaned file's bytes until `manage.py agent_store_prune_run_logs`
+removes the log, and a snapshot keeps them too.
 
 ## `LIVE_REATTACH`
 

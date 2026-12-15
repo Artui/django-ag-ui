@@ -90,6 +90,10 @@ class AgentSession:
     the source thread's stored conversation, if there is one, and the snapshot's
     messages are stored under the ids it holds for them rather than fresh ones.
 
+    The session trusts ``run_input``. A caller that fills it from a client's post must
+    first take out its ``pydantic_ai_file`` and ``pydantic_ai_uploaded_file``
+    activities, as ``DjangoAGUIView`` does, or the client can give the model a file.
+
     Outside a resume, ``stored_messages`` is the thread's stored conversation: the
     save keeps each activity in it that the client left out of the messages it
     posted, as far as the posted turns agree with the stored ones.

@@ -922,8 +922,11 @@ with django-spec-agents'
 `django_spec_agents.contrib.store` app installed, `manage.py
 agent_store_strip_inline_bytes` (`--dry-run` to see what it would reclaim) does
 structural JSON surgery on the stored rows, keeping every message id and every
-attachment ref intact. It does not look inside an activity, so a file a tool queued
-before 0.110.0 stays in its row. The attachments themselves are untouched in the
+attachment ref intact. It also cleans a file a tool queued before 0.110.0, inside
+its activity. It leaves a file kept by
+[`PRESERVE_FILE_DATA`](configuration.md#preserve_file_data) alone unless you add
+`--include-preserved`. It does not touch the run logs: one keeps a cleaned file's
+bytes until it is pruned. The attachments themselves are untouched in the
 attachment store, so the model still reaches every file by id.
 
 **What changes for a reader.** A follow-up question about the same file, asked
