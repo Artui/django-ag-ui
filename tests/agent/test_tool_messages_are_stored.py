@@ -17,6 +17,7 @@ from ag_ui.core import (
     TextMessageEndEvent,
     TextMessageStartEvent,
 )
+from django.test import override_settings
 from pydantic_ai import Agent, RunContext, ToolReturn
 from pydantic_ai.messages import CustomEvent, ModelMessage
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
@@ -300,3 +301,35 @@ async def test_a_message_a_tool_emits_while_it_runs_is_stored_before_its_result(
     row = stored(store)
     assert [m.get("content") for m in row] == [None, "from the tool", "spoke", "final"]
     assert row[1]["metadata"] == {MARK: True}
+
+
+async def test_reasoning_that_is_not_forwarded_is_neither_streamed_nor_stored() -> None:
+    store = _Store()
+    with override_settings(DJANGO_AG_UI={"FORWARD_REASONING": False}):
+        session = _session(agent_sending(thought()), store)
+
+    frames = await _run(session)
+
+    assert "m1" not in streamed(frames)
+    assert "m1" not in [m["id"] for m in stored(store)]
+
+
+async def test_a_run_that_times_out_after_it_keeps_the_message() -> None:
+    async def stream(messages: list[ModelMessage], info: Any) -> Any:
+        if len(messages) > 1:
+            await asyncio.sleep(30)
+        yield {0: DeltaToolCall(name="send", json_args="{}", tool_call_id="c0")}
+
+    agent: Agent[Any, Any] = Agent(FunctionModel(stream_function=stream))
+
+    @agent.tool_plain
+    def send() -> Any:
+        return ToolReturn("sent", metadata=said())
+
+    store = _Store()
+    with override_settings(DJANGO_AG_UI={"RUN_TIMEOUT_SECONDS": 0.3}):
+        session = _session(agent, store)
+
+    await _run(session)
+
+    assert shape(stored(store))[-2:] == [("tool", "sent"), ("assistant", "from the tool")]

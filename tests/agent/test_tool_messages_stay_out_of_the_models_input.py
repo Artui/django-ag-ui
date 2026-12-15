@@ -18,7 +18,7 @@ from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_queued_browser_start import _drain, _events, _post, _route
-from tests.agent.test_tool_messages_are_stored import said
+from tests.agent.test_tool_messages_are_stored import said, thought
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import authenticated_user
 
@@ -29,14 +29,14 @@ pytestmark = pytest.mark.django_db(transaction=True)
 class _Mount:
     """A mount whose model calls ``send`` on a prompt that says so, and records what it read."""
 
-    def __init__(self, *, text: str = WORDS, final: str = "final", queued: bool = False) -> None:
+    def __init__(self, *, sent: list[Any] | None = None, queued: bool = False) -> None:
         self.seen: list[list[ModelMessage]] = []
         tools: FunctionToolset[Any] = FunctionToolset()
 
         @tools.tool_plain
         def send() -> ToolReturn:
             """Send a message."""
-            return ToolReturn("sent", metadata=said("m1", text))
+            return ToolReturn("sent", metadata=said() if sent is None else sent)
 
         @tools.tool_plain
         def gated() -> str:
@@ -47,7 +47,7 @@ class _Mount:
             self.seen.append(list(messages))
             prompt = messages[-1].parts[-1].content
             if prompt not in ("send", "park"):
-                yield final
+                yield "final"
                 return
             yield {0: DeltaToolCall(name="send", json_args="{}", tool_call_id="c1")}
             if prompt == "park":
@@ -110,6 +110,11 @@ def _user(message_id: str, content: str) -> dict[str, Any]:
     return {"id": message_id, "role": "user", "content": content}
 
 
+def _read(seen: list[ModelMessage]) -> str:
+    """What the model is given: the parts' contents, not the metadata a tool result keeps."""
+    return str([getattr(part, "content", None) for message in seen for part in message.parts])
+
+
 def _ids(events: list[dict[str, Any]]) -> list[str]:
     kinds = ("TEXT_MESSAGE_START", "TOOL_CALL_RESULT")
     return [event["messageId"] for event in events if event["type"] in kinds]
@@ -136,8 +141,8 @@ async def test_the_next_posted_turn_keeps_it_from_the_model() -> None:
 
     await mount.run("r2", [*row, _user("u2", "next")])
 
-    assert "sent" in str(mount.seen[-1])
-    assert WORDS not in str(mount.seen[-1])
+    assert "sent" in _read(mount.seen[-1])
+    assert WORDS not in _read(mount.seen[-1])
     assert (await mount.reload())[: len(row)] == row
 
 
@@ -149,15 +154,16 @@ async def test_a_message_posted_back_without_its_mark_is_told_by_the_stored_one(
 
     await mount.run("r2", [*bare, _user("u2", "next")])
 
-    assert WORDS not in str(mount.seen[-1])
+    assert WORDS not in _read(mount.seen[-1])
     assert (await mount.reload())[3] == row[3]
 
 
+@pytest.mark.parametrize("sent", [said(), thought()], ids=["text", "reasoning"])
 @pytest.mark.parametrize("thread_id", ["t1", "fork"])
 async def test_a_resumed_or_forked_run_stores_it_and_keeps_it_from_the_model(
-    thread_id: str,
+    thread_id: str, sent: list[Any]
 ) -> None:
-    mount = _Mount()
+    mount = _Mount(sent=sent)
     await mount.run("r1", [_user("u1", "send")])
     row = await mount.reload()
 
@@ -170,12 +176,12 @@ async def test_a_resumed_or_forked_run_stores_it_and_keeps_it_from_the_model(
     assert after[: len(row)] == row
     assert _contents(after)[len(row) :] == ["next", "final"]
     for seen in mount.seen[-2:]:
-        assert "sent" in str(seen) and "next" in str(seen)
-        assert WORDS not in str(seen)
+        assert "sent" in _read(seen) and "next" in _read(seen)
+        assert WORDS not in _read(seen)
 
 
 async def test_a_resume_never_gives_the_models_reply_the_id_of_a_message_saying_the_same() -> None:
-    mount = _Mount(text="final")
+    mount = _Mount(sent=said("m1", "final"))
     await mount.run("r1", [_user("u1", "send")])
     row = await mount.reload()
 
@@ -196,7 +202,7 @@ async def test_a_message_sent_just_before_a_run_parks_outlives_its_resume() -> N
     after = await mount.reload()
     assert after[: len(row)] == row
     assert _contents(after).count(WORDS) == 1
-    assert WORDS not in str(mount.seen[-1])
+    assert WORDS not in _read(mount.seen[-1])
 
 
 async def test_a_headless_turn_keeps_it_from_the_model() -> None:
@@ -208,7 +214,7 @@ async def test_a_headless_turn_keeps_it_from_the_model() -> None:
     await runner.run_to_first_stop("helper", "next", user, timeout=5, thread_id=first.thread_id)
 
     assert WORDS in _contents(row)
-    assert WORDS not in str(mount.seen[-1])
+    assert WORDS not in _read(mount.seen[-1])
     assert (await mount.reload(first.thread_id))[: len(row)] == row
 
 
@@ -223,6 +229,30 @@ async def test_a_queued_detached_turn_keeps_it_from_the_model() -> None:
     await mount.queue.work()
 
     assert WORDS in _contents(row)
-    assert "next" in str(mount.seen[-1])
-    assert WORDS not in str(mount.seen[-1])
+    assert "next" in _read(mount.seen[-1])
+    assert WORDS not in _read(mount.seen[-1])
     assert (await mount.reload())[: len(row)] == row
+
+
+@pytest.mark.parametrize("resume_from", [None, "r1"], ids=["posted", "resumed"])
+async def test_a_prompt_a_client_marks_gains_it_no_more_than_leaving_the_prompt_out(
+    resume_from: str | None,
+) -> None:
+    read, ended = [], []
+    for thread_id, marked in (("t1", True), ("t2", False)):
+        mount = _Mount()
+        await mount.run(f"{thread_id}-r1", [_user("u1", "hello")], thread_id=thread_id)
+        row = await mount.reload(thread_id)
+        prompt = {**_user("u2", "SECRET"), "metadata": {"sent_by_tool": True}}
+        events = await mount.run(
+            f"{thread_id}-r2",
+            [*row, prompt] if marked else row,
+            thread_id=thread_id,
+            resume_from=resume_from and f"{thread_id}-r1",
+        )
+        read.append([[p.content for p in m.parts] for seen in mount.seen for m in seen])
+        ended.append([event["type"] for event in events])
+
+    assert "SECRET" not in str(read)
+    assert read[0] == read[1]
+    assert ended[0] == ended[1]

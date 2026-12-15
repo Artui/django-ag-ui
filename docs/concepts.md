@@ -675,7 +675,8 @@ def import_rows() -> ToolReturn:
 The thread keeps that message after the tool's result, under the id it streamed with and
 with the `metadata`, `role` and `name` the tool gave it, whether the run completes, fails
 or is cancelled. A resumed run and a fork keep it too. A reasoning message a tool sends is
-kept the same way. Results of parallel tools are stored in the order of their calls, so each
+kept the same way, unless `FORWARD_REASONING` is off, which keeps all reasoning off the stream
+and out of the thread. Results of parallel tools are stored in the order of their calls, so each
 message follows its own tool's result there, whatever order the results streamed in. Give
 each message a fresh id: a client adds the text of a second message under a used id to the
 first.
