@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file a tool queues with `ctx.enqueue` is no longer left in the stored thread.** Its base64
+  stayed in the row, inside the `pydantic_ai_enqueued_messages` activity the delivery is stored
+  as, and went to the browser on every thread load. The bytes are now taken off that activity as
+  off a user message: text and files given by URL stay, and a delivered message that was only a
+  file is dropped, with the activity if it held nothing else. A file a host tool returns as its own
+  value still stays in its tool result. Rows written by 0.108.0 and 0.109.0 keep their bytes until
+  rewritten.
+
 ## [0.109.0] — 2026-12-14
 
 ### Changed
