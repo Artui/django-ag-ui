@@ -269,11 +269,12 @@ class ThreadsView:
 def _with_activities(
     messages: list[Message], activities: Sequence[ThreadActivity]
 ) -> list[Message]:
-    """``messages`` with each activity materialised in at its anchor."""
+    """``messages`` with each activity at its anchor, or in place of the copy they hold."""
     order: list[str] = []
     anchors: dict[str, str | None] = {}
     events: dict[str, ActivitySnapshotEvent] = {}
     known = {message.id for message in messages}
+    kept = {message.id for message in messages if isinstance(message, ActivityMessage)}
     for activity in activities:
         message_id = activity.event.message_id
         if message_id not in events:
@@ -284,6 +285,8 @@ def _with_activities(
     trailing: list[Message] = []
     following: dict[str, list[Message]] = {}
     for message_id in order:
+        if message_id in kept:
+            continue
         materialised = _as_activity_message(events[message_id])
         anchor = anchors[message_id]
         if anchor is None:
@@ -292,7 +295,8 @@ def _with_activities(
             following.setdefault(anchor, []).append(materialised)
     merged: list[Message] = []
     for message in messages:
-        merged.append(message)
+        event = events.get(message.id) if message.id in kept else None
+        merged.append(message if event is None else _as_activity_message(event))
         merged.extend(following.get(message.id, ()))
     merged.extend(trailing)
     return merged

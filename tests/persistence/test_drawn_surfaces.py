@@ -121,6 +121,20 @@ async def test_a_surface_drawn_again_is_the_one_a_save_finds_at_its_first_place(
     assert (await Widget.objects.aget()).operations == surface["content"]["a2ui_operations"]
 
 
+async def test_a_surface_drawn_again_replaces_the_copy_the_client_posted_back() -> None:
+    ana, server = await person("ana"), _server()
+    await chat(_server(model=_drawing(1, "draw-1")), ana, run="r1")
+    more = {"id": "u-next", "role": "user", "content": "again"}
+    posted = [*await _messages(server, ana), more]
+    await chat(_server(model=_drawing(2, "draw-1")), ana, run="r2", messages=posted)
+
+    messages = await _messages(server, ana)
+
+    (surface,) = _surfaces(messages)
+    assert messages.index(surface) < [m["id"] for m in messages].index("u-next")
+    assert _total(surface) == 2
+
+
 class _Counting:
     """A step store factory that counts each read the stores it makes are asked for."""
 

@@ -184,9 +184,8 @@ AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(step
 ```
 
 - A surface drawn twice under one tool call id comes back once, as it was last drawn.
-- Once the client has posted a surface back with a later turn, the stored conversation holds that
-  copy, and a reload shows it even if the surface was drawn again since. A save always stores the
-  last one drawn.
+- It takes the place of the copy a client posted back with a later turn, so what is shown is what a
+  save stores.
 - A run the step store no longer has gives nothing back.
 - Reading a thread costs at most two more reads of the step store for each of its runs, however many
   tools they called.

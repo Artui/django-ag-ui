@@ -25,7 +25,7 @@ class DrawnSurfaces:
 
     A thread read lists the thread's runs once, then makes at most two reads for each run,
     however many tools it called. A surface the stored thread already holds, since the client
-    posted it back with a later turn, is not returned again.
+    posted it back with a later turn, takes that copy's place.
     """
 
     def __init__(self, step_store: Callable[[HttpRequest], Any]) -> None:
@@ -38,16 +38,10 @@ class DrawnSurfaces:
         # Imported late: django_spec_agents.widgets defines a model, so needs the app registry.
         from django_ag_ui.widgets.find_drawn_surfaces import find_drawn_surfaces
 
-        held = {message.id for message in messages}
         calls: dict[str, str] = {}
         for message in messages:
             if isinstance(message, ToolMessage):
                 calls.setdefault(message.tool_call_id, message.id)
-        calls = {
-            call_id: message_id
-            for call_id, message_id in calls.items()
-            if f"{A2UI_SURFACE_ID_PREFIX}{call_id}" not in held
-        }
         drawn = await find_drawn_surfaces(self._step_store(request), thread_id, calls)
         return [
             ThreadActivity(
