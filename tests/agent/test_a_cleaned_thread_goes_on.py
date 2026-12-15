@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
-from ag_ui.core import ActivityMessage, Message
+from ag_ui.core import ActivityMessage, Message, RunAgentInput
 from asgiref.sync import sync_to_async
 from django.core.management import call_command
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
@@ -26,10 +27,13 @@ from pydantic_ai.messages import (
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
+from django_ag_ui.agent.run_owner import _echo
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
+from django_ag_ui.persistence.utils import messages_from_jsonable
 from tests.agent.test_agui_view import _drain, _post, _ThreadStore
 from tests.agent.test_files_a_model_makes import (
     _PNG,
@@ -165,6 +169,7 @@ def _queued(*entries: Any) -> ActivityMessage:
     return _activity(ENQUEUED_MESSAGES_ACTIVITY_TYPE, messages=list(entries))
 
 
+_BLANK = {"activityType": STRIPPED_FILE_ACTIVITY_TYPE, "content": None}
 _ASKED = ModelRequest(parts=[UserPromptPart(content="draw")])
 _TWO: list[ModelMessage] = [_ASKED, _drew(b"one", "first"), _ASKED, _drew(b"two")]
 _HELD = _activity(FILE_ACTIVITY_TYPE, url=BinaryImage(b"one", media_type="image/png").data_uri)
@@ -178,7 +183,7 @@ _HELD = _activity(FILE_ACTIVITY_TYPE, url=BinaryImage(b"one", media_type="image/
         ([_record(), _record()], []),
         ([_HELD, _record()], [b"one"]),
         ([_record("image/webp")], [b"one", b"two"]),
-        ([_queued(_record().model_dump(by_alias=True), "odd", {"content": None})], [b"two"]),
+        ([_queued(_record().model_dump(by_alias=True), "odd", _BLANK)], [b"two"]),
         ([_activity(ENQUEUED_MESSAGES_ACTIVITY_TYPE, messages=None)], [b"one", b"two"]),
         ([_activity("chart", messages=[_record().model_dump(by_alias=True)])], [b"one", b"two"]),
     ],
@@ -194,3 +199,20 @@ def test_a_snapshot_loses_the_files_the_thread_has_a_cleaned_record_of(
     texts = [p.content for m in history for p in m.parts if isinstance(p, TextPart)]
     assert texts == ["first"]
     assert all(message.parts for message in history)
+
+
+@pytest.mark.parametrize("files", [True, False])
+def test_the_log_of_a_run_starts_after_a_cleaned_file(files: bool) -> None:
+    # The record loads as nothing, so only its type says the model had answered.
+    messages = messages_from_jsonable([_user("u1", "draw"), _user("u2", "bluer")])
+    run_input = RunAgentInput.model_validate(json.loads(_body([], run_id="r1")))
+    run_input = run_input.model_copy(update={"messages": [messages[0], _record(), messages[1]]})
+
+    assert [message.id for message in _echo(run_input, files).messages] == ["u2"]
+
+
+def test_only_a_cleaned_record_goes_along_with_the_answer_before_it() -> None:
+    (asked,) = messages_from_jsonable([_user("u1", "draw")])
+    chart = _activity("chart", title="Sales")
+
+    assert full_transcript([asked], [asked, _record(), chart]) == [asked, _record()]
