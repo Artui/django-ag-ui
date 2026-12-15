@@ -155,6 +155,45 @@ save spends money, so limit them with `WidgetMount(throttle=)`, which takes what
 [`throttle=`](configuration.md#throttle) takes. A snapshot spends none of it. The cost of each
 save is on the audit log, as `widget.compile` and `widget.bind_actions`.
 
+## Saving after a reload
+
+A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
+[`conversation_store=`](configuration.md#conversation_store) a reloaded chat shows no surface to
+save. One line puts them back, `thread_activity_source=`:
+
+```python
+from django_ag_ui import DrawnSurfaces
+
+agent = AGUIServer(
+    registry,
+    conversation_store=store,
+    step_store=DefaultStepStore,
+    thread_activity_source=DrawnSurfaces(DefaultStepStore),
+    widgets=WidgetMount(model=Widget, pins=WidgetPin),
+)
+```
+
+[`DrawnSurfaces`][django_ag_ui.DrawnSurfaces] finds each surface in the caller's own stored runs, as
+a save does, and places it after the tool message that drew it. Pass it the same object as
+`step_store=`. Where that is a wrapped store, name it once and use the name in both places:
+
+```python
+steps = ScopedStepStore(DefaultStepStore, scope="internal")
+
+AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(steps))
+```
+
+- A surface drawn twice under one tool call id comes back once, as it was last drawn.
+- It takes the place of the copy a client posted back with a later turn, so what is shown is what a
+  save stores.
+- A run the step store no longer has gives nothing back.
+- A forked thread gets back only what its own runs drew. A surface drawn before the fork stays with
+  the thread it was drawn in, and can be saved there.
+- Reading a thread costs at most two more reads of the step store for each of its runs, however many
+  tools they called.
+- A mount takes one source. If you [put charts back](charts.md#putting-a-pushed-chart-back-on-reload)
+  with your own, call `activities_for` of a `DrawnSurfaces` from it and return both lists.
+
 ## Which tools a refresh may call
 
 A refresh calls a tool only when it is known to read: it carries `readOnlyHint`, and nothing
@@ -368,6 +407,11 @@ of its value:
 | `client` | Left out: only the browser can make the call |
 | `unread` | Left out: no reading is kept for this person |
 
+!!! note "A read while the page refreshes may be early"
+    The tool does not wait for a refresh the page has started. If one is still running, `unread`, or
+    `saved` for the person who saved the widget, may only mean that this person's reading is not in yet,
+    and the tool's description tells the model to read again. A later read finds it.
+
 !!! note "A reading is this person's refresh"
     The tool and the refresh route share one refresh an interval. After a question the page may get a
     `429` until the interval ends, and after a page's refresh the tool answers with the values that
@@ -384,6 +428,8 @@ of its value:
   The card shows no arguments, so it does not say which widget. After the approval the run reads the
   widget that its own `widget` entry names, and a resume with no entry has no tool. The policy
   applies as on any call.
+- **A refused read** answers as a missing widget does. When the policy refuses the person, the
+  server logs one warning with the person and the widget id, never its title or data.
 - **The audit log** has one line for `read_widget`, and one for each tool the refresh called, with
   `started_by="widget"`.
 - **The `tools/` catalog** does not list it, since it is not on every run. A

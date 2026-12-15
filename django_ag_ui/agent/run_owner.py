@@ -26,6 +26,7 @@ from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.run_waiting import RunWaiting
 from pydantic_ai import CancellationToken
+from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.live_feed import LiveFeed
@@ -33,6 +34,7 @@ from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.utils import STREAM_END, claim_thread, discard_tasks
+from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.constants import RUN_LEASE
 
 _logger = logging.getLogger("django_ag_ui.agent")
@@ -64,6 +66,7 @@ class RunOwner:
         run_id: str = "",
         run_input: RunAgentInput | None = None,
         live_runs: LiveRuns | None = None,
+        preserve_file_data: bool = False,
     ) -> None:
         self._events = events
         self._native = native_events
@@ -77,7 +80,7 @@ class RunOwner:
         self._request = request
         self._thread_id = thread_id
         self._run_id = run_id
-        self._echo = None if run_input is None else _echo(run_input)
+        self._echo = None if run_input is None else _echo(run_input, preserve_file_data)
         self._live: asyncio.Queue[Any] | None = asyncio.Queue()
         self._task: asyncio.Task[RunOutcome] | None = None
         self._live_runs = live_runs
@@ -275,10 +278,11 @@ def _merges(held: _Delta, event: _Delta) -> bool:
     return held.message_id == getattr(event, "message_id", None)
 
 
-def _echo(run_input: RunAgentInput) -> RunAgentInput:
+def _echo(run_input: RunAgentInput, files: bool) -> RunAgentInput:
     """``run_input`` cut to its new turn, without inline bytes, tools, context or state."""
-    _, new_turn = continued_history([], run_input.messages)
-    update = {"messages": strip_binary_content(new_turn), "tools": [], "context": []}
+    _, new_turn = continued_history([], run_input.messages, preserve_file_data=files)
+    messages = without_file_activities(strip_binary_content(new_turn), (FILE_ACTIVITY_TYPE,))
+    update = {"messages": messages, "tools": [], "context": []}
     return run_input.model_copy(update={**update, "state": None, "forwarded_props": None})
 
 

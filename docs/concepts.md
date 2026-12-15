@@ -729,14 +729,18 @@ rating, by thread and message id together, as the web component's
 `ag-ui-feedback` example does with `threadId` and `messageId`.
 
 **A stored thread holds no file bytes the server itself produced, but for a file a
-host tool returns as its own value.** The base64 a `read_attachment` return
+host tool returns as its own value, and a file the model makes when
+[`PRESERVE_FILE_DATA`](configuration.md#preserve_file_data) is on.** The base64 a `read_attachment` return
 serialises into is removed before the run's messages reach the store, and so is
 that of a file a tool queued with `ctx.enqueue`, inside the activity it is stored
 as. A message that was *only* those bytes is dropped rather than kept as an empty
 turn, and an activity left with no message goes with it. Text parts survive, and
 so does the tool message describing what was read, so the thread still reads as a
-record of the exchange. A file a host tool returns as its own value is the one
+record of the exchange. A file a host tool returns as its own value is one
 exception: it [stays in its tool result](#bytes-reach-the-model-not-the-row).
+A file the model makes is the other, and only with `PRESERVE_FILE_DATA` on: it is
+stored as an activity, unless
+[`STORE_FILE_DATA`](configuration.md#store_file_data) is off.
 
 The run log is the one other place such a file sits. With a run store, a file
 queued by `ctx.enqueue` stays as base64 in the log's activity, because the events
@@ -745,7 +749,7 @@ It stays until the log is pruned: with the default run store, a day after the ru
 ends, and only when the host schedules `manage.py agent_store_prune_run_logs`.
 
 The rule is deliberately one-sided: **a stored thread never holds bytes the server
-generated, bar that tool-result exception, and the server never discards bytes the
+generated, bar those two exceptions, and the server never discards bytes the
 client sent.** Inline content a front end
 posts is stored exactly as it arrived, the same way message ids and the
 attachment refs are. See [File uploads](#file-uploads) for what that means
@@ -879,7 +883,7 @@ again, under the message id they came with, in whichever thread it runs in. Ever
 other inline file in a user message of the snapshot is left out: an attachment
 `read_attachment` returned, a file a capability added to the prompt, or one a
 queued message carried. So resuming a run whose prompt was a pasted image keeps the
-image, even after a fork of an earlier run in the same thread has cut that turn
+image, even after a resume of an earlier run in the same thread has cut that turn
 from the row.
 
 Once the row has lost such a file, a resume cannot bring it back from:
@@ -892,8 +896,9 @@ Once the row has lost such a file, a resume cannot bring it back from:
 - a prompt to which a capability adds a prompt of its own: the client's image is
   lost;
 - an image prompt whose run failed before any reply, when the next turn posts the
-  whole thread: the two prompts load as one request, and after a fork and a resume
-  the first keeps only its text, under a new id.
+  whole thread: the two prompts load as one request, and once a resume of an earlier
+  run has cut them from the row, resuming that turn brings the first back with only
+  its text, under a new id, or not at all if it was only the image.
 
 With or without files, when a host's capability folds the history into a summary
 and the replies are word for word the same, a resume can match the wrong reply
@@ -901,7 +906,8 @@ and drop turns from the stored thread.
 
 **What the server does not touch is the history the client posted.** The rule is
 that a stored thread never holds bytes the server generated (bar a file a host tool
-returns as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row))
+returns as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row),
+and a file the model makes with [`PRESERVE_FILE_DATA`](configuration.md#preserve_file_data) on)
 and the server never discards bytes the client sent, so an inline image a front end puts in a message reaches both the
 model and the row untouched. Stripping the posted history too would have been the
 tidier symmetry and the wrong one:
@@ -917,8 +923,11 @@ with django-spec-agents'
 `django_spec_agents.contrib.store` app installed, `manage.py
 agent_store_strip_inline_bytes` (`--dry-run` to see what it would reclaim) does
 structural JSON surgery on the stored rows, keeping every message id and every
-attachment ref intact. It does not look inside an activity, so a file a tool queued
-before 0.110.0 stays in its row. The attachments themselves are untouched in the
+attachment ref intact. It also cleans a file a tool queued before 0.110.0, inside
+its activity. It leaves a file kept by
+[`PRESERVE_FILE_DATA`](configuration.md#preserve_file_data) alone unless you add
+`--include-preserved`. It does not touch the run logs: one keeps a cleaned file's
+bytes until it is pruned. The attachments themselves are untouched in the
 attachment store, so the model still reaches every file by id.
 
 **What changes for a reader.** A follow-up question about the same file, asked

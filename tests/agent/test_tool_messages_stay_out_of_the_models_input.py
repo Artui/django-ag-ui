@@ -80,6 +80,7 @@ class _Mount:
         *,
         thread_id: str = "t1",
         resume_from: str | None = None,
+        route: str | None = None,
         **extra: Any,
     ) -> list[dict[str, Any]]:
         body = {
@@ -94,8 +95,8 @@ class _Mount:
         }
         request = _post(json.dumps(body).encode())
         kwargs = {} if resume_from is None else {"resume_from": resume_from}
-        route = "endpoint" if resume_from is None else "resume"
-        response = await _route(self.server, route)(request, **kwargs)
+        name = route or ("endpoint" if resume_from is None else "resume")
+        response = await _route(self.server, name)(request, **kwargs)
         return _events(await _drain(response)) if response.streaming else []
 
     async def reload(self, thread_id: str = "t1") -> list[dict[str, Any]]:
@@ -209,6 +210,24 @@ async def test_a_message_sent_just_before_a_run_parks_outlives_its_resume(
     assert after[: len(row)] == row
     assert _contents(after).count(WORDS) == 1
     assert _contents(after)[-1] == "final"
+    assert WORDS not in _read(mount.seen[-1])
+
+
+@pytest.mark.parametrize("role", ["developer", "system", "user"])
+async def test_a_fork_posted_without_a_tools_metadata_gets_the_stored_marks_back(role: str) -> None:
+    mount = _Mount(sent=said(role=role))
+    await mount.run("r1", [_user("u1", "send")])
+    row = await mount.reload()
+    assert _contents(row)[-2:] == [WORDS, "final"]
+    bare = [{k: v for k, v in m.items() if k != "metadata"} for m in row[:-1]]
+
+    await mount.run(
+        "r2", [*bare, _user("u2", "next")], thread_id="t2", resume_from="r1", route="fork"
+    )
+
+    forked = await mount.reload("t2")
+    assert forked[: len(row) - 1] == row[:-1]
+    assert _contents(forked).count(WORDS) == 1
     assert WORDS not in _read(mount.seen[-1])
 
 

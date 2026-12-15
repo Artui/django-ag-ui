@@ -28,6 +28,7 @@ from ag_ui.core import (
     ToolCallStartEvent,
     ToolMessage,
 )
+from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
@@ -39,6 +40,9 @@ _TOOL_EVENTS = (ToolCallStartEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCal
 _STARTS = (TextMessageStartEvent, ReasoningMessageStartEvent)
 _CONTENTS = (TextMessageContentEvent, ReasoningMessageContentEvent)
 _ENDS = (TextMessageEndEvent, ReasoningMessageEndEvent)
+
+# The activities a run that does not complete still stores: what the model showed the user.
+_SHOWN = (MCP_APPS_ACTIVITY_TYPE, FILE_ACTIVITY_TYPE)
 
 _T = TypeVar("_T")
 _S = TypeVar("_S")
@@ -171,7 +175,7 @@ class RunTranscript:
             self._items.append(sent)
 
     def messages(self) -> list[Message]:
-        """The reconstructed messages, in stream order, with the views the run showed."""
+        """The reconstructed messages, in stream order, with the views and files the run showed."""
         views: dict[int, list[Message]] = {}
         for message_id, slot in self._view_slots.items():
             if (content := self._activities[message_id].content) is not None:
@@ -179,7 +183,7 @@ class RunTranscript:
                     ActivityMessage(
                         id=message_id,
                         role="activity",
-                        activity_type=MCP_APPS_ACTIVITY_TYPE,
+                        activity_type=self._activities[message_id].activity_type,
                         content=content,
                     )
                 )
@@ -322,7 +326,7 @@ class RunTranscript:
     def _snapshot(self, event: ActivitySnapshotEvent) -> None:
         """Record an ``ACTIVITY_SNAPSHOT``, the way the client applies one."""
         known = self._activities.get(event.message_id)
-        if known is None and event.activity_type == MCP_APPS_ACTIVITY_TYPE:
+        if known is None and event.activity_type in _SHOWN:
             self._view_slots[event.message_id] = len(self._items)
         if known is None:
             self._activities[event.message_id] = _Activity(event.activity_type, event.content)

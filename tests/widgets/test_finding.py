@@ -82,6 +82,17 @@ async def test_only_the_return_of_the_named_call_is_read(monkeypatch: pytest.Mon
     assert await _saved_total(serve(), ana) == 2
 
 
+async def test_a_call_id_drawn_twice_in_one_run_is_the_last(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ana, server = await person("ana"), serve()
+    await chat(server, ana)
+    wanted = "a2ui-surface-draw-1"
+    _holding(monkeypatch, _return("draw-1", 1, wanted), _return("draw-1", 2, wanted))
+
+    assert await _saved_total(server, ana) == 2
+
+
 @pytest.mark.parametrize(
     ("message_id", "call_id"),
     [("a2ui-surface-", ""), ("draw-1", "draw-1"), ("a2ui-surface-x", "y")],
@@ -92,10 +103,10 @@ async def test_a_message_id_that_is_not_a_prefixed_call_id_finds_nothing(
     ana, server = await person("ana"), serve()
     await chat(server, ana)
 
-    async def effect(self: Any, **kwargs: Any) -> Any:
-        return SimpleNamespace()
+    async def events(self: Any, **kwargs: Any) -> Any:
+        return [SimpleNamespace(tool_call_id=call_id)]
 
-    monkeypatch.setattr(DefaultStepStore, "get_tool_effect", effect)
+    monkeypatch.setattr(DefaultStepStore, "list_events", events)
     _holding(monkeypatch, _return(call_id, 5, message_id))
 
     assert await _saved_total(server, ana, messageId=message_id) is None

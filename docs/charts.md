@@ -218,7 +218,8 @@ already in a variable.
 **Send a chart id you can reproduce.** `chart_id` is the chart's identity across
 both the run and the restore, so store it with the row rather than minting a new
 one on read. Two entries under one id collapse into one — first position, last
-content — which is what the browser does with the pair anyway.
+content — which is what the browser does with the pair anyway. An entry also
+replaces, in place, the copy a client posted back with a later turn.
 
 Both routes involve a tool call — the difference is what crosses it. The agent
 route sends the numbers *through* the model; the push route attaches them to a

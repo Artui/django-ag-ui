@@ -203,6 +203,17 @@ def test_usage_on_run_finished_is_off_by_default_and_configurable() -> None:
     assert build_ag_ui_config(include_usage=True).include_usage is True
 
 
+def test_the_files_a_model_makes_are_off_and_once_on_are_stored_unless_a_setting_says_not() -> None:
+    with override_settings(DJANGO_AG_UI={}):
+        config = build_ag_ui_config()
+        assert (config.preserve_file_data, config.store_file_data) == (False, True)
+    with override_settings(DJANGO_AG_UI={"PRESERVE_FILE_DATA": True, "STORE_FILE_DATA": False}):
+        config = build_ag_ui_config()
+        assert (config.preserve_file_data, config.store_file_data) == (True, False)
+        config = build_ag_ui_config(preserve_file_data=False, store_file_data=True)
+        assert (config.preserve_file_data, config.store_file_data) == (False, True)
+
+
 @pytest.mark.parametrize(
     ("setting", "enabled"),
     [

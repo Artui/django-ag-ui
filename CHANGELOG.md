@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.112.0] — 2026-12-15
+
+### Added
+
+- **A file the model makes can reach the chat and the stored thread.** Set
+  `DJANGO_AG_UI["PRESERVE_FILE_DATA"]` to `True`, or pass
+  `build_ag_ui_config(preserve_file_data=True)`, and each such file, for example an image, is
+  streamed as a `pydantic_ai_file` activity and stored under the same id. It is off by default, when
+  the file reaches neither. Two things to know before you turn it on. `agents-web-components` does
+  not draw such a file yet, so only a client that reads the activity shows it. And each file is kept
+  as base64 in the thread's row, which makes large rows and large thread loads, and the model is
+  sent its earlier files again on each later turn. See
+  [`PRESERVE_FILE_DATA`](docs/configuration.md#preserve_file_data).
+- **`STORE_FILE_DATA` chooses whether the thread keeps those files.** It is on by default. Set it to
+  `False` to stream a file and take its activity out of the thread when the thread is saved; the
+  rest of the thread is unchanged. Turning it off also cleans an older thread the next time that
+  thread is saved. A run store's log keeps the bytes until it is pruned, and a step store's
+  snapshots keep them.
+- **Files already stored can be cleaned from every thread.** Run
+  `manage.py agent_store_strip_inline_bytes --include-preserved`, which django-spec-agents ships
+  since 0.50.0. A cleaned thread still resumes, forks and replays. While the thread holds the cleaned
+  file's record, the model is not given the file again, and a client that still holds the original
+  cannot put it back. The command does not clean a step store's snapshots, so a run whose turn was
+  since edited out of the thread brings its file back when you resume or fork it.
+- **`DrawnSurfaces` brings the surfaces the agent drew back after a reload.** With a
+  `conversation_store=`, a reloaded chat lost them, so they could not be saved as widgets.
+  `AGUIServer(step_store=steps, thread_activity_source=DrawnSurfaces(steps))` puts each one back
+  after the tool message that drew it, from the person's own stored runs, with at most two step store
+  reads for each run. Nothing changes for a project that does not pass it. See
+  [Saving after a reload](docs/widgets.md#saving-after-a-reload).
+
+### Changed
+
+- **`POST fork/<run>/` refuses a thread the server already stores for that person, with a `409`.**
+  The forked run's own thread counts. Such a fork used to replace the stored thread and drop every
+  turn after that run. The body is `{"error", "run_id", "thread_id"}`, `run_id` being the run you
+  asked to fork. Of two forks posted at once into one new thread, one runs: the other gets this
+  `409`, or the busy `409` naming the run that holds the thread. That needs a `run_store` and a
+  signed-in caller. `resume/<run>/` is unchanged. **A client of your own has to post each fork with
+  a new `threadId`.** With agents-web-components 0.42.0 or later there is nothing to do. Version
+  0.41.0 and earlier, and every ag-ui-web-component release, fork into the thread on screen: that
+  fork is now refused and the thread is kept, so upgrade the chat.
+- **A file activity a client posts is dropped, whatever the settings.** The server takes every
+  `pydantic_ai_file` and `pydantic_ai_uploaded_file` activity out of the posted messages, and out of
+  a posted queued delivery, and puts back the ones its own stored thread holds. So a client cannot
+  put a file into the model's history. Before this, a posted one was stored in the thread as the
+  client sent it, though the model was never given it. A client that does not post such activities
+  sees no change.
+  This check is in `DjangoAGUIView`: if you build an `AgentSession` yourself from a client's
+  messages, take both activity types out first. An activity an older release stored this way is
+  trusted once you turn `PRESERVE_FILE_DATA` on, within that person's own thread.
+- **The floor on `django-spec-agents` is now `>=0.50.1`, and a saved widget follows the rules your
+  capabilities add.** If you pass `AGUIServer` a capability that wraps the agent's toolset
+  (`get_wrapper_toolset`), a refresh, a click and a save now go through it. A tool it hides, with
+  `filtered(...)` for example, or holds with `approval_required()`, used to refresh from a widget and
+  now answers `refused`. So does every tool hidden by a code mode of your own. A filter that leaves
+  the tool visible, and `ToolSearch`, change nothing, and neither does a project with no such
+  capability. django-spec-agents 0.50.0 alone already does this, without this release.
+- **A denied widget read leaves a log line.** When your widget policy raises `PermissionDenied`,
+  `read_widget` still answers as it does for a missing widget, and now logs one warning with the
+  person and the widget id, never its title, its data or the exception's words.
+- **`read_widget` says a refresh may still be running.** The tool's description and the widgets page
+  now tell the model that `unread` or `saved` can mean the page's own refresh has not finished, and
+  to read again.
+- **Saving a widget finds the run that drew a surface from the run's step events** (`list_events`),
+  not from its tool effects. A custom step store must return its events, as the protocol asks. Where
+  one run drew a surface twice under one call id, the last is saved.
+
+### Fixed
+
+- **A replay shows a run's reasoning once to a client that already holds the run.** With a
+  conversation store, a client that had loaded a finished run's stored messages and then read
+  `threads/<id>/events/` from before the run's reasoning showed that reasoning twice, whether the
+  model or a host tool sent it. The opening `MESSAGES_SNAPSHOT` now also holds the run's messages up
+  to its next reasoning message, blank, and the events that follow fill them. A stored activity had
+  a like fault and could end up out of its place: the snapshot's `metadata` now names the stored
+  activity types under `@ag-ui/client`, so the client drops its copies and the run draws them again.
+  No event is skipped, and a client that starts empty ends with the same messages as before. Checked
+  against `@ag-ui/client` 1.0.4 and 1.0.5.
+- **A stored activity stays in the thread when reasoning is not forwarded.** With
+  `FORWARD_REASONING` off, the stored thread holds reasoning the chat never received. If the chat
+  left out the thread's activities on its next turn, the save then dropped every activity after that
+  reasoning, such as a chart.
+- **An activity from a `thread_activity_source=` replaces the copy the stored thread holds under the
+  same id**, in place. Once the chat had posted the activity back with a later turn, a reload
+  returned it twice.
+
 ## [0.111.0] — 2026-12-15
 
 ### Added
@@ -6030,7 +6117,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/Artui/django-ag-ui/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/Artui/django-ag-ui/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/Artui/django-ag-ui/compare/v0.108.0...v0.109.0
