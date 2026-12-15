@@ -178,6 +178,7 @@ class DjangoAGUIView:
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
+        widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -209,6 +210,7 @@ class DjangoAGUIView:
         self._guides = tuple(guides)
         self._guide_budget = guide_budget
         self._guide_visible = guide_visible
+        self._widget_toolset = widget_toolset
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -479,7 +481,12 @@ class DjangoAGUIView:
             request,
             model=self._run_model(request),
             instructions=self._run_instructions(request),
-            toolsets=[*self._run_toolsets(request), *a2ui, *self._connector_toolsets(connectors)],
+            toolsets=[
+                *self._run_toolsets(request),
+                *a2ui,
+                *self._widget_toolsets(request, run_input),
+                *self._connector_toolsets(connectors),
+            ],
             capabilities=[
                 *self._run_capabilities(request, run_input, resume_from),
                 *capabilities,
@@ -745,6 +752,15 @@ class DjangoAGUIView:
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
 
+    def _widget_toolsets(self, request: HttpRequest, run_input: Any) -> list[Any]:
+        """The run's ``read_widget``, unless the host or the page has a tool of that name."""
+        if self._widget_toolset is None:
+            return []
+        if "read_widget" in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+            return []
+        toolset = self._widget_toolset(request, run_input)
+        return [] if toolset is None else [toolset]
+
     def _run_connectors(self, request: HttpRequest, client_tools: Iterable[str]) -> Any:
         if self._connectors is None:
             return None
@@ -752,6 +768,8 @@ class DjangoAGUIView:
         from django_ag_ui.connectors.run_connectors import RunConnectors
 
         claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
+        if self._widget_toolset is not None:
+            claimed.add("read_widget")
         claimed.update(client_tools)
         return RunConnectors(self._connectors, request, claimed)
 

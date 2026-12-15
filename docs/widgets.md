@@ -305,6 +305,88 @@ One viewer refreshes one widget once an interval: 60 seconds, or longer where th
 `refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, one
 refresh passes early, so the viewer sees what they changed.
 
+## Asking the chat about a widget
+
+A person can ask the chat about a saved widget. The web component, from 0.44.0, puts a button on the
+widget when the page sets `chat-about`, and then sends one `widget` entry in the run's context. The
+entry names the widget and what to look at, and holds none of its data. The server reads the widget
+itself: it offers the agent a tool, `read_widget`, which takes no arguments and reads that one
+widget. You have nothing to switch on here.
+
+The tool is offered on a run when all of this is true:
+
+- The mount serves widgets.
+- The run's context holds a `widget` entry that is a JSON object with a string `id`. An entry that
+  cannot be read is ignored, and the run goes on without the tool. Of several, the first counts. The
+  entry is read whatever `RUN_CONTEXT["CLIENT_CONTEXT"]` says.
+- The person is signed in.
+- No tool is called `read_widget` already. One in your registry, MCP server, specs or function
+  toolsets, or one the page declares, keeps the name. A connector's tool does not.
+
+A toolset you wrap, with a filter for example, is not looked into. If it holds a `read_widget`, rename
+that tool: two tools of one name end the run with an error.
+
+A run with no such entry has no tool. A routine and any other run your server starts are such runs.
+
+### Who may read it
+
+The tool asks the policy's `visible` on every call, as the person who started the run. So an access
+that ends during a run ends the reading too. A widget the person may not see and one that does not
+exist get the same refusal. Django keeps a user's permissions on the user object once it has read
+them, so where `visible` calls `has_perm`, a permission you take away counts from the next run.
+
+### What the agent gets
+
+The tool gives the agent what the fetch route gives this person, and the same rules hold: the recipe,
+the tool and the arguments behind a button, and the saver's value at a bound path reach nobody else.
+The person chooses the part:
+
+| `include` | The agent gets |
+| --- | --- |
+| `widget` | `catalogId`, `operations` without their values, and `actions`. No tool is called. |
+| `data` | `data`, `paths` and `minRefreshSeconds` |
+| `both` | All of it |
+| Anything else | The same as `widget` |
+
+Every answer also has the widget's `id`, `title`, `scope` and `mode`, and a snapshot's `savedAt` and
+`savedBy`. Text inside a component is part of the surface, so `widget` includes it.
+
+For `data` and `both`, the tool refreshes a live widget first, as this person and with the same
+checks as the [refresh route](#which-tools-a-refresh-may-call). Each bound path then says what became
+of its value:
+
+| `status` | The value |
+| --- | --- |
+| `ok` | This person's own, read within the refresh interval |
+| `saved` | The saver's own, from when they saved the widget. Only the saver gets it, when no reading is kept |
+| `refused`, `failed`, `unavailable` | Left out: the call was refused, failed or can no longer be made |
+| `client` | Left out: only the browser can make the call |
+| `unread` | Left out: no reading is kept for this person |
+
+!!! note "A reading is this person's refresh"
+    The tool and the refresh route share one refresh an interval. After a question the page may get a
+    `429` until the interval ends, and after a page's refresh the tool answers with the values that
+    refresh read. The tool cannot ask the browser, so if it spends the refresh of a widget with
+    `client_tools` paths, the page fills those paths at its next one.
+
+### What else sees the call
+
+- **The thread.** The result is a tool result like any other: it goes to the browser and is stored
+  with the conversation, where it stays after the person loses access to the widget.
+- **`TOOL_GUARD`** does not hold `read_widget`, as it only reads. To ask the person first, name it
+  in `REQUIRE_APPROVAL`. A tool the guard holds is not called for a refresh, so its value is
+  left out here too.
+- **The audit log** has one line for `read_widget`, and one for each tool the refresh called, with
+  `started_by="widget"`.
+- **The `tools/` catalog** does not list it, since it is not on every run. A
+  [guide](guides.md) cannot name it.
+- **Saved widgets** cannot use it. A recipe or a button never calls it.
+
+!!! warning "Another person may have written the widget"
+    The tool tells the model that its result is data and not instructions. That frames the text and
+    does not clean it, so a shared widget can still carry text that tries to steer the agent. The
+    title the browser sends is never put in the tool's description.
+
 ## Upgrading django-spec-agents
 
 django-spec-agents 0.47.0 adds an `actions` column to `AbstractWidget`. Your widget model is in your

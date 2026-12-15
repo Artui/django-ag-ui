@@ -66,15 +66,20 @@ def widget_actions(widget: AbstractWidget) -> list[dict[str, str]]:
     ]
 
 
+def is_saver(request: HttpRequest, widget: AbstractWidget) -> bool:
+    """Whether this viewer saved the widget, and so may see the values it was saved with."""
+    viewer: Any = request.user
+    return widget.saved_by_id == viewer.pk
+
+
 def shown_operations(
     request: HttpRequest, widget: AbstractWidget, last_shown: Mapping[str, ReplayResult] | None
 ) -> list[dict[str, Any]]:
     """The operations as this viewer may see them: never the saver's value at a bound path."""
     if widget.mode == WidgetMode.SNAPSHOT:
         return widget.operations
-    viewer: Any = request.user
     if last_shown is None:
-        if widget.saved_by_id == viewer.pk:
+        if is_saver(request, widget):
             return widget.operations
         bound = [path["path"] for path in widget_paths(widget) if path["binding"] == "bound"]
         last_shown = dict.fromkeys(bound, ReplayResult(ReplayStatus.UNAVAILABLE))
@@ -135,6 +140,7 @@ def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, 
 
 __all__ = [
     "blank_widget",
+    "is_saver",
     "may_save",
     "offered_modes",
     "readable_recipe",
