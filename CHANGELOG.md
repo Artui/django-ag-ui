@@ -31,6 +31,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `metadata` key set to `true`, beside the tool's own metadata, on the stream and in the stored
   thread. A frontend can read it to draw such a message its own way. It lives in
   `django_ag_ui.constants`. A client can set it too, so it is no proof of who wrote a message.
+- **The agent can read the saved widget a person asks the chat about.** agents-web-components 0.44.0
+  lets a person ask about a saved widget, and sends only which widget it is. A mount with `widgets=`
+  now offers such a run a tool, `read_widget`, which takes no arguments and reads that one widget as
+  the person may see it. It asks your widget policy on every call. It never gives the recipe or what
+  a button calls, and gives the saver's values at bound paths to the saver only. For a live widget it
+  reads the person's own values, and shares one refresh an interval with the page. The server needs
+  nothing. In the page, set `chat-about` and hand the event's `detail` to `chatAbout()`. To ask the
+  person before each reading, name `read_widget` in `TOOL_GUARD["REQUIRE_APPROVAL"]`. A tool of yours
+  or of the page that is already called `read_widget` stays, and this one is then not offered. Rename
+  yours if it is inside a toolset you wrap, or a run about a widget ends with an error. See
+  [Asking the chat about a widget](https://artui.github.io/django-ag-ui/widgets/#asking-the-chat-about-a-widget).
 
 ### Changed
 
