@@ -84,6 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   activity types under `@ag-ui/client`, so the client drops its copies and the run draws them again.
   No event is skipped, and a client that starts empty ends with the same messages as before. Checked
   against `@ag-ui/client` 1.0.4 and 1.0.5.
+- **A stored activity stays in the thread when reasoning is not forwarded.** With
+  `FORWARD_REASONING` off, the stored thread holds reasoning the chat never received. If the chat
+  left out the thread's activities on its next turn, the save then dropped every activity after that
+  reasoning, such as a chart.
 - **An activity from a `thread_activity_source=` replaces the copy the stored thread holds under the
   same id**, in place. Once the chat had posted the activity back with a later turn, a reload
   returned it twice.
