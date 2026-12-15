@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 from asgiref.sync import sync_to_async
-from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.models import AnonymousUser, Permission, User
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.test import AsyncRequestFactory
 from django.urls.resolvers import RegexPattern, URLResolver
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
@@ -17,8 +18,10 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai.capabilities import Capability
 from pydantic_ai.messages import ModelMessage, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
@@ -29,7 +32,7 @@ from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member
-from tests.widgetapp.models import Widget
+from tests.widgetapp.models import OwnerWidgetPolicy, Widget
 from tests.widgetapp.people import (
     PAYS,
     TOTAL,
@@ -144,9 +147,45 @@ async def test_an_access_that_ends_during_the_run_ends_the_reading() -> None:
     assert second == REFUSAL
 
 
+async def test_a_permission_django_has_read_counts_until_the_next_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ana = await person("ana")
+    widget, everything = await saved(ana), OwnerWidgetPolicy.visible
+    allowed = await Permission.objects.aget(codename="view_widget")
+    await ana.user_permissions.aadd(allowed)
+
+    def visible(self: Any, request: Any) -> Any:
+        may = request.user.has_perm("widgetapp.view_widget")
+        return everything(self, request) if may else Widget.objects.none()
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        returned = sum(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
+        if returned == 2:
+            yield "Done."
+            return
+        if returned:
+            await ana.user_permissions.aremove(allowed)
+        yield {0: DeltaToolCall("read_widget", "{}", tool_call_id=f"w-{returned}")}
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "visible", visible)
+    first = await chat(
+        serve(model=FunctionModel(stream_function=stream)),
+        await User.objects.aget(pk=ana.pk),
+        **about(widget, include="widget"),
+    )
+    again = await User.objects.aget(pk=ana.pk)
+    later = await chat(serve(model=READS), again, run="r2", **about(widget))
+
+    results = [e["content"] for e in events(first) if e["type"] == "TOOL_CALL_RESULT"]
+    assert [REFUSAL in result for result in results] == [False, False]
+    assert answered(later) == REFUSAL
+
+
 @pytest.mark.parametrize("include", ["widget", "data", "both"])
 @pytest.mark.parametrize(
-    ("state", "status"), [("fresh", "ok"), ("failing", "failed"), ("unread", "unread")]
+    ("state", "status"),
+    [("fresh", "ok"), ("failing", "failed"), ("refused", "refused"), ("unread", "unread")],
 )
 async def test_another_viewer_never_gets_the_recipe_the_bindings_or_the_savers_values(
     include: str, state: str, status: str
@@ -157,6 +196,8 @@ async def test_another_viewer_never_gets_the_recipe_the_bindings_or_the_savers_v
     widget = await saved(ana, {"total": SECRET}, **content)
     if state == "failing":
         orders.fails = RuntimeError("down")
+    if state == "refused":
+        orders.fails = PermissionDenied("no")
     if state == "unread":
         await send(server, bob, "post", f"widgets/{widget.pk}/refresh/")
         await Widget.objects.filter(pk=widget.pk).aupdate(version=widget.version + 1)
@@ -378,6 +419,16 @@ async def test_a_tool_the_host_or_the_page_already_calls_read_widget_stays(held_
     assert listener.offered[0].count("read_widget") == 1
 
 
+async def test_two_tools_of_the_name_end_the_run_where_the_hosts_is_in_a_wrapped_toolset() -> None:
+    ana, held = await person("ana"), FunctionToolset[Any](id="host")
+    held.add_function(lambda: "host", name="read_widget")
+    wrapped = Capability[Any](toolsets=[held.filtered(lambda ctx, tool_def: True)])
+    server = serve(model=READS, capabilities=[wrapped])
+
+    with pytest.raises(AssertionError, match="RUN_ERROR"):
+        await chat(server, ana, **about(await saved(ana)))
+
+
 @pytest.mark.parametrize("mounted", [True, False])
 async def test_a_connectors_tool_cannot_take_the_name_where_widgets_are_served(
     monkeypatch: pytest.MonkeyPatch, mounted: bool
@@ -464,7 +515,7 @@ async def test_the_tool_catalog_does_not_list_it() -> None:
     assert b"read_widget" not in response.content
 
 
-async def test_a_run_a_worker_starts_reads_the_widget_and_a_headless_one_has_no_tool() -> None:
+async def test_a_run_a_worker_starts_is_offered_the_tool_and_a_headless_one_is_not() -> None:
     ana, listener = await person("ana"), Listener()
     widget = await saved(ana)
 
@@ -494,11 +545,7 @@ async def test_a_run_a_worker_starts_reads_the_widget_and_a_headless_one_has_no_
     (result,) = await queue.work()
     assert result.service_result.outcome == "completed"
 
-    start = await runner.start("desk", "hi", ana, timeout=10)
-    assert start.run_id
+    await runner.start("desk", "hi", ana, timeout=10)
+    await asyncio.gather(*server._view._owners)
 
-    for _ in range(200):
-        if len(listener.offered) == 2:
-            break
-        await asyncio.sleep(0.02)
     assert ["read_widget" in offered for offered in listener.offered] == [True, False]

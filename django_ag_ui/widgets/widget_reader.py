@@ -65,7 +65,7 @@ class WidgetReader:
         self._detail = sync_to_async(detail, thread_sensitive=True)
 
     def toolset(self, request: HttpRequest, run_input: Any) -> FunctionToolset[Any] | None:
-        """``read_widget``, or ``None`` for a visitor or a run that names no widget."""
+        """`test_the_tool_is_offered_only_...` needs both the entry and the signed-in person."""
         named = _named_widget(run_input)
         if named is None or owner_id_for(request) is None:
             return None
@@ -84,7 +84,7 @@ class WidgetReader:
     async def _read(
         self, request: HttpRequest, widget_id: str, include: str
     ) -> dict[str, Any] | str:
-        """The policy is asked on each call, so an access that ended since the run began counts."""
+        """`test_the_agent_gets_the_part_...` needs the keys, `test_a_snapshot_...` the mode."""
         try:
             widget = await self._find(request, widget_id)
         except WidgetRequestError:

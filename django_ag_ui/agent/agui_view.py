@@ -753,7 +753,7 @@ class DjangoAGUIView:
         return toolsets
 
     def _widget_toolsets(self, request: HttpRequest, run_input: Any) -> list[Any]:
-        """The run's ``read_widget``, unless the host or the page has a tool of that name."""
+        """`test_a_mount_without_...`, `..._already_calls_...` and `..._offered_only_...`."""
         if self._widget_toolset is None:
             return []
         if "read_widget" in self._host_tool_names() | {tool.name for tool in run_input.tools}:

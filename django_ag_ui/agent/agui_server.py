@@ -674,7 +674,7 @@ class AGUIServer:
 
     def _widget_toolset(self, request: HttpRequest, run_input: Any) -> Any:
         """Asked by a run, since the widgets view is built after the view that runs it."""
-        return self._widgets_view.toolset(request, run_input)
+        return self._widgets_view._toolset(request, run_input)
 
     def _queued_start(self, queue: FiringQueue | None) -> QueuedBrowserStart | None:
         if queue is None:

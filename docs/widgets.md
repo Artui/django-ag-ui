@@ -326,7 +326,8 @@ The tool is offered on a run when all of this is true:
 A toolset you wrap, with a filter for example, is not looked into. If it holds a `read_widget`, rename
 that tool: two tools of one name end the run with an error.
 
-A run with no such entry has no tool. A routine and any other run your server starts are such runs.
+A run with no such entry has no tool. A routine, and any other run that does not come from the chat,
+is such a run. A detached run that a worker starts for the browser keeps the entry, and gets the tool.
 
 ### Who may read it
 
@@ -337,9 +338,9 @@ them, so where `visible` calls `has_perm`, a permission you take away counts fro
 
 ### What the agent gets
 
-The tool gives the agent what the fetch route gives this person, and the same rules hold: the recipe,
-the tool and the arguments behind a button, and the saver's value at a bound path reach nobody else.
-The person chooses the part:
+The tool gives the agent what the fetch route gives this person, and the same rules hold. The recipe,
+and the tool and arguments behind a button, are never in it. The saver's value at a bound path is
+only in what the saver gets. The person chooses the part:
 
 | `include` | The agent gets |
 | --- | --- |

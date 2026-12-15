@@ -120,11 +120,8 @@ class WidgetsView:
         except WidgetWriteRefusedError as error:
             return _refused(WidgetRequestError(403, str(error)))
 
-    def toolset(self, request: HttpRequest, run_input: Any) -> Any:
-        """The ``read_widget`` toolset of a run whose context names a widget, else ``None``.
-
-        The tool reads that one widget as ``request``'s user may see it, and asks the policy on
-        every call. A visitor who is not signed in gets no tool."""
+    def _toolset(self, request: HttpRequest, run_input: Any) -> Any:
+        """The ``read_widget`` toolset of a run whose context names a widget, else ``None``."""
         return self._reader.toolset(request, run_input)
 
     async def _collection(self, request: HttpRequest) -> HttpResponseBase:
