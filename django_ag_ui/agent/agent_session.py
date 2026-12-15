@@ -28,6 +28,7 @@ from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, UserPromptPart
 from pydantic_ai.ui._utils import get_ui_message_id
+from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
@@ -58,6 +59,7 @@ from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
+from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
@@ -161,7 +163,12 @@ class AgentSession:
         self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
-        self._refusal = compacted_away_turn(message_history, source_messages, run_input.messages)
+        self._refusal = compacted_away_turn(
+            message_history,
+            source_messages,
+            run_input.messages,
+            preserve_file_data=config.preserve_file_data,
+        )
         self._timeout = timeout if timeout is not None else config.run_timeout_seconds
         self._token = CancellationToken()
         self._ended: RunOutcome | None = None
@@ -173,6 +180,7 @@ class AgentSession:
             manage_message_history="client" if message_history is None else "server",
             allow_uploaded_files=config.allow_uploaded_files,
             include_usage=config.include_usage,
+            preserve_file_data=config.preserve_file_data,
             serving_model=self._serving_model,
         )
 
@@ -252,6 +260,7 @@ class AgentSession:
             run_id=self._run_input.run_id,
             run_input=self._run_input,
             live_runs=live_runs,
+            preserve_file_data=self._config.preserve_file_data,
         )
 
     def _refused_owner(self, transcript: RunTranscript, run_store: RunStore | None) -> RunOwner:
@@ -325,10 +334,11 @@ class AgentSession:
             if self._message_history is None:
                 self._prior = with_stored_activities(self._posted, self._stored_messages)
             else:
+                files = self._config.preserve_file_data
                 history, new_turn = continued_history(
-                    self._message_history, self._run_input.messages
+                    self._message_history, self._run_input.messages, preserve_file_data=files
                 )
-                kept = _dumped_without_server_files(history)
+                kept = _dumped_without_server_files(history, preserve_file_data=files)
                 if self._source_messages:
                     kept = lend_answered_by(kept, self._source_messages)
                     said = without_tool_messages(self._source_messages)
@@ -375,7 +385,9 @@ class AgentSession:
                     await self._snapshot_park(result.all_messages())
             if save is None:
                 return
-            dumped = OutcomeAGUIAdapter.dump_messages(result.new_messages())
+            dumped = OutcomeAGUIAdapter.dump_messages(
+                result.new_messages(), preserve_file_data=self._config.preserve_file_data
+            )
             new = strip_binary_content(transcript.with_streamed_steps(dumped))
             await save(self._with_offered(self._prior_messages(), new))
 
@@ -428,6 +440,8 @@ class AgentSession:
         request = self._request
 
         async def _save(messages: list[Message]) -> None:
+            if not self._config.store_file_data:
+                messages = without_file_activities(messages, (FILE_ACTIVITY_TYPE,))
             conversation = Conversation(
                 # The AG-UI wire shape is serialised here, not in the substrate.
                 thread_id=thread_id,
@@ -530,15 +544,17 @@ def _client_digests(message: ModelMessage) -> list[str]:
     ]
 
 
-def _dumped_without_server_files(history: Sequence[ModelMessage]) -> list[Message]:
-    """``history`` as messages, keeping of its inline files only each one the client sent."""
+def _dumped_without_server_files(
+    history: Sequence[ModelMessage], *, preserve_file_data: bool = False
+) -> list[Message]:
+    """``history`` as messages, its prompts keeping only the inline files the client sent."""
     sent = {
         get_ui_message_id(message): digests
         for message in history
         if (digests := (message.metadata or {}).get(_CLIENT_FILES))
     }
     kept: list[Message] = []
-    for message in OutcomeAGUIAdapter.dump_messages(history):
+    for message in OutcomeAGUIAdapter.dump_messages(history, preserve_file_data=preserve_file_data):
         if message.id not in sent or not isinstance(message.content, list):
             kept += strip_binary_content([message])
             continue

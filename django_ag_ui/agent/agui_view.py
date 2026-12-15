@@ -82,6 +82,7 @@ from django_ag_ui.agent.utils import (
     without_answered_by,
 )
 from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
+from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
@@ -358,6 +359,9 @@ class DjangoAGUIView:
         elif source_messages:
             lent = lend_sent_by_tool(run_input.messages, source_messages)
             run_input = run_input.model_copy(update={"messages": lent})
+        own = stored_messages if message_history is None else source_messages
+        messages = with_server_files(run_input.messages, own or [])
+        run_input = run_input.model_copy(update={"messages": messages})
         options = {
             "resume_from": resume_from,
             "a2ui": a2ui,
@@ -367,7 +371,7 @@ class DjangoAGUIView:
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
         }
-        return _Ready(run_input, options)
+        return _Ready(run_input, options, self._config.preserve_file_data)
 
     async def _hidden_guides(self, request: HttpRequest) -> frozenset[str]:
         """The guides ``guide_visible`` hides from this caller, asked off the event loop."""
@@ -1040,12 +1044,15 @@ class DjangoAGUIView:
 class _Ready:
     run_input: Any
     options: dict[str, Any]
+    preserve_file_data: bool
 
     @property
     def refusal(self) -> str | None:
         options = self.options
         history, source = options["message_history"], options["source_messages"]
-        return compacted_away_turn(history, source, self.run_input.messages)
+        files = self.preserve_file_data
+        posted = self.run_input.messages
+        return compacted_away_turn(history, source, posted, preserve_file_data=files)
 
 
 def _stored_offered(stored: Conversation | None) -> list[str]:

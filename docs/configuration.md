@@ -60,6 +60,8 @@ AGUIServer(registry, config=build_ag_ui_config(retries=5))
 | `ALLOW_UPLOADED_FILES` | `bool` | `False` | Honour `UploadedFile` refs in client messages. |
 | `FORWARD_REASONING` | `bool` | `True` | Forward a reasoning model's thoughts to the client (`False` strips them). |
 | `INCLUDE_USAGE` | `bool` | `False` | Put the run's token usage on `RUN_FINISHED`. See [`INCLUDE_USAGE`](#include_usage). |
+| `PRESERVE_FILE_DATA` | `bool` | `False` | Stream and store the files the model makes, such as an image. See [`PRESERVE_FILE_DATA`](#preserve_file_data). |
+| `STORE_FILE_DATA` | `bool` | `True` | With `PRESERVE_FILE_DATA`, keep those files in the stored thread (`False` only streams them). See [`STORE_FILE_DATA`](#store_file_data). |
 | `LIVE_REATTACH` | `bool` | `True` | A reattach served by the process that owns the run follows it from memory. See [`LIVE_REATTACH`](#live_reattach). |
 | `WIDGET_COMPILER_MODEL` | `str` | `None` | The model that writes a live widget's recipe when it is saved (a string or a pre-built `Model`). `None` uses the model the caller's runs use. See [Saved widgets](widgets.md#the-model-that-writes-recipes). |
 | `TRANSCRIPTION_MAX_BYTES` | `int` | `26214400` | Max accepted audio-clip size in bytes (`0` disables the cap). |
@@ -776,6 +778,68 @@ A run that made no model call has no usage, and the field is left off. A run
 that ends in `RUN_ERROR` carries none either: AG-UI's `RUN_ERROR` has no usage
 field, so a failed run's cost is the audit record's to keep. Usage covers this
 run only, not the conversation before it.
+
+## `PRESERVE_FILE_DATA`
+
+Whether a file the model makes, such as an image, reaches the client and the
+stored thread. Off by default, when such a file reaches neither. Set it to
+`True`, or pass `build_ag_ui_config(preserve_file_data=True)` for one endpoint.
+It turns on Pydantic-AI's `AGUIAdapter.preserve_file_data`.
+
+```python
+DJANGO_AG_UI = {
+    "PRESERVE_FILE_DATA": True,  # stream and store the files the model makes
+}
+```
+
+Each file is sent as one `ACTIVITY_SNAPSHOT` of type `pydantic_ai_file`, whose
+content holds the file as a base64 `data:` URL in `url`, with its `media_type`.
+The thread stores the same activity under the same id.
+
+**`agents-web-components` does not draw such a file yet.** Until it does, only a
+client that reads the activity itself shows the file.
+
+**Keeping the files makes large rows and large thread loads.** Base64 adds a
+third to each file's size. The row holds every file the thread's answers made,
+the row is written again after each run, and a thread load sends all of them to
+the browser. The model is also sent its earlier files on each later turn, which
+costs input tokens. Set [`STORE_FILE_DATA`](#store_file_data) to `False` to
+stream the files and keep none.
+
+**A file activity a client posts is never read.** The server drops each one
+before the run, inside a queued delivery too, and puts back the files its own
+stored thread holds. So a client cannot put a file into the model's history, and
+need not post the files back. With no stored thread to read, the model is not
+given its earlier files.
+
+The setting also stores the provider's uploaded files a message refers to, as
+`pydantic_ai_uploaded_file` activities. They hold a reference and no bytes, and
+the model is given one again only with
+[`ALLOW_UPLOADED_FILES`](#allow_uploaded_files).
+
+## `STORE_FILE_DATA`
+
+Whether the stored thread keeps the files `PRESERVE_FILE_DATA` streams. On by
+default. Set it to `False`, or pass `build_ag_ui_config(store_file_data=False)`,
+and each file's activity is taken out of the thread when the thread is saved. The
+rest of the thread is unchanged, and a `pydantic_ai_uploaded_file` reference stays.
+
+```python
+DJANGO_AG_UI = {
+    "PRESERVE_FILE_DATA": True,
+    "STORE_FILE_DATA": False,  # show a file as it is made, and keep none
+}
+```
+
+A user who opens the thread later does not see the file, and the model is not given
+it again on a later turn. Turning the
+setting off takes the files out of an older thread the next time that thread is
+saved. `manage.py agent_store_strip_inline_bytes` does not look inside an activity.
+
+**Two other stores keep the bytes whichever way this is set.** A run store's log
+holds the activity as it streamed until the log is pruned, so a client that joins
+late gets what the live client got. A step store's snapshots hold the run's whole
+history, and a run resumed or forked from one gives the model its files again.
 
 ## `LIVE_REATTACH`
 
