@@ -8,7 +8,8 @@ import pytest
 from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
+from pydantic_ai.exceptions import ModelContextWindowExceededError
 from pydantic_ai.messages import (
     CompactionPart,
     ModelMessage,
@@ -42,7 +43,10 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user_named,
 )
 
-_SUMMARY_MARKER = "pydantic-ai-harness.compaction.summary.v1"
+
+def _written(value: Any) -> bool:
+    """Whether ``value`` carries the summary or the note a strategy writes for the model."""
+    return "SUMMARY" in str(value) or "left out" in str(value)
 
 
 def _long_thread(turns: int = 12) -> list[dict[str, Any]]:
@@ -80,24 +84,33 @@ async def _stream(chunk: Any) -> Any:
     yield chunk
 
 
-def _sliding() -> AbstractCapability[Any]:
-    return SlidingWindowCompaction(max_messages=10, keep_messages=4)
+def _sliding() -> list[AbstractCapability[Any]]:
+    return [
+        CompactionThreshold(tokens=500),
+        CompactionObserver(SlidingWindowCompaction(keep_messages=4)),
+    ]
 
 
-def _relevance() -> AbstractCapability[Any]:
-    return RelevanceCompaction(
+def _relevance() -> list[AbstractCapability[Any]]:
+    strategy = RelevanceCompaction(
         TestModel(),
-        summarizer=SummarizingCompaction(model=_summarizer(), max_messages=1),
-        max_tokens=500,
+        summarizer=SummarizingCompaction(model=_summarizer()),
         target_tokens=200,
         keep_tokens=50,
     )
+    return [CompactionThreshold(tokens=500), CompactionObserver(strategy)]
 
 
-def _on_request() -> AbstractCapability[Any]:
-    return CompactOnRequest(
-        SummarizingCompaction(model=_summarizer(), max_messages=1, keep_messages=3)
-    )
+def _on_request() -> list[AbstractCapability[Any]]:
+    strategy = SummarizingCompaction(model=_summarizer(), keep_messages=3)
+    return [CompactionObserver(strategy), CompactOnRequest()]
+
+
+def _every_step() -> list[AbstractCapability[Any]]:
+    return [
+        CompactionThreshold(tokens=1),
+        CompactionObserver(SlidingWindowCompaction(keep_messages=2)),
+    ]
 
 
 _STRATEGIES = pytest.mark.parametrize(
@@ -117,7 +130,7 @@ def _recorded(behaviour: Any, seen: list[list[ModelMessage]]) -> Any:
 
 async def _view(
     name: str,
-    strategy: Callable[[], AbstractCapability[Any]],
+    strategy: Callable[[], list[AbstractCapability[Any]]],
     behaviour: Any,
     seen: list[list[ModelMessage]] | None = None,
 ) -> tuple[DjangoAGUIView, _ThreadStore]:
@@ -129,7 +142,7 @@ async def _view(
         step_store=DefaultStepStore,
         conversation_store=store,
         get_user=lambda _request: user,
-        capabilities=[CompactionObserver(strategy())],
+        capabilities=strategy(),
     )
     return view, store
 
@@ -137,14 +150,32 @@ async def _view(
 @_STRATEGIES
 @pytest.mark.django_db(transaction=True)
 async def test_each_strategy_compacts_a_long_thread_on_the_wire(
-    strategy: Callable[[], AbstractCapability[Any]], behaviour: Any
+    strategy: Callable[[], list[AbstractCapability[Any]]], behaviour: Any
 ) -> None:
     view, _ = await _view("compactor", strategy, behaviour)
     body = await _drain(await view(_post(_body(_long_thread(), run_id="r1"))))
 
-    (snapshot,) = _activity_snapshots(body)
-    assert snapshot["activityType"] == COMPACTION_ACTIVITY_TYPE
-    assert snapshot["content"]["before"] > snapshot["content"]["after"]
+    snapshots = _activity_snapshots(body)
+    assert [snapshot["activityType"] for snapshot in snapshots] == [COMPACTION_ACTIVITY_TYPE]
+    assert snapshots[0]["content"]["before"] > snapshots[0]["content"]["after"]
+    assert not _written(body)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_compacted_request_the_provider_refuses_as_too_long_reports_once() -> None:
+    seen: list[list[ModelMessage]] = []
+
+    def refuses_once(messages: list[ModelMessage], info: Any) -> Any:
+        if len(seen) == 1:
+            raise ModelContextWindowExceededError("m", "too long")
+        return _stream("done")
+
+    view, store = await _view("refused", _sliding, refuses_once, seen)
+    body = await _drain(await view(_post(_body(_long_thread(), run_id="r1"))))
+
+    assert len(seen) == 2
+    assert [s["activityType"] for s in _activity_snapshots(body)] == [COMPACTION_ACTIVITY_TYPE]
+    assert _row(store)[-1]["content"] == "done"
 
 
 def _ids(row: list[dict[str, Any]]) -> list[str]:
@@ -164,7 +195,7 @@ def _prompts(messages: list[ModelMessage]) -> list[Any]:
 @_STRATEGIES
 @pytest.mark.django_db(transaction=True)
 async def test_each_strategy_reloads_every_earlier_turn_under_stable_ids(
-    strategy: Callable[[], AbstractCapability[Any]], behaviour: Any
+    strategy: Callable[[], list[AbstractCapability[Any]]], behaviour: Any
 ) -> None:
     view, store = await _view("reloader", strategy, behaviour)
     await _drain(await view(_post(_body(_long_thread(), run_id="r1"))))
@@ -181,20 +212,24 @@ async def test_each_strategy_reloads_every_earlier_turn_under_stable_ids(
     assert third[len(second)]["id"] == "u-3"
     assert third[-1] == {**third[-1], "role": "assistant", "content": "done"}
     _assert_no_id_twice(third)
-    assert not [m for m in third if m["role"] == "activity" and _SUMMARY_MARKER in str(m)]
+    assert not [m for m in third if _written(m)]
 
 
-_SUMMARIZES = pytest.mark.parametrize(
-    ("strategy", "behaviour", "summarizes"),
-    [(_sliding, _answers, False), (_relevance, _answers, True), (_on_request, _asks_once, True)],
+_WRITES = pytest.mark.parametrize(
+    ("strategy", "behaviour", "kind"),
+    [
+        (_sliding, _answers, "truncation"),
+        (_relevance, _answers, "summary"),
+        (_on_request, _asks_once, "summary"),
+    ],
     ids=["sliding", "relevance", "on_request"],
 )
 
 
-@_SUMMARIZES
+@_WRITES
 @pytest.mark.django_db(transaction=True)
 async def test_each_strategy_sends_the_model_only_the_compacted_history_on_a_resume(
-    strategy: Callable[[], AbstractCapability[Any]], behaviour: Any, summarizes: bool
+    strategy: Callable[[], list[AbstractCapability[Any]]], behaviour: Any, kind: str
 ) -> None:
     seen: list[list[ModelMessage]] = []
     view, store = await _view("viewer", strategy, behaviour, seen)
@@ -206,10 +241,13 @@ async def test_each_strategy_sends_the_model_only_the_compacted_history_on_a_res
     assert _prompts(request)[-1] == "more"
     assert not any(str(prompt).startswith("question 5 ") for prompt in _prompts(request))
     assert len(request) < len(_row(store))
-    compacted = any(
-        isinstance(part, CompactionPart) for message in request for part in message.parts
-    )
-    assert compacted is summarizes
+    written = [
+        part.kind
+        for message in request
+        for part in message.parts
+        if isinstance(part, CompactionPart)
+    ]
+    assert written == [kind]
 
 
 def _loops_six_times() -> Any:
@@ -227,8 +265,7 @@ def _loops_six_times() -> Any:
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_run_that_compacts_its_own_steps_stores_every_step_it_streamed() -> None:
-    compacting = lambda: SlidingWindowCompaction(max_messages=6, keep_messages=2)  # noqa: E731
-    view, store = await _view("looper", compacting, _loops_six_times())
+    view, store = await _view("looper", _every_step, _loops_six_times())
     body = await _drain(await view(_post(_body([_user("u1", "loop")], run_id="r1"))))
 
     streamed = [f["messageId"] for f in _frames(body) if f["type"] == "TOOL_CALL_RESULT"]
@@ -255,8 +292,7 @@ def _thinks_six_times() -> Any:
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_run_that_compacts_its_own_steps_keeps_its_reasoning_in_streamed_order() -> None:
-    compacting = lambda: SlidingWindowCompaction(max_messages=6, keep_messages=2)  # noqa: E731
-    view, store = await _view("thinker", compacting, _thinks_six_times())
+    view, store = await _view("thinker", _every_step, _thinks_six_times())
     body = await _drain(await view(_post(_body([_user("u1", "loop")], run_id="r1"))))
 
     frames = _frames(body)
@@ -276,7 +312,7 @@ async def test_a_run_that_compacts_its_own_steps_keeps_its_reasoning_in_streamed
 @_STRATEGIES
 @pytest.mark.django_db(transaction=True)
 async def test_an_edit_of_a_compacted_away_turn_is_refused_before_the_run(
-    strategy: Callable[[], AbstractCapability[Any]], behaviour: Any
+    strategy: Callable[[], list[AbstractCapability[Any]]], behaviour: Any
 ) -> None:
     seen: list[list[ModelMessage]] = []
     view, store = await _view("editor", strategy, behaviour, seen)
@@ -297,7 +333,7 @@ async def test_an_edit_of_a_compacted_away_turn_is_refused_before_the_run(
 @_STRATEGIES
 @pytest.mark.django_db(transaction=True)
 async def test_an_edit_of_a_turn_the_compacted_history_keeps_runs(
-    strategy: Callable[[], AbstractCapability[Any]], behaviour: Any
+    strategy: Callable[[], list[AbstractCapability[Any]]], behaviour: Any
 ) -> None:
     view, store = await _view("keeper", strategy, behaviour)
     await _drain(await view(_post(_body(_long_thread(), run_id="r1"))))
@@ -350,7 +386,7 @@ async def test_a_refused_edit_leaves_the_threads_status_and_the_next_turn_runs(
         conversation_store=store,
         run_store=runs,
         get_user=lambda _request: user,
-        capabilities=[CompactionObserver(_sliding())],
+        capabilities=_sliding(),
         config=build_ag_ui_config(run_timeout_seconds=30),
         queued=cast("Any", queue) if queued else None,
     )

@@ -54,10 +54,12 @@ from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
+from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_to_jsonable
@@ -127,6 +129,8 @@ class AgentSession:
         persist_partial: bool = True,
     ) -> None:
         run_input = without_subagent_messages(run_input)
+        self._posted = run_input.messages
+        run_input = run_input.model_copy(update={"messages": without_tool_messages(self._posted)})
         self._agent = agent
         self._parent_run_id = parent_run_id
         self._run_input = run_input
@@ -211,11 +215,13 @@ class AgentSession:
             timeout=self._timeout,
             run_id=self._run_input.run_id or None,
         )
+        marker = ToolMessageMarker()
         events = self._adapter.transform_stream(
-            native,
+            marker.watch(native),
             on_complete=self._on_complete(transcript),
             on_cancel=self._on_timeout(transcript),
         )
+        events = marker.mark(events)
         events = stamp_parent_run_id(events, self._parent_run_id)
         if not self._forward_reasoning:
             events = drop_reasoning_events(events)
@@ -317,9 +323,7 @@ class AgentSession:
         """Everything before this run's own output, in the client's own shape."""
         if self._prior is None:
             if self._message_history is None:
-                self._prior = with_stored_activities(
-                    self._run_input.messages, self._stored_messages
-                )
+                self._prior = with_stored_activities(self._posted, self._stored_messages)
             else:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages
@@ -327,10 +331,11 @@ class AgentSession:
                 kept = _dumped_without_server_files(history)
                 if self._source_messages:
                     kept = lend_answered_by(kept, self._source_messages)
-                    kept = with_stored_joins(kept, self._source_messages)
+                    said = without_tool_messages(self._source_messages)
+                    kept = with_stored_joins(kept, said)
                     kept = lend_stored_ids(
                         kept,
-                        self._source_messages,
+                        said,
                         reserved={message.id for message in new_turn},
                         named={name for message in history if (name := get_ui_message_id(message))},
                     )

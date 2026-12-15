@@ -588,9 +588,10 @@ class AGUIServer:
             guides=self._guides,
             guide_budget=guide_budget,
             guide_visible=guide_visible,
+            widget_toolset=None if widgets is None else self._widget_toolset,
             **self._policy,
         )
-        self._widgets_view = None if widgets is None else self._mount_widgets(widgets)
+        self._widgets_view: Any = None if widgets is None else self._mount_widgets(widgets)
 
     def _mount_skill_policy(
         self, policy: Any, capabilities: list[Any] | None, *, editor: bool, authoring: bool
@@ -670,6 +671,10 @@ class AGUIServer:
             model=self._view.recipe_model,
             **self._policy,
         )
+
+    def _widget_toolset(self, request: HttpRequest, run_input: Any) -> Any:
+        """Asked by a run, since the widgets view is built after the view that runs it."""
+        return self._widgets_view._toolset(request, run_input)
 
     def _queued_start(self, queue: FiringQueue | None) -> QueuedBrowserStart | None:
         if queue is None:

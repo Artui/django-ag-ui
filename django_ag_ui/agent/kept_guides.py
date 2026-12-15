@@ -5,6 +5,7 @@ from collections.abc import Collection, Sequence
 from typing import Any
 
 from pydantic_ai.messages import (
+    CapabilityLoadDeltaPart,
     LoadCapabilityReturnPart,
     ModelMessage,
     ToolCallPart,
@@ -16,9 +17,9 @@ _LOAD = "load_capability"
 
 
 def kept_guides(messages: Sequence[ModelMessage], guides: Collection[str]) -> tuple[str, ...]:
-    """The ``guides`` this history loaded through ``load_capability``, after its last compaction."""
+    """The ``guides`` loaded since the last compaction, or recorded again by it as a load delta."""
     calls: dict[str, str] = {}
-    kept: list[str] = []
+    loaded: list[str | None] = []
     for message in post_compaction_window(messages):
         for part in message.parts:
             if isinstance(part, ToolCallPart) and part.tool_name == _LOAD:
@@ -26,10 +27,10 @@ def kept_guides(messages: Sequence[ModelMessage], guides: Collection[str]) -> tu
                 if name is not None:
                     calls[part.tool_call_id] = name
             elif isinstance(part, ToolReturnPart) and part.tool_name == _LOAD and _loaded(part):
-                name = calls.get(part.tool_call_id)
-                if name is not None and name in guides and name not in kept:
-                    kept.append(name)
-    return tuple(kept)
+                loaded.append(calls.get(part.tool_call_id))
+            elif isinstance(part, CapabilityLoadDeltaPart):
+                loaded.extend(part.loaded)
+    return tuple(dict.fromkeys(name for name in loaded if name is not None and name in guides))
 
 
 def _named(part: ToolCallPart) -> str | None:

@@ -15,7 +15,9 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.run_widget_action import run_widget_action
 from django_spec_agents.widgets.actions.types.action_status import ActionStatus
+from django_spec_agents.widgets.actions.utils import dump_binding
 from django_spec_agents.widgets.invalid_widget_error import InvalidWidgetError
+from django_spec_agents.widgets.recipe.same_value import same_value
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_write_refused_error import WidgetWriteRefusedError
@@ -31,6 +33,7 @@ from django_ag_ui.widgets.utils import (
     widget_paths,
     widget_row,
 )
+from django_ag_ui.widgets.widget_reader import WidgetReader
 from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from django_ag_ui.widgets.widget_saver import WidgetSaver
@@ -46,11 +49,13 @@ class WidgetsView:
     deletes only what its ``can_write`` admits:
 
     - ``GET    widgets/``               the caller's widgets and the modes they may save;
-    - ``POST   widgets/``               save a surface the agent drew in the caller's thread;
+    - ``POST   widgets/``               save a surface the agent drew in the caller's thread, once
+      for each ``saveKey``;
     - ``GET    widgets/<id>/``          the operations that draw it, as this viewer may see them;
     - ``DELETE widgets/<id>/``          delete it;
     - ``POST   widgets/<id>/refresh/``  read its bound data again, as this viewer;
-    - ``POST   widgets/<id>/actions/``  take a click on it: ask this viewer, then call the tool;
+    - ``POST   widgets/<id>/actions/``  take a click on it: ask this viewer, unless the mount's
+      ``one_click`` names it, then call the tool;
     - ``PUT`` and ``DELETE`` on ``widgets/<id>/pin/``  this viewer's own pin.
 
     Every route needs a signed-in user, whatever the mount's ``require_authenticated`` says: a
@@ -81,9 +86,12 @@ class WidgetsView:
         in_thread = sync_to_async(tools, thread_sensitive=True)
         self._tools = in_thread
         self._saver = WidgetSaver(
-            mount, policy, step_store=step_store, tools=in_thread, model=model
+            mount, policy, step_store=step_store, tools=in_thread, model=model, find=self._find
         )
         self._refresher = WidgetRefresher(mount, namespace=namespace, tools=in_thread)
+        self._reader = WidgetReader(
+            policy, refresher=self._refresher, find=self._find, detail=self._detail
+        )
         self._get_user = get_user
         self._authorize_predicate = authorize
         self.csrf_exempt = csrf_exempt is True
@@ -112,15 +120,19 @@ class WidgetsView:
         except WidgetWriteRefusedError as error:
             return _refused(WidgetRequestError(403, str(error)))
 
+    def _toolset(self, request: HttpRequest, run_input: Any) -> Any:
+        """The ``read_widget`` toolset of a run whose context names a widget, else ``None``."""
+        return self._reader.toolset(request, run_input)
+
     async def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":
             return JsonResponse(await sync_to_async(self._list, thread_sensitive=True)(request))
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])
-        widget = await self._saver.save(request, _body(request))
+        widget, is_new = await self._saver.save(request, _body(request))
         row = await sync_to_async(widget_row, thread_sensitive=True)(widget)
         kept = {"paths": widget_paths(widget), "actions": widget_actions(widget)}
-        return JsonResponse(row | kept, status=201)
+        return JsonResponse(row | kept, status=201 if is_new else 200)
 
     async def _item(
         self, request: HttpRequest, widget_id: str, action: str | None
@@ -177,6 +189,7 @@ class WidgetsView:
             deps=tools.deps,
             audit_logger=tools.audit_logger,
             consent=consent,
+            one_click=self._runs_on_click(widget, name),
             prompts=tools.prompts,
         )
         if result.status is ActionStatus.OK:
@@ -192,6 +205,12 @@ class WidgetsView:
         if card.prompt is not None:
             asked["prompt"] = card.prompt
         return answer | {"consent": asked}
+
+    def _runs_on_click(self, widget: AbstractWidget, name: str) -> bool:
+        """`test_every_other_button_...` needs the name, `..._another_binding_...` the rest."""
+        return name in self._mount.one_click and same_value(
+            widget.actions.get(name), dump_binding(self._mount.actions[name])
+        )
 
     def _list(self, request: HttpRequest) -> dict[str, Any]:
         widgets = list(self._policy.visible(request))
@@ -258,7 +277,8 @@ class WidgetsView:
 
 
 def _refused(error: WidgetRequestError) -> JsonResponse:
-    body = {"error": str(error)} | ({} if error.field is None else {"field": error.field})
+    said = {"field": error.field, "reason": error.reason}
+    body = {"error": str(error)} | {key: text for key, text in said.items() if text is not None}
     response = JsonResponse(body, status=error.status)
     if error.retry_after is not None:
         response["Retry-After"] = str(error.retry_after)

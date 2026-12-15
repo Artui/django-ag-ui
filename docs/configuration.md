@@ -1442,6 +1442,9 @@ DJANGO_AG_UI = {
 | `EXEMPT` | `list[str]` | `[]` | Tool names never gated (wins over `REQUIRE_APPROVAL`). |
 | `REQUIRE_APPROVAL` | `list[str]` | `[]` | Tool names always gated, even if not flagged destructive. |
 
+A widget button you name in [`one_click`](widgets.md#one-click) runs its tool even where the guard
+holds it, since your setting counts as the approval.
+
 **What counts as destructive** — every vocabulary a toolset might declare a
 mutation in, so one setting covers the tools wherever they came from:
 

@@ -4,11 +4,13 @@ from collections.abc import Collection, Sequence
 
 from ag_ui.core import Message, UserMessage
 
+from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
+
 
 def full_transcript(
     kept: Sequence[Message], row: Sequence[Message], *, resubmitted: Collection[str] = ()
 ) -> list[Message]:
-    """The row up to a resubmitted prompt, or to the last message it shares with ``kept``."""
+    """The row up to a resubmitted prompt, or past its last message in ``kept`` and a tool's own."""
     positions = {message.id: index for index, message in enumerate(row)}
     cut = next(
         (i for i, m in enumerate(row) if isinstance(m, UserMessage) and m.id in resubmitted), None
@@ -20,7 +22,10 @@ def full_transcript(
         return list(kept)
     last = max(shared, key=lambda index: positions[kept[index].id])
     tail = [message for message in kept[last + 1 :] if message.id not in positions]
-    return [*row[: positions[kept[last].id] + 1], *tail]
+    end = positions[kept[last].id] + 1
+    while end < len(row) and is_sent_by_tool(row[end]):
+        end += 1
+    return [*row[:end], *tail]
 
 
 __all__ = ["full_transcript"]

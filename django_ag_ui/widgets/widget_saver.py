@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable, Mapping
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -26,6 +28,7 @@ from django_spec_agents.widgets.widget_data import widget_data
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.constants import A2UI_VERSION_1_0
 from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
+from django_ag_ui.widgets.save_key import SaveKey
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
 from django_ag_ui.widgets.utils import may_save
@@ -37,6 +40,7 @@ _FAILED = frozenset(
     {CompileStatus.TIMED_OUT, CompileStatus.MODEL_FAILED, CompileStatus.UNAVAILABLE}
 )
 _BIND_FAILED = frozenset({BindStatus.TIMED_OUT, BindStatus.MODEL_FAILED})
+_SAVE_KEY = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _NOT_1_0 = "only a surface drawn in A2UI 1.0 can be saved; this one's catalog does not declare 1.0"
 
 
@@ -51,16 +55,35 @@ class WidgetSaver:
         step_store: Callable[[HttpRequest], Any],
         tools: Callable[[HttpRequest], Awaitable[WidgetTools]],
         model: Callable[[HttpRequest], Any],
+        find: Callable[[HttpRequest, str], AbstractWidget],
     ) -> None:
         self._mount = mount
         self._policy = policy
         self._step_store = step_store
         self._tools = tools
         self._model = model
+        self._find = find
 
-    async def save(self, request: HttpRequest, body: dict[str, Any]) -> AbstractWidget:
-        """The saved widget; raises ``WidgetRequestError`` or what ``save_widget`` raises."""
+    async def save(self, request: HttpRequest, body: dict[str, Any]) -> tuple[AbstractWidget, bool]:
+        """The widget and whether this request made it, or an earlier one under its ``saveKey``."""
         fields = _checked(body)
+        if "saveKey" not in body:
+            return await self._save(request, fields, None), True
+        key = SaveKey(request, body)
+        try:
+            take = sync_to_async(key.take, thread_sensitive=True)
+            made = await take(partial(self._find, request))
+            if made is not None:
+                return made, False
+            return await self._save(request, fields, key), True
+        except (Exception, asyncio.CancelledError):
+            await sync_to_async(key.release, thread_sensitive=True)()
+            raise
+
+    async def _save(
+        self, request: HttpRequest, fields: dict[str, str], key: SaveKey | None
+    ) -> AbstractWidget:
+        """The new widget; raises ``WidgetRequestError`` or what ``save_widget`` raises."""
         scope, mode = WidgetScope(fields["scope"]), WidgetMode(fields["mode"])
         surface = await find_drawn_surface(
             self._step_store(request), fields["threadId"], fields["messageId"]
@@ -90,7 +113,16 @@ class WidgetSaver:
             recipe=recipe,
             actions=actions,
         )
-        return await sync_to_async(save_widget, thread_sensitive=True)(self._policy, request, draft)
+        return await sync_to_async(self._write, thread_sensitive=True)(request, draft, key)
+
+    def _write(
+        self, request: HttpRequest, draft: WidgetDraft, key: SaveKey | None
+    ) -> AbstractWidget:
+        """Both in one call, since a thread ends what it started after its caller is cancelled."""
+        widget = save_widget(self._policy, request, draft)
+        if key is not None:
+            key.keep(widget)
+        return widget
 
     async def _compile(
         self, request: HttpRequest, surface: DrawnSurface, timezone: str, scope: WidgetScope
@@ -115,6 +147,7 @@ class WidgetSaver:
             guard=tools.guard,
             read_only_tools=self._mount.read_only_tools,
             client_tools=self._mount.client_tools,
+            call_limit=self._mount.call_limit,
         )
         binding = bind_actions(
             surface.operations,
@@ -170,6 +203,9 @@ def _storable(text: str) -> bool:
 
 def _checked(body: dict[str, Any]) -> dict[str, str]:
     """The request's own fields; anything else it holds, a recipe or a binding, is dropped."""
+    save_key = body.get("saveKey", "absent")
+    if not isinstance(save_key, str) or not _SAVE_KEY.fullmatch(save_key):
+        raise WidgetRequestError(400, "saveKey must be 1 to 128 of A-Za-z0-9_-", field="saveKey")
     fields: dict[str, str] = {}
     for name in _FIELDS:
         value = body.get(name, "live" if name == "mode" else None)

@@ -46,7 +46,7 @@ urlpatterns = [path("agent/", agent.urls)]
 | `widget_policy()` on the model | Every route goes through it. A model without one is refused too. |
 | A model for the recipes | See [below](#the-model-that-writes-recipes). |
 | A system that can start the recipe evaluator | Expressions run in a child process started from `sys.executable`. Where that is not a Python, as under some servers, pass `WidgetMount(evaluator=RecipeEvaluator(interpreter=...))`. Windows is not supported, and macOS puts no memory limit on it. |
-| A cache all your processes share | The time between refreshes, the values last shown and a refresh waiting for the browser are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
+| A cache all your processes share | The time between refreshes, the values last shown, a refresh waiting for the browser and the [save keys](#saving-once) are in Django's `default` cache. With `LocMemCache` and several processes, each process keeps its own. |
 
 | Route | Name | Methods |
 | --- | --- | --- |
@@ -102,6 +102,41 @@ widget's content must allow for it:
 
 Before the save itself there is no recipe, so `get_recipe()` is `None` even for a live widget.
 
+### Saving once
+
+A live save may take a minute, and its answer can be lost on the way. A page that sends a `saveKey`
+with the save can send the same request again without making a second widget. The key is optional: 1
+to 128 characters of `A-Z a-z 0-9 _ -`, such as a UUID, made once for each save.
+
+| The save is sent again | Answer |
+| --- | --- |
+| With the same body | `200` with the first widget, in the shape of the `201` |
+| With another body | `409`, `reason` is `body_changed` |
+| While the first one runs, whatever the body | `409`, `reason` is `still_saving` |
+| After the first one was refused | It is a new save |
+| After its widget was deleted, or hidden from this person | It is a new save |
+
+A `saveKey` of another form is a `400` whose `field` is `saveKey`. A repeat does not count against
+the mount's `throttle`.
+
+- **A key belongs to one signed-in person at one URL**, its host included. The same key from someone
+  else, or at another mount, is another key. A visitor who is not signed in saves nothing, so has no
+  key to share.
+- **A key is kept for 24 hours** from the save.
+- **A browser that leaves settles its key too.** While the recipe is being written, the save stops,
+  no widget is made, and the key is free again. Once the widget is being stored, that finishes, and
+  a repeat answers with it. Whether a disconnect reaches a running save at all depends on your
+  Django version and server. Where it does not, the save runs to its end.
+- **A save that died**, in a restart for example, lets its key go within ten minutes. One that
+  somehow runs for longer leaves the key to the save that took it since.
+
+!!! warning "The protection is as good as your cache"
+    Keys are in Django's `default` cache and nowhere else. It must be one that all your processes
+    share and whose `add` is atomic, such as Redis or Memcached. With `LocMemCache` and several
+    processes a repeat may reach a process that has not seen the key, and the file-based and dummy
+    caches do not hold one save back for another. A key the cache evicts or loses is new again, so a
+    repeat then makes a second widget.
+
 ### The model that writes recipes
 
 A live save asks a model for the recipe, with up to three drafts, and once more for the
@@ -141,6 +176,22 @@ second. What the first one read is kept for five minutes and for one second requ
 
 The calls run with what a run of that viewer's would have: the same `deps_factory`, the
 viewer's own connectors, the same permissions, tool guard and audit logger.
+
+### How many calls a widget may make
+
+A live widget reads at most 8 different calls. A path that needs one more is frozen when the widget
+is saved. Raise the limit for larger widgets, up to 50:
+
+```python
+WidgetMount(model=Widget, pins=WidgetPin, call_limit=12)
+```
+
+A limit outside 1 to 50 is refused when the mount is built. The limit applies to a save only: a
+widget saved under a higher one still refreshes after you lower it.
+
+!!! warning "Every refresh pays for every call"
+    The calls run one after another, on every refresh, for each viewer. A widget of 50 calls that
+    take 100 ms each keeps its viewer waiting for more than 5 seconds, and ten viewers make 500 calls.
 
 One source of tools is out of reach: a capability you pass as a **function**, which exists only
 inside a run. A widget cannot call the tools such a capability brings, so a path they feed stays
@@ -190,12 +241,50 @@ WidgetMount(
     tell whether the tool does what the button says. List only tools you would accept on any
     button, and bind the ones that matter yourself.
 
-**Every click asks first.** The first `POST` runs nothing and answers `consent`, with the tool, all
-of its arguments and a token. The page shows them, and sends the click again with the token when the
+**Every click asks first**, unless you [say otherwise](#one-click). The first `POST` runs nothing
+and answers `consent`, with the tool, all of its arguments and a token. The page shows them, and sends the click again with the token when the
 person agrees. The question on the card is your `APPROVAL_PROMPTS` entry for the tool, or its
 `confirm=` text. The token names that one call: if the widget, the viewer, the tool, an argument or
 the question has changed, the server asks again. It works more than once, so a page that sends it
 twice runs the tool twice.
+
+### One click
+
+For work such as an approval queue, a button can run its tool on the click alone. Name its action in
+`one_click`, beside the binding you wrote for it:
+
+```python
+WidgetMount(
+    model=Widget,
+    pins=WidgetPin,
+    actions={
+        "approve": ActionBinding(
+            tool="approve_invoice",
+            toolset="invoices",
+            context={"invoice": "/invoice", "amount": "/amount"},
+        ),
+    },
+    one_click=["approve"],
+)
+```
+
+- Only a binding you wrote runs this way. A name that `actions` does not hold is refused when the
+  mount is built, and a button a model bound always asks.
+- It is read from the mount at each click and never stored, so you withdraw it by taking the name
+  out. It holds only while the widget still has your binding for that name. A widget saved before
+  you changed the binding, or with one a model proposed, asks until it is saved again.
+- The viewer's permissions, the checks on the arguments and the audit line stay. The line says
+  `answered_by="host"`, since nobody was asked.
+- It covers a connector's tool too, even where the viewer never chose "always allow" for it.
+- It runs a tool that `TOOL_GUARD` holds, one that is destructive or named in `REQUIRE_APPROVAL`
+  too. Your `one_click` setting counts as the approval.
+
+!!! warning "Nobody sees the arguments first"
+    The page may show data that has changed since. Send the amount or the version the person saw, as
+    `amount` above, and have the tool refuse when it is no longer right. A repeated post, such as a
+    double click, runs the tool twice, so make the tool refuse the second one where that matters.
+
+### Who the tool runs as
 
 The tool runs as the person who clicked, with their permissions and the mount's audit logger. The
 binding is read from the saved widget, so a tool sent with a click is ignored.
@@ -217,6 +306,94 @@ binding is read from the saved widget, so a tool sent with a click is ignored.
 One viewer refreshes one widget once an interval: 60 seconds, or longer where the policy's
 `refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, one
 refresh passes early, so the viewer sees what they changed.
+
+## Asking the chat about a widget
+
+A person can ask the chat about a saved widget. The web component, from 0.44.0, puts a button on the
+widget when the page sets `chat-about`, and then sends one `widget` entry in the run's context. The
+entry names the widget and what to look at, and holds none of its data. The server reads the widget
+itself: it offers the agent a tool, `read_widget`, which takes no arguments and reads that one
+widget. You have nothing to switch on here.
+
+The tool is offered on a run when all of this is true:
+
+- The mount serves widgets.
+- The run's context holds a `widget` entry that is a JSON object with a string `id`. An entry that
+  cannot be read is ignored, and the run goes on without the tool. Of several, the first counts. The
+  entry is read whatever `RUN_CONTEXT["CLIENT_CONTEXT"]` says.
+- The person is signed in.
+- No tool is called `read_widget` already. One in your registry, MCP server or specs, in a function
+  toolset you pass in `toolsets=`, or one the page declares, keeps the name. A connector's tool does
+  not.
+
+A toolset you wrap, with a filter for example, and a toolset a capability brings are not looked
+into. If one holds a `read_widget`, rename that tool: two tools of one name end the run with an
+error.
+
+A run with no such entry has no tool. A routine, and any other run that does not come from the chat,
+is such a run. A detached run that a worker starts for the browser keeps the entry, and gets the tool.
+
+### Who may read it
+
+The tool asks the policy's `visible` on every call, as the person who started the run. So an access
+that ends during a run ends the reading too. A widget the person may not see and one that does not
+exist get the same refusal. Django keeps a user's permissions on the user object once it has read
+them, so where `visible` calls `has_perm`, a permission you take away counts from the next run.
+
+### What the agent gets
+
+The tool gives the agent what the fetch route gives this person, and the same rules hold. The recipe,
+and the tool and arguments behind a button, are never in it. The saver's value at a bound path is
+only in what the saver gets. The person chooses the part:
+
+| `include` | The agent gets |
+| --- | --- |
+| `widget` | `catalogId`, `operations` without their values, and `actions`. No tool is called. |
+| `data` | `data`, `paths` and `minRefreshSeconds` |
+| `both` | All of it |
+| Anything else | The same as `widget` |
+
+Every answer also has the widget's `id`, `title`, `scope` and `mode`, and a snapshot's `savedAt` and
+`savedBy`. Text inside a component is part of the surface, so `widget` includes it.
+
+For `data` and `both`, the tool refreshes a live widget first, as this person and with the same
+checks as the [refresh route](#which-tools-a-refresh-may-call). Each bound path then says what became
+of its value:
+
+| `status` | The value |
+| --- | --- |
+| `ok` | This person's own, read within the refresh interval |
+| `saved` | The saver's own, from when they saved the widget. Only the saver gets it, when no reading is kept |
+| `refused`, `failed`, `unavailable` | Left out: the call was refused, failed or can no longer be made |
+| `client` | Left out: only the browser can make the call |
+| `unread` | Left out: no reading is kept for this person |
+
+!!! note "A reading is this person's refresh"
+    The tool and the refresh route share one refresh an interval. After a question the page may get a
+    `429` until the interval ends, and after a page's refresh the tool answers with the values that
+    refresh read. The tool cannot ask the browser, so if it spends the refresh of a widget with
+    `client_tools` paths, the page fills those paths at its next one.
+
+### What else sees the call
+
+- **The thread.** The result is a tool result like any other: it goes to the browser and is stored
+  with the conversation, where it stays after the person loses access to the widget.
+- **`TOOL_GUARD`** does not hold `read_widget`, as it only reads. To ask the person first, name it
+  in `REQUIRE_APPROVAL`. A tool the guard holds is not called for a refresh, so its value is
+  left out here too.
+  The card shows no arguments, so it does not say which widget. After the approval the run reads the
+  widget that its own `widget` entry names, and a resume with no entry has no tool. The policy
+  applies as on any call.
+- **The audit log** has one line for `read_widget`, and one for each tool the refresh called, with
+  `started_by="widget"`.
+- **The `tools/` catalog** does not list it, since it is not on every run. A
+  [guide](guides.md) cannot name it.
+- **Saved widgets** cannot use it. A recipe or a button never calls it.
+
+!!! warning "Another person may have written the widget"
+    The tool tells the model that its result is data and not instructions. That frames the text and
+    does not clean it, so a shared widget can still carry text that tries to steer the agent. The
+    title the browser sends is never put in the tool's description.
 
 ## Upgrading django-spec-agents
 

@@ -60,6 +60,7 @@ from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
+from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.place_route_id import place_route_id
@@ -177,6 +178,7 @@ class DjangoAGUIView:
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
+        widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -208,6 +210,7 @@ class DjangoAGUIView:
         self._guides = tuple(guides)
         self._guide_budget = guide_budget
         self._guide_visible = guide_visible
+        self._widget_toolset = widget_toolset
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -352,6 +355,9 @@ class DjangoAGUIView:
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
             stored_messages = None if stored is None else messages_from_jsonable(stored.messages)
+        elif source_messages:
+            lent = lend_sent_by_tool(run_input.messages, source_messages)
+            run_input = run_input.model_copy(update={"messages": lent})
         options = {
             "resume_from": resume_from,
             "a2ui": a2ui,
@@ -478,7 +484,12 @@ class DjangoAGUIView:
             request,
             model=self._run_model(request),
             instructions=self._run_instructions(request),
-            toolsets=[*self._run_toolsets(request), *a2ui, *self._connector_toolsets(connectors)],
+            toolsets=[
+                *self._run_toolsets(request),
+                *a2ui,
+                *self._widget_toolsets(request, run_input),
+                *self._connector_toolsets(connectors),
+            ],
             capabilities=[
                 *self._run_capabilities(request, run_input, resume_from),
                 *capabilities,
@@ -744,6 +755,15 @@ class DjangoAGUIView:
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
 
+    def _widget_toolsets(self, request: HttpRequest, run_input: Any) -> list[Any]:
+        """`test_a_mount_without_...`, `..._already_calls_...` and `..._offered_only_...`."""
+        if self._widget_toolset is None:
+            return []
+        if "read_widget" in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+            return []
+        toolset = self._widget_toolset(request, run_input)
+        return [] if toolset is None else [toolset]
+
     def _run_connectors(self, request: HttpRequest, client_tools: Iterable[str]) -> Any:
         if self._connectors is None:
             return None
@@ -751,6 +771,8 @@ class DjangoAGUIView:
         from django_ag_ui.connectors.run_connectors import RunConnectors
 
         claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
+        if self._widget_toolset is not None:
+            claimed.add("read_widget")
         claimed.update(client_tools)
         return RunConnectors(self._connectors, request, claimed)
 
@@ -1062,10 +1084,11 @@ def _not_parked(thread_id: str, error: RunNotParkedError) -> HttpResponseBase:
 
 
 def _marked_by_server(run_input: Any, stored: Conversation | None) -> Any:
-    """``run_input`` with each client claim of who answered dropped, and the stored marks lent."""
+    """``run_input`` with a client's claims of who answered dropped, and the stored marks lent."""
     messages = [without_answered_by(message) for message in run_input.messages]
     if stored is not None:
-        messages = lend_answered_by(messages, messages_from_jsonable(stored.messages))
+        row = messages_from_jsonable(stored.messages)
+        messages = lend_sent_by_tool(lend_answered_by(messages, row), row)
     return run_input.model_copy(update={"messages": messages})
 
 

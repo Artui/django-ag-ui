@@ -4,7 +4,7 @@
 pip install django-ag-ui
 ```
 
-Core dependencies are `django>=4.2`, `django-spec-agents>=0.48.0`,
+Core dependencies are `django>=4.2`, `django-spec-agents>=0.49.0`,
 `pydantic-ai-slim[ag-ui]>=2.69,<3`, `ag-ui-protocol>=1.0` and `anyio>=4.7`. The `AGUIAdapter` comes from pydantic-ai-slim and the
 AG-UI wire types from `ag-ui-protocol`; this package does not re-implement
 either. The **slim** package ships the adapter but **no model-provider
@@ -39,6 +39,7 @@ uv lock --upgrade-package pydantic-ai-slim --upgrade-package pydantic-ai-harness
 | Python | 3.11 | 3.11, 3.12, 3.13, 3.14 |
 | Django | 4.2 LTS | 4.2, 5.0, 5.1, 5.2, 6.0 |
 | Pydantic-AI | 2.69 (with the `pydantic-ai-slim[ag-ui]` extra) | latest in the CI matrix |
+| Pydantic-AI with `[harness]` or `[code-mode]` | 2.81 | latest in the CI matrix |
 
 ## Model provider extras
 

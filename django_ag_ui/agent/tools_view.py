@@ -23,6 +23,11 @@ class ToolsView:
     component fetches via ``data-tools-url`` to label tool-call cards for
     server-side tools (whose schema never reaches the browser).
 
+    The MCP server's tools are the ones its own listing shows the caller: the user
+    ``get_user`` returned, else ``request.user``, else an ``AnonymousUser``. A tool its
+    ``tool_gate`` (or listing permissions) hides from them is left out, so the catalog
+    names no tool the caller cannot see.
+
     The catalog names every server tool the agent can wield — an inventory worth
     gating — so the view carries the same authentication seam as
     ``DjangoAGUIView`` (``require_authenticated`` / ``get_user``, sync or async)
@@ -70,8 +75,18 @@ class ToolsView:
             self._registry,
             mcp_server=self._mcp_server,
             service_specs=self._service_specs,
+            user=_caller(request),
+            request=request,
         )
         return JsonResponse(catalog, safe=False)
+
+
+def _caller(request: HttpRequest) -> Any:
+    # Imported late: django.contrib.auth.models defines models, so needs the app registry.
+    from django.contrib.auth.models import AnonymousUser
+
+    user = getattr(request, "user", None)
+    return AnonymousUser() if user is None else user
 
 
 __all__ = ["ToolsView"]
