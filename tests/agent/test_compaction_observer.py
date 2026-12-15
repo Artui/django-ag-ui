@@ -46,10 +46,10 @@ from django_ag_ui.agent.compaction_observer import (
 _MODEL = TestModel()
 
 
-def _run_context(messages: list[Any], step: int = 1) -> RunContext[None]:
+def _run_context(messages: list[Any], step: int = 1, run_id: str = "r") -> RunContext[None]:
     """The genuine upstream run context, for the reason the request context is."""
     return RunContext(
-        deps=None, model=_MODEL, usage=RunUsage(), messages=messages, run_id="r", run_step=step
+        deps=None, model=_MODEL, usage=RunUsage(), messages=messages, run_id=run_id, run_step=step
     )
 
 
@@ -79,7 +79,9 @@ def _contexts(count: int) -> tuple[RunContext[None], ModelRequestContext]:
     return _run_context(messages), _request_context(messages)
 
 
-def _compaction(messages: list[Any], step: int = 1) -> tuple[RunContext[None], CompactionRequest]:
+def _compaction(
+    messages: list[Any], step: int = 1, run_id: str = "r"
+) -> tuple[RunContext[None], CompactionRequest]:
     """What core hands a ``compact_history`` hook over ``messages``."""
     conversation = CompactionModelRequest(
         model=_MODEL, settings=None, parameters=ModelRequestParameters()
@@ -87,7 +89,7 @@ def _compaction(messages: list[Any], step: int = 1) -> tuple[RunContext[None], C
     request = CompactionRequest(
         reason="threshold", messages=messages, conversation_request=conversation
     )
-    return _run_context(messages, step), request
+    return _run_context(messages, step, run_id), request
 
 
 class _Passthrough(AbstractCapability[Any]):
@@ -178,6 +180,19 @@ async def test_a_second_attempt_at_one_step_replaces_the_first(sink: list[Compac
         observer = CompactionObserver(SlidingWindowCompaction(keep_messages=keep))
         await observer.compact_history(*_compaction(_messages(11), step))
     assert _sizes(sink) == [(11, 3, 8), (11, 3, 8)]
+
+
+async def test_two_runs_at_one_step_are_two_records(sink: list[Compaction]) -> None:
+    for run_id in ("a", "b"):
+        observer = CompactionObserver(SlidingWindowCompaction(keep_messages=2))
+        await observer.compact_history(*_compaction(_messages(11), 1, run_id))
+    assert _sizes(sink) == [(11, 3, 8), (11, 3, 8)]
+
+
+async def test_trims_that_carry_no_step_are_each_kept(sink: list[Compaction]) -> None:
+    for _ in range(2):
+        await CompactionObserver(_Trimmer()).before_model_request(*_contexts(10))
+    assert _sizes(sink) == [(10, 3, 7), (10, 3, 7)]
 
 
 async def test_an_observed_tier_inside_an_observed_strategy_records_once(

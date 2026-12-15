@@ -190,18 +190,25 @@ async def test_a_resume_never_gives_the_models_reply_the_id_of_a_message_saying_
     assert (await mount.reload())[: len(row)] == row
 
 
-async def test_a_message_sent_just_before_a_run_parks_outlives_its_resume() -> None:
-    mount = _Mount()
+@pytest.mark.parametrize("role", ["assistant", "developer", "system", "user"])
+@pytest.mark.parametrize("bare", [False, True], ids=["marked", "posted-without-metadata"])
+async def test_a_message_sent_just_before_a_run_parks_outlives_its_resume(
+    role: str, bare: bool
+) -> None:
+    mount = _Mount(sent=said(role=role))
     await mount.run("r1", [_user("u1", "park")])
     row = await mount.reload()
     assert _contents(row)[-1] == WORDS
+    posted = [{k: v for k, v in m.items() if k != "metadata"} for m in row] if bare else row
     approval = {"interruptId": "int-c2", "status": "resolved", "payload": {"approved": False}}
 
-    await mount.run("r2", row, resume_from="r1", resume=[approval])
+    events = await mount.run("r2", posted, resume_from="r1", resume=[approval])
 
     after = await mount.reload()
+    assert events[-1]["type"] == "RUN_FINISHED"
     assert after[: len(row)] == row
     assert _contents(after).count(WORDS) == 1
+    assert _contents(after)[-1] == "final"
     assert WORDS not in _read(mount.seen[-1])
 
 

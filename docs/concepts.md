@@ -684,10 +684,11 @@ The thread keeps that message after the tool's result, under the id it streamed 
 with the `metadata`, `role` and `name` the tool gave it, whether the run completes, fails
 or is cancelled. A resumed run and a fork keep it too. A reasoning message a tool sends is
 kept the same way, unless `FORWARD_REASONING` is off, which keeps all reasoning off the stream
-and out of the thread. Results of parallel tools are stored in the order of their calls, so each
-message follows its own tool's result there, whatever order the results streamed in. Give
+and out of the thread. Results of parallel tools are stored in the order of their calls when the run
+completes, whatever order the results streamed in. A run that fails or is cancelled stores
+them in the order they streamed. Each message follows its own tool's result either way. Give
 each message a fresh id: a client adds the text of a second message under a used id to the
-first.
+first, and a reused id in a later turn stores two messages under that id.
 
 The server adds one key to the message's `metadata`, on the stream and in the store:
 [`SENT_BY_TOOL_FIELD`][django_ag_ui.constants.SENT_BY_TOOL_FIELD] (`sent_by_tool`), set to
@@ -698,9 +699,11 @@ tool's words for its own. Put what the model must know in the tool's return valu
 A client that posts the message back without the mark changes nothing while the thread is
 stored: the server finds the mark on the stored message of the same id and role. With no
 conversation store there is nothing to find it on, and the model reads the message as it reads
-any other the client posts. A client can also set the mark on a message of its own, which only
-keeps that message from the model, as leaving it out would. So the mark is no proof that a tool
-wrote a message. On a tool call or a tool result the mark is ignored.
+any other the client posts. A client can also set the mark on a message of its own, which keeps
+that message from the model, as leaving it out would. With a conversation store the mark is
+saved, so the model does not read that message on any later run either, even if the client
+drops the mark. So the mark is no proof that a tool wrote a message. On a tool call, a tool
+result or an activity the mark is ignored.
 
 Send the message as start, content and end events. One sent as `TEXT_MESSAGE_CHUNK` or
 `REASONING_MESSAGE_CHUNK` events is marked but not stored, and neither is one tagged with a
