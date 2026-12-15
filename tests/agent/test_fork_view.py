@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from asgiref.sync import sync_to_async
+from asgiref.sync import iscoroutinefunction, sync_to_async
 from django.contrib.sessions.backends.cache import SessionStore
 from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
@@ -468,3 +468,14 @@ async def test_the_fork_route_runs_the_mounts_own_agent() -> None:
     await _drain(await fork(_turn("r3", "t2"), resume_from="r1"))
 
     assert len(built) == 1
+
+
+@pytest.mark.parametrize("csrf_exempt", [False, True])
+def test_the_fork_route_is_async_and_answers_to_csrf_as_the_endpoint_does(
+    csrf_exempt: bool,
+) -> None:
+    server = _server(_Model(), csrf_exempt=csrf_exempt)
+    endpoint, fork = _route(server, "endpoint"), _route(server, "fork")
+
+    assert iscoroutinefunction(fork)
+    assert fork.csrf_exempt is endpoint.csrf_exempt is csrf_exempt
