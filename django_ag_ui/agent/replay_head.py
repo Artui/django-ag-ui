@@ -128,7 +128,8 @@ class _Fold:
                 self._delta(event)
 
     def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
-        message = _tag({"id": message_id, "role": role, "content": ""}, event)
+        named = {} if event.get("name") is None else {"name": event["name"]}
+        message = _tag({"id": message_id, "role": role, "content": "", **named}, event)
         self.messages.append(_carry(message, event))
 
     def _start_call(self, event: dict[str, Any]) -> None:
