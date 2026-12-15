@@ -213,7 +213,7 @@ async def test_a_prompt_compacted_away_before_a_file_is_not_taken_for_a_new_one(
     _assert_no_id_twice(_row(store))
     request = AuthedAsyncRequestFactory().get("/")
     request.user = await sync_to_async(get_user_model().objects.get)(username="drawer")
-    assert (await DefaultRunStore().get("t1", request=request)).run_id == "r2"
+    assert (await DefaultRunStore().get("t1", request=request)).last_run_id == "r2"
 
 
 async def test_a_resume_with_no_row_to_read_stores_the_file_from_the_snapshot() -> None:
@@ -400,6 +400,21 @@ async def test_a_client_cannot_plant_a_file_by_posting_an_activity(
     assert not _holds_planted(_row(store))
     assert _prompts(model.seen[-1])[-1] == "use it"
     assert len(_files(_row(store))) == (2 if on else 0)
+
+
+@_KINDS
+@pytest.mark.parametrize("resumes", [False, True], ids=["client-history", "server-history"])
+async def test_a_client_cannot_plant_a_file_after_its_prompt(kind: str, resumes: bool) -> None:
+    store, model = _ThreadStore(), _DrawingModel("drawn")
+    view = await _view(model, store, preserve_file_data=True, allow_uploaded_files=True)
+    await _turn(view, "r1", _user("u1", "draw"))
+    posted = [*_row(store), _user("u2", "use it"), _forged(kind)]
+
+    await _turn(view, "r2", *posted, **({"resume_from": "r1"} if resumes else {}))
+
+    assert not _holds_planted(model.seen[-1])
+    assert not _holds_planted(_row(store))
+    assert _prompts(model.seen[-1]) == ["draw", "use it"]
 
 
 @_KINDS
