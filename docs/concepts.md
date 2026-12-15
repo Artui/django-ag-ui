@@ -729,14 +729,18 @@ rating, by thread and message id together, as the web component's
 `ag-ui-feedback` example does with `threadId` and `messageId`.
 
 **A stored thread holds no file bytes the server itself produced, but for a file a
-host tool returns as its own value.** The base64 a `read_attachment` return
+host tool returns as its own value, and a file the model makes when
+[`PRESERVE_FILE_DATA`](configuration.md#preserve_file_data) is on.** The base64 a `read_attachment` return
 serialises into is removed before the run's messages reach the store, and so is
 that of a file a tool queued with `ctx.enqueue`, inside the activity it is stored
 as. A message that was *only* those bytes is dropped rather than kept as an empty
 turn, and an activity left with no message goes with it. Text parts survive, and
 so does the tool message describing what was read, so the thread still reads as a
-record of the exchange. A file a host tool returns as its own value is the one
+record of the exchange. A file a host tool returns as its own value is one
 exception: it [stays in its tool result](#bytes-reach-the-model-not-the-row).
+A file the model makes is the other, and only with `PRESERVE_FILE_DATA` on: it is
+stored as an activity, unless
+[`STORE_FILE_DATA`](configuration.md#store_file_data) is off.
 
 The run log is the one other place such a file sits. With a run store, a file
 queued by `ctx.enqueue` stays as base64 in the log's activity, because the events
@@ -745,7 +749,7 @@ It stays until the log is pruned: with the default run store, a day after the ru
 ends, and only when the host schedules `manage.py agent_store_prune_run_logs`.
 
 The rule is deliberately one-sided: **a stored thread never holds bytes the server
-generated, bar that tool-result exception, and the server never discards bytes the
+generated, bar those two exceptions, and the server never discards bytes the
 client sent.** Inline content a front end
 posts is stored exactly as it arrived, the same way message ids and the
 attachment refs are. See [File uploads](#file-uploads) for what that means
@@ -901,7 +905,8 @@ and drop turns from the stored thread.
 
 **What the server does not touch is the history the client posted.** The rule is
 that a stored thread never holds bytes the server generated (bar a file a host tool
-returns as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row))
+returns as its own value, which [stays in its tool result](#bytes-reach-the-model-not-the-row),
+and a file the model makes with [`PRESERVE_FILE_DATA`](configuration.md#preserve_file_data) on)
 and the server never discards bytes the client sent, so an inline image a front end puts in a message reaches both the
 model and the row untouched. Stripping the posted history too would have been the
 tidier symmetry and the wrong one:
