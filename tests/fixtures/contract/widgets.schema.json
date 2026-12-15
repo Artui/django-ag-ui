@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/widgets.schema.json",
   "title": "Widgets surface",
-  "description": "The JSON bodies of the routes under data-widgets-url (widgets.md), one per $defs entry. No element reads this surface yet. Only the required part is stated; every other key is allowed.",
+  "description": "The JSON bodies of the routes under data-widgets-url (widgets.md), one per $defs entry. <ag-ui-widget> reads one widget, refreshes it, acts on it and pins it; <ag-ui-widgets> reads the list, whole or pinned; a chat with registerA2ui reads the list and saves one. Only the required part is stated; every other key is allowed.",
   "$defs": {
     "scope": {
       "description": "Who may see a saved widget: only its owner, or everyone the server shows shared widgets to.",
       "enum": ["personal", "shared"]
     },
     "mode": {
-      "description": "Whether a widget's data is read again (live) or stays as it was saved (snapshot). Absent means live.",
+      "description": "Whether a widget's data is read again (live) or stays as it was saved (snapshot). A save request without one asks for live; every other body states it.",
       "enum": ["live", "snapshot"]
     },
     "path": {
@@ -42,14 +42,19 @@
         "title": { "type": "string" },
         "scope": { "$ref": "#/$defs/scope" },
         "timezone": { "type": "string" },
-        "mode": { "$ref": "#/$defs/mode" }
+        "mode": { "$ref": "#/$defs/mode" },
+        "saveKey": {
+          "description": "Made by the client once per save and sent again with a repeat of it, so that the repeat makes no second widget.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
       },
       "additionalProperties": true
     },
     "saved": {
-      "description": "A 201 from the save: the new widget, and which of its data paths are bound and which are frozen.",
+      "description": "A 201 from the save, or the 200 of a repeat under its saveKey: the widget, and which of its data paths are bound and which are frozen. It is not a list row: pinned, createdAt and updatedAt may be left out.",
       "type": "object",
-      "required": ["id", "title", "scope", "paths"],
+      "required": ["id", "title", "scope", "mode", "paths"],
       "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
       "then": { "required": ["savedAt"] },
       "properties": {
@@ -59,6 +64,9 @@
         "mode": { "$ref": "#/$defs/mode" },
         "savedAt": { "type": "string" },
         "savedBy": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
         "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
       },
@@ -67,7 +75,7 @@
     "row": {
       "description": "One widget in the list.",
       "type": "object",
-      "required": ["id", "title", "scope"],
+      "required": ["id", "title", "scope", "mode"],
       "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
       "then": { "required": ["savedAt"] },
       "properties": {
@@ -105,7 +113,7 @@
     "detail": {
       "description": "GET one widget: the A2UI operations that draw it and their catalog, each data path's binding, and the shortest time between two refreshes.",
       "type": "object",
-      "required": ["id", "title", "scope", "catalogId", "operations", "paths", "minRefreshSeconds"],
+      "required": ["id", "title", "scope", "mode", "catalogId", "operations", "paths", "minRefreshSeconds"],
       "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
       "then": { "required": ["savedAt"] },
       "properties": {
@@ -195,7 +203,7 @@
       "additionalProperties": true
     },
     "actioned": {
-      "description": "A 200 from actions/: what became of the action, and any A2UI operations to apply. A consent is there exactly when the status is consent.",
+      "description": "A 200 from actions/: what became of the action, and any A2UI operations to apply. A consent is there exactly when the status is consent; a first answer may be ok without one, where the server takes the action on the click alone.",
       "type": "object",
       "required": ["status"],
       "if": { "properties": { "status": { "const": "consent" } } },
@@ -214,7 +222,11 @@
       "required": ["error"],
       "properties": {
         "error": { "type": "string" },
-        "field": { "type": "string" }
+        "field": { "type": "string" },
+        "reason": {
+          "description": "On a 409 to a save under a saveKey: still_saving, the first save has not ended, or body_changed, it was made from another body.",
+          "type": "string"
+        }
       },
       "additionalProperties": true
     }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -81,6 +82,7 @@ class Orders:
         self.toolset.add_function(self.list_orders, name="list_orders", metadata=READ)
         self.toolset.add_function(self.list_orders, name="sync_orders")
         self.toolset.add_function(self.set_status, name="set_status")
+        self.toolset.add_function(self.read_meter, name="read_meter", metadata=READ)
 
     def list_orders(self, ctx: RunContext[AgentDeps]) -> dict[str, Any]:
         name = ctx.deps.user.username
@@ -88,6 +90,9 @@ class Orders:
         if self.fails is not None:
             raise self.fails
         return {"rows": [{"total": total} for total in self.rows.get(name, [10, 20])]}
+
+    def read_meter(self, ctx: RunContext[AgentDeps], meter: int) -> dict[str, int]:
+        return {"reading": 7001 + meter}
 
     def set_status(
         self, ctx: RunContext[AgentDeps], order: int, status: Literal["open", "paid"]
@@ -118,7 +123,10 @@ class Compiler:
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        paths = [{"pointer": at, "calls": ["c1"], "expr": expr} for at, expr in answer.items()]
+        paths = [
+            {"pointer": at, "calls": sorted(set(re.findall(r"c\d+", expr))) or ["c1"], "expr": expr}
+            for at, expr in answer.items()
+        ]
         draft = {"paths": paths, "parameters": [], "arguments": []}
         return ModelResponse([ToolCallPart("try_recipe", draft)])
 

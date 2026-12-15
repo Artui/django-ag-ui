@@ -7,6 +7,7 @@ from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.abstract_widget_pin import AbstractWidgetPin
 from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
 from django_spec_agents.widgets.recipe import RecipeEvaluator
+from django_spec_agents.widgets.recipe.types.default_call_limit import DEFAULT_CALL_LIMIT
 
 from django_ag_ui.agent.types.throttle import Throttle
 
@@ -33,6 +34,7 @@ class WidgetMount:
     actions: Mapping[str, ActionBinding] = field(default_factory=dict)
     throttle: Throttle | None = None
     evaluator: RecipeEvaluator = field(default_factory=RecipeEvaluator)
+    call_limit: int = DEFAULT_CALL_LIMIT
 
 
 __all__ = ["WidgetMount"]
