@@ -136,7 +136,8 @@ then follows it to its end:
 The replay passes `@ag-ui/client`'s `verifyEvents` from any `after`, and leaves a fresh
 client with the messages a client that watched the whole run holds. The same is true of a
 client that loaded the stored conversation first, except for the place of an activity that
-conversation [does not hold](#a-client-that-already-holds-the-run). A client that reconnects can send the last `id:` it received. The items are re-opened after the
+conversation [does not hold](#a-client-that-already-holds-the-run). A client
+that reconnects can send the last `id:` it received. The items are re-opened after the
 snapshot, not before, because the client's reducer would otherwise mark a tool call
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
 an extension of the protocol.
