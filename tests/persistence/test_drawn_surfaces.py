@@ -56,8 +56,8 @@ async def test_a_reloaded_surface_follows_its_call_and_can_be_saved() -> None:
 
     messages = await _messages(server, ana)
 
-    surface = next(message for message in messages if message["role"] == "activity")
-    assert surface["id"] == _ID
+    assert [message["id"] for message in _surfaces(messages)] == [_ID]
+    (surface,) = _surfaces(messages)
     assert surface["activityType"] == "a2ui-surface"
     assert messages[messages.index(surface) - 1]["toolCallId"] == "draw-1"
     body = asking(messageId=surface["id"], mode="snapshot")
