@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -15,8 +16,8 @@ from ag_ui.core import (
     TextMessageEndEvent,
     TextMessageStartEvent,
 )
-from pydantic_ai import Agent, ToolReturn
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai import Agent, RunContext, ToolReturn
+from pydantic_ai.messages import CustomEvent, ModelMessage
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
 from tests.agent.test_stored_ids_match_the_stream import (
@@ -238,3 +239,43 @@ async def test_a_forged_mark_never_parts_a_call_from_its_result(forged: str) -> 
 
     kinds = [part.part_kind for m in seen[0] for part in m.parts]
     assert kinds.count("tool-call") == kinds.count("tool-return") == 1
+    assert "a result" in str(seen[0])
+
+
+async def test_a_message_started_twice_is_one_message_as_the_client_holds_it() -> None:
+    store = _Store()
+
+    await _run(_session(agent_sending([*said(text="once"), *said(text=" more")]), store))
+
+    assert [m["content"] for m in stored(store) if m["id"] == "m1"] == ["once more"]
+
+
+async def test_a_message_a_tool_emits_while_it_runs_is_stored_before_its_result() -> None:
+    @dataclass
+    class Spoken(CustomEvent, name="stored_test_spoken"):
+        event: Any = None
+
+        def to_payload(self) -> Any:
+            return self.event
+
+    async def stream(messages: list[ModelMessage], info: Any) -> Any:
+        if len(messages) > 1:
+            yield "final"
+            return
+        yield {0: DeltaToolCall(name="speak", json_args="{}", tool_call_id="c0")}
+
+    agent: Agent[Any, Any] = Agent(FunctionModel(stream_function=stream))
+
+    @agent.tool
+    async def speak(ctx: RunContext[Any]) -> str:
+        for event in said():
+            await ctx.emit(Spoken(event=event))
+        return "spoke"
+
+    store = _Store()
+
+    await _run(_session(agent, store))
+
+    row = stored(store)
+    assert [m.get("content") for m in row] == [None, "from the tool", "spoke", "final"]
+    assert row[1]["metadata"] == {MARK: True}

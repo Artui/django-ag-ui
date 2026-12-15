@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from ag_ui.core import Message
+from ag_ui.core import AssistantMessage, Message, UserMessage
 from django.test import RequestFactory
 from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
@@ -496,3 +496,12 @@ async def test_an_answered_result_resent_without_a_cut_is_stored_once() -> None:
     ids = [message["id"] for message in row]
     assert len(ids) == len(set(ids))
     assert ids[:-1] == ["u1", "a1", "t1", "a2", "u2"]
+
+
+def test_a_tools_own_message_neither_starts_nor_joins_the_new_turn() -> None:
+    sent = AssistantMessage(id="m1", content="from the tool", metadata={"sent_by_tool": True})
+    posted = [UserMessage(id="u1", content="hi"), sent]
+
+    _, new_turn = continued_history([], posted)
+
+    assert [message.id for message in new_turn] == ["u1"]
