@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from django.contrib.auth.models import AnonymousUser
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_spec_agents.agent.build_tool_catalog import build_tool_catalog
@@ -22,6 +23,11 @@ class ToolsView:
     list the web
     component fetches via ``data-tools-url`` to label tool-call cards for
     server-side tools (whose schema never reaches the browser).
+
+    The MCP server's tools are the ones its own listing shows the caller: the user
+    ``get_user`` returned, else ``request.user``, else an ``AnonymousUser``. A tool its
+    ``tool_gate`` (or listing permissions) hides from them is left out, so the catalog
+    names no tool the caller cannot see.
 
     The catalog names every server tool the agent can wield — an inventory worth
     gating — so the view carries the same authentication seam as
@@ -66,10 +72,13 @@ class ToolsView:
             return auth_error_response(deny)
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
+        user = getattr(request, "user", None)
         catalog = build_tool_catalog(
             self._registry,
             mcp_server=self._mcp_server,
             service_specs=self._service_specs,
+            user=AnonymousUser() if user is None else user,
+            request=request,
         )
         return JsonResponse(catalog, safe=False)
 

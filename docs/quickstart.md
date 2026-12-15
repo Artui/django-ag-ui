@@ -226,7 +226,9 @@ Each entry is `{"name", "summary", "summary_template"?, "description"?, "argumen
 `summary_template` fills a label from the call's arguments, and `arguments` says how to
 show each one. With
 [`mcp_server=`](configuration.md#mcp_server) set, the catalog also surfaces
-the MCP server's tools, using their `display_name` as the label. See
+the MCP server's tools, using their `display_name` as the label. It shows the tools
+as the caller may see them: a tool the server's `tool_gate` hides from the signed-in
+user, or from a visitor, is left out. See
 [Tool metadata catalog](concepts.md#tool-metadata-catalog).
 
 ## What next
