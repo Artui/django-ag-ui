@@ -603,7 +603,7 @@ tell for certain which streamed message a stored one is, it gives the stored one
 a fresh id instead: reasoning withheld by `FORWARD_REASONING`, which was never
 announced, and the rare run whose stored copy splits or joins messages
 differently from the stream -- text, thinking and then tool calls in one
-response, or a tool that streams a text message of its own. An id the client
+response. An id the client
 keys something by is then lost for that message rather than lent to its
 neighbour, so a rating never lands on the wrong answer.
 The check covers the run as a whole, since the stream marks no boundary between
@@ -655,6 +655,56 @@ dumped, and a message removed with `dequeue` never streams and is never stored.
 `@ag-ui/client` leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
+
+**A message a host tool sends itself is stored, and the model never reads it.** A tool can
+put a message of its own on the stream: pydantic-ai streams the AG-UI events in a
+`ToolReturn`'s `metadata` as they are, after the tool's result.
+
+```python
+from uuid import uuid4
+
+from ag_ui.core import TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent
+from pydantic_ai import ToolReturn
+
+
+def import_rows() -> ToolReturn:
+    """Import the uploaded rows."""
+    message_id = uuid4().hex
+    return ToolReturn(
+        "3 rows imported",
+        metadata=[
+            TextMessageStartEvent(message_id=message_id, metadata={"card": "import"}),
+            TextMessageContentEvent(message_id=message_id, delta="Imported 3 rows."),
+            TextMessageEndEvent(message_id=message_id),
+        ],
+    )
+```
+
+The thread keeps that message after the tool's result, under the id it streamed with and
+with the `metadata`, `role` and `name` the tool gave it, whether the run completes, fails
+or is cancelled. A resumed run and a fork keep it too. A reasoning message a tool sends is
+kept the same way, unless `FORWARD_REASONING` is off, which keeps all reasoning off the stream
+and out of the thread. Results of parallel tools are stored in the order of their calls, so each
+message follows its own tool's result there, whatever order the results streamed in. Give
+each message a fresh id: a client adds the text of a second message under a used id to the
+first.
+
+The server adds one key to the message's `metadata`, on the stream and in the store:
+[`SENT_BY_TOOL_FIELD`][django_ag_ui.constants.SENT_BY_TOOL_FIELD] (`sent_by_tool`), set to
+`true`. A later run leaves every message carrying it out of what the model reads, whether the
+client posts the thread back or the server holds the history, so the model never takes the
+tool's words for its own. Put what the model must know in the tool's return value.
+
+A client that posts the message back without the mark changes nothing while the thread is
+stored: the server finds the mark on the stored message of the same id and role. With no
+conversation store there is nothing to find it on, and the model reads the message as it reads
+any other the client posts. A client can also set the mark on a message of its own, which only
+keeps that message from the model, as leaving it out would. So the mark is no proof that a tool
+wrote a message. On a tool call or a tool result the mark is ignored.
+
+Send the message as start, content and end events. One sent as `TEXT_MESSAGE_CHUNK` or
+`REASONING_MESSAGE_CHUNK` events is marked but not stored, and neither is one tagged with a
+`subagent_run_id`.
 
 **A stored activity survives the next turn.** `@ag-ui/client` leaves every
 activity out of the messages it posts, so a client that managed its own history

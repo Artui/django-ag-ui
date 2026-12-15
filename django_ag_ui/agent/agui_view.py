@@ -60,6 +60,7 @@ from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
+from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.place_route_id import place_route_id
@@ -1062,10 +1063,11 @@ def _not_parked(thread_id: str, error: RunNotParkedError) -> HttpResponseBase:
 
 
 def _marked_by_server(run_input: Any, stored: Conversation | None) -> Any:
-    """``run_input`` with each client claim of who answered dropped, and the stored marks lent."""
+    """``run_input`` with a client's claims of who answered dropped, and the stored marks lent."""
     messages = [without_answered_by(message) for message in run_input.messages]
     if stored is not None:
-        messages = lend_answered_by(messages, messages_from_jsonable(stored.messages))
+        row = messages_from_jsonable(stored.messages)
+        messages = lend_sent_by_tool(lend_answered_by(messages, row), row)
     return run_input.model_copy(update={"messages": messages})
 
 

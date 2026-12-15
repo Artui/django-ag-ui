@@ -30,9 +30,12 @@ from pydantic_ai.toolsets import FunctionToolset
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 from tests.agent.test_events_view import _body, _drain, _factory, _Gate, _route, _settled, _started
 from tests.agent.test_reattach import _logged, _start, _Steps
 from tests.agent.test_replay_head import SUBAGENT_RUN, log_of
+from tests.agent.test_tool_messages_are_stored import said, thought
+from tests.stored_messages import load_messages
 
 _HARNESS = Path(__file__).parent.parent / "fixtures" / "replay_verify"
 _USER = {"id": "u-r1", "role": "user", "content": "hi"}
@@ -646,13 +649,61 @@ async def test_metadata_a_host_tool_puts_on_a_message_replays_from_every_seq(
         ReasoningMessageStartEvent(message_id="r1", metadata={"s": 1}),
         ReasoningMessageContentEvent(message_id="r1", delta="thinking"),
         ReasoningMessageEndEvent(message_id="r1", metadata={"e": 1}),
-        TextMessageStartEvent(message_id="m1", role="assistant", metadata={"start": 1}),
+        TextMessageStartEvent(message_id="m1", name="Importer", metadata={"start": 1}),
         TextMessageContentEvent(message_id="m1", delta="hello"),
         TextMessageEndEvent(message_id="m1", metadata={"end": 2}),
     ]
 
     messages = await _tool_events(events, tmp_path)
 
-    by_id = {m["id"]: m.get("metadata") for m in messages}
-    assert by_id["r1"] == {"s": 1, "e": 1}
-    assert by_id["m1"] == {"start": 1, "end": 2}
+    by_id = {m["id"]: m for m in messages}
+    assert by_id["r1"]["metadata"] == {"s": 1, "e": 1, SENT_BY_TOOL_FIELD: True}
+    assert by_id["m1"]["metadata"] == {"start": 1, "end": 2, SENT_BY_TOOL_FIELD: True}
+    assert by_id["m1"]["name"] == "Importer"
+
+
+@pytest.mark.parametrize("events", [said(), thought()], ids=["text", "reasoning"])
+@pytest.mark.django_db(transaction=True)
+async def test_a_stored_run_a_tool_spoke_in_replays_no_message_twice(
+    events: list[Any], tmp_path: Path
+) -> None:
+    tools = FunctionToolset()
+
+    @tools.tool_plain
+    def emit() -> ToolReturn:
+        """Send these events."""
+        return ToolReturn(return_value="ok", metadata=events)
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        yield {0: DeltaThinkingPart(content=f"thought {len(messages)}")}
+        yield f"reply {len(messages)}"
+        if len(messages) == 1:
+            yield {1: DeltaToolCall(name="emit", json_args="{}", tool_call_id="k1")}
+
+    run_store = DefaultRunStore()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
+    live = await _drain(await _route(server, "endpoint")(request))
+    await _settled(run_store, request)
+    row = await load_messages("t1")
+    cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
+    for after in range(len(await run_store.read("r1", request=request)) + 1):
+        replay = await _replay(server, after)
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    expected = results["live"]["messages"]
+    assert len(expected) == 7
+    assert [m["id"] for m in row] == [m["id"] for m in expected]
+    for name, result in results.items():
+        assert result["ok"], (name, result.get("error"))
+        assert result["messages"] == expected, name

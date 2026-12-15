@@ -157,6 +157,15 @@ instructions, not through the run-context block.
 """
 
 
+SENT_BY_TOOL_FIELD = "sent_by_tool"
+"""The ``metadata`` key set to ``true`` on a message a host tool sent itself, streamed and stored.
+
+A tool sends one by putting AG-UI message events in its ``ToolReturn.metadata``. The thread
+keeps it where it streamed, and a later run leaves every message carrying the mark out of what
+the model reads. It is absent on a message the model gave. A client can set it on what it posts,
+so it is no proof of who wrote a message.
+"""
+
 CONTRACT_VERSION = 1
 
 # The WC contract's surface names, in its order, each served when its route is mounted.
@@ -192,5 +201,6 @@ __all__ = [
     "QUEUED_RUN_LEASE",
     "RUN_HEADLESS_SPEC",
     "RUN_LEASE",
+    "SENT_BY_TOOL_FIELD",
     "A2UI_SCHEMA_CONTEXT_DESCRIPTION",
 ]

@@ -407,7 +407,9 @@ async def test_a_split_answer_and_a_tool_spoken_text_borrow_no_id() -> None:
         "assistant",
         "tool",
         "assistant",
+        "assistant",
     ]
+    assert stored[4]["id"] == "tool-said"
     assert _borrowed(frames, stored) == []
     _assert_unique(conversation)
 
