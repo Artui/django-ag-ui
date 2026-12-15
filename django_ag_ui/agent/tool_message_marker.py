@@ -30,8 +30,7 @@ _OPENERS = (
 class ToolMessageMarker:
     """Marks each message a host tool streams itself, told by the native event it came out of.
 
-    The transform pulls one native event at a time, so what it yields until the next is that one's.
-    """
+    The transform pulls one native event at a time, so what it yields next is that one's."""
 
     def __init__(self) -> None:
         self._carried = False

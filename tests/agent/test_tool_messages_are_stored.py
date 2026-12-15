@@ -12,6 +12,7 @@ from ag_ui.core import (
     ReasoningMessageEndEvent,
     ReasoningMessageStartEvent,
     ReasoningStartEvent,
+    TextMessageChunkEvent,
     TextMessageContentEvent,
     TextMessageEndEvent,
     TextMessageStartEvent,
@@ -240,6 +241,26 @@ async def test_a_forged_mark_never_parts_a_call_from_its_result(forged: str) -> 
     kinds = [part.part_kind for m in seen[0] for part in m.parts]
     assert kinds.count("tool-call") == kinds.count("tool-return") == 1
     assert "a result" in str(seen[0])
+
+
+async def test_a_message_sent_as_chunks_is_marked_but_not_stored() -> None:
+    store = _Store()
+    chunk = TextMessageChunkEvent(message_id="m1", delta="from the tool")
+
+    frames = await _run(_session(agent_sending([chunk]), store))
+
+    assert [f["metadata"] for f in frames if f["type"] == "TEXT_MESSAGE_CHUNK"] == [{MARK: True}]
+    assert [m["id"] for m in stored(store)] == streamed(frames)
+
+
+async def test_an_unmarked_message_with_no_stored_row_reaches_the_model() -> None:
+    seen: list[list[ModelMessage]] = []
+    bare = {"id": "m1", "role": "assistant", "content": "from the tool"}
+    turn = {"id": "u2", "role": "user", "content": "next"}
+
+    await _run(_session(agent_sending(seen=seen), _Store(), messages=[USER_TURN, bare, turn]))
+
+    assert "from the tool" in str(seen[0])
 
 
 async def test_a_message_started_twice_is_one_message_as_the_client_holds_it() -> None:
