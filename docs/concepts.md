@@ -528,9 +528,17 @@ Registry tools win on name collisions. The `display_name` /
 `display_description` are the MCP server's **binding metadata** (consumer-only, never on
 the MCP wire), so the catalog surfaces friendly labels for those tools too.
 
+**The MCP server's tools are the ones its own listing shows the caller.** The view
+asks the server for the user the request was authorized as: the one your `get_user`
+hook returned, else `request.user`, else an `AnonymousUser` for a visitor who is not
+logged in. A tool the server's `tool_gate` or listing permissions hide from that
+caller is left out, and one they may see is kept, so the catalog never names a tool
+the caller cannot use. A server with no gate lists the same tools for everyone. The
+registry's tools are the same for every caller.
+
 `ToolsView` (`django_ag_ui.ToolsView`) — a GET-only callable view holding the
 same [`ToolRegistry`][django_ag_ui.ToolRegistry] the agent uses — serves the
-catalog. [`AGUIServer`][django_ag_ui.AGUIServer] builds it from the registry you
+catalog for the caller who asks. [`AGUIServer`][django_ag_ui.AGUIServer] builds it from the registry you
 pass and mounts it at `<prefix>tools/` (named `tools`) automatically — no extra
 argument:
 
