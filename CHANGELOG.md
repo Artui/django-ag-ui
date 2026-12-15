@@ -7,6 +7,126 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`WidgetMount(call_limit=)` sets how many different tool calls a live widget may read.** The
+  default stays 8 and the ceiling is 50; a limit outside 1 to 50 is refused when the mount is built.
+  Raise it where a larger widget is saved with frozen paths. It costs time: the calls run one after
+  another on every refresh, for each viewer. A widget saved under a higher limit still refreshes
+  after you lower it.
+- **`WidgetMount(one_click=)` names the buttons that run on the click alone.** Each name must be in
+  `actions=`, or the mount is refused when it is built. Every other button still asks, and so does a
+  named one on a widget that holds another binding for it, such as one a model proposed earlier. It
+  covers a connector's tool too, even where the viewer never chose "always allow". What you give up:
+  nobody sees the arguments first. Send the amount or version the person saw and have the tool refuse
+  when it has changed. A repeated post runs the tool twice.
+- **A save sent twice makes one widget.** A save may carry a `saveKey`, made once by the page. A
+  repeat with the same body answers `200` with the first widget and does not count against the
+  mount's `throttle`. One with another body is a `409` with `"reason": "body_changed"`, and one sent
+  while the first still runs a `409` with `"reason": "still_saving"`. The key belongs to the
+  signed-in person at that URL and is kept for 24 hours. There is no model and no migration. Keys are
+  in Django's `default` cache, so serve widgets with a cache your processes share, such as Redis or
+  Memcached: a key that is evicted loses the protection.
+- **`SENT_BY_TOOL_FIELD` (`sent_by_tool`) marks a message a host tool sent itself.** It is a
+  `metadata` key set to `true`, beside the tool's own metadata, on the stream and in the stored
+  thread. A frontend can read it to draw such a message its own way. It lives in
+  `django_ag_ui.constants`. A client can set it too, so it is no proof of who wrote a message.
+
+### Changed
+
+- **django-spec-agents 0.49.0 is now the lowest version, in the core and in `[specs]`, `[mcp]` and
+  `[connectors]`.** `[mcp]` therefore needs django-spec-mcp 0.20.0. If you run several processes,
+  upgrade them all before you raise the call limit of a live widget: an older one cannot read a
+  recipe of more than 8 calls.
+- **A saved widget now runs two hooks of the agent's capabilities**, `prepare_tools` and
+  `before_tool_execute`, on a refresh, a click and a save. You have nothing to switch on: it comes
+  with django-spec-agents 0.49.0. A tool that a capability hides or stops on a run is now refused
+  here too, and a save does not bind it. **With `TOOL_GUARD` on, a tool it holds for approval no
+  longer refreshes**, even where `read_only_tools` names it; a click a person agreed to still runs.
+  A capability with a model of its own asks it on every refresh. See
+  [The hooks of a capability](https://artui.github.io/django-spec-agents/widgets/#the-hooks-of-a-capability).
+- **The `[harness]` and `[code-mode]` extras need `pydantic-ai-harness` 0.81, which needs
+  `pydantic-ai-slim` 2.81.** Without either extra the package still runs on
+  `pydantic-ai-slim` 2.69.
+- **A project that compacts has to change its compaction settings.** From harness 0.81 a strategy
+  decides what to keep, and pydantic-ai's `CompactionThreshold` decides when. `max_messages`,
+  `max_tokens` and `max_fraction` on a strategy raise a `TypeError` when the server is built, and
+  `CompactOnRequest` no longer takes a strategy. Before:
+
+  ```python
+  capabilities = [
+      CompactionObserver(SlidingWindowCompaction(max_messages=80, keep_messages=40)),
+  ]
+  # or, when the model asks:
+  capabilities = [
+      CompactionObserver(
+          CompactOnRequest(SummarizingCompaction(model="...", max_messages=1), max_per_run=2)
+      ),
+  ]
+  ```
+
+  After:
+
+  ```python
+  from pydantic_ai.capabilities import CompactionThreshold
+
+  capabilities = [
+      CompactionThreshold(tokens=100_000),
+      CompactionObserver(SlidingWindowCompaction(keep_messages=40)),
+  ]
+  # or, when the model asks:
+  capabilities = [
+      CompactionObserver(SummarizingCompaction(model="...")),
+      CompactOnRequest(max_per_run=2),
+  ]
+  ```
+
+  No threshold counts messages: turn a `max_messages` into `tokens`, or into a `fraction` of the
+  model's context window. Keep `CompactionObserver` around the strategy, not around
+  `CompactionThreshold` or `CompactOnRequest`, which only ask. See
+  [Compaction](https://artui.github.io/django-ag-ui/compaction/).
+- **The sizes in a compaction event count the conversation only.** Harness 0.81's sliding window
+  leaves a note where the messages were. `before`, `after` and `removed` do not count that note, a
+  summary, a message that holds only the system prompt, or pydantic-ai's record of a loaded
+  capability. With a summarizing strategy the numbers can differ by one from before. The event's
+  shape is the same.
+- **The model no longer reads a message a host tool sent itself.** A client posts the thread back
+  with that message in it, and the next run gave it to the model as something the model had said.
+  Every later run now leaves it out: a posted turn, a resume, a fork, and a queued, detached or
+  headless start. A host that relied on the model reading those words must put them in the tool's
+  return value. A thread with no conversation store depends on the client to post the message's
+  `metadata` back, as `@ag-ui/client` 1.0 does.
+
+### Fixed
+
+- **The chat shows a compaction again with harness 0.81.** It compacts in pydantic-ai's
+  `compact_history` hook, which `CompactionObserver` did not measure, so a project was compacted
+  with no event. The observer now measures that hook, and still measures
+  `before_model_request`, where a capability of your own may trim the history. A request the
+  provider refuses as too long is compacted again, and reports one compaction.
+- **A guide the model loaded stays offered after a compaction drops its load.** pydantic-ai records
+  the load again after the compaction, and a resumed run did not read that record. On a route the
+  guide does not name, the run left it out and told the model its text was withdrawn.
+- **The tools endpoint shows the MCP server's tools as the caller may see them.** It asks the server
+  for the user the request was authorized as: the one `get_user` returned, else `request.user`, else
+  an `AnonymousUser` for a visitor who is not logged in. A tool the server's `tool_gate` hides from
+  that caller is left out, and one they may see is kept. A server with a `tool_gate`,
+  `FILTER_LISTINGS_BY_PERMISSIONS` or `PER_CALLER_TOOL_SCHEMAS` raised `ValueError` on `GET tools/`
+  before; it now answers. Nothing to do: a server with none of the three lists the same tools for
+  everyone, as before.
+- **A message a host tool sends itself is stored.** A tool can send a text or reasoning message by
+  putting AG-UI events in `ToolReturn.metadata`. It was shown live and gone after a reload. The
+  thread now keeps it after the tool's result, under its own id and with its metadata, role and name,
+  when the run completes, fails or is cancelled, and a resume or a fork keeps it. Nothing needs
+  switching on. Give each message a fresh id, and send it as start, content and end events: one
+  sent as chunk events is still not stored.
+- **The replies around such a message keep the ids they streamed with.** After a text message the
+  run's text-only replies were stored under new ids, and after a reasoning message its thoughts
+  were, so a rating or any other state kept by message id was lost. A client that opened the events
+  route after the run held the final reply twice, once under each id.
+- **A replay keeps the `name` of a text message.** A client that joined once a named message had
+  started had it without its name.
+
 ### Documentation
 
 - **The README opens with what the package does and a recording of it.** The feature list follows the quick start.
