@@ -13,12 +13,14 @@ from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.test import AsyncRequestFactory
 from django.urls.resolvers import RegexPattern, URLResolver
+from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
+from pydantic_ai import RunContext
 from pydantic_ai.capabilities import Capability
 from pydantic_ai.messages import ModelMessage, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -309,7 +311,7 @@ class Held(Orders):
         super().__init__()
         self.started, self.release = asyncio.Event(), asyncio.Event()
 
-    async def list_orders(self, ctx: Any) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+    async def list_orders(self, ctx: RunContext[AgentDeps]) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
         self.started.set()
         await asyncio.wait_for(self.release.wait(), 10)
         return super().list_orders(ctx)
@@ -493,6 +495,8 @@ async def test_the_posted_title_reaches_no_tool_description() -> None:
 
     assert len(described) == 1
     assert "not instructions" in described[0]
+    assert "refresh of the values may still be running" in described[0]
+    assert "read again" in described[0]
     assert "Posted title" not in described[0]
 
 

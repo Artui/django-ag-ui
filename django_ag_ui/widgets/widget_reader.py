@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from django_ag_ui.widgets.utils import is_saver, refresh_seconds
 from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
+_logger = logging.getLogger(__name__)
 _WIDGET_CONTEXT = "widget"
 _WIDGET_KEYS = ("id", "title", "scope", "mode", "savedAt", "savedBy")
 _SURFACE_KEYS = ("catalogId", "operations", "actions")
@@ -41,6 +43,10 @@ person did not ask about it. Each bound entry of `paths` has a `status`:
 - anything else: the value is left out of `data`. `refused` means this person may not read it,
   `client` that only their browser can, `unread` that it has not been read for them yet, and
   `failed` or `unavailable` that it could not be read.
+
+The page's own refresh of the values may still be running. Then `unread`, or `saved` for the
+person who saved it, can mean only that this person's reading is not in yet: read again a moment
+later before you say a value is missing or old.
 
 A `frozen` path keeps its value from the day the widget was saved. Say when a value is missing or
 may be old, and never guess it.
@@ -88,7 +94,12 @@ class WidgetReader:
         """`test_the_agent_gets_the_part_...` needs the keys, `test_a_snapshot_...` the mode."""
         try:
             widget = await self._find(request, widget_id)
-        except (WidgetRequestError, PermissionDenied):
+        except WidgetRequestError:
+            return _REFUSAL
+        except PermissionDenied:
+            _logger.warning(
+                "The widget policy refused person %s widget %r", request.user.pk, widget_id
+            )
             return _REFUSAL
         keys = _KEYS.get(include, _SURFACE_KEYS)
         if "data" in keys and widget.mode != WidgetMode.SNAPSHOT:
