@@ -2851,10 +2851,11 @@ out-of-band and travel as lightweight refs). A consumer that registers its own
 <p>For a PDF or an image the tool returns the file's bytes so the model can actually
 see it. Those bytes are removed again before the run's messages are persisted, so
 a <a href="../concepts/#bytes-reach-the-model-not-the-row">stored thread</a> does not carry
-base64 the server produced, and a reloaded conversation re-reads the file
+that attachment's base64, and a reloaded conversation re-reads the file
 server-side instead of re-uploading it. Inline content the <em>client</em> posted is
 stored as sent; rows written by an earlier release are cleaned by <code>manage.py
-agent_store_strip_inline_bytes</code>, which django-spec-agents ships.</p>
+agent_store_strip_inline_bytes</code>, which django-spec-agents ships. It does not look
+inside an activity, so a file a tool queued with <code>ctx.enqueue</code> stays in an old row.</p>
 <p>The package ships an abstract
 <a class="autorefs autorefs-internal" title="ModelAttachmentStore" href="../api/#django_ag_ui.ModelAttachmentStore"><code>ModelAttachmentStore</code></a> base you can subclass
 with your own model + storage. For a ready-made store, opt into the
