@@ -913,7 +913,6 @@ _LATE_THOUGHT = [
     *_asked("k1", parentMessageId="m1"),
     *_asked("k2"),
     _drawn("c1"),
-    _drawn("c2", replace=False),
     *_mused("r1"),
     *_said("m2"),
     *_mused("r2"),
@@ -934,10 +933,21 @@ def test_a_stored_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_
                 {"id": "m1", "role": "assistant", "content": "", "toolCalls": []},
                 {"id": "k2", "role": "assistant", "toolCalls": [unfilled]},
                 {"id": "c1", "role": "assistant", "content": ""},
-                _activity("c2"),
                 {"id": "r1", "role": "reasoning", "content": ""},
             ],
         }
+    ]
+
+
+def test_an_activity_that_replaces_nothing_stands_in_whole_behind_the_result_before_it() -> None:
+    events = [*_asked("k1", parentMessageId="m1"), _drawn("c1", replace=False), *_mused("r1")]
+
+    head, _ = replay_head(_own_run(*events, echoed=[_PROMPT]), _THOUGHT_ROW[:2], after=0)
+
+    assert head[1]["messages"][2:] == [
+        {"id": "k1-result", "role": "tool", "toolCallId": "k1", "content": "ok"},
+        _activity("c1"),
+        {"id": "r1", "role": "reasoning", "content": ""},
     ]
 
 
@@ -951,7 +961,7 @@ def test_a_message_the_cut_has_reached_is_not_blanked_by_the_stand_ins() -> None
         ("u1", "hi"),
         ("m1", "hi"),
     ]
-    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "c1", "c2", "r1"]
+    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "c1", "r1"]
 
 
 def test_a_thought_drawn_over_before_the_cut_leaves_the_next_one_to_stand_in() -> None:

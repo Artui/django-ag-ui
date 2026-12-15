@@ -134,12 +134,18 @@ then follows it to its end:
    until `RUN_FINISHED` or `RUN_ERROR`.
 
 The replay passes `@ag-ui/client`'s `verifyEvents` from any `after`, and leaves a fresh
-client, or one that loaded the stored conversation first, with the messages a client that
-watched the whole run holds. A client that
-reconnects can send the last `id:` it received. The items are re-opened after the
+client with the messages a client that watched the whole run holds. The same is true of a
+client that loaded the stored conversation first, except for the place of an activity that
+conversation [does not hold](#a-client-that-already-holds-the-run). A client that reconnects can send the last `id:` it received. The items are re-opened after the
 snapshot, not before, because the client's reducer would otherwise mark a tool call
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
 an extension of the protocol.
+
+`after=0` is also the first view of a run queued for a worker. The stream waits for the
+run's first event. If a run ends with no `RUN_FINISHED` or `RUN_ERROR` in its log, the
+stream closes on a `RUN_ERROR` with the message `the run ended without finishing` and a
+`code` that is the thread's end reason, or its status. A lapsed lease, for example,
+gives `interrupted`.
 
 #### A client that already holds the run
 
@@ -155,8 +161,8 @@ role:
   `content`, an assistant message has no tool calls yet, and an activity is an empty assistant
   message under its id. Two are not blank: a call that shares its message's id is there with
   empty arguments, and an activity the run draws with `replace: false` is there with its
-  content. Tool results are left out. No event is skipped: each blank is filled by the run's
-  own events, which follow.
+  content. Tool results are left out, unless there is such an activity. No event is skipped:
+  each blank is filled by the run's own events, which follow.
 - **For activities, the snapshot's `metadata` is
   `{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}`**, naming the types of the stored
   activities. It tells the client that an activity of these types which the snapshot leaves out
@@ -178,12 +184,6 @@ events of its own through `ToolReturn.metadata`:
   both under that id. A replay can drop the call or show the activity twice.
 
 Give each activity an id that nothing else in the thread uses, and neither can happen.
-
-`after=0` is also the first view of a run queued for a worker. The stream waits for the
-run's first event. If a run ends with no `RUN_FINISHED` or `RUN_ERROR` in its log, the
-stream closes on a `RUN_ERROR` with the message `the run ended without finishing` and a
-`code` that is the thread's end reason, or its status. A lapsed lease, for example,
-gives `interrupted`.
 
 ### How a reader follows a run
 

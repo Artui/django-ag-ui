@@ -85,7 +85,7 @@ def _placeholders(log: Sequence[RunLogEntry], cut: int) -> list[dict[str, Any]]:
         if entry.seq <= upto:
             fold.add(entry.event)
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
-    started = [m for m in fold.messages if m["role"] != "tool"]
+    started = [m for m in fold.messages if merged or m["role"] != "tool"]
     return [m if m["id"] in merged else _blank(m) for m in started]
 
 
