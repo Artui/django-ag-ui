@@ -6,11 +6,10 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from ag_ui.core import BaseEvent, EventType, TextMessageStartEvent
-from pydantic_ai import RunContext
+from pydantic_ai import Agent
+from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
-from pydantic_ai.models import ModelRequestContext, ModelRequestParameters
 from pydantic_ai.models.test import TestModel
-from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.compaction import SlidingWindowCompaction
 
 from django_ag_ui.agent.compaction_observer import COMPACTION_SINK, Compaction, CompactionObserver
@@ -18,23 +17,6 @@ from django_ag_ui.agent.inject_compaction_events import (
     COMPACTION_ACTIVITY_TYPE,
     inject_compaction_events,
 )
-
-_MODEL = TestModel()
-
-
-def _run_context(messages: list[Any]) -> RunContext[None]:
-    """The genuine upstream run context — see ``test_compaction_observer`` for why."""
-    return RunContext(deps=None, model=_MODEL, usage=RunUsage(), messages=messages)
-
-
-def _request_context(messages: list[Any]) -> ModelRequestContext:
-    """The genuine upstream context — see ``test_compaction_observer`` for why."""
-    return ModelRequestContext(
-        model=_MODEL,
-        messages=messages,
-        model_settings=None,
-        model_request_parameters=ModelRequestParameters(),
-    )
 
 
 def _messages(count: int) -> list[Any]:
@@ -145,25 +127,18 @@ async def test_the_sink_is_reset_when_the_stream_raises() -> None:
 
 
 async def test_end_to_end_with_a_real_compaction_capability() -> None:
-    observer = CompactionObserver(SlidingWindowCompaction(max_messages=4, keep_messages=2))
-    retained: list[int] = []
+    observer = CompactionObserver(SlidingWindowCompaction(keep_messages=2))
+    agent = Agent(TestModel(), capabilities=[CompactionThreshold(tokens=1), observer])
 
     async def upstream() -> AsyncIterator[BaseEvent]:
         yield _text("a")
-        messages = _messages(10)
-        result = await observer.before_model_request(
-            _run_context(messages), _request_context(messages)
-        )
-        retained.append(len(result.messages))
+        await agent.run("now", message_history=_messages(10))
         yield _text("b")
 
     out = await _collect(inject_compaction_events(upstream()))
     activities = [event for event in out if event.type == EventType.ACTIVITY_SNAPSHOT]
-    assert len(activities) == 1
-    # The payload is what this pins: three keys, with counts matching the real trim.
-    after = retained[0]
-    assert after < 10
-    assert activities[0].content == {"removed": 10 - after, "before": 10, "after": after}
+    # The payload is what this pins: three keys, counting the conversation and not the note.
+    assert [a.content for a in activities] == [{"removed": 8, "before": 11, "after": 3}]
 
 
 async def _advance(stream: AsyncIterator[BaseEvent]) -> BaseEvent:

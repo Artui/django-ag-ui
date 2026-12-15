@@ -15,71 +15,95 @@ where the seam lives: see
 pip install "django-ag-ui[harness]"
 ```
 
+Compaction takes two capabilities: pydantic-ai's `CompactionThreshold` decides **when** to
+compact, and a strategy decides **what to keep**.
+
 ```python
+from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai_harness.compaction import SlidingWindowCompaction
 
-server = AGUIServer(capabilities=[SlidingWindowCompaction(max_messages=80, keep_messages=40)])
+server = AGUIServer(
+    registry,
+    capabilities=[CompactionThreshold(tokens=100_000), SlidingWindowCompaction(keep_messages=40)],
+)
 ```
 
-!!! note "Upgrading from harness 0.12"
+`CompactionThreshold` takes `tokens`, or a `fraction` of the model's context window. A
+fraction needs a known window: where pydantic-ai does not know the model's, set
+`context_window` beside it, or the threshold warns once and never asks.
 
-    This strategy was called `SlidingWindow` before harness 0.13 renamed it to
-    `SlidingWindowCompaction`. The old name survives as a deprecated alias that
-    warns on import and is slated for removal, so the examples here use the new
-    one. The `[harness]` extra floors at `>=0.69`, well past the rename.
+!!! note "Upgrading from harness 0.80 or earlier"
+
+    The `[harness]` extra needs `pydantic-ai-harness>=0.81`, which needs
+    `pydantic-ai-slim` 2.81. The package without the extra still runs on
+    `pydantic-ai-slim` 2.69.
+
+    From 0.81 a strategy no longer decides when to compact. `max_messages`, `max_tokens`
+    and `max_fraction` on a strategy raise a `TypeError` when the server is built: remove
+    them, and add a `CompactionThreshold` to the same list. There is no threshold in
+    messages, so a `max_messages` becomes a number of `tokens` or a `fraction`.
+    `CompactOnRequest` no longer takes a strategy: list the strategy next to it.
+
+    A `CompactionObserver` stays around the strategy. Do not wrap `CompactionThreshold`
+    or `CompactOnRequest` in one: they ask for a compaction and never do it, so there is
+    nothing to observe.
 
 ## Choosing a strategy
 
-Every strategy is a capability, so each goes in the same `capabilities=` list. Three
-cover most mounts:
+Every strategy is a capability, so each goes in the same `capabilities=` list. Two cover
+most mounts:
 
-| Strategy | When it compacts | What it writes |
+| Strategy | What it keeps | What it writes |
 | --- | --- | --- |
-| `SlidingWindowCompaction` | the history passes a message or token count | drops the oldest turns |
-| `RelevanceCompaction` | the history passes a token budget | a judge model scores each step: it keeps what is needed verbatim and summarizes or truncates the rest |
-| `CompactOnRequest` | the model calls its `compact_context` tool at a break in its task | runs the strategy it wraps, before the next model request |
+| `SlidingWindowCompaction` | the newest messages and the first user message | a note that says how many messages it left out |
+| `RelevanceCompaction` | the steps a judge model scores as needed, verbatim | a summary of the rest, or shortened results without a `summarizer` |
 
-Both ship in pydantic-ai-harness from 0.62, and the `[harness]` extra floors it at 0.69.
+And two capabilities ask for a compaction. Use either, or both:
+
+| Trigger | When it asks |
+| --- | --- |
+| `CompactionThreshold` | the history passes a token count or a share of the context window |
+| `CompactOnRequest` | the model calls its `compact_context` tool at a break in its task |
+
 `RelevanceCompaction` calls its judge model once per step, so give it a small, fast
 model:
 
 ```python
 from django_ag_ui import CompactionObserver
+from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai_harness.compaction import RelevanceCompaction, SummarizingCompaction
 
 server = AGUIServer(
+    registry,
     capabilities=[
+        CompactionThreshold(fraction=0.8),
         CompactionObserver(
             RelevanceCompaction(
                 "anthropic:claude-haiku-5-5",
-                summarizer=SummarizingCompaction(
-                    model="anthropic:claude-haiku-5-5", max_messages=1
-                ),
-                max_fraction=0.8,
+                summarizer=SummarizingCompaction(model="anthropic:claude-haiku-5-5"),
             )
-        )
+        ),
     ],
 )
 ```
 
-`CompactOnRequest` puts the timing in the model's hands. The strategy it wraps runs only
-when asked, so its own trigger is bypassed. `min_tokens` refuses a request that would
-save little, and `max_per_run` caps the requests in one run:
+`CompactOnRequest` puts the timing in the model's hands. It only asks: the strategy beside
+it compacts, before the next model request. `min_tokens` refuses a request that would save
+little, and `max_per_run` caps the requests in one run. Without a `CompactionThreshold` in
+the list, the history is compacted only when the model asks, or when the model's provider
+refuses a request as too long:
 
 ```python
+from django_ag_ui import CompactionObserver
 from pydantic_ai_harness.compaction import CompactOnRequest, SummarizingCompaction
 
 server = AGUIServer(
+    registry,
     capabilities=[
         CompactionObserver(
-            CompactOnRequest(
-                SummarizingCompaction(
-                    model="anthropic:claude-haiku-5-5", max_messages=1, keep_messages=6
-                ),
-                min_tokens=30_000,
-                max_per_run=2,
-            )
-        )
+            SummarizingCompaction(model="anthropic:claude-haiku-5-5", keep_messages=6)
+        ),
+        CompactOnRequest(min_tokens=30_000, max_per_run=2),
     ],
 )
 ```
@@ -95,10 +119,17 @@ step the run streamed. With step persistence, the two live in two stores:
   stores every reasoning, tool call and result it streamed, in the order it streamed them,
   under the ids it streamed them with.
 
-A strategy that summarizes (`SummarizingCompaction`, or `RelevanceCompaction` with a
-`summarizer`) writes its summary into the history as a `CompactionPart`. The summary
-lives only in the step store. It is never streamed and never stored in the row: the row
-is the transcript, and the summary is the model's view of it.
+Every strategy writes a `CompactionPart` into the history where the messages were. Its
+`kind` is `"summary"` from a strategy that summarizes (`SummarizingCompaction`, or
+`RelevanceCompaction` with a `summarizer`), and `"truncation"` from one that only leaves
+messages out, such as `SlidingWindowCompaction`, whose part is a note such as "8 earlier
+messages (~900 tokens) were left out." The part lives only in the step store. It is never
+streamed and never stored in the row: the row is the transcript, and the part is the
+model's view of it.
+
+A [guide](guides.md) the model loaded stays loaded when a compaction drops the messages
+that loaded it. pydantic-ai records the load again after the part, and a resumed run reads
+that record, so the guide is still offered there.
 
 An edit or regenerate of a turn the compaction dropped is refused. When the new turn
 resubmits a prompt the row holds but the snapshot no longer does, the run ends in
@@ -114,33 +145,39 @@ composition alone cannot give you: **telling the user it happened.**
 
 ## Why an indicator needs code at all
 
-Compaction is deliberately invisible. It runs inside `before_model_request`,
-mutates the message list, and **emits nothing** — upstream calls it "transparent
-to the rest of the agent run". For the model that is exactly right. For a person
+Compaction is deliberately invisible. It runs inside pydantic-ai's `compact_history`
+hook, between two model requests, and nothing about it reaches the AG-UI stream. For the
+model that is exactly right. For a person
 watching a long conversation it is not: earlier turns quietly stop informing the
 answers, with no explanation for the change in behaviour.
 
-Nothing in the AG-UI stream carries that signal, so `django-ag-ui` observes it and
-puts it on the wire.
+So `django-ag-ui` observes it and puts it on the wire.
 
 ## Turning it on
 
-Wrap the compaction capability in `CompactionObserver`:
+Wrap the strategy in `CompactionObserver`, and leave the threshold bare:
 
 ```python
 from django_ag_ui import CompactionObserver
+from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai_harness.compaction import SlidingWindowCompaction
 
 server = AGUIServer(
-    capabilities=[CompactionObserver(SlidingWindowCompaction(max_messages=80, keep_messages=40))],
+    registry,
+    capabilities=[
+        CompactionThreshold(tokens=100_000),
+        CompactionObserver(SlidingWindowCompaction(keep_messages=40)),
+    ],
 )
 ```
 
 Opt-in by construction: pass the strategy unwrapped and you get today's behaviour
 with nothing emitted. Wrapping changes **only** what the client is told — the
 compaction itself is untouched, because `CompactionObserver` subclasses
-pydantic-ai's `WrapperCapability` and overrides one hook, delegating the rest of
-the protocol (ordering, deferral, hook introspection) to the wrapped capability.
+pydantic-ai's `WrapperCapability`, measures around two hooks, and delegates the rest of
+the protocol (ordering, deferral, hook introspection) to the wrapped capability. The two
+hooks are `compact_history`, where every harness strategy compacts, and
+`before_model_request`, where a capability of your own may trim the history.
 
 ## What reaches the client
 
@@ -166,17 +203,27 @@ the transcript, not a mutation of a previous one.
 Handle it with `@ag-ui/client`'s `onActivitySnapshotEvent`, matching on
 `activityType === "compaction"` (exported as `COMPACTION_ACTIVITY_TYPE`).
 
+### What the numbers count
+
+`before` and `after` count the messages of the conversation, and `removed` is the
+difference: how many messages the model no longer sees. The note or summary a compaction
+writes is not one of them, nor is an earlier one, a message that holds only the system
+prompt, or a record pydantic-ai keeps of a loaded capability. So `removed` is the number a
+sliding window's first note gives, and a compaction that replaces one message with a note
+still reports `1`.
+
+One model request reports one compaction. When the provider refuses a compacted request as
+too long, pydantic-ai discards that compaction and compacts again, and the event carries
+the second.
+
 ## What it does not detect
 
-Detection is a message-count comparison across the wrapped call, because that is
-all the upstream contract exposes — a strategy mutates `request_context.messages`
-and returns the context.
+Detection is a message-count comparison across the wrapped hook.
 
-So a strategy that **rewrites** history without shortening it does not register.
-`SummarizingCompaction` replacing twenty messages with one summary does (the
-count drops); a hypothetical strategy that swapped message *content* in place
-would not. That matches what the indicator claims — turns were dropped — rather
-than over-promising a general "history was modified" signal.
+So a strategy that **rewrites** history without dropping a message does not register.
+`SummarizingCompaction` replacing twenty messages with one summary does; `ClearToolResults`,
+which empties old tool results in place, does not. That matches what the indicator claims
+(turns were dropped) rather than over-promising a general "history was modified" signal.
 
 ## Concurrency
 

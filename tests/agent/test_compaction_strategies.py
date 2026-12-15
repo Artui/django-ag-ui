@@ -42,7 +42,10 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user_named,
 )
 
-_SUMMARY_MARKER = "pydantic-ai-harness.compaction.summary.v1"
+
+def _written(value: Any) -> bool:
+    """Whether ``value`` carries the summary or the note a strategy writes for the model."""
+    return "SUMMARY" in str(value) or "left out" in str(value)
 
 
 def _long_thread(turns: int = 12) -> list[dict[str, Any]]:
@@ -154,6 +157,7 @@ async def test_each_strategy_compacts_a_long_thread_on_the_wire(
     snapshots = _activity_snapshots(body)
     assert [snapshot["activityType"] for snapshot in snapshots] == [COMPACTION_ACTIVITY_TYPE]
     assert snapshots[0]["content"]["before"] > snapshots[0]["content"]["after"]
+    assert not _written(body)
 
 
 def _ids(row: list[dict[str, Any]]) -> list[str]:
@@ -190,7 +194,7 @@ async def test_each_strategy_reloads_every_earlier_turn_under_stable_ids(
     assert third[len(second)]["id"] == "u-3"
     assert third[-1] == {**third[-1], "role": "assistant", "content": "done"}
     _assert_no_id_twice(third)
-    assert not [m for m in third if m["role"] == "activity" and _SUMMARY_MARKER in str(m)]
+    assert not [m for m in third if _written(m)]
 
 
 _WRITES = pytest.mark.parametrize(
