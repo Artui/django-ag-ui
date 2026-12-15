@@ -883,7 +883,7 @@ again, under the message id they came with, in whichever thread it runs in. Ever
 other inline file in a user message of the snapshot is left out: an attachment
 `read_attachment` returned, a file a capability added to the prompt, or one a
 queued message carried. So resuming a run whose prompt was a pasted image keeps the
-image, even after a fork of an earlier run in the same thread has cut that turn
+image, even after a resume of an earlier run in the same thread has cut that turn
 from the row.
 
 Once the row has lost such a file, a resume cannot bring it back from:
@@ -896,8 +896,9 @@ Once the row has lost such a file, a resume cannot bring it back from:
 - a prompt to which a capability adds a prompt of its own: the client's image is
   lost;
 - an image prompt whose run failed before any reply, when the next turn posts the
-  whole thread: the two prompts load as one request, and after a fork and a resume
-  the first keeps only its text, under a new id.
+  whole thread: the two prompts load as one request, and once a resume of an earlier
+  run has cut them from the row, resuming that turn brings the first back with only
+  its text, under a new id, or not at all if it was only the image.
 
 With or without files, when a host's capability folds the history into a summary
 and the replies are word for word the same, a resume can match the wrong reply

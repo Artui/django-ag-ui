@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`POST fork/<run>/` refuses a thread the server already stores for that person, with a `409`.**
+  The forked run's own thread counts. Such a fork used to replace the stored thread and drop every
+  turn after that run. The body is `{"error", "run_id", "thread_id"}`, `run_id` being the run you
+  asked to fork. Of two forks posted at once into one new thread, one runs: the other gets this
+  `409`, or the busy `409` naming the run that holds the thread. That needs a `run_store` and a
+  signed-in caller. `resume/<run>/` is unchanged. **A client of your own has to post each fork with
+  a new `threadId`.** With agents-web-components 0.42.0 or later there is nothing to do. Version
+  0.41.0 and earlier, and every ag-ui-web-component release, fork into the thread on screen: that
+  fork is now refused and the thread is kept, so upgrade the chat.
 - **A file activity a client posts is dropped, whatever the settings.** The server takes every
   `pydantic_ai_file` and `pydantic_ai_uploaded_file` activity out of the posted messages, and out of
   a posted queued delivery, and puts back the ones its own stored thread holds. So a client cannot
