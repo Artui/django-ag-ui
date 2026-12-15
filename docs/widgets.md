@@ -155,6 +155,43 @@ save spends money, so limit them with `WidgetMount(throttle=)`, which takes what
 [`throttle=`](configuration.md#throttle) takes. A snapshot spends none of it. The cost of each
 save is on the audit log, as `widget.compile` and `widget.bind_actions`.
 
+## Saving after a reload
+
+A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
+[`conversation_store=`](configuration.md#conversation_store) a reloaded chat shows no surface to
+save. One line puts them back, `thread_activity_source=`:
+
+```python
+from django_ag_ui import DrawnSurfaces
+
+agent = AGUIServer(
+    registry,
+    conversation_store=store,
+    step_store=DefaultStepStore,
+    thread_activity_source=DrawnSurfaces(DefaultStepStore),
+    widgets=WidgetMount(model=Widget, pins=WidgetPin),
+)
+```
+
+[`DrawnSurfaces`][django_ag_ui.DrawnSurfaces] finds each surface in the caller's own stored runs, as
+a save does, and places it after the tool message that drew it. Pass it the same object as
+`step_store=`. Where that is a wrapped store, name it once and use the name in both places:
+
+```python
+steps = ScopedStepStore(DefaultStepStore, scope="internal")
+
+AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(steps))
+```
+
+- A surface drawn twice under one tool call id comes back once, as it was last drawn.
+- A surface the client already posted back with a later turn is in the stored conversation, and stays
+  as it was posted.
+- A run the step store no longer has gives nothing back.
+- Reading a thread costs at most two more reads of the step store for each of its runs, however many
+  tools they called.
+- A mount takes one source. If you [put charts back](charts.md#putting-a-pushed-chart-back-on-reload)
+  with your own, call `activities_for` of a `DrawnSurfaces` from it and return both lists.
+
 ## Which tools a refresh may call
 
 A refresh calls a tool only when it is known to read: it carries `readOnlyHint`, and nothing
