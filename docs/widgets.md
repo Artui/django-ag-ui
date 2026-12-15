@@ -368,6 +368,11 @@ of its value:
 | `client` | Left out: only the browser can make the call |
 | `unread` | Left out: no reading is kept for this person |
 
+!!! note "A read while the page refreshes may be early"
+    The tool does not wait for a refresh the page has started. If one is still running, `unread`, or
+    `saved` for the person who saved the widget, may only mean that this person's reading is not in yet,
+    and the tool's description tells the model to read again. A later read finds it.
+
 !!! note "A reading is this person's refresh"
     The tool and the refresh route share one refresh an interval. After a question the page may get a
     `429` until the interval ends, and after a page's refresh the tool answers with the values that
@@ -384,6 +389,8 @@ of its value:
   The card shows no arguments, so it does not say which widget. After the approval the run reads the
   widget that its own `widget` entry names, and a resume with no entry has no tool. The policy
   applies as on any call.
+- **A refused read** answers as a missing widget does. When the policy refuses the person, the
+  server logs one warning with the person and the widget id, never its title or data.
 - **The audit log** has one line for `read_widget`, and one for each tool the refresh called, with
   `started_by="widget"`.
 - **The `tools/` catalog** does not list it, since it is not on every run. A
