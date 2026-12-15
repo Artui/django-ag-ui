@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from ag_ui.core import (
+    ActivitySnapshotEvent,
     ReasoningMessageContentEvent,
     ReasoningMessageEndEvent,
     ReasoningMessageStartEvent,
@@ -115,12 +116,14 @@ async def test_a_replay_from_every_seq_passes_the_real_client(tmp_path: Path) ->
     live = await _drain(await _route(server, "endpoint")(request))
     await _settled(run_store, request)
     log = await run_store.read("r1", request=request)
+    row = await load_messages("t1")
     cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
     for after in range(len(log) + 1):
         replay = await _replay(server, after)
         cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
         seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
         cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [_USER]}
+        cases[f"row-{after}"] = {"streams": [replay], "messages": row}
 
     verdict = _verify(cases, tmp_path)
 
@@ -698,6 +701,7 @@ async def test_a_stored_run_a_tool_spoke_in_replays_no_message_twice(
     for after in range(len(await run_store.read("r1", request=request)) + 1):
         replay = await _replay(server, after)
         cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
+        cases[f"row-{after}"] = {"streams": [replay], "messages": row}
 
     results = _verify(cases, tmp_path)["results"]
 
@@ -707,3 +711,94 @@ async def test_a_stored_run_a_tool_spoke_in_replays_no_message_twice(
     for name, result in results.items():
         assert result["ok"], (name, result.get("error"))
         assert result["messages"] == expected, name
+
+
+async def _thread_whose_model_never_thinks(
+    tmp_path: Path, events: list[Any], tool_first: bool = False
+) -> list[dict[str, Any]]:
+    tools, run_store = FunctionToolset(), DefaultRunStore()
+
+    @tools.tool_plain
+    def emit() -> ToolReturn:
+        """Send these events."""
+        return ToolReturn(return_value="ok", metadata=events)
+
+    @tools.tool_plain
+    def find(what: str) -> str:
+        """Find it."""
+        return f"found {what}"
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        if len(messages) > 1:
+            yield "done"
+            return
+        if not tool_first:
+            yield "Sending"
+        yield {1: DeltaToolCall(name="find", json_args='{"what":', tool_call_id="k1")}
+        yield {1: DeltaToolCall(json_args=' "it"}')}
+        yield {2: DeltaToolCall(name="emit", json_args="{}", tool_call_id="k2")}
+
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
+    live = await _drain(await _route(server, "endpoint")(request))
+    await _settled(run_store, request)
+    row = await load_messages("t1")
+    log = await run_store.read("r1", request=request)
+    cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
+    for after in range(len(log) + 1):
+        replay = await _replay(server, after)
+        cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
+        cases[f"row-{after}"] = {"streams": [replay], "messages": row}
+        seen = _sse([e.event for e in log[:after]])
+        cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [_USER]}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    expected = results["live"]["messages"]
+    assert [name for name, r in results.items() if r["messages"] != expected] == []
+    return expected
+
+
+def _activity(message_id: str, **more: Any) -> ActivitySnapshotEvent:
+    event = {"message_id": message_id, "activity_type": "chart", "content": {"points": [1]}}
+    return ActivitySnapshotEvent(**event | more)
+
+
+@pytest.mark.parametrize("tool_first", [False, True], ids=["text first", "call first"])
+@pytest.mark.django_db(transaction=True)
+async def test_reasoning_only_a_host_tool_sends_replays_once_to_a_client_holding_the_row(
+    tmp_path: Path, tool_first: bool
+) -> None:
+    messages = await _thread_whose_model_never_thinks(tmp_path, thought(), tool_first)
+
+    roles = [m["role"] for m in messages]
+    assert roles == ["user", "assistant", "tool", "tool", "reasoning", "assistant"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_activity_drawn_before_the_first_reasoning_replays_in_its_place(
+    tmp_path: Path,
+) -> None:
+    messages = await _thread_whose_model_never_thinks(tmp_path, [_activity("c1"), *thought()])
+
+    roles = [m["role"] for m in messages]
+    assert roles == ["user", "assistant", "tool", "tool", "activity", "reasoning", "assistant"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stored_activity_replays_in_its_place_to_a_client_holding_the_row(
+    tmp_path: Path,
+) -> None:
+    messages = await _thread_whose_model_never_thinks(tmp_path, [_activity("c1")])
+
+    roles = [m["role"] for m in messages]
+    assert roles == ["user", "assistant", "tool", "tool", "activity", "assistant"]
