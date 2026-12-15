@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from django.contrib.auth.models import AnonymousUser
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_spec_agents.agent.build_tool_catalog import build_tool_catalog
@@ -72,15 +71,22 @@ class ToolsView:
             return auth_error_response(deny)
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
-        user = getattr(request, "user", None)
         catalog = build_tool_catalog(
             self._registry,
             mcp_server=self._mcp_server,
             service_specs=self._service_specs,
-            user=AnonymousUser() if user is None else user,
+            user=_caller(request),
             request=request,
         )
         return JsonResponse(catalog, safe=False)
+
+
+def _caller(request: HttpRequest) -> Any:
+    # Imported late: django.contrib.auth.models defines models, so needs the app registry.
+    from django.contrib.auth.models import AnonymousUser
+
+    user = getattr(request, "user", None)
+    return AnonymousUser() if user is None else user
 
 
 __all__ = ["ToolsView"]
