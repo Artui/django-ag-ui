@@ -960,7 +960,7 @@ class AGUIServer:
     @property
     def unlinks(self) -> bool:
         """Whether this mount's conversation store can clear a thread's parent link."""
-        return isinstance(self._conversation_store, UnlinkableConversationStore)
+        return callable(getattr(self._conversation_store, "unlink_parent", None))
 
     async def unlink_parent(self, thread_id: str, *, request: HttpRequest) -> None:
         """Clear the thread's ``parent`` and ``lineage``, leaving an ordinary thread."""
