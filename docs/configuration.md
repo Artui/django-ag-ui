@@ -490,7 +490,7 @@ DJANGO_AG_UI = {
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `CLIENT_CONTEXT` | `bool` | `True` | Deliver the `RunAgentInput.context` entries the host page filled in. |
-| `ATTACHMENT_MANIFEST` | `bool` | `True` | Deliver a manifest of the files the user attached, derived from the posted messages. |
+| `ATTACHMENT_MANIFEST` | `bool` | `True` | Deliver a manifest of the files the user attached, derived from the posted messages and, on a resume or a fork, from the stored thread it continues. |
 | `MAX_CHARS` | `int` | `20000` | Ceiling on the combined length of the delivered values. |
 | `DELIVERY` | `"instructions"` \| `"tool"` | `"instructions"` | Which channel carries the block. An unrecognised value raises at startup. |
 

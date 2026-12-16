@@ -48,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   forked thread costs more step store reads: at most two for each earlier run it goes through, plus
   one `get_run` and one `list_runs` for each thread it goes back through. The number does not grow
   with the tool calls. A custom step store needs no change.
+- **A resumed or forked run tells the agent about files attached before it.** The list of attached
+  files was made from the messages the client posted, and a resume or a fork needs only the new turn,
+  so the agent was not told of a file attached earlier in the conversation. The list now also reads
+  the stored thread as the run resumes it. A file on a turn that the resume cuts, or that an edit
+  removed, is not brought in from the thread. Nothing changes for a mount with no conversation
+  store, where the list still comes from the posted messages.
 - **An agent with no `name=` or `description=` no longer lists `null` for them in the agents
   directory.** The published contract says both are strings. Such an agent is now listed by its `id`,
   with an empty description.

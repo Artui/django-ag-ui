@@ -853,7 +853,9 @@ The lifecycle:
 
 The manifest is derived from the message list rather than from the current
 request's uploads, because the client clears its per-run list once a run settles
-— so refs stay visible on follow-up turns about the same file. A stored thread
+— so refs stay visible on follow-up turns about the same file. A resume or a
+fork may post only its new turn, so there the manifest also reads the stored
+thread, as far as the run resumes it. A stored thread
 keeps the client's messages as posted, ids and attachment refs included on
 either carrier, so the chips (and the ids) survive a page reload.
 
