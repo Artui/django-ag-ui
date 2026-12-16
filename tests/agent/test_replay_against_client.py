@@ -949,24 +949,27 @@ def test_a_client_that_saw_part_of_an_unsaved_run_rewinds_to_any_seq_and_holds_i
     assert [m["content"] for m in live if m["role"] == "reasoning"] == ["a thought", "another"]
 
 
-def test_an_activity_seen_live_before_any_row_is_saved_is_replayed_once_if_not_in_its_place(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("more", "points"), [({}, [1, 2]), ({"replace": False}, [1, 2, 2])], ids=["replaces", "merges"]
+)
+def test_an_activity_seen_live_with_no_row_is_held_once_and_patched_twice_if_it_replaces_nothing(
+    tmp_path: Path, more: dict[str, Any], points: list[int]
 ) -> None:
     patch = _patch("c1", _op("add", "/series/0/points/-", value=2))
-    run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1]), patch, *_finish()]
+    run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1], **more), patch, *_finish()]
     log = log_of(run)
-    cases = {"live": {"streams": [_sse(run)], "messages": [_NEW]}}
-    for after in range(len(log)):
+    cases = {}
+    for after in range(run.index(patch) - 1):
         head, cut = replay_head(log, [], after=after)
         replay = _sse([*head, *(e.event for e in log[cut:])])
         cases[str(after)] = {"streams": [_sse(run), replay], "messages": [_NEW]}
 
     results = _verify(cases, tmp_path)["results"]
 
-    expected = [m for m in results["live"]["messages"] if m["id"] != _NEW["id"]]
     for after, result in results.items():
-        held = sorted(result["messages"], key=lambda m: m["id"], reverse=True)
-        assert [m for m in held if m["id"] != _NEW["id"]] == expected, after
+        assert [m["id"] for m in result["messages"] if m["role"] == "activity"] == ["c1"], after
+        chart = next(m for m in result["messages"] if m["id"] == "c1")
+        assert chart["content"]["series"][0]["points"] == points, after
 
 
 def test_a_run_that_drew_the_threads_first_activity_replays_it_in_its_place(tmp_path: Path) -> None:
