@@ -546,8 +546,7 @@ class AGUIServer:
             _reject_spec_name_collisions(self._service_specs or {}, registry, self._mcp_server)
         self._step_store = step_store
         self._deps_factory = deps_factory
-        if routine_authoring and routine_model is None:
-            raise ImproperlyConfigured("AGUIServer(routine_authoring=True) needs routine_model=")
+        _refuse_authoring_without_a_model(routine_authoring, routine_model)
         self._routine_model = routine_model
         self._routine_authoring = routine_authoring
         self._routine_editor = (
@@ -1060,7 +1059,7 @@ class AGUIServer:
         """
         config = self._config
         routes = self.routes()
-        # Every and/or side: its own id of test_each_declaration_follows_its_mount_configuration
+        # Sides: ids of test_each_declaration_follows_...; routines: ..._with_the_setting_and_...
         guarded = config.tool_guard.enabled and self._agent_factory is None
         timeout = config.run_timeout_seconds
         known = self.name is not None or self.description is not None
@@ -1333,6 +1332,12 @@ class AGUIServer:
             patterns.append(path(item, editor, name="connector"))
             patterns.append(path(f"{item}test/", editor, {"action": "test"}, name="connector_test"))
         return patterns
+
+
+def _refuse_authoring_without_a_model(authoring: bool, model: Any) -> None:
+    """`test_the_setting_needs_a_routine_model`, `test_a_mount_without_routines_serves_none`."""
+    if authoring and model is None:
+        raise ImproperlyConfigured("AGUIServer(routine_authoring=True) needs routine_model=")
 
 
 def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tuple[Any, ...]:

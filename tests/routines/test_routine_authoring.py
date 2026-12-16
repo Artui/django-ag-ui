@@ -205,6 +205,30 @@ async def test_a_browser_run_creates_a_routine_once_the_person_approves(
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_an_approval_posted_to_the_endpoint_with_its_history_creates_the_routine() -> None:
+    ann = await _ann()
+    server = _server(_Model(("create_routine", _DRAFT)))
+    asked = await _turn(server, ann)
+    [interrupt] = asked[-1]["outcome"]["interrupts"]
+    function = {"name": "create_routine", "arguments": json.dumps(_DRAFT)}
+    call = {"id": interrupt["toolCallId"], "type": "function", "function": function}
+    history = [
+        {"id": "u-r1", "role": "user", "content": "Go."},
+        {"id": "a1", "role": "assistant", "toolCalls": [call]},
+    ]
+    answer = {
+        "interruptId": interrupt["id"],
+        "status": "resolved",
+        "payload": {"approved": True},
+    }
+
+    await _turn(server, ann, "r2", messages=history, resume=[answer])
+
+    made = await TeamRoutine.objects.aget()
+    assert (made.name, made.principal_id, made.agent_id) == ("morning triage", ann.pk, "helper")
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_two_users_on_one_mount_each_reach_only_their_own_routines() -> None:
     ann = await _ann()
     bob = await sync_to_async(person)("bob")
@@ -322,8 +346,8 @@ async def test_a_firing_is_not_offered_the_tools_and_a_persons_next_turn_in_it_i
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_browser_run_a_worker_starts_is_offered_the_tools() -> None:
-    ann, model = await _ann(), _Model()
+async def test_a_browser_run_a_worker_starts_is_offered_the_tools_and_parks_a_write() -> None:
+    ann, model = await _ann(), _Model(("create_routine", _DRAFT))
     server, queue = _queued(model)
 
     response = await _route(server, "endpoint")(_post(ann, forwardedProps={"detach": True}))
@@ -331,6 +355,9 @@ async def test_a_browser_run_a_worker_starts_is_offered_the_tools() -> None:
     await queue.work()
 
     assert model.offered == [_ALL]
+    state = await DefaultRunStore().get("t1", request=server.headless_request(ann))
+    assert [(w.kind, w.tool_call_id) for w in state.waiting] == [("approval", "c1")]
+    assert not await TeamRoutine.objects.aexists()
 
 
 @pytest.mark.django_db(transaction=True)

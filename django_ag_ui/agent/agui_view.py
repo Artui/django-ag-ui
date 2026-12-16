@@ -389,7 +389,7 @@ class DjangoAGUIView:
             "stored_messages": stored_messages,
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
-            "writes_routines": stored is None or stored.parent is None,
+            "writes_routines": not _in_a_child(stored),
         }
         return _Ready(run_input, options, self._config.preserve_file_data)
 
@@ -1096,6 +1096,11 @@ class _Ready:
         files = self.preserve_file_data
         posted = self.run_input.messages
         return compacted_away_turn(history, source, posted, preserve_file_data=files)
+
+
+def _in_a_child(stored: Conversation | None) -> bool:
+    """No row: `..._the_tools_only_with_the_setting`; parent: `..._in_a_childs_thread_...`."""
+    return stored is not None and stored.parent is not None
 
 
 def _beside_client_tools(
