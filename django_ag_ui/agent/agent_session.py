@@ -287,8 +287,12 @@ class AgentSession:
         yield RunErrorEvent(message=self._refusal or "", code=ERROR_CODE)
 
     def _client_context_block(self) -> str | None:
-        """This run's fenced client-supplied context, whichever channel takes it."""
-        return build_untrusted_context(self._run_input, config=self._config.run_context)
+        """This run's fenced client context, naming the files of the turns before it too."""
+        run_input = self._run_input
+        if self._source_messages:
+            told = [*self._prior_messages(), *run_input.messages]
+            run_input = run_input.model_copy(update={"messages": told})
+        return build_untrusted_context(run_input, config=self._config.run_context)
 
     def _run_instructions(self) -> list[Any] | str | None:
         """The operator instructions and loaded guides, then client context when it rides here."""
