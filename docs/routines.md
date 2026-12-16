@@ -155,11 +155,14 @@ either has them or is never offered them:
 | A run an `AGUIHeadlessRunner` starts, in process or through a queue, and one its `answers=` resumes | no |
 | A child session's runs, its continuations included | no |
 | A person's own turn in a child session's thread | no |
+| A `fork/` of a child session's thread, and the turns after it | yes: the fork is a thread of the person's own |
 | An [`AnswersServer`](answers.md) run | no: that server refuses the setting |
 
 A person who joins a child session's thread is there to ask, and still has no routine tools:
 a routine made there would fire on its own, outside the tools and the budget the child
-was given. They ask in a thread of their own.
+was given. They ask in a thread of their own, and a fork of the child's thread is one: the
+fork has no parent session, and none of the tool and budget limits the child ran under. A
+child's own thread becomes an ordinary one in the same way when its parent thread is deleted.
 
 The setting needs `routine_model=`, and is refused at construction without it, or on a mount
 whose registry, `mcp_server`, `service_specs` or `toolsets=` already has a tool of one of the

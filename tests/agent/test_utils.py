@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
@@ -201,6 +202,61 @@ async def test_a_proxy_whose_claim_takes_no_resumes_is_claimed_without_it() -> N
     claim = await claim_thread(store, "t1", "r2", request=_request(), lease=_LEASE, resumes="r1")
 
     assert claim.claimed
+
+
+class _Unreadable:
+    """A ``claim`` whose signature cannot be read, as a type-only annotation is on Python 3.14."""
+
+    def __init__(self, error: type[Exception]) -> None:
+        self.error = error
+        self.resumes: list[str | None] = []
+
+    @property
+    def __signature__(self) -> Any:
+        raise self.error("HttpRequest")
+
+    async def __call__(self, thread_id: str, run_id: str, **kwargs: Any) -> RunClaim:
+        self.resumes.append(kwargs["resumes"])
+        return RunClaim(claimed=True, active_run_id=run_id)
+
+
+class _OwnRelease(_Plain):
+    async def release(self, thread_id: str, run_id: str, **_: Any) -> None: ...
+
+
+@pytest.mark.parametrize("error", [NameError, TypeError, ValueError])
+@pytest.mark.parametrize("make", [_OwnRelease, lambda: ForwardingStore(_OwnRelease())])
+async def test_a_claim_whose_signature_cannot_be_read_is_handed_resumes(
+    make: Any, error: type[Exception]
+) -> None:
+    store = make()
+    store.claim = _Unreadable(error)
+
+    await claim_thread(store, "t1", "r2", request=_request(), lease=_LEASE, resumes="r1")
+
+    assert store.claim.resumes == ["r1"]
+
+
+@pytest.mark.parametrize("make", [_OwnRelease, lambda: ForwardingStore(_OwnRelease())])
+async def test_a_wrapped_claim_is_judged_by_its_wrapper(make: Any) -> None:
+    store, handed = make(), []
+
+    @functools.wraps(_Plain.claim)
+    async def claim(thread_id: str, run_id: str, *, resumes: Any = None, **_: Any) -> RunClaim:
+        handed.append(resumes)
+        return RunClaim(claimed=True, active_run_id=run_id)
+
+    store.claim = claim
+    await claim_thread(store, "t1", "r2", request=_request(), lease=_LEASE, resumes="r1")
+
+    assert handed == ["r1"]
+
+
+async def test_a_store_with_its_own_release_whose_claim_takes_no_resumes_fails_loudly() -> None:
+    with pytest.raises(TypeError, match="resumes"):
+        await claim_thread(
+            _OwnRelease(), "t1", "r2", request=_request(), lease=_LEASE, resumes="r1"
+        )
 
 
 async def test_a_store_that_only_takes_resumes_is_claimed_without_it() -> None:

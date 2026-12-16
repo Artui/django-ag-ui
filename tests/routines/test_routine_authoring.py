@@ -370,6 +370,29 @@ async def test_a_fork_is_offered_the_tools() -> None:
     assert model.offered == [_ALL, _ALL]
 
 
+@pytest.mark.django_db(transaction=True)
+async def test_a_fork_of_a_childs_thread_is_the_persons_own_and_is_offered_the_tools() -> None:
+    ann, model = await _ann(), _Model()
+    await _child(ann)
+    server = _server(model)
+    await _turn(server, ann)
+    forked = _post(ann, "r2", threadId="t2")
+    await _events(await _route(server, "fork")(forked, resume_from="r1"))
+    await _turn(server, ann, "r3", threadId="t2")
+    assert model.offered == [[], _ALL, _ALL]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_childs_thread_whose_parent_is_deleted_is_offered_the_tools() -> None:
+    ann, model = await _ann(), _Model()
+    await _child(ann)
+    server = _server(model)
+    await _turn(server, ann)
+    await DefaultConversationStore().unlink_parent("t1", request=server.headless_request(ann))
+    await _turn(server, ann, "r2")
+    assert model.offered == [[], _ALL]
+
+
 def test_an_answers_server_refuses_the_setting() -> None:
     with pytest.raises(ImproperlyConfigured, match="does not take routine_authoring"):
         AnswersServer(

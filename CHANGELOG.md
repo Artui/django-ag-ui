@@ -15,10 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   user with the mount's `id` and tool guard, so a project no longer writes a per-run wrapper. Each
   write waits for the person's approval, whether or not `TOOL_GUARD` is enabled, and `capabilities/`
   declares `humanInTheLoop`. Only a run a person started is offered the tools: a routine's firing,
-  any other headless run and a child session's thread never are. It is off by default. The setting
-  is refused at startup without `routine_model=`, or on a mount that already has a tool of one of
-  those names, so drop your own wrapper when you turn it on. A `deps_factory=` must keep the request
-  in `call_context["request"]`. See
+  any other headless run and a child session's thread never are. A fork of a child session's thread
+  is the person's own thread, and is offered them. It is off by default. The setting is refused at
+  startup without `routine_model=`, or on a mount that already has a tool of one of those names, so
+  drop your own wrapper when you turn it on. A `deps_factory=` must keep the request in
+  `call_context["request"]`. See
   [Routines](https://artui.github.io/django-ag-ui/routines/#let-the-agent-write-routines).
 - **The agents directory says where each agent's saved widgets are.** Each entry of `agents/` has a
   `widgets_url`: the URL of that agent's `widgets/` route when its server was built with `widgets=`,
@@ -63,9 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answered `404`. Both now go on to the thread it was forked from, up to the forked run, and so on
   back through a fork of a fork. Only the caller's own runs are read. A surface whose turn the fork
   edited away is not shown. Deleting the forked run or the fork's own first run from the step store
-  loses the surfaces drawn before the fork. A forked thread costs more step store reads: at most two for each earlier run it goes through, plus
-  one `get_run` and one `list_runs` for each thread it goes back through. The number does not grow
-  with the tool calls. A custom step store needs no change.
+  loses the surfaces drawn before the fork, and so does a `ProcessHistory` that drops the call from
+  the model's history. A forked thread costs more step store reads: at most two for each earlier run
+  it goes through, plus one `get_run` and one `list_runs` for each thread it goes back through. The
+  number does not grow with the tool calls. A custom step store needs no change.
 - **A resumed or forked run tells the agent about files attached before it.** The list of attached
   files was made from the messages the client posted, and a resume or a fork needs only the new turn,
   so the agent was not told of a file attached earlier in the conversation. The list now also reads

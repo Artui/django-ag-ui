@@ -10,7 +10,7 @@ from django.core.cache import cache
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredRun
-from pydantic_ai.capabilities import CompactionThreshold
+from pydantic_ai.capabilities import CompactionThreshold, ProcessHistory
 from pydantic_ai_harness.compaction import SlidingWindowCompaction
 
 from django_ag_ui import DrawnSurfaces, ScopedStepStore, ThreadActivitySource
@@ -331,6 +331,19 @@ async def test_a_fork_whose_snapshot_was_compacted_still_shows_the_surface() -> 
     assert "draw-1" not in held
 
     assert [m["id"] for m in _surfaces(await _messages(server, ana, "t2"))] == [_ID]
+
+
+async def test_a_fork_whose_history_was_trimmed_without_a_compaction_shows_nothing() -> None:
+    ana = await person("ana")
+    await chat(_server(), ana, run="r1")
+    trims = [ProcessHistory(lambda messages: messages[-1:])]
+    server = _server(model=chatting(), capabilities=trims)
+    await _fork(server, ana, "r1", run="r2", thread="t2")
+
+    messages = await _messages(server, ana, "t2")
+
+    assert "draw-1" in [m.get("toolCallId") for m in messages]
+    assert _surfaces(messages) == []
 
 
 async def test_a_fork_in_a_scoped_store_shows_the_surface() -> None:

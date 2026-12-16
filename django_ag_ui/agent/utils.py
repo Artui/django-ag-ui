@@ -147,8 +147,13 @@ def _can_release(store: RunStore) -> bool:
 
 
 def _claim_takes_resumes(store: RunStore) -> bool:
-    """Whether ``claim`` accepts ``resumes=``, by name or through ``**kwargs``."""
-    parameters = inspect.signature(store.claim).parameters.values()
+    """Whether ``claim`` takes ``resumes=``: owed beside a ``release``, so only a proxy is asked."""
+    if inspect.getattr_static(store, "release", None) is not None:
+        return True
+    try:
+        parameters = inspect.signature(store.claim, follow_wrapped=False).parameters.values()
+    except (NameError, TypeError, ValueError):
+        return True
     return any(p.name == "resumes" or p.kind is p.VAR_KEYWORD for p in parameters)
 
 

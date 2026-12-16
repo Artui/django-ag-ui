@@ -198,6 +198,9 @@ AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(step
   from, and the fork's own first run. Deleting either, by pruning for example, loses the surfaces
   drawn before the fork, also when the fork has later runs. In a fork of a fork this holds for each
   thread on the way back.
+- A capability that drops messages from the model's history without leaving a pydantic-ai
+  `CompactionPart`, as a `ProcessHistory` that keeps only the last few does, also loses the surfaces
+  drawn before the fork: the fork's history no longer shows that it made the call.
 - Reading a thread costs at most two more reads of the step store for each of its runs, however many
   tools they called. When a tool call of a fork drew nothing in the fork's own runs, the read goes on
   through the earlier runs of the thread it was forked from, at the same cost for each run. Each
