@@ -1239,6 +1239,10 @@ otherwise. A connected browser run on that mount still streams in-process.</p>
 <code>deps_factory</code>, the MCP bridge, the attachment store, <code>step_store</code>) is handed
 <code>headless_request(principal)</code>, not the browser's request: the worker never sees its
 headers, session or middleware state. Override <code>headless_request</code> when a hook reads them.</p>
+<p>That request has no posted input: <code>request.body</code> and <code>request.read()</code> give <code>b""</code>, and
+<code>request.POST</code> and <code>request.FILES</code> are empty. An empty body is not JSON, so a
+<code>deps_factory</code> that parses it with <code>json.loads</code> fails on the worker; check for the empty
+body first.</p>
 <h2 id="from-sync-code">From sync code<a class="headerlink" href="#from-sync-code" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal" title="start_from_sync" href="../api/#django_ag_ui.agent.queued_start.start_from_sync"><code>start_from_sync</code></a> claims and enqueues on
 a queued runner. With no queue it runs the start to its first stop and returns once it

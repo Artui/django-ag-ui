@@ -660,6 +660,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#let-the-agent-write-routines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Let the agent write routines
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-firings-thread-names-its-routine" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1193,6 +1204,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#let-the-agent-write-routines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Let the agent write routines
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-firings-thread-names-its-routine" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1367,6 +1389,93 @@ cannot be granted from the editor; the agent's own <code>create_routine</code> t
 run's tools, can grant it. A routine already holding such a grant keeps it through the
 editor: a resume or a replace naming it again keeps its pinned flag, and a destructive one
 is still named in <code>confirmDestructive</code>.</p>
+<h2 id="let-the-agent-write-routines">Let the agent write routines<a class="headerlink" href="#let-the-agent-write-routines" title="Permanent link">&para;</a></h2>
+<p><code>routine_authoring=True</code> offers the agent django-spec-agents' routine tools, so a person can
+ask for "every weekday at 8, tell me what is overdue" in the chat. It is off by default:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultConversationStore</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_run_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultRunStore</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_step_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultStepStore</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>The run gets <code>list_routines</code>, <code>create_routine</code>, <code>update_routine</code> and <code>pause_routine</code>. They
+are built for each run, for its own user, with the mount's <code>id</code> and the guard the editor
+pins grants through: each person lists and changes only the routines that run as them, and
+a routine created here runs on this mount's agent.</p>
+<p><strong>Every write asks.</strong> The three writes wait for the person's approval on a card that says
+what will be saved, whether or not <a href="../configuration/#tool_guard"><code>TOOL_GUARD</code></a> is enabled
+and whatever it exempts. The mount's <code>capabilities/</code> therefore declares <code>humanInTheLoop</code>.</p>
+<p><strong>Only a run a person started has the tools.</strong> A write needs somebody to ask, so the model
+either has them or is never offered them:</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Offered</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A chat turn, a <code>resume/</code> or a <code>fork/</code> from the browser</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>The same turn detached, or <a href="../queued-runs/#a-detached-browser-start">queued for a worker</a></td>
+<td>yes: the call parks until the person answers</td>
+</tr>
+<tr>
+<td>A person's later turn in a firing's thread</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>A routine's firing</td>
+<td>no</td>
+</tr>
+<tr>
+<td>A run an <code>AGUIHeadlessRunner</code> starts, in process or through a queue, and one its <code>answers=</code> resumes</td>
+<td>no</td>
+</tr>
+<tr>
+<td>A child session's runs, its continuations included</td>
+<td>no</td>
+</tr>
+<tr>
+<td>A person's own turn in a child session's thread</td>
+<td>no</td>
+</tr>
+<tr>
+<td>A <code>fork/</code> of a child session's thread, and the turns after it</td>
+<td>yes: the fork is a thread of the person's own</td>
+</tr>
+<tr>
+<td>An <a href="../answers/"><code>AnswersServer</code></a> run</td>
+<td>no: that server refuses the setting</td>
+</tr>
+</tbody>
+</table>
+<p>A person who joins a child session's thread is there to ask, and still has no routine tools:
+a routine made there would fire on its own, outside the tools and the budget the child
+was given. They ask in a thread of their own, and a fork of the child's thread is one: the
+fork has no parent session, and none of the tool and budget limits the child ran under. A
+child's own thread becomes an ordinary one in the same way when its parent thread is deleted.</p>
+<p>The setting needs <code>routine_model=</code>, and is refused at construction without it, or on a mount
+whose registry, <code>mcp_server</code>, <code>service_specs</code> or <code>toolsets=</code> already has a tool of one of the
+four names: drop a wrapper of your own that composed these tools. A tool the page posts under
+one of the names is offered in its place. The run's request is read from
+<code>deps.call_context["request"]</code>, which the default deps carry; a <code>deps_factory=</code> that leaves it
+out fails the run with <code>ImproperlyConfigured</code>. An agent an <code>agent_factory=</code> builds gets the
+tools too. A <a href="../guides/">guide</a> may name them in <code>tools=</code>, and is offered only in the runs
+that have them.</p>
+<p><code>tools/</code> does not list the four, so their cards are labelled from the tool's name.</p>
 <h2 id="a-firings-thread-names-its-routine">A firing's thread names its routine<a class="headerlink" href="#a-firings-thread-names-its-routine" title="Permanent link">&para;</a></h2>
 <p>On a mount with <code>routine_model=</code>, each row of <code>GET &lt;mount&gt;threads/</code> carries <code>routine</code>:
 <code>{"id", "name"}</code> when a firing of one of the caller's routines on this mount started the

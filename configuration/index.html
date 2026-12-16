@@ -2426,6 +2426,14 @@ believes it configured, and a warning would scroll past in a deploy log.</p>
 <td>Speech-to-text backend for voice input (voice off when unset).</td>
 </tr>
 <tr>
+<td><code>routine_model=...</code></td>
+<td>django-spec-agents <code>AbstractRoutine</code> subclass whose editor is served at <code>routines/</code>; needs <code>id=</code> (see <a href="../routines/">Routines</a>).</td>
+</tr>
+<tr>
+<td><code>routine_authoring=True</code></td>
+<td>Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs <code>routine_model=</code>, off by default (see <a href="../routines/#let-the-agent-write-routines">Let the agent write routines</a>).</td>
+</tr>
+<tr>
 <td><code>widgets=WidgetMount(...)</code></td>
 <td>Serves saved widgets at <code>widgets/</code>; needs <code>step_store=</code> (see <a href="../widgets/">Saved widgets</a>).</td>
 </tr>
@@ -2759,7 +2767,7 @@ travels server-issued refs in message text, not AG-UI file parts.</p>
 <td><code>ATTACHMENT_MANIFEST</code></td>
 <td><code>bool</code></td>
 <td><code>True</code></td>
-<td>Deliver a manifest of the files the user attached, derived from the posted messages.</td>
+<td>Deliver a manifest of the files the user attached, derived from the posted messages and, on a resume or a fork, from the stored thread it continues.</td>
 </tr>
 <tr>
 <td><code>MAX_CHARS</code></td>

@@ -2444,7 +2444,8 @@ owner-scoped:</p>
   — <code>thread_id</code>, <code>title</code>, <code>updated_at</code>, <code>preview</code> — <strong>metadata only</strong>, no message
   bodies, so the drawer stays cheap. <code>NullConversationStore</code> returns <code>[]</code>;
   <code>DjangoSessionConversationStore</code> enumerates the session's own threads (titles
-  derived from the first user message, previews from the latest);
+  derived from the first user message; a preview is the latest text the user or
+  the assistant wrote, never a tool's data);
   <code>ModelConversationStore._list</code> defaults to <code>[]</code> until a subclass overrides it.</li>
 <li><code>rename(thread_id, title, *, request)</code> sets a thread's display title. The
   session store persists it (overriding the derived title);
@@ -2558,9 +2559,18 @@ catalog</a> uses to keep schemas off the wire.</p>
 </ol>
 <p>The manifest is derived from the message list rather than from the current
 request's uploads, because the client clears its per-run list once a run settles
-— so refs stay visible on follow-up turns about the same file. A stored thread
+— so refs stay visible on follow-up turns about the same file. A resume or a
+fork may post only its new turn, so there the manifest also reads the stored
+thread, as far as the run resumes it. A stored thread
 keeps the client's messages as posted, ids and attachment refs included on
 either carrier, so the chips (and the ids) survive a page reload.</p>
+<p>A resume of an earlier run cuts the later turns from the thread. Resuming or
+forking a run of such a turn brings its messages back with their <code>metadata</code>,
+file refs included, from a copy in the step store's snapshot. The copy is beside
+the prompt, in pydantic-ai's <code>ModelRequest.metadata</code>, and is never sent to the
+model. It has two limits: a run recorded before django-ag-ui 0.113.0 has no copy,
+and of several user messages posted in one turn only the last gets its <code>metadata</code>
+back.</p>
 <h3 id="bytes-reach-the-model-not-the-row">Bytes reach the model, not the row<a class="headerlink" href="#bytes-reach-the-model-not-the-row" title="Permanent link">&para;</a></h3>
 <p>Step 3 is where the wire's "refs, never bytes" rule meets its one exception: for
 a PDF or an image inside the size cap, <code>read_attachment</code> returns the file itself,

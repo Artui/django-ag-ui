@@ -1603,8 +1603,9 @@ then follows it to its end:</p>
    after the last answer the client posted, without inline file bytes) where the row does
    not hold it yet, without the messages this run streams, followed by the run's messages
    as they stood at <code>after</code>. A run still in flight shows the question it is answering this
-   way, before the conversation row is saved. Once the row is saved, the snapshot can also
-   hold <a href="#a-client-that-already-holds-the-run">blank messages</a> for the events to fill.</li>
+   way, before the conversation row is saved. When the run reasons after <code>after</code>, the
+   snapshot can also hold <a href="#a-client-that-already-holds-the-run">blank messages</a> for the
+   events to fill.</li>
 <li>The start event of each item still open at <code>after</code>: a text message, a tool call with
    its arguments so far in one <code>TOOL_CALL_ARGS</code>, a reasoning span or message, a step, or
    a subagent.</li>
@@ -1627,26 +1628,33 @@ gives <code>interrupted</code>.</p>
 <h4 id="a-client-that-already-holds-the-run">A client that already holds the run<a class="headerlink" href="#a-client-that-already-holds-the-run" title="Permanent link">&para;</a></h4>
 <p><code>@ag-ui/client</code> drops the messages it holds that a snapshot leaves out, except those of a
 role the snapshot has none of: it keeps its own <code>reasoning</code> and <code>activity</code> messages then. A
-client that loaded the finished run's row would keep the run's reasoning, and the replayed
-events would write the same text into it again. So where the stored conversation holds
-reasoning or activities of this run, and the snapshot as described above has none of that
-role:</p>
+client that loaded the finished run's row, or that saw the reasoning live and replays from
+before it, would keep the run's reasoning, and the replayed events would write the same text
+into it again. Two additions to the snapshot prevent that:</p>
 <ul>
 <li><strong>For reasoning, the snapshot also holds the run's messages after <code>after</code>, up to and
-  including its next reasoning message, as blanks.</strong> A text or reasoning message has an empty
+  including its next reasoning message, as blanks.</strong> It does so when the snapshot as described
+  above has no reasoning and the log holds some after <code>after</code>, whether or not the conversation
+  row is saved. So a replay from <code>after=0</code> of a first turn that reasons opens with blank
+  messages, for a client that held nothing too. A text or reasoning message has an empty
   <code>content</code>, an assistant message has no tool calls yet, and an activity is an empty assistant
   message under its id. Two are not blank: a call that shares its message's id is there with
   empty arguments, and an activity the run draws with <code>replace: false</code> is there with its
-  content. Tool results are left out, unless there is such an activity. No event is skipped:
-  each blank is filled by the run's own events, which follow.</li>
-<li><strong>For activities, the snapshot's <code>metadata</code> is
+  content. Tool results are left out, unless there is such an activity or the snapshot does not
+  hold the call they answer. No event is skipped: each blank is filled by the run's own events,
+  which follow.</li>
+<li><strong>For activities, when the stored conversation holds some and the snapshot as described above
+  has none, the snapshot's <code>metadata</code> is
   <code>{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}</code></strong>, naming the types of the stored
   activities. It tells the client that an activity of these types which the snapshot leaves out
   is gone, and the run's events draw it again in its place.</li>
 </ul>
 <p>A stored conversation does not hold every activity: a chart a tool pushed, for example, is
 <a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">not in it</a>. A client that loaded the
-thread gets such an activity of the run once, but not always in the order the run drew it.</p>
+thread gets such an activity of the run once, but not always in the order the run drew it. The
+same is true of a client that saw the run draw an activity and replays from before it while the
+stored conversation does not hold it. If a host tool first drew that activity with
+<code>replace: false</code>, its patches are applied to it a second time.</p>
 <h4 id="where-the-messages-can-differ">Where the messages can differ<a class="headerlink" href="#where-the-messages-can-differ" title="Permanent link">&para;</a></h4>
 <p>The messages can differ in two more cases, both of which need a host tool to stream AG-UI
 events of its own through <code>ToolReturn.metadata</code>:</p>
@@ -1955,7 +1963,9 @@ is optional; given, the run counts against the child-session budgets as well.</p
 <p>Every seam a run reaches takes a request: the stores, <code>deps_factory</code>, the MCP bridge and
 <code>step_store</code>. A headless run gets the mount's <code>headless_request(principal)</code>, an
 <code>HttpRequest</code> whose <code>user</code> is the principal, with no session. Override it in a subclass
-when one of your hooks reads state that your middleware sets.</p>
+when one of your hooks reads state that your middleware sets.
+The request has no posted input: <code>body</code> and <code>read()</code> give <code>b""</code>, and <code>POST</code> and <code>FILES</code> are
+empty. An empty body still fails <code>json.loads</code>, so a hook that parses it checks first.</p>
 <h3 id="delete-a-parent">Delete a parent<a class="headerlink" href="#delete-a-parent" title="Permanent link">&para;</a></h3>
 <p>A mount deletes a thread through its own conversation store, which knows nothing of the
 thread's children in other mounts. Give it <code>child_threads=</code>, a callable returning the

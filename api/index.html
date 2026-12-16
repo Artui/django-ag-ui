@@ -10344,7 +10344,9 @@ inbound shared state <em>validated</em>, since pydantic-ai validates it against
 <code>type(deps.state)</code>. Whatever it returns reaches every tool, toolset and
 capability as <code>ctx.deps</code>. A factory replaces the default whole, so one
 serving spec tools whose callables or permission checks read <code>request</code>
-puts the request in <code>call_context</code> itself.</p>
+puts the request in <code>call_context</code> itself. On a headless run the request is
+<code>headless_request</code>: its <code>body</code> is <code>b""</code>, so a factory that parses it as JSON
+checks for an empty body first.</p>
 <p><strong>Durable step persistence.</strong> <code>step_store</code> is a <em>factory</em> — a
 <code>request -&gt; StepStore</code> callable rather than a shared store, because the
 <code>pydantic-ai-harness</code> step-store protocol carries no request. When set,
@@ -10394,8 +10396,11 @@ thread loaded through <code>load_capability</code> stays offered on a later rout
 <a href="../guides/">Guides</a>.</p>
 <p><strong>Routines.</strong> <code>routine_model</code> takes a django-spec-agents <code>AbstractRoutine</code>
 subclass: the <code>routines/</code> editor serves the caller's routines on this mount's <code>id</code>,
-and a run that saves one sends <code>ag_ui.invalidate</code> with the <code>routines</code> key. See
-<a href="../routines/">Routines</a>.</p>
+and a run that saves one sends <code>ag_ui.invalidate</code> with the <code>routines</code> key.
+<code>routine_authoring=True</code> offers the runs a person starts django-spec-agents' tools
+that list, create, change and pause the caller's routines, each write waiting for the
+person's approval. A headless run and a child session's thread are never offered them.
+See <a href="../routines/">Routines</a>.</p>
 <p><strong>Connectors.</strong> <code>connectors</code> takes a
 <a class="autorefs autorefs-internal" title="ConnectorMount
 
@@ -10566,6 +10571,8 @@ under "What gets mounted" reverses within the namespace, as
 <p>Every per-run seam (the stores, <code>deps_factory</code>, the MCP bridge, <code>step_store</code>)
 takes a request, so a run started on the server gets this one. Override it when
 a hook reads state your middleware sets.</p>
+<p>It has no posted input: <code>body</code> and <code>read()</code> give <code>b""</code> and <code>POST</code> is empty.
+An empty body still fails <code>json.loads</code>, so a hook that parses it checks first.</p>
 
 
     </div>
@@ -10587,7 +10594,8 @@ a hook reads state your middleware sets.</p>
 
         <p>The <code>check_guides</code> errors for this mount's guides; register it as a Django check.</p>
 <p>A guide may name the host's registry, MCP and spec tools, <code>read_attachment</code> with an
-attachment store, the A2UI tool when enabled, and <code>guide_client_tools</code>.</p>
+attachment store, the A2UI tool when enabled, the routine tools with
+<code>routine_authoring</code>, and <code>guide_client_tools</code>.</p>
 
 
     </div>
@@ -10985,7 +10993,8 @@ authoritative; what the mount cannot know is left out, which the protocol reads 
   timeout, without which a run that asks to detach is cancelled on disconnect.</li>
 <li><code>tools</code>: <code>supported</code> and <code>clientProvided</code>, the tools a browser run posts.</li>
 <li><code>humanInTheLoop</code>: <code>supported</code>, <code>approvals</code> and <code>interrupts</code> when the tool
-  guard is enabled and no <code>agent_factory</code> replaces the agent it is composed into.</li>
+  guard is enabled and no <code>agent_factory</code> replaces the agent it is composed into,
+  or with <code>routine_authoring</code>, whose writes always ask.</li>
 <li><code>reasoning</code>: <code>supported: false</code> when <code>forward_reasoning</code> is off, since every
   reasoning event is dropped; with it on, whether any arrive is the model's.</li>
 <li><code>multimodal</code>: <code>input.file</code> when <code>attachments/</code> is mounted and
@@ -11229,6 +11238,10 @@ that turns off.</p>
 that reads the saved widget the run names (<code>read_widget</code>), or <code>None</code> for a run
 that names none. <code>AGUIServer</code> sets it when it serves widgets; leave it unset
 otherwise.</p>
+<p><code>routine_toolset</code> takes a run's request and returns the toolset that writes its
+caller's routines. Only a run a person started is offered it: never one started
+through <code>start_headless</code>, nor a turn in a child session's thread. <code>AGUIServer</code>
+sets it with <code>routine_authoring=True</code>.</p>
 <p><strong>Authentication is the host's responsibility, and the view fails closed.</strong>
 Tools (and the MCP bridge) act as <code>request.user</code>; if your
 middleware hasn't authenticated the request, that is <code>AnonymousUser</code> — a
@@ -15131,7 +15144,7 @@ the same way.</p>
 <p>Returned by <code>ConversationStore.list</code>, and carrying <strong>no message bodies</strong>,
 which is what keeps a thread list cheap. <code>title</code> defaults to a truncation
 of the first user message unless a store records a rename, <code>preview</code> is a
-one-line excerpt of the latest message, and <code>updated_at</code> is <code>None</code> in a
+one-line excerpt of the latest user or assistant message, and <code>updated_at</code> is <code>None</code> in a
 store that does not track it. <code>owner_id</code> scopes the conversation to a user
 and is not surfaced on the wire. <code>parent</code> is the thread that started this
 one as a child session, in any scope; <code>None</code> for a thread of its own.
@@ -15726,8 +15739,11 @@ takes. Pass the same object to both: a save reads the server's, so a surface tha
 another store holds is drawn again but cannot be saved. The store limits the read to the
 caller's own runs.</p>
 <p>A thread read lists the thread's runs once, then makes at most two reads for each run,
-however many tools it called. A surface the stored thread already holds, since the client
-posted it back with a later turn, takes that copy's place.</p>
+however many tools it called. A forked thread also shows the surfaces drawn before the
+fork: for a call its own runs drew nothing for, the read goes on through the earlier runs
+of the thread it was forked from, with one run lookup and one listing for each such
+thread. A surface the stored thread already holds, since the client posted it back with a
+later turn, takes that copy's place.</p>
 
 
 
@@ -15978,8 +15994,10 @@ opens, renames and deletes only its own threads, and a child thread's
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.persistence.types.thread_ref.ThreadRef"><code>ThreadRef</code></a> carries it. <code>None</code>, the default, is
 the unscoped partition every thread saved before <code>scope</code> existed belongs to, so
 giving an existing mount a scope hides its earlier threads from it. A title is derived
-from the first user message at first save and then left alone except by a
-rename; the preview re-derives on every save.</p>
+from the first user message, at the first save that has one, and then left alone
+except by a rename; the preview re-derives on every save. Until then the title is the
+placeholder <code>New conversation</code>, so a thread renamed to exactly that is titled from
+its first message again at its next save.</p>
 <p>Each message is a <code>StoredMessage</code> row. A save is still handed the whole transcript,
 and writes only from the first message that differs from the stored one, so appending
 to a long thread costs the messages appended. Two saves of one thread run one after
@@ -18191,7 +18209,9 @@ entry with no such argument has no <code>arguments</code> key.</p>
 <code>output_field_roles</code>, read off the projection the payload goes through
 (an MCP tool's binding's). <code>rows</code> names the payload key holding a list's
 or a page's rows and is absent for a single row. A registry tool, and a
-spec with no field to describe, has no <code>result</code> key. It is for a display
+spec with no field to describe, has no <code>result</code> key. A field keeps its
+<code>kind</code> on a call that sent <code>raw_values</code>, where the value arrives without
+its formatting, so read the call's arguments before laying it out. It is for a display
 only: the schemas the model and an MCP client read are unchanged.</p>
 <p><strong>An MCP server's tools are the ones its own listing shows <code>user</code></strong>, with the
 arguments it shows them: its <code>tool_gate</code>, <code>FILTER_LISTINGS_BY_PERMISSIONS</code>
