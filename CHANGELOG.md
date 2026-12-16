@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.51.0**, in the core dependency and in the `[mcp]`, `[specs]`
+  and `[connectors]` extras. What a host gets with it, with no change of its own:
+  - The thread of a child session or of a routine is titled from its first user message. It was
+    called `New conversation` for good. A thread stuck with that name is titled at its next save.
+  - A preview is the latest text the user or the assistant wrote. A thread that ended in a tool call
+    could show the tool's raw data.
+  - `DjangoSessionConversationStore` keeps a rename. The next save used to drop it.
+  - A thread that starts with one command and nothing else, such as `/weekly-recap`, is titled
+    `Weekly recap`. `DefaultConversationStore` keeps the titles it has stored, but
+    `DjangoSessionConversationStore` works titles out when it lists, so there an existing thread
+    changes too.
+  - A tool may list new arguments: `raw_values`, where a formatter of its spec allows raw values,
+    and the arguments of the view context a spec declares. A spec that declares neither keeps its
+    schema.
+
+  The `[specs]` and `[mcp]` extras now need `django-service-specs` 0.45.0, and `[mcp]` needs
+  `django-spec-mcp` 0.22.0. Read their changelogs before you upgrade, along with the
+  [django-spec-agents 0.51.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.51.0).
+
 ## [0.112.0] — 2026-12-15
 
 ### Added

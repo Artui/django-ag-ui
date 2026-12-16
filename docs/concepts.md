@@ -771,7 +771,8 @@ owner-scoped:
   — `thread_id`, `title`, `updated_at`, `preview` — **metadata only**, no message
   bodies, so the drawer stays cheap. `NullConversationStore` returns `[]`;
   `DjangoSessionConversationStore` enumerates the session's own threads (titles
-  derived from the first user message, previews from the latest);
+  derived from the first user message; a preview is the latest text the user or
+  the assistant wrote, never a tool's data);
   `ModelConversationStore._list` defaults to `[]` until a subclass overrides it.
 - `rename(thread_id, title, *, request)` sets a thread's display title. The
   session store persists it (overriding the derived title);
