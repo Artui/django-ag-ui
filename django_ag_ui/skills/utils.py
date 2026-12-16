@@ -10,7 +10,6 @@ from django.db.models.signals import post_save
 from django.http import HttpRequest
 from django_spec_agents.skills import (
     AbstractSkill,
-    ReservedSkillNames,
     SkillPolicy,
     StoredSkills,
     list_visible_skills,
@@ -50,9 +49,8 @@ class ReservingPolicy:
         return self.policy.new_skill(request)
 
     def reserved_names(self, request: HttpRequest) -> Collection[str]:
-        if isinstance(self.policy, ReservedSkillNames):
-            return self.names | frozenset(self.policy.reserved_names(request))
-        return self.names
+        reserved = getattr(self.policy, "reserved_names", None)
+        return self.names | frozenset(reserved(request)) if callable(reserved) else self.names
 
 
 class StoredSkillsForRun(AbstractCapability[Any]):

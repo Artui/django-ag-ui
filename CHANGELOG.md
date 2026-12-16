@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An agent with no `name=` or `description=` no longer lists `null` for them in the agents
   directory.** The published contract says both are strings. Such an agent is now listed by its `id`,
   with an empty description.
+- **A `deps_factory` that reads `request.body` works in a headless run.** It worked in the browser
+  and raised an `AttributeError` on a worker, where it showed only as a failed run. The request of a
+  headless run now has an empty body: `body` and `read()` give `b""`, and `POST` and `FILES` are
+  empty. An empty body still fails `json.loads`, so a factory that parses it must check first.
+- **A store or a skill policy behind a forwarding proxy keeps its optional features.** Since Python
+  3.12 one that forwards through `__getattr__` lost them with no error: the mount could not unlink a
+  thread, the events view polled the run store instead of waiting on it, a claim did not say which
+  parked run it resumes, so a run could be resumed twice, a claim given back was stored as a failed
+  run instead of being released, and the policy's reserved names were not applied. Each method is
+  now read from the object itself. A store without the method behaves as before, and so does one that
+  sets it to `None`.
 
 ## [0.112.0] — 2026-12-15
 

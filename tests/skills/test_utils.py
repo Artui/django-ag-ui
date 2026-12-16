@@ -9,6 +9,7 @@ from django.db import transaction
 
 from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
 from django_ag_ui.skills.utils import ReservingPolicy, StoredSkillsForRun, announce_skill_saved
+from tests.forwarding_store import ForwardingStore
 from tests.skillapp.models import ReservingTenantSkillPolicy, TenantSkill, TenantSkillPolicy
 
 
@@ -58,3 +59,11 @@ def test_a_save_is_announced_only_once_its_transaction_commits(commits: bool) ->
     finally:
         INVALIDATION_SINK.reset(token)
     assert [event.value for event in sink] == ([{"name": "triage"}] if commits else [])
+
+
+def test_a_policy_behind_a_forwarding_proxy_keeps_its_reserved_names() -> None:
+    policy = ForwardingStore(ReservingTenantSkillPolicy())
+
+    merged = ReservingPolicy(policy, ["summarize"])
+
+    assert merged.reserved_names(SimpleNamespace()) == {"summarize", "house-style"}

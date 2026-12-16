@@ -483,6 +483,8 @@ Every seam a run reaches takes a request: the stores, `deps_factory`, the MCP br
 `step_store`. A headless run gets the mount's `headless_request(principal)`, an
 `HttpRequest` whose `user` is the principal, with no session. Override it in a subclass
 when one of your hooks reads state that your middleware sets.
+The request has no posted input: `body` and `read()` give `b""`, and `POST` and `FILES` are
+empty. An empty body still fails `json.loads`, so a hook that parses it checks first.
 
 ### Delete a parent
 
