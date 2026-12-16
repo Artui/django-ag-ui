@@ -14,7 +14,9 @@ from pydantic_ai.models.test import TestModel
 from django_ag_ui.agent.agents_directory import AgentsDirectory
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.skills.skill_registry import SkillRegistry
+from django_ag_ui.widgets import WidgetMount
 from tests.authed_request_factory import authenticated_user
+from tests.widgetapp.models import Widget, WidgetPin
 
 TOKEN = "Bearer token-two"
 
@@ -47,6 +49,15 @@ resumer = _server(
     run_store=DefaultRunStore(),
     step_store=DefaultStepStore,
 )
+saver = _server(
+    id="saver",
+    name="Saver",
+    description="Saves widgets",
+    namespace="saver",
+    step_store=DefaultStepStore,
+    widgets=WidgetMount(Widget, WidgetPin),
+)
+plain = _server(id="plain", name="Plain", description="No widgets", namespace="plain")
 admin = _server(id="admin", namespace="admin_ns", conversation_store=DefaultConversationStore())
 bare = _server(id="bare", namespace="bare")
 denier = _server(id="denier", namespace="denier", authorize=lambda request: False)
@@ -55,6 +66,7 @@ forward = AgentsDirectory([spa, admin, denier], namespace="dir")
 backward = AgentsDirectory([denier, admin, spa], namespace="dir_rev")
 only_denier = AgentsDirectory([denier], namespace="dir_denier")
 resuming = AgentsDirectory([resumer], namespace="dir_resuming")
+saving = AgentsDirectory([saver, plain], namespace="dir_saving")
 
 urlpatterns = [
     path("agent/", spa.urls),
@@ -66,4 +78,7 @@ urlpatterns = [
     path("home-denied/", only_denier.urls),
     path("resumer/", resumer.urls),
     path("home-resuming/", resuming.urls),
+    path("saver/", saver.urls),
+    path("plain/", plain.urls),
+    path("home-saving/", saving.urls),
 ]

@@ -33,6 +33,7 @@ _URL_KEYS = (
     ("attachments", "attachments_url"),
     ("transcribe", "transcribe_url"),
     ("capabilities", "capabilities_url"),
+    ("widgets", "widgets_url"),
 )
 
 

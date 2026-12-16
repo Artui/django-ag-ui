@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/agents.schema.json",
+  "title": "Agents directory and inbox",
+  "description": "The bodies of the agents directory (data-agents-url) and the inbox (data-inbox-url), agents.md, one per $defs entry. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "directory": {
+      "description": "GET <data-agents-url>: one entry per agent the caller may use, in the server's order.",
+      "type": "object",
+      "required": ["agents"],
+      "properties": {
+        "agents": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+      },
+      "additionalProperties": true
+    },
+    "entry": {
+      "description": "One agent: its identity and one URL per route its mount serves. A URL key that is null or absent leaves the chat attribute it fills unset, except connectors_url and widgets_url, whose absence leaves the attribute as it is.",
+      "type": "object",
+      "required": ["id", "name", "description", "endpoint"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "tools_url": { "$ref": "#/$defs/url" },
+        "threads_url": { "$ref": "#/$defs/url" },
+        "runs_url": { "$ref": "#/$defs/url" },
+        "skills_url": { "$ref": "#/$defs/url" },
+        "skill_editor_url": { "$ref": "#/$defs/url" },
+        "routines_url": { "$ref": "#/$defs/url" },
+        "attachments_url": { "$ref": "#/$defs/url" },
+        "transcribe_url": { "$ref": "#/$defs/url" },
+        "capabilities_url": { "$ref": "#/$defs/url" },
+        "connectors_url": { "$ref": "#/$defs/url" },
+        "widgets_url": { "$ref": "#/$defs/url" },
+        "capabilities": {
+          "description": "AG-UI's AgentCapabilities under its wire keys; an undeclared key is absent.",
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "url": {
+      "description": "A route URL, or null for a route the mount does not serve.",
+      "type": ["string", "null"]
+    },
+    "inbox": {
+      "description": "GET <data-inbox-url>: every agent's threads rows, newest first.",
+      "type": "object",
+      "required": ["threads"],
+      "properties": {
+        "threads": { "type": "array", "items": { "$ref": "#/$defs/inboxRow" } }
+      },
+      "additionalProperties": true
+    },
+    "inboxRow": {
+      "description": "A threads row (threads.schema.json) that names the agent it belongs to.",
+      "allOf": [{ "$ref": "threads.schema.json#/$defs/row" }],
+      "type": "object",
+      "required": ["agent_id"],
+      "properties": {
+        "agent_id": { "type": "string" },
+        "run_id": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "description": "A 401 or 403 answer of either route.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
