@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A reattach before the conversation is first saved no longer doubles the reasoning.** A client
+  that saw a run's reasoning live, and then read `threads/<id>/events/` from before it, showed that
+  reasoning twice while the stored conversation did not hold it, as after a lost connection or a
+  Stop in the first turn of a chat. When the run reasons after `after` and the opening snapshot has
+  no reasoning, the snapshot now holds the run's messages up to its next reasoning message, blank,
+  and the events that follow fill them. So a replay from the start of a first turn that reasons
+  opens with blank messages, for a client that held nothing too. No event is skipped.
 - **A forked conversation shows the surfaces drawn before the fork, and they can be saved there.**
   With `thread_activity_source=DrawnSurfaces(step_store)`, reloading a thread opened by
   `POST fork/<run>/` returned only what its own runs drew, and saving an earlier surface as a widget
