@@ -229,6 +229,13 @@ async def test_mounts_on_differently_scoped_default_stores_list_disjoint_rows_on
     ]
 
 
+async def test_a_mount_without_a_name_is_listed_by_its_id() -> None:
+    [entry] = _body(await _get(urls.resuming, "agents", **_TOKEN))["agents"]
+
+    assert (entry["name"], entry["description"]) == ("resumer", "")
+    Draft202012Validator({"$ref": "#/$defs/entry", "$defs": _SCHEMA["$defs"]}).validate(entry)
+
+
 class _StubStore(DefaultConversationStore):
     """Lists fixed metas, so a row can have no ``updated_at``."""
 

@@ -106,7 +106,8 @@ SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W001"]
     "tools": {"supported": true, "clientProvided": true}}}]}
 ```
 
-One entry per admitted mount, in the order the servers were given. The URL keys are named
+One entry per admitted mount, in the order the servers were given. A mount with no `name=`
+is listed by its `id`, and one with no `description=` has an empty one. The URL keys are named
 as django-admin-agent's sidebar context names them, each `null` for a route that mount does
 not serve (`connectors_url` is `connectors/`, the base of the connector routes, `null` without `connectors=`, `capabilities_url` is
 the mount's [`capabilities/`](#capabilities-document), `widgets_url` is `widgets/`, where the agent's [saved widgets](widgets.md) are, `null` without `widgets=`); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].

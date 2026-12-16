@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The agents directory says where each agent's saved widgets are.** Each entry of `agents/` has a
+  `widgets_url`: the URL of that agent's `widgets/` route when its server was built with `widgets=`,
+  and `null` when it was not. With `agents-web-components` 0.46.0 or later the chat takes its widgets
+  URL from the entry of the agent in front, so a page with an agents home does not set it. If your
+  page sets `data-widgets-url` itself, `null` now removes it for an agent without `widgets=`. An
+  older web component ignores the key.
+
 ### Changed
 
 - **The `django-spec-agents` floor is 0.51.0**, in the core dependency and in the `[mcp]`, `[specs]`
@@ -27,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The `[specs]` and `[mcp]` extras now need `django-service-specs` 0.45.0, and `[mcp]` needs
   `django-spec-mcp` 0.22.0. Read their changelogs before you upgrade, along with the
   [django-spec-agents 0.51.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.51.0).
+
+### Fixed
+
+- **An agent with no `name=` or `description=` no longer lists `null` for them in the agents
+  directory.** The published contract says both are strings. Such an agent is now listed by its `id`,
+  with an empty description.
 
 ## [0.112.0] — 2026-12-15
 

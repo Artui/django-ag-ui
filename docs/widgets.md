@@ -56,6 +56,9 @@ urlpatterns = [path("agent/", agent.urls)]
 | `widgets/<id>/actions/` | `widget_actions` | `POST` a click on one of its buttons |
 | `widgets/<id>/pin/` | `widget_pin` | `PUT` pin, `DELETE` unpin |
 
+Behind an [`AgentsDirectory`](agents-directory.md), each agent's entry lists `widgets/` as
+`widgets_url`, so a page with an agents home does not set it itself.
+
 Every route needs a signed-in user, even on a mount with `require_authenticated=False`. The
 routes are not CSRF-exempt unless the mount says `csrf_exempt=True`, so a page that signs in by
 cookie sends the token.
