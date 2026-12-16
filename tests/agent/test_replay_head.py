@@ -61,6 +61,7 @@ SUBAGENT_RUN: list[dict[str, Any]] = [
 ]
 
 
+_RS_BLANK = {"id": "rs", "role": "reasoning", "content": "", **_S}
 _FIND_SO_FAR = {"name": "find", "arguments": '{"q":'}
 
 
@@ -130,13 +131,13 @@ def test_a_terminal_event_is_left_to_the_tail_even_past_it() -> None:
     assert "RUN_FINISHED" not in _types(head)
 
 
-def test_after_zero_opens_with_the_stored_transcript_less_what_the_run_streams() -> None:
+def test_after_zero_opens_with_the_stored_transcript_and_the_runs_first_thought_blank() -> None:
     stored = [{"id": "u1", "role": "user", "content": "hi"}, {"id": "m1", "role": "assistant"}]
 
     head, cut = replay_head(log_of(SUBAGENT_RUN), stored, after=0)
 
     assert cut == 1
-    assert head[1] == {"type": "MESSAGES_SNAPSHOT", "messages": [stored[0]]}
+    assert head[1] == {"type": "MESSAGES_SNAPSHOT", "messages": [stored[0], _RS_BLANK]}
 
 
 def test_a_run_started_echoing_its_input_adds_the_messages_the_store_lacks() -> None:
@@ -150,7 +151,7 @@ def test_a_run_started_echoing_its_input_adds_the_messages_the_store_lacks() -> 
 
     assert head[0] == SUBAGENT_RUN[0]
     assert "input" in started
-    assert head[1]["messages"] == echo
+    assert head[1]["messages"] == [*echo, _RS_BLANK]
 
 
 def _encrypted(subtype: str, entity_id: str, value: str = "sealed") -> dict[str, Any]:
@@ -920,8 +921,15 @@ _LATE_THOUGHT = [
 _THOUGHT_ROW = [_PROMPT, *({"id": i, "role": "reasoning", "content": "hmm"} for i in ("r1", "r2"))]
 
 
-def test_a_stored_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it() -> None:
-    head, cut = replay_head(_own_run(*_LATE_THOUGHT, echoed=[_PROMPT]), _THOUGHT_ROW, after=0)
+@pytest.mark.parametrize(
+    "stored",
+    [[], [_PROMPT], [_PROMPT, {"id": "m1", "role": "assistant", "content": "hi"}], _THOUGHT_ROW],
+    ids=["no row yet", "row with the prompt", "row with no thought", "row with the thoughts"],
+)
+def test_a_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it(
+    stored: list[dict[str, Any]],
+) -> None:
+    head, cut = replay_head(_own_run(*_LATE_THOUGHT, echoed=[_PROMPT]), stored, after=0)
 
     unfilled = {"id": "k2", "type": "function", "function": {"name": "ask", "arguments": ""}}
     assert cut == 1
@@ -937,6 +945,31 @@ def test_a_stored_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_
             ],
         }
     ]
+
+
+def test_a_result_stands_in_only_where_neither_the_run_nor_the_thread_holds_its_call() -> None:
+    calls = [{"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}]
+    stored = [
+        {"id": "a0", "role": "assistant", "content": "earlier", "toolCalls": None},
+        {"id": "a1", "role": "assistant", "toolCalls": calls},
+    ]
+    results = [
+        {"type": "TOOL_CALL_RESULT", "messageId": f"{k}-result", "toolCallId": k, "content": "ok"}
+        for k in ("k0", "lost")
+    ]
+
+    head, _ = replay_head(
+        _own_run(*results, *_asked("k1"), *_mused("r1"), echoed=[]), stored, after=0
+    )
+
+    assert [m["id"] for m in head[1]["messages"]] == ["a0", "a1", "lost-result", "k1", "r1"]
+    assert head[1]["messages"][2]["content"] == "ok"
+
+
+def test_a_run_that_never_reasons_has_no_stand_ins() -> None:
+    head, _ = replay_head(_own_run(*_said("m1"), *_asked("k1"), echoed=[_PROMPT]), [], after=0)
+
+    assert head[1]["messages"] == [_PROMPT]
 
 
 def test_an_activity_that_replaces_nothing_stands_in_whole_behind_the_result_before_it() -> None:
@@ -980,13 +1013,11 @@ def test_a_thought_drawn_over_before_the_cut_leaves_the_next_one_to_stand_in() -
 @pytest.mark.parametrize(
     ("stored", "after"),
     [
-        ([_PROMPT], 0),
-        ([_PROMPT, {"id": "m1", "role": "assistant", "content": "hi"}], 0),
         ([{"id": "r0", "role": "reasoning", "content": "before"}, *_THOUGHT_ROW], 0),
         ([{"id": "r0", "role": "reasoning", "content": "before"}, _PROMPT], 0),
         (_THOUGHT_ROW, 1 + len(_LATE_THOUGHT)),
     ],
-    ids=["no row yet", "row with no thought", "earlier thought", "only an earlier one", "past it"],
+    ids=["earlier thought", "only an earlier one", "past it"],
 )
 def test_a_snapshot_the_client_already_drops_its_thoughts_for_has_no_stand_ins(
     stored: list[dict[str, Any]], after: int

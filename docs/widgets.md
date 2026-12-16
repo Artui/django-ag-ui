@@ -56,6 +56,9 @@ urlpatterns = [path("agent/", agent.urls)]
 | `widgets/<id>/actions/` | `widget_actions` | `POST` a click on one of its buttons |
 | `widgets/<id>/pin/` | `widget_pin` | `PUT` pin, `DELETE` unpin |
 
+Behind an [`AgentsDirectory`](agents-directory.md), each agent's entry lists `widgets/` as
+`widgets_url`, so a page with an agents home does not set it itself.
+
 Every route needs a signed-in user, even on a mount with `require_authenticated=False`. The
 routes are not CSRF-exempt unless the mount says `csrf_exempt=True`, so a page that signs in by
 cookie sends the token.
@@ -187,10 +190,21 @@ AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(step
 - It takes the place of the copy a client posted back with a later turn, so what is shown is what a
   save stores.
 - A run the step store no longer has gives nothing back.
-- A forked thread gets back only what its own runs drew. A surface drawn before the fork stays with
-  the thread it was drawn in, and can be saved there.
+- A [forked](step-persistence.md#resume-and-fork) thread shows the surfaces drawn before the fork, as
+  they were at that point, and they can be saved there. They are found in the thread it was forked
+  from, and so on back through a fork of a fork. A surface whose turn the fork edited away is not
+  shown.
+- A fork is tied to the thread it came from by two runs in the step store: the run it was forked
+  from, and the fork's own first run. Deleting either, by pruning for example, loses the surfaces
+  drawn before the fork, also when the fork has later runs. In a fork of a fork this holds for each
+  thread on the way back.
+- A capability that drops messages from the model's history without leaving a pydantic-ai
+  `CompactionPart`, as a `ProcessHistory` that keeps only the last few does, also loses the surfaces
+  drawn before the fork: the fork's history no longer shows that it made the call.
 - Reading a thread costs at most two more reads of the step store for each of its runs, however many
-  tools they called.
+  tools they called. When a tool call of a fork drew nothing in the fork's own runs, the read goes on
+  through the earlier runs of the thread it was forked from, at the same cost for each run. Each
+  thread it goes back through adds one run lookup and one listing of that thread's runs.
 - A mount takes one source. If you [put charts back](charts.md#putting-a-pushed-chart-back-on-reload)
   with your own, call `activities_for` of a `DrawnSurfaces` from it and return both lists.
 

@@ -26,6 +26,7 @@ from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.forwarding_store import ForwardingStore
 
 
 class _Parks:
@@ -277,6 +278,30 @@ def test_a_runner_with_an_index_refuses_a_mount_that_cannot_unlink() -> None:
             _mount("b", ScopedConversationStore(_NoUnlink(), scope="b"), model),
             index=DefaultChildSessionIndex(DefaultRunStore()),
         )
+
+
+def test_a_runner_with_an_index_keeps_a_mount_whose_store_forwards_unlink() -> None:
+    model = _Parks()
+    forwarding = _mount("b", ForwardingStore(DefaultConversationStore()), model)
+
+    AGUIHeadlessRunner(
+        _mount("a", DefaultConversationStore(), model),
+        forwarding,
+        index=DefaultChildSessionIndex(DefaultRunStore()),
+    )
+
+    assert forwarding.unlinks
+
+
+def _unlink_set_to_none() -> ForwardingStore:
+    store = ForwardingStore(DefaultConversationStore())
+    store.unlink_parent = None
+    return store
+
+
+@pytest.mark.parametrize("make", [lambda: _NoUnlink(), _unlink_set_to_none])
+def test_a_store_without_unlink_parent_cannot_unlink(make: Any) -> None:
+    assert not _mount("b", make(), _Parks()).unlinks
 
 
 def test_a_runner_without_an_index_keeps_a_mount_that_cannot_unlink() -> None:

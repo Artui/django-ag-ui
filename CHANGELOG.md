@@ -7,6 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.113.0] — 2026-12-16
+
+### Added
+
+- **One setting lets the agent write its user's routines.**
+  `AGUIServer(routine_model=..., routine_authoring=True)` offers the agent django-spec-agents'
+  `list_routines`, `create_routine`, `update_routine` and `pause_routine`, built for each run's own
+  user with the mount's `id` and tool guard, so a project no longer writes a per-run wrapper. Each
+  write waits for the person's approval, whether or not `TOOL_GUARD` is enabled, and `capabilities/`
+  declares `humanInTheLoop`. Only a run a person started is offered the tools: a routine's firing,
+  any other headless run and a child session's thread never are. A fork of a child session's thread
+  is the person's own thread, and is offered them. It is off by default. The setting is refused at
+  startup without `routine_model=`, or on a mount that already has a tool of one of those names, so
+  drop your own wrapper when you turn it on. A `deps_factory=` must keep the request in
+  `call_context["request"]`. See
+  [Routines](https://artui.github.io/django-ag-ui/routines/#let-the-agent-write-routines).
+- **The agents directory says where each agent's saved widgets are.** Each entry of `agents/` has a
+  `widgets_url`: the URL of that agent's `widgets/` route when its server was built with `widgets=`,
+  and `null` when it was not. With `agents-web-components` 0.46.0 or later the chat takes its widgets
+  URL from the entry of the agent in front, so a page with an agents home does not set it. If your
+  page sets `data-widgets-url` itself, `null` now removes it for an agent without `widgets=`. An
+  older web component ignores the key.
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.51.0**, in the core dependency and in the `[mcp]`, `[specs]`
+  and `[connectors]` extras. What a host gets with it, with no change of its own:
+  - The thread of a child session or of a routine is titled from its first user message. It was
+    called `New conversation` for good. A thread stuck with that name is titled at its next save.
+  - A preview is the latest text the user or the assistant wrote. A thread that ended in a tool call
+    could show the tool's raw data.
+  - `DjangoSessionConversationStore` keeps a rename. The next save used to drop it.
+  - A thread that starts with one command and nothing else, such as `/weekly-recap`, is titled
+    `Weekly recap`. `DefaultConversationStore` keeps the titles it has stored, but
+    `DjangoSessionConversationStore` works titles out when it lists, so there an existing thread
+    changes too.
+  - A tool may list new arguments: `raw_values`, where a formatter of its spec allows raw values,
+    and the arguments of the view context a spec declares. A spec that declares neither keeps its
+    schema.
+
+  The `[specs]` and `[mcp]` extras now need `django-service-specs` 0.45.0, and `[mcp]` needs
+  `django-spec-mcp` 0.22.0. Read their changelogs before you upgrade, along with the
+  [django-spec-agents 0.51.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.51.0).
+
+### Fixed
+
+- **A reattach before the conversation is first saved no longer doubles the reasoning.** A client
+  that saw a run's reasoning live, and then read `threads/<id>/events/` from before it, showed that
+  reasoning twice while the stored conversation did not hold it, as after a lost connection or a
+  Stop in the first turn of a chat. When the run reasons after `after` and the opening snapshot has
+  no reasoning, the snapshot now holds the run's messages up to its next reasoning message, blank,
+  and the events that follow fill them. So a replay from the start of a first turn that reasons
+  opens with blank messages, for a client that held nothing too. No event is skipped.
+- **A forked conversation shows the surfaces drawn before the fork, and they can be saved there.**
+  With `thread_activity_source=DrawnSurfaces(step_store)`, reloading a thread opened by
+  `POST fork/<run>/` returned only what its own runs drew, and saving an earlier surface as a widget
+  answered `404`. Both now go on to the thread it was forked from, up to the forked run, and so on
+  back through a fork of a fork. Only the caller's own runs are read. A surface whose turn the fork
+  edited away is not shown. Deleting the forked run or the fork's own first run from the step store
+  loses the surfaces drawn before the fork, and so does a `ProcessHistory` that drops the call from
+  the model's history. A forked thread costs more step store reads: at most two for each earlier run
+  it goes through, plus one `get_run` and one `list_runs` for each thread it goes back through. The
+  number does not grow with the tool calls. A custom step store needs no change.
+- **A resumed or forked run tells the agent about files attached before it.** The list of attached
+  files was made from the messages the client posted, and a resume or a fork needs only the new turn,
+  so the agent was not told of a file attached earlier in the conversation. The list now also reads
+  the stored thread as the run resumes it. A file on a turn that the resume cuts, or that an edit
+  removed, is not brought in from the thread. Nothing changes for a mount with no conversation
+  store, where the list still comes from the posted messages.
+- **Going back to a turn the thread had cut keeps what its message carried.** Resuming an earlier run
+  cuts the later turns from the thread. Resuming or forking a run of such a turn brought its message
+  back without its `metadata`, so its attached files disappeared. The step store's snapshot now
+  holds a copy, in pydantic-ai's `ModelRequest.metadata`, which is never sent to the model. A run
+  recorded before this release has no copy, and of several user messages posted in one turn only the
+  last gets its `metadata` back.
+- **An agent with no `name=` or `description=` no longer lists `null` for them in the agents
+  directory.** The published contract says both are strings. Such an agent is now listed by its `id`,
+  with an empty description.
+- **A `deps_factory` that reads `request.body` works in a headless run.** It worked in the browser
+  and raised an `AttributeError` on a worker, where it showed only as a failed run. The request of a
+  headless run now has an empty body: `body` and `read()` give `b""`, and `POST` and `FILES` are
+  empty. An empty body still fails `json.loads`, so a factory that parses it must check first.
+- **A store or a skill policy behind a forwarding proxy keeps its optional features.** Since Python
+  3.12 one that forwards through `__getattr__` lost them with no error: the mount could not unlink a
+  thread, the events view polled the run store instead of waiting on it, a claim did not say which
+  parked run it resumes, so a run could be resumed twice, a claim given back was stored as a failed
+  run instead of being released, and the policy's reserved names were not applied. Each method is
+  now read from the object itself. A store without the method behaves as before, and so does one that
+  sets it to `None`.
+
 ## [0.112.0] — 2026-12-15
 
 ### Added
@@ -6117,7 +6207,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.113.0...HEAD
+[0.113.0]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/Artui/django-ag-ui/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/Artui/django-ag-ui/compare/v0.109.0...v0.110.0

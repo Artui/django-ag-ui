@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import warnings
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -124,6 +124,11 @@ class DjangoAGUIView:
     that names none. ``AGUIServer`` sets it when it serves widgets; leave it unset
     otherwise.
 
+    ``routine_toolset`` takes a run's request and returns the toolset that writes its
+    caller's routines. Only a run a person started is offered it: never one started
+    through ``start_headless``, nor a turn in a child session's thread. ``AGUIServer``
+    sets it with ``routine_authoring=True``.
+
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
     middleware hasn't authenticated the request, that is ``AnonymousUser`` — a
@@ -189,6 +194,7 @@ class DjangoAGUIView:
         guide_budget: int | None = None,
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
         widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
+        routine_toolset: Callable[[HttpRequest], Any] | None = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -221,6 +227,7 @@ class DjangoAGUIView:
         self._guide_budget = guide_budget
         self._guide_visible = guide_visible
         self._widget_toolset = widget_toolset
+        self._routine_toolset = routine_toolset
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -382,6 +389,7 @@ class DjangoAGUIView:
             "stored_messages": stored_messages,
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
+            "writes_routines": not _in_a_child(stored),
         }
         return _Ready(run_input, options, self._config.preserve_file_data)
 
@@ -490,10 +498,15 @@ class DjangoAGUIView:
         parent_run_id: str | None = None,
         hidden_guides: frozenset[str] = frozenset(),
         offered_before: Sequence[str] = (),
+        writes_routines: bool = False,
     ) -> AgentSession:
         client_tools = [tool.name for tool in run_input.tools]
         connectors = self._run_connectors(request, client_tools)
-        guides = self._run_guides(request, run_input, a2ui, message_history, hidden_guides)
+        deps = self._build_deps(request)
+        routines = self._routine_tools(deps) if writes_routines else None
+        guides = self._run_guides(
+            request, run_input, a2ui, message_history, hidden_guides, routines
+        )
         return AgentSession(
             self._agent(),
             run_input,
@@ -505,13 +518,14 @@ class DjangoAGUIView:
                 *a2ui,
                 *self._widget_toolsets(request, run_input),
                 *self._connector_toolsets(connectors),
+                *_beside_client_tools(routines, client_tools),
             ],
             capabilities=[
                 *self._run_capabilities(request, run_input, resume_from),
                 *capabilities,
                 *([] if guides is None else [guides]),
             ],
-            deps=self._build_deps(request),
+            deps=deps,
             audit_logger=self._resolve_audit_logger(),
             config=self._config,
             conversation_store=self._conversation_store,
@@ -747,6 +761,9 @@ class DjangoAGUIView:
         """``_host_tool_names`` without building the agent (and its model) unless a factory must."""
         if self._agent_factory is not None:
             return self._host_tool_names()
+        return self._configured_tool_names()
+
+    def _configured_tool_names(self) -> set[str]:
         names = self._claimed_names() | set(self._service_specs or {})
         for toolset in self._toolsets or ():
             if isinstance(toolset, FunctionToolset):
@@ -780,6 +797,17 @@ class DjangoAGUIView:
         toolset = self._widget_toolset(request, run_input)
         return [] if toolset is None else [toolset]
 
+    def _routine_tools(self, deps: Any) -> FunctionToolset[Any] | None:
+        if self._routine_toolset is None:
+            return None
+        request = getattr(deps, "call_context", {}).get("request")
+        if not isinstance(request, HttpRequest):
+            raise ImproperlyConfigured(
+                "AGUIServer(routine_authoring=True) reads the run's request from "
+                "deps.call_context['request']; a deps_factory must put it there"
+            )
+        return self._routine_toolset(request)
+
     def _run_connectors(self, request: HttpRequest, client_tools: Iterable[str]) -> Any:
         if self._connectors is None:
             return None
@@ -799,6 +827,7 @@ class DjangoAGUIView:
         a2ui: Sequence[Any],
         history: list[Any] | None,
         hidden: frozenset[str],
+        routines: FunctionToolset[Any] | None,
     ) -> Any:
         if not self._guides:
             return None
@@ -810,6 +839,8 @@ class DjangoAGUIView:
             names.add("read_attachment")
         if a2ui:
             names.add(A2UI_RENDER_TOOL_NAME)
+        if routines is not None:
+            names.update(routines.tools)
         budget = DEFAULT_GUIDE_BUDGET if self._guide_budget is None else self._guide_budget
         if history is None:
             history = AGUIAdapter.load_messages(run_input.messages)
@@ -1065,6 +1096,20 @@ class _Ready:
         files = self.preserve_file_data
         posted = self.run_input.messages
         return compacted_away_turn(history, source, posted, preserve_file_data=files)
+
+
+def _in_a_child(stored: Conversation | None) -> bool:
+    """No row: `..._the_tools_only_with_the_setting`; parent: `..._in_a_childs_thread_...`."""
+    return stored is not None and stored.parent is not None
+
+
+def _beside_client_tools(
+    routines: FunctionToolset[Any] | None, client_tools: Collection[str]
+) -> list[Any]:
+    """The routine tools less any name the page posted a tool under, which would fail the run."""
+    if routines is None:
+        return []
+    return [routines.filtered(lambda ctx, tool_def: tool_def.name not in client_tools)]
 
 
 def _after_cleaned_file(posted: list[Message]) -> list[Message]:

@@ -112,6 +112,8 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `child_spend=...` | django-spec-agents `ChildSessionSpend` whose budgets every run of a child session counts against. |
 | `attachment_store=...` | Server-side file-upload storage (uploads off when unset). |
 | `transcription_backend=...` | Speech-to-text backend for voice input (voice off when unset). |
+| `routine_model=...` | django-spec-agents `AbstractRoutine` subclass whose editor is served at `routines/`; needs `id=` (see [Routines](routines.md)). |
+| `routine_authoring=True` | Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs `routine_model=`, off by default (see [Let the agent write routines](routines.md#let-the-agent-write-routines)). |
 | `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
 | `mcp_server=...` | django-spec-mcp server whose tools the agent gets (`[mcp]` extra). |
 | `service_specs={...}` | django-service-specs specs exposed as tools, no MCP hop — a mapping, a `SpecRegistry`, or a pre-built `SpecToolset` / `SpecCapability` (`[specs]` extra). |
@@ -490,7 +492,7 @@ DJANGO_AG_UI = {
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `CLIENT_CONTEXT` | `bool` | `True` | Deliver the `RunAgentInput.context` entries the host page filled in. |
-| `ATTACHMENT_MANIFEST` | `bool` | `True` | Deliver a manifest of the files the user attached, derived from the posted messages. |
+| `ATTACHMENT_MANIFEST` | `bool` | `True` | Deliver a manifest of the files the user attached, derived from the posted messages and, on a resume or a fork, from the stored thread it continues. |
 | `MAX_CHARS` | `int` | `20000` | Ceiling on the combined length of the delivered values. |
 | `DELIVERY` | `"instructions"` \| `"tool"` | `"instructions"` | Which channel carries the block. An unrecognised value raises at startup. |
 

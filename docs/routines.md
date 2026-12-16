@@ -112,6 +112,69 @@ run's tools, can grant it. A routine already holding such a grant keeps it throu
 editor: a resume or a replace naming it again keeps its pinned flag, and a destructive one
 is still named in `confirmDestructive`.
 
+## Let the agent write routines
+
+`routine_authoring=True` offers the agent django-spec-agents' routine tools, so a person can
+ask for "every weekday at 8, tell me what is overdue" in the chat. It is off by default:
+
+```python
+from django_ag_ui import AGUIServer
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+
+agent = AGUIServer(
+    registry,
+    id="helper",
+    routine_model=Routine,
+    routine_authoring=True,
+    conversation_store=DefaultConversationStore(),
+    run_store=DefaultRunStore(),
+    step_store=DefaultStepStore,
+)
+```
+
+The run gets `list_routines`, `create_routine`, `update_routine` and `pause_routine`. They
+are built for each run, for its own user, with the mount's `id` and the guard the editor
+pins grants through: each person lists and changes only the routines that run as them, and
+a routine created here runs on this mount's agent.
+
+**Every write asks.** The three writes wait for the person's approval on a card that says
+what will be saved, whether or not [`TOOL_GUARD`](configuration.md#tool_guard) is enabled
+and whatever it exempts. The mount's `capabilities/` therefore declares `humanInTheLoop`.
+
+**Only a run a person started has the tools.** A write needs somebody to ask, so the model
+either has them or is never offered them:
+
+| Run | Offered |
+| --- | --- |
+| A chat turn, a `resume/` or a `fork/` from the browser | yes |
+| The same turn detached, or [queued for a worker](queued-runs.md#a-detached-browser-start) | yes: the call parks until the person answers |
+| A person's later turn in a firing's thread | yes |
+| A routine's firing | no |
+| A run an `AGUIHeadlessRunner` starts, in process or through a queue, and one its `answers=` resumes | no |
+| A child session's runs, its continuations included | no |
+| A person's own turn in a child session's thread | no |
+| A `fork/` of a child session's thread, and the turns after it | yes: the fork is a thread of the person's own |
+| An [`AnswersServer`](answers.md) run | no: that server refuses the setting |
+
+A person who joins a child session's thread is there to ask, and still has no routine tools:
+a routine made there would fire on its own, outside the tools and the budget the child
+was given. They ask in a thread of their own, and a fork of the child's thread is one: the
+fork has no parent session, and none of the tool and budget limits the child ran under. A
+child's own thread becomes an ordinary one in the same way when its parent thread is deleted.
+
+The setting needs `routine_model=`, and is refused at construction without it, or on a mount
+whose registry, `mcp_server`, `service_specs` or `toolsets=` already has a tool of one of the
+four names: drop a wrapper of your own that composed these tools. A tool the page posts under
+one of the names is offered in its place. The run's request is read from
+`deps.call_context["request"]`, which the default deps carry; a `deps_factory=` that leaves it
+out fails the run with `ImproperlyConfigured`. An agent an `agent_factory=` builds gets the
+tools too. A [guide](guides.md) may name them in `tools=`, and is offered only in the runs
+that have them.
+
+`tools/` does not list the four, so their cards are labelled from the tool's name.
+
 ## A firing's thread names its routine
 
 On a mount with `routine_model=`, each row of `GET <mount>threads/` carries `routine`:

@@ -5,6 +5,7 @@ import dataclasses
 import math
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import timedelta
+from io import BytesIO
 from typing import Any, cast
 
 from ag_ui.core import (
@@ -295,7 +296,9 @@ class AGUIServer:
     ``type(deps.state)``. Whatever it returns reaches every tool, toolset and
     capability as ``ctx.deps``. A factory replaces the default whole, so one
     serving spec tools whose callables or permission checks read ``request``
-    puts the request in ``call_context`` itself.
+    puts the request in ``call_context`` itself. On a headless run the request is
+    ``headless_request``: its ``body`` is ``b""``, so a factory that parses it as JSON
+    checks for an empty body first.
 
     **Durable step persistence.** ``step_store`` is a *factory* — a
     ``request -> StepStore`` callable rather than a shared store, because the
@@ -351,8 +354,11 @@ class AGUIServer:
 
     **Routines.** ``routine_model`` takes a django-spec-agents ``AbstractRoutine``
     subclass: the ``routines/`` editor serves the caller's routines on this mount's ``id``,
-    and a run that saves one sends ``ag_ui.invalidate`` with the ``routines`` key. See
-    [Routines](routines.md).
+    and a run that saves one sends ``ag_ui.invalidate`` with the ``routines`` key.
+    ``routine_authoring=True`` offers the runs a person starts django-spec-agents' tools
+    that list, create, change and pause the caller's routines, each write waiting for the
+    person's approval. A headless run and a child session's thread are never offered them.
+    See [Routines](routines.md).
 
     **Connectors.** ``connectors`` takes a
     [`ConnectorMount`][django_ag_ui.connectors.ConnectorMount]: every run gets the caller's
@@ -421,6 +427,7 @@ class AGUIServer:
         child_spend: ChildSessionSpend | None = None,
         firing_queue: FiringQueue | None = None,
         routine_model: Any = None,
+        routine_authoring: bool = False,
         child_threads: Callable[[], ChildThreads] | None = None,
         connectors: Any = None,
         connector_editor: bool = False,
@@ -539,7 +546,9 @@ class AGUIServer:
             _reject_spec_name_collisions(self._service_specs or {}, registry, self._mcp_server)
         self._step_store = step_store
         self._deps_factory = deps_factory
+        _refuse_authoring_without_a_model(routine_authoring, routine_model)
         self._routine_model = routine_model
+        self._routine_authoring = routine_authoring
         self._routine_editor = (
             None if routine_model is None else self._mount_routines(routine_model)
         )
@@ -599,8 +608,10 @@ class AGUIServer:
             guide_budget=guide_budget,
             guide_visible=guide_visible,
             widget_toolset=None if widgets is None else self._widget_toolset,
+            routine_toolset=self._routine_toolset if routine_authoring else None,
             **self._policy,
         )
+        self._refuse_routine_tool_names()
         self._widgets_view: Any = None if widgets is None else self._mount_widgets(widgets)
 
     def _mount_skill_policy(
@@ -653,12 +664,43 @@ class AGUIServer:
         return RoutineEditorView(
             model,
             agent_id=self.id,
-            guard=ToolGuard(self._registry, config=self._config.tool_guard),
+            guard=self._routine_guard(),
             tool_defs=tool_defs,
             conversation_store=self._conversation_store,
             thread_list_limit=self._config.thread_list_limit,
             **self._policy,
         )
+
+    def _routine_guard(self) -> ToolGuard:
+        """The guard that pins a routine's grants, the same for the editor and the agent's tools."""
+        return ToolGuard(self._registry, config=self._config.tool_guard)
+
+    def _routine_toolset(self, request: HttpRequest) -> Any:
+        # Imported late: the routines define a model, so need the app registry.
+        from django_spec_agents.routines import authoring_toolset
+
+        assert self.id is not None
+        return authoring_toolset(
+            self._routine_model.routine_policy(),
+            request,
+            agent_id=self.id,
+            guard=self._routine_guard(),
+        )
+
+    def _routine_tool_names(self) -> frozenset[str]:
+        if not self._routine_authoring:
+            return frozenset()
+        # Imported late: the routines define a model, so need the app registry.
+        from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS
+
+        return ROUTINE_AUTHORING_TOOLS
+
+    def _refuse_routine_tool_names(self) -> None:
+        taken = sorted(self._view._configured_tool_names() & self._routine_tool_names())
+        if taken:
+            raise ImproperlyConfigured(
+                f"AGUIServer(routine_authoring=True) adds tools this mount already has: {taken}"
+            )
 
     def _mount_widgets(self, mount: Any) -> Any:
         # Imported late: django_spec_agents.widgets defines a model, so needs the app registry.
@@ -706,8 +748,13 @@ class AGUIServer:
         Every per-run seam (the stores, ``deps_factory``, the MCP bridge, ``step_store``)
         takes a request, so a run started on the server gets this one. Override it when
         a hook reads state your middleware sets.
+
+        It has no posted input: ``body`` and ``read()`` give ``b""`` and ``POST`` is empty.
+        An empty body still fails ``json.loads``, so a hook that parses it checks first.
         """
         request = HttpRequest()
+        request._stream = BytesIO()
+        request._body = b""
         request.method = "POST"
         request.path = "/"
         request.user = principal
@@ -718,7 +765,8 @@ class AGUIServer:
         """The ``check_guides`` errors for this mount's guides; register it as a Django check.
 
         A guide may name the host's registry, MCP and spec tools, ``read_attachment`` with an
-        attachment store, the A2UI tool when enabled, and ``guide_client_tools``.
+        attachment store, the A2UI tool when enabled, the routine tools with
+        ``routine_authoring``, and ``guide_client_tools``.
         """
         # Imported late: django_spec_agents.guides reaches a model, so needs the app registry.
         from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, check_guides
@@ -728,6 +776,7 @@ class AGUIServer:
             names |= {"read_attachment"}
         if self._config.a2ui_enabled:
             names |= {A2UI_RENDER_TOOL_NAME}
+        names |= self._routine_tool_names()
         budget = DEFAULT_GUIDE_BUDGET if self._guide_budget is None else self._guide_budget
         return check_guides(
             self._guides,
@@ -952,7 +1001,7 @@ class AGUIServer:
     @property
     def unlinks(self) -> bool:
         """Whether this mount's conversation store can clear a thread's parent link."""
-        return isinstance(self._conversation_store, UnlinkableConversationStore)
+        return callable(getattr(self._conversation_store, "unlink_parent", None))
 
     async def unlink_parent(self, thread_id: str, *, request: HttpRequest) -> None:
         """Clear the thread's ``parent`` and ``lineage``, leaving an ordinary thread."""
@@ -993,7 +1042,8 @@ class AGUIServer:
           timeout, without which a run that asks to detach is cancelled on disconnect.
         - ``tools``: ``supported`` and ``clientProvided``, the tools a browser run posts.
         - ``humanInTheLoop``: ``supported``, ``approvals`` and ``interrupts`` when the tool
-          guard is enabled and no ``agent_factory`` replaces the agent it is composed into.
+          guard is enabled and no ``agent_factory`` replaces the agent it is composed into,
+          or with ``routine_authoring``, whose writes always ask.
         - ``reasoning``: ``supported: false`` when ``forward_reasoning`` is off, since every
           reasoning event is dropped; with it on, whether any arrive is the model's.
         - ``multimodal``: ``input.file`` when ``attachments/`` is mounted and
@@ -1009,7 +1059,7 @@ class AGUIServer:
         """
         config = self._config
         routes = self.routes()
-        # Every and/or side: its own id of test_each_declaration_follows_its_mount_configuration
+        # Sides: ids of test_each_declaration_follows_...; routines: ..._with_the_setting_and_...
         guarded = config.tool_guard.enabled and self._agent_factory is None
         timeout = config.run_timeout_seconds
         known = self.name is not None or self.description is not None
@@ -1035,7 +1085,7 @@ class AGUIServer:
             human_in_the_loop=HumanInTheLoopCapabilities(
                 supported=True, approvals=True, interrupts=True
             )
-            if guarded
+            if guarded or self._routine_authoring
             else None,
         )
 
@@ -1282,6 +1332,12 @@ class AGUIServer:
             patterns.append(path(item, editor, name="connector"))
             patterns.append(path(f"{item}test/", editor, {"action": "test"}, name="connector_test"))
         return patterns
+
+
+def _refuse_authoring_without_a_model(authoring: bool, model: Any) -> None:
+    """`test_the_setting_needs_a_routine_model`, `test_a_mount_without_routines_serves_none`."""
+    if authoring and model is None:
+        raise ImproperlyConfigured("AGUIServer(routine_authoring=True) needs routine_model=")
 
 
 def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tuple[Any, ...]:

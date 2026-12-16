@@ -24,8 +24,11 @@ class DrawnSurfaces:
     caller's own runs.
 
     A thread read lists the thread's runs once, then makes at most two reads for each run,
-    however many tools it called. A surface the stored thread already holds, since the client
-    posted it back with a later turn, takes that copy's place.
+    however many tools it called. A forked thread also shows the surfaces drawn before the
+    fork: for a call its own runs drew nothing for, the read goes on through the earlier runs
+    of the thread it was forked from, with one run lookup and one listing for each such
+    thread. A surface the stored thread already holds, since the client posted it back with a
+    later turn, takes that copy's place.
     """
 
     def __init__(self, step_store: Callable[[HttpRequest], Any]) -> None:

@@ -33,6 +33,7 @@ _URL_KEYS = (
     ("attachments", "attachments_url"),
     ("transcribe", "transcribe_url"),
     ("capabilities", "capabilities_url"),
+    ("widgets", "widgets_url"),
 )
 
 
@@ -210,7 +211,11 @@ def _entry(server: AGUIServer) -> dict[str, Any]:
         mode="json", by_alias=True, exclude_none=True
     )
     capabilities.pop("maxContextChars", None)
-    identity = {"id": server.id, "name": server.name, "description": server.description}
+    identity = {
+        "id": server.id,
+        "name": server.name or server.id,
+        "description": server.description or "",
+    }
     return identity | urls | {"capabilities": capabilities}
 
 

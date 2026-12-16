@@ -59,7 +59,11 @@ class EventsView:
         live_runs: LiveRuns | None = None,
     ) -> None:
         self._runs = run_store
-        self._watch = run_store if isinstance(run_store, WatchableRunStore) else None
+        self._watch = (
+            cast("WatchableRunStore", run_store)
+            if callable(getattr(run_store, "wait", None))
+            else None
+        )
         self._live = live_runs
         self._conversations = conversation_store
         self._config: AGUIConfig = config if config is not None else build_ag_ui_config()

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import AsyncIterator, Callable, Collection
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 from ag_ui.core import Message, ToolMessage
 from django.core.exceptions import PermissionDenied
@@ -140,6 +141,22 @@ async def kept_for_worker(
     return entries[0].event["value"]
 
 
+def _can_release(store: RunStore) -> bool:
+    """Whether the store has ``release``, read off the object since a proxy fails isinstance."""
+    return callable(getattr(store, "release", None))
+
+
+def _claim_takes_resumes(store: RunStore) -> bool:
+    """Whether ``claim`` takes ``resumes=``: owed beside a ``release``, so only a proxy is asked."""
+    if inspect.getattr_static(store, "release", None) is not None:
+        return True
+    try:
+        parameters = inspect.signature(store.claim, follow_wrapped=False).parameters.values()
+    except (NameError, TypeError, ValueError):
+        return True
+    return any(p.name == "resumes" or p.kind is p.VAR_KEYWORD for p in parameters)
+
+
 async def claim_thread(
     store: RunStore,
     thread_id: str,
@@ -150,8 +167,11 @@ async def claim_thread(
     resumes: str | None = None,
 ) -> RunClaim:
     """Claim the thread; ``resumes`` a parked run only once, where the store can say so."""
-    if isinstance(store, ResumableRunStore):
-        return await store.claim(thread_id, run_id, request=request, lease=lease, resumes=resumes)
+    if _can_release(store) and _claim_takes_resumes(store):
+        resumable = cast("ResumableRunStore", store)
+        return await resumable.claim(
+            thread_id, run_id, request=request, lease=lease, resumes=resumes
+        )
     return await store.claim(thread_id, run_id, request=request, lease=lease)
 
 
@@ -209,7 +229,7 @@ async def claim_headless(
 
 async def give_back(store: RunStore, thread_id: str, run_id: str, *, request: HttpRequest) -> None:
     """Release a claim the store can, so the thread keeps its state, a park too; else fail it."""
-    if isinstance(store, ResumableRunStore) and await store.release(
+    if _can_release(store) and await cast("ResumableRunStore", store).release(
         thread_id, run_id, request=request
     ):
         return
