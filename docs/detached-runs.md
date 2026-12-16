@@ -125,8 +125,9 @@ then follows it to its end:
    after the last answer the client posted, without inline file bytes) where the row does
    not hold it yet, without the messages this run streams, followed by the run's messages
    as they stood at `after`. A run still in flight shows the question it is answering this
-   way, before the conversation row is saved. Once the row is saved, the snapshot can also
-   hold [blank messages](#a-client-that-already-holds-the-run) for the events to fill.
+   way, before the conversation row is saved. When the run reasons after `after`, the
+   snapshot can also hold [blank messages](#a-client-that-already-holds-the-run) for the
+   events to fill.
 3. The start event of each item still open at `after`: a text message, a tool call with
    its arguments so far in one `TOOL_CALL_ARGS`, a reasoning span or message, a step, or
    a subagent.
@@ -152,26 +153,33 @@ gives `interrupted`.
 
 `@ag-ui/client` drops the messages it holds that a snapshot leaves out, except those of a
 role the snapshot has none of: it keeps its own `reasoning` and `activity` messages then. A
-client that loaded the finished run's row would keep the run's reasoning, and the replayed
-events would write the same text into it again. So where the stored conversation holds
-reasoning or activities of this run, and the snapshot as described above has none of that
-role:
+client that loaded the finished run's row, or that saw the reasoning live and replays from
+before it, would keep the run's reasoning, and the replayed events would write the same text
+into it again. Two additions to the snapshot prevent that:
 
 - **For reasoning, the snapshot also holds the run's messages after `after`, up to and
-  including its next reasoning message, as blanks.** A text or reasoning message has an empty
+  including its next reasoning message, as blanks.** It does so when the snapshot as described
+  above has no reasoning and the log holds some after `after`, whether or not the conversation
+  row is saved. So a replay from `after=0` of a first turn that reasons opens with blank
+  messages, for a client that held nothing too. A text or reasoning message has an empty
   `content`, an assistant message has no tool calls yet, and an activity is an empty assistant
   message under its id. Two are not blank: a call that shares its message's id is there with
   empty arguments, and an activity the run draws with `replace: false` is there with its
-  content. Tool results are left out, unless there is such an activity. No event is skipped:
-  each blank is filled by the run's own events, which follow.
-- **For activities, the snapshot's `metadata` is
+  content. Tool results are left out, unless there is such an activity or the snapshot does not
+  hold the call they answer. No event is skipped: each blank is filled by the run's own events,
+  which follow.
+- **For activities, when the stored conversation holds some and the snapshot as described above
+  has none, the snapshot's `metadata` is
   `{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}`**, naming the types of the stored
   activities. It tells the client that an activity of these types which the snapshot leaves out
   is gone, and the run's events draw it again in its place.
 
 A stored conversation does not hold every activity: a chart a tool pushed, for example, is
 [not in it](charts.md#a-pushed-chart-is-not-in-the-stored-thread). A client that loaded the
-thread gets such an activity of the run once, but not always in the order the run drew it.
+thread gets such an activity of the run once, but not always in the order the run drew it. The
+same is true of a client that saw the run draw an activity and replays from before it while the
+stored conversation does not hold it. If a host tool first drew that activity with
+`replace: false`, its patches are applied to it a second time.
 
 #### Where the messages can differ
 

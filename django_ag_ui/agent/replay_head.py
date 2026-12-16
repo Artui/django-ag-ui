@@ -65,19 +65,21 @@ def replay_head(
     made = whole.ids()
     prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in made]
     opening = _unique([*prior, *prefix.messages])
-    stale = {m.get("role") for m in stored} - {m.get("role") for m in opening}
-    if "reasoning" in stale:
-        opening = _unique([*opening, *_placeholders(log, cut)])
+    roles = {m.get("role") for m in opening}
+    if "reasoning" not in roles:
+        opening = _unique([*opening, *_placeholders(log, cut, opening)])
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
-    if "activity" in stale:
-        drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
+    drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
+    if drawn and "activity" not in roles:
         snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
     started = {k: v for k, v in first.items() if k != "input"}
     return [started, snapshot, *prefix.reopen()], cut
 
 
-def _placeholders(log: Sequence[RunLogEntry], cut: int) -> list[dict[str, Any]]:
-    """The run's messages, blank, to its first reasoning past ``cut``; a result finds its call."""
+def _placeholders(
+    log: Sequence[RunLogEntry], cut: int, opening: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The run's messages, blank, to its first reasoning past ``cut``, less results with a call."""
     thinks = (e.seq for e in log if e.event.get("type") == "REASONING_MESSAGE_START")
     upto = next((seq for seq in thinks if seq > cut), cut)
     fold = _Fold({}, ids_only=True)
@@ -85,7 +87,10 @@ def _placeholders(log: Sequence[RunLogEntry], cut: int) -> list[dict[str, Any]]:
         if entry.seq <= upto:
             fold.add(entry.event)
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
-    started = [m for m in fold.messages if merged or m["role"] != "tool"]
+    called = {c.get("id") for m in [*opening, *fold.messages] for c in m.get("toolCalls") or ()}
+    started = [
+        m for m in fold.messages if merged or m["role"] != "tool" or m["toolCallId"] not in called
+    ]
     return [m if m["id"] in merged else _blank(m) for m in started]
 
 

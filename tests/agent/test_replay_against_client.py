@@ -313,6 +313,17 @@ def _text(message_id: str, text: str) -> list[dict[str, Any]]:
     ]
 
 
+def _rewound(
+    run: list[dict[str, Any]], replays: list[str], before: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """A client that saw events 1 to k live, replaying from each ``after`` below k."""
+    return {
+        f"saw-{k}-after-{after}": {"streams": [_sse(run[:k]), replays[after]], "messages": before}
+        for k in range(1, len(run) + 1)
+        for after in range(k)
+    }
+
+
 def _every_cut(
     run: list[dict[str, Any]], stored: list[dict[str, Any]], tmp_path: Path
 ) -> list[dict[str, Any]]:
@@ -631,13 +642,19 @@ async def _tool_events(events: list[Any], tmp_path: Path) -> list[dict[str, Any]
     request = _factory().post("/agent/", data=_body("r1"), content_type="application/json")
     live = await _drain(await _route(server, "endpoint")(request))
     await _settled(run_store, request)
+    return await _with_no_row(server, run_store, request, live, tmp_path)
+
+
+async def _with_no_row(
+    server: AGUIServer, run_store: DefaultRunStore, request: Any, live: str, tmp_path: Path
+) -> list[dict[str, Any]]:
     log = await run_store.read("r1", request=request)
-    cases: dict[str, Any] = {"live": {"streams": [live], "messages": [_USER]}}
-    for after in range(len(log) + 1):
-        replay = await _replay(server, after)
-        seen = "".join(f"data: {json.dumps(e.event)}\n\n" for e in log[:after])
+    run, cases = [e.event for e in log], {"live": {"streams": [live], "messages": [_USER]}}
+    replays = [await _replay(server, after) for after in range(len(log) + 1)]
+    for after, replay in enumerate(replays):
         cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
-        cases[f"reconnect-{after}"] = {"streams": [seen, replay], "messages": [_USER]}
+        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": [_USER]}
+    cases |= _rewound(run, replays, [_USER])
 
     results = _verify(cases, tmp_path)["results"]
 
@@ -666,6 +683,39 @@ async def test_metadata_a_host_tool_puts_on_a_message_replays_from_every_seq(
     assert by_id["r1"]["metadata"] == {"s": 1, "e": 1, SENT_BY_TOOL_FIELD: True}
     assert by_id["m1"]["metadata"] == {"start": 1, "end": 2, SENT_BY_TOOL_FIELD: True}
     assert by_id["m1"]["name"] == "Importer"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_reasoning_seen_live_is_not_doubled_by_a_replay_before_any_row_is_saved(
+    tmp_path: Path,
+) -> None:
+    run_store, (registry, model) = DefaultRunStore(), _scenario()
+    server = AGUIServer(
+        registry,
+        model=model,
+        csrf_exempt=True,
+        conversation_store=NullConversationStore(),
+        run_store=run_store,
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    body = _with_client_tool(_body("r1"))
+    request = _factory().post("/agent/", data=body, content_type="application/json")
+    live = await _drain(await _route(server, "endpoint")(request))
+    await _settled(run_store, request)
+
+    messages = await _with_no_row(server, run_store, request, live, tmp_path)
+
+    thoughts = [m["content"] for m in messages if m["role"] == "reasoning"]
+    assert thoughts == ["which city", " is meant"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_reasoning_a_host_tool_sent_is_not_doubled_by_a_replay_before_any_row_is_saved(
+    tmp_path: Path,
+) -> None:
+    messages = await _tool_events(thought(), tmp_path)
+
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool", "reasoning", "assistant"]
 
 
 @pytest.mark.parametrize("events", [said(), thought()], ids=["text", "reasoning"])
@@ -818,33 +868,33 @@ def _called(call_id: str, args: list[str], **start: Any) -> list[dict[str, Any]]
     ]
 
 
-@pytest.mark.parametrize(
-    "before_reasoning",
-    [
-        [],
-        _text("m1", "Let me see"),
-        [*_called("k1", ['{"q":', ' "x"}']), *_text("m1", "Asked")],
-        [*_text("m1", "Two"), *_called("k1", ["{}"], parentMessageId="m1"), *_called("k2", [])],
-        [*_called("k1", ["{}"]), _chart("c1", [1]), _chart("c1", [2]), *_text("m1", "Plotted")],
-        [_chart("c1", [1]), _patch("c1", _op("replace", "/series/0/points", value=[3]))],
-        [_chart("c1", [1], replace=False), *_text("m1", "Plotted"), _chart("c1", [2])],
-        [*_called("k1", ["{}"]), _chart("c1", [1], replace=False), *_text("m1", "Plotted")],
-        [*_text("m1", "Wait"), _chart("m1", [1]), *_text("m2", "Drawn over")],
-        [*_reasoning("g1", "gone"), _chart("g1", [1]), *_text("m1", "Drawn over a thought")],
-    ],
-    ids=[
-        "nothing",
-        "text",
-        "call with no parent",
-        "calls",
-        "activity",
-        "patched activity",
-        "activity that replaces nothing",
-        "activity that replaces nothing after a call",
-        "activity over text",
-        "activity over reasoning",
-    ],
-)
+_BEFORE_REASONING = [
+    [],
+    _text("m1", "Let me see"),
+    [*_called("k1", ['{"q":', ' "x"}']), *_text("m1", "Asked")],
+    [*_text("m1", "Two"), *_called("k1", ["{}"], parentMessageId="m1"), *_called("k2", [])],
+    [*_called("k1", ["{}"]), _chart("c1", [1]), _chart("c1", [2]), *_text("m1", "Plotted")],
+    [_chart("c1", [1]), _patch("c1", _op("replace", "/series/0/points", value=[3]))],
+    [_chart("c1", [1], replace=False), *_text("m1", "Plotted"), _chart("c1", [2])],
+    [*_called("k1", ["{}"]), _chart("c1", [1], replace=False), *_text("m1", "Plotted")],
+    [*_text("m1", "Wait"), _chart("m1", [1]), *_text("m2", "Drawn over")],
+    [*_reasoning("g1", "gone"), _chart("g1", [1]), *_text("m1", "Drawn over a thought")],
+]
+_BEFORE_IDS = [
+    "nothing",
+    "text",
+    "call with no parent",
+    "calls",
+    "activity",
+    "patched activity",
+    "activity that replaces nothing",
+    "activity that replaces nothing after a call",
+    "activity over text",
+    "activity over reasoning",
+]
+
+
+@pytest.mark.parametrize("before_reasoning", _BEFORE_REASONING, ids=_BEFORE_IDS)
 def test_a_client_holding_a_run_that_reasoned_late_replays_it_as_it_streamed(
     tmp_path: Path, before_reasoning: list[dict[str, Any]]
 ) -> None:
@@ -855,6 +905,68 @@ def test_a_client_holding_a_run_that_reasoned_late_replays_it_as_it_streamed(
     messages = _after_the_run(run, question, [], tmp_path)
 
     assert [m["content"] for m in messages if m["role"] == "reasoning"] == ["a thought", "another"]
+
+
+def _answered(call_id: str) -> dict[str, Any]:
+    result = {"messageId": f"{call_id}-result", "toolCallId": call_id, "content": "ok"}
+    return {"type": "TOOL_CALL_RESULT", **result}
+
+
+_ASKED_BEFORE = {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [{**_CALL["toolCalls"][0], "id": "k0"}],
+}
+
+
+@pytest.mark.parametrize(
+    "stored", [[], [_THREAD[0], _ASKED_BEFORE]], ids=["no row", "earlier turns"]
+)
+@pytest.mark.parametrize(
+    "before_reasoning",
+    [*_BEFORE_REASONING, [_answered("k0"), *_text("m1", "Asked")], [_answered("lost")]],
+    ids=[*_BEFORE_IDS, "answer to an earlier call", "answer to no call"],
+)
+def test_a_client_that_saw_part_of_an_unsaved_run_rewinds_to_any_seq_and_holds_it_once(
+    tmp_path: Path, before_reasoning: list[dict[str, Any]], stored: list[dict[str, Any]]
+) -> None:
+    sent = {"threadId": "t1", "runId": "r1", "messages": [_NEW], "tools": [], "context": []}
+    late = [*_reasoning("r1", "a thought"), *_text("m8", "so"), *_reasoning("r2", "another")]
+    run = [*_begin(), *before_reasoning, *late, *_text("m9", "Done"), *_finish()]
+    log, held = log_of([{**run[0], "input": sent}, *run[1:]]), [*stored, _NEW]
+    replays = []
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, stored, after=after)
+        replays.append(_sse([*head, *(e.event for e in log[cut:])]))
+    cases = {"live": {"streams": [_sse(run)], "messages": held}} | _rewound(run, replays, held)
+    cases |= {f"empty-{i}": {"streams": [r], "messages": []} for i, r in enumerate(replays)}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    live = results["live"]["messages"]
+    assert [name for name, r in results.items() if r["messages"] != live] == []
+    assert [m["content"] for m in live if m["role"] == "reasoning"] == ["a thought", "another"]
+
+
+def test_an_activity_seen_live_before_any_row_is_saved_is_replayed_once_if_not_in_its_place(
+    tmp_path: Path,
+) -> None:
+    patch = _patch("c1", _op("add", "/series/0/points/-", value=2))
+    run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1]), patch, *_finish()]
+    log = log_of(run)
+    cases = {"live": {"streams": [_sse(run)], "messages": [_NEW]}}
+    for after in range(len(log)):
+        head, cut = replay_head(log, [], after=after)
+        replay = _sse([*head, *(e.event for e in log[cut:])])
+        cases[str(after)] = {"streams": [_sse(run), replay], "messages": [_NEW]}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    expected = [m for m in results["live"]["messages"] if m["id"] != _NEW["id"]]
+    for after, result in results.items():
+        held = sorted(result["messages"], key=lambda m: m["id"], reverse=True)
+        assert [m for m in held if m["id"] != _NEW["id"]] == expected, after
 
 
 def test_a_run_that_drew_the_threads_first_activity_replays_it_in_its_place(tmp_path: Path) -> None:
