@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import HttpRequest
+from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.child_sessions.child_sessions_toolset import ChildSessionsToolset
 from django_spec_agents.child_sessions.types.child_session_limits import ChildSessionLimits
 from django_spec_agents.child_sessions.types.inbound_kind import InboundKind
@@ -451,3 +453,47 @@ async def test_a_firing_names_its_routine_on_its_thread_and_later_runs_keep_it()
     conversation = await DefaultConversationStore().load(first.thread_id, request=request)
     assert [m["content"] for m in conversation.messages] == ["one", "answer 1", "two", "answer 2"]
     assert (conversation.routine_id, conversation.parent) == ("7", None)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_deps_factory_reading_the_body_of_a_headless_run_sees_nothing() -> None:
+    seen: list[bytes] = []
+
+    def deps(request: HttpRequest) -> AgentDeps:
+        seen.append(request.body)
+        return AgentDeps(user=request.user)
+
+    stop = await AGUIHeadlessRunner(_server(deps_factory=deps)).run_to_first_stop(
+        "helper", "hi", authenticated_user(), timeout=5
+    )
+
+    assert stop.outcome is RunOutcome.COMPLETED
+    assert seen == [b""]
+
+
+def test_the_synthetic_request_reads_an_empty_stream() -> None:
+    request = _server().headless_request(authenticated_user())
+
+    assert request.read() == b""
+    assert request.read() == b""
+
+
+def test_the_synthetic_request_reads_its_stream_after_its_body() -> None:
+    request = _server().headless_request(authenticated_user())
+
+    assert request.body == b""
+    assert request.read() == b""
+
+
+def test_the_synthetic_request_has_no_posted_input() -> None:
+    request = _server().headless_request(authenticated_user())
+
+    assert dict(request.POST) == {}
+    assert not request.FILES
+
+
+def test_an_empty_body_still_fails_to_parse_as_json() -> None:
+    request = _server().headless_request(authenticated_user())
+
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(request.body)

@@ -20,9 +20,11 @@ from pydantic_ai.models.test import TestModel
 
 from django_ag_ui.agent import events_view as events_view_module
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import QUEUED_INPUT_EVENT
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.forwarding_store import ForwardingStore
 from tests.stored_messages import load_messages, save_messages
 
 
@@ -419,3 +421,39 @@ async def test_a_replay_whose_thread_state_vanishes_closes_on_a_run_error(
         "message": "the run ended without finishing",
         "code": "interrupted",
     }
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_store_behind_a_forwarding_proxy_is_still_waited_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(events_view_module, "_POLL_SECONDS", 0.01)
+    inner = DefaultRunStore()
+    run_store = ForwardingStore(inner)
+    server = _server(TestModel(), run_store)
+    request = await _claimed(inner)
+    replay = asyncio.ensure_future(_drain(await _get(server, "?after=0", **_SSE)))
+    await asyncio.sleep(0.05)
+
+    await inner.append("r1", [_START, _TEXT, _DONE], request=request)
+    await replay
+
+    assert "wait" in {name for name, _ in run_store.calls}
+
+
+class _WithoutWait(ForwardingStore):
+    def __getattr__(self, name: str) -> Any:
+        if name == "wait":
+            raise AttributeError(name)
+        return super().__getattr__(name)
+
+
+def _wait_set_to_none() -> ForwardingStore:
+    store = ForwardingStore(DefaultRunStore())
+    store.wait = None
+    return store
+
+
+@pytest.mark.parametrize("make", [lambda: _WithoutWait(DefaultRunStore()), _wait_set_to_none])
+def test_a_store_that_cannot_wait_is_polled(make: Any) -> None:
+    assert EventsView(make(), DefaultConversationStore())._watch is None
