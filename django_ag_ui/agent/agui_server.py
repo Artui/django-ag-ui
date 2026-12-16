@@ -5,6 +5,7 @@ import dataclasses
 import math
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import timedelta
+from io import BytesIO
 from typing import Any, cast
 
 from ag_ui.core import (
@@ -295,7 +296,9 @@ class AGUIServer:
     ``type(deps.state)``. Whatever it returns reaches every tool, toolset and
     capability as ``ctx.deps``. A factory replaces the default whole, so one
     serving spec tools whose callables or permission checks read ``request``
-    puts the request in ``call_context`` itself.
+    puts the request in ``call_context`` itself. On a headless run the request is
+    ``headless_request``: its ``body`` is ``b""``, so a factory that parses it as JSON
+    checks for an empty body first.
 
     **Durable step persistence.** ``step_store`` is a *factory* — a
     ``request -> StepStore`` callable rather than a shared store, because the
@@ -706,8 +709,13 @@ class AGUIServer:
         Every per-run seam (the stores, ``deps_factory``, the MCP bridge, ``step_store``)
         takes a request, so a run started on the server gets this one. Override it when
         a hook reads state your middleware sets.
+
+        It has no posted input: ``body`` and ``read()`` give ``b""`` and ``POST`` is empty.
+        An empty body still fails ``json.loads``, so a hook that parses it checks first.
         """
         request = HttpRequest()
+        request._stream = BytesIO()
+        request._body = b""
         request.method = "POST"
         request.path = "/"
         request.user = principal

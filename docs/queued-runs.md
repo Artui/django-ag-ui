@@ -98,6 +98,11 @@ On the worker every per-request hook (`model_for_request`, `instructions_for_req
 `headless_request(principal)`, not the browser's request: the worker never sees its
 headers, session or middleware state. Override `headless_request` when a hook reads them.
 
+That request has no posted input: `request.body` and `request.read()` give `b""`, and
+`request.POST` and `request.FILES` are empty. An empty body is not JSON, so a
+`deps_factory` that parses it with `json.loads` fails on the worker; check for the empty
+body first.
+
 ## From sync code
 
 [`start_from_sync`][django_ag_ui.agent.queued_start.start_from_sync] claims and enqueues on
