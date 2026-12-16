@@ -100,6 +100,7 @@ SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W001"]
   "runs_url": null, "skills_url": "/agent/skills/", "skill_editor_url": null,
   "routines_url": null, "attachments_url": null, "transcribe_url": null,
   "connectors_url": null, "capabilities_url": "/agent/capabilities/",
+  "widgets_url": null,
   "capabilities": {"identity": {"name": "Board", "description": "The board agent"},
     "transport": {"streaming": true, "resumable": false},
     "tools": {"supported": true, "clientProvided": true}}}]}
@@ -108,7 +109,7 @@ SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W001"]
 One entry per admitted mount, in the order the servers were given. The URL keys are named
 as django-admin-agent's sidebar context names them, each `null` for a route that mount does
 not serve (`connectors_url` is `connectors/`, the base of the connector routes, `null` without `connectors=`, `capabilities_url` is
-the mount's [`capabilities/`](#capabilities-document)); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
+the mount's [`capabilities/`](#capabilities-document), `widgets_url` is `widgets/`, where the agent's [saved widgets](widgets.md) are, `null` without `widgets=`); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
 Per-thread routes (`threads/<id>/events/`, `cancel/`, `read/`) are derived from
 `threads_url`, as the web component does. The answer carries an ETag and answers a matching
 `If-None-Match` with `304`; it does not stream, since the set changes only with a deploy or

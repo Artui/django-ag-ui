@@ -4,21 +4,25 @@ import asyncio
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from asgiref.sync import sync_to_async
+from django.contrib.auth.models import User
 from django.core.checks import WARNING, Tags, run_checks
 from django.core.exceptions import ImproperlyConfigured
 from django.http import StreamingHttpResponse
 from django.test import override_settings
-from django.urls import reverse
+from django.urls import resolve, reverse
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_meta import ConversationMeta
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_waiting import RunWaiting
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from jsonschema import Draft202012Validator
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui import AgentsDirectory
@@ -40,6 +44,9 @@ def _urlconf() -> Iterator[None]:
 
 
 _TOKEN = {"Authorization": urls.TOKEN}
+_SCHEMA = json.loads(
+    (Path(__file__).parent.parent / "fixtures/contract/agents.schema.json").read_text()
+)
 _LEASE = timedelta(minutes=5)
 
 
@@ -118,6 +125,7 @@ async def test_each_entry_carries_its_identity_and_the_mounted_routes_reversed()
         "attachments_url": None,
         "transcribe_url": None,
         "connectors_url": None,
+        "widgets_url": None,
         "capabilities_url": reverse("spa:capabilities"),
         "capabilities": {
             "identity": {"name": "Board", "description": "The board agent"},
@@ -457,3 +465,17 @@ async def test_a_host_without_the_store_app_is_never_warned(
     monkeypatch.setattr(agents_directory_module.apps, "is_installed", lambda label: False)
 
     assert _directory_warnings(urls.forward) == []
+
+
+async def test_an_agent_with_widgets_lists_the_url_its_routes_answer_on() -> None:
+    ana = await sync_to_async(User.objects.create_user)("ana")
+
+    saver, plain = _body(await _get(urls.saving, "agents", user=ana))["agents"]
+
+    assert saver["widgets_url"] == "/saver/widgets/"
+    assert plain["widgets_url"] is None
+    match = resolve(saver["widgets_url"])
+    listed = await match.func(_request(saver["widgets_url"], user=ana), *match.args, **match.kwargs)
+    assert (listed.status_code, _body(listed)["widgets"]) == (200, [])
+    for entry in (saver, plain):
+        Draft202012Validator({"$ref": "#/$defs/entry", "$defs": _SCHEMA["$defs"]}).validate(entry)
