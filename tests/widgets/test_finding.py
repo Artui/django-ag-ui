@@ -64,6 +64,13 @@ async def test_a_later_run_that_drew_nothing_does_not_hide_an_earlier_surface() 
     assert await _saved_total(serve(), ana) == DATA["total"]
 
 
+async def test_a_thread_with_no_run_has_no_surface_to_save() -> None:
+    ana = await person("ana")
+    await chat(serve(), ana)
+
+    assert await _saved_total(serve(), ana, threadId="t9") is None
+
+
 async def test_a_surface_from_a_run_that_was_interrupted_can_be_saved() -> None:
     ana = await person("ana")
     await chat(serve(), ana)
