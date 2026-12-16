@@ -131,7 +131,7 @@ fields left out.
 | `transport.streaming` | `true` | always: the endpoint answers in SSE |
 | `transport.resumable` | `true` / `false` | a `run_store` and `RUN_TIMEOUT_SECONDS`: a run survives a dropped stream only when it detaches, which needs both, and `threads/<id>/events/?after=` then replays its log from a sequence number (an authenticated run's; an anonymous run is not logged) |
 | `tools` | `supported`, `clientProvided` | always: a browser run's posted tools reach the agent |
-| `humanInTheLoop` | `supported`, `approvals`, `interrupts` | `TOOL_GUARD` enabled and no `agent_factory=` (a factory builds the agent the guard is composed into) |
+| `humanInTheLoop` | `supported`, `approvals`, `interrupts` | `TOOL_GUARD` enabled and no `agent_factory=` (a factory builds the agent the guard is composed into), or `routine_authoring=True`, whose writes always ask |
 | `reasoning` | `{"supported": false}` | `FORWARD_REASONING` off, which drops every reasoning event |
 | `multimodal.input.file` | `true` | an attachment store, which mounts `attachments/`, and an empty `ATTACHMENT_ALLOWED_TYPES`: `file` means arbitrary uploads, and a listed type makes `attachments/` refuse the rest with a `415` |
 | `multiAgent.supported` | `true` | `inbound_queue=` (its threads run as child sessions); `child_threads=` only lists children, so declares nothing |

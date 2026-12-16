@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One setting lets the agent write its user's routines.**
+  `AGUIServer(routine_model=..., routine_authoring=True)` offers the agent django-spec-agents'
+  `list_routines`, `create_routine`, `update_routine` and `pause_routine`, built for each run's own
+  user with the mount's `id` and tool guard, so a project no longer writes a per-run wrapper. Each
+  write waits for the person's approval, whether or not `TOOL_GUARD` is enabled, and `capabilities/`
+  declares `humanInTheLoop`. Only a run a person started is offered the tools: a routine's firing,
+  any other headless run and a child session's thread never are. It is off by default. The setting
+  is refused at startup without `routine_model=`, or on a mount that already has a tool of one of
+  those names, so drop your own wrapper when you turn it on. A `deps_factory=` must keep the request
+  in `call_context["request"]`. See
+  [Routines](https://artui.github.io/django-ag-ui/routines/#let-the-agent-write-routines).
 - **The agents directory says where each agent's saved widgets are.** Each entry of `agents/` has a
   `widgets_url`: the URL of that agent's `widgets/` route when its server was built with `widgets=`,
   and `null` when it was not. With `agents-web-components` 0.46.0 or later the chat takes its widgets
