@@ -859,6 +859,14 @@ thread, as far as the run resumes it. A stored thread
 keeps the client's messages as posted, ids and attachment refs included on
 either carrier, so the chips (and the ids) survive a page reload.
 
+A resume of an earlier run cuts the later turns from the thread. Resuming or
+forking a run of such a turn brings its messages back with their `metadata`,
+file refs included, from a copy in the step store's snapshot. The copy is beside
+the prompt, in pydantic-ai's `ModelRequest.metadata`, and is never sent to the
+model. It has two limits: a run recorded before django-ag-ui 0.113.0 has no copy,
+and of several user messages posted in one turn only the last gets its `metadata`
+back.
+
 ### Bytes reach the model, not the row
 
 Step 3 is where the wire's "refs, never bytes" rule meets its one exception: for

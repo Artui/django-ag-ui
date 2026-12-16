@@ -4,6 +4,7 @@ import asyncio
 import json
 from typing import Any
 
+import httpx
 import pytest
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
@@ -12,6 +13,8 @@ from django_spec_agents.persistence.types.thread_run_status import ThreadRunStat
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.messages import ModelMessage, ModelRequest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -344,5 +347,80 @@ async def test_the_models_messages_hold_none_of_it() -> None:
     assert len(model.seen) == 4
     for messages in model.seen:
         requests = [message for message in messages if isinstance(message, ModelRequest)]
-        held = repr([(request.parts, request.metadata) for request in requests])
+        carried = "django_ag_ui_client_metadata"
+        beside = [
+            {key: value for key, value in (request.metadata or {}).items() if key != carried}
+            for request in requests
+        ]
+        held = repr([[request.parts for request in requests], beside])
         assert [word for word in ("file-", ".pdf", "attachments", "tag-") if word in held] == []
+
+
+@pytest.mark.parametrize("into", ["t1", "t2"])
+@pytest.mark.django_db(transaction=True)
+async def test_going_back_to_a_turn_the_thread_had_cut_brings_it_back(into: str) -> None:
+    model = _Model()
+    server = _server(model)
+    await _run(server, "r1", [_attached("u1")])
+    await _run(server, "r2", [_attached("u2")], resume="r1")
+    await _run(server, "r3", [_plain("u3")], resume="r1")
+
+    source = {"resume": "r2"} if into == "t1" else {"fork": "r2"}
+    await _run(server, "r4", [_plain("u4")], thread_id=into, **source)
+
+    assert _users(await _read(server, into)) == [_U1, _U2, ("u4", None)]
+    assert _files_told(model) == ["u1", "u2"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_two_prompts_of_one_cut_turn_never_swap_what_they_carry() -> None:
+    server = _server(_Model())
+    await _run(server, "r1", [_plain("u1")])
+    await _run(server, "r2", [_attached("u2"), _attached("u3")], resume="r1")
+    await _run(server, "r3", [_plain("u5")], resume="r1")
+
+    await _run(server, "r4", [_plain("u4")], resume="r2")
+
+    prompts = [m for m in await _read(server) if m["role"] == "user"]
+    assert [(m["content"], m.get("metadata")) for m in prompts] == [
+        ("ask u1", None),
+        ("ask u2", None),
+        ("ask u3", _metadata("u3")),
+        ("ask u4", None),
+    ]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_only_a_user_message_has_its_metadata_carried() -> None:
+    model = _Model()
+    reply = {"id": "a1", "role": "assistant", "content": "done", "metadata": {"host": "a1"}}
+
+    await _run(_server(model), "r1", [_attached("u1"), reply, _plain("u2")])
+
+    carried = [(m.metadata or {}).get("django_ag_ui_client_metadata") for m in model.seen[0]]
+    assert carried == [_metadata("u1"), None, None]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_request_a_provider_is_sent_holds_none_of_the_carried_metadata() -> None:
+    sent: list[str] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content.decode())
+        return httpx.Response(400, json={"error": {"message": "no"}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    provider = OpenAIProvider(api_key="unused", http_client=client)
+    model = _Model()
+    server = _server(model)
+    await _run(server, "r1", [_attached("u1")])
+    await _run(server, "r2", [_plain("u2")], resume="r1")
+    snapshot_held = [(m.metadata or {}).get("django_ag_ui_client_metadata") for m in model.seen[1]]
+
+    model.model = lambda: OpenAIChatModel("gpt-x", provider=provider)  # ty: ignore[invalid-assignment]
+    await _run(_server(model), "r3", [_plain("u3")], resume="r2")
+
+    assert snapshot_held[0] == _metadata("u1")
+    (body,) = sent
+    assert "ask u1" in body and "ask u3" in body
+    assert [w for w in ("tag-", "host", "django_ag_ui", "attachments") if w in body] == []

@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, cast
 
-from ag_ui.core import ActivityMessage, BaseEvent, Message, RunErrorEvent, RunStartedEvent
+from ag_ui.core import (
+    ActivityMessage,
+    BaseEvent,
+    Message,
+    RunErrorEvent,
+    RunStartedEvent,
+    UserMessage,
+)
 from django.http import HttpRequest
 from django_spec_agents import IdentifierTooLongError
 from django_spec_agents.agent.types.agent_deps import AgentDeps
@@ -523,16 +530,20 @@ class AgentSession:
 
 
 _CLIENT_FILES = "django_ag_ui_client_files"
+_CLIENT_METADATA = "django_ag_ui_client_metadata"
 
 
 @dataclass
 class _ClientFilesAdapter(OutcomeAGUIAdapter):
-    """Marks each request it loads with the digests of the inline files the client sent in it."""
+    """Marks each request it loads with the client's inline file digests and message metadata."""
 
     @classmethod
     def load_messages(cls, messages: Sequence[Message], **kwargs: Any) -> list[ModelMessage]:
         loaded = super().load_messages(messages, **kwargs)
+        sent = {m.id: m.metadata for m in messages if isinstance(m, UserMessage)}
         for message in loaded:
+            if (held := sent.get(get_ui_message_id(message) or "")) is not None:
+                message.metadata = {**(message.metadata or {}), _CLIENT_METADATA: held}
             metadata = message.metadata or {}
             # A request already marked came out of an enqueued-messages activity (server bytes).
             digests = [] if _CLIENT_FILES in metadata else _client_digests(message)
@@ -575,7 +586,13 @@ def _dumped_without_server_files(
                 parts.append(part)
         if parts:
             kept.append(message.model_copy(update={"content": parts}))
-    return kept
+    carried = {get_ui_message_id(m): (m.metadata or {}).get(_CLIENT_METADATA) for m in history}
+    return [
+        message.model_copy(update={"metadata": {**held, **(message.metadata or {})}})
+        if (held := carried.get(message.id))
+        else message
+        for message in kept
+    ]
 
 
 def _digest(part: Any) -> str | None:

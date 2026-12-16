@@ -72,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the stored thread as the run resumes it. A file on a turn that the resume cuts, or that an edit
   removed, is not brought in from the thread. Nothing changes for a mount with no conversation
   store, where the list still comes from the posted messages.
+- **Going back to a turn the thread had cut keeps what its message carried.** Resuming an earlier run
+  cuts the later turns from the thread. Resuming or forking a run of such a turn brought its message
+  back without its `metadata`, so its attached files disappeared. The step store's snapshot now
+  holds a copy, in pydantic-ai's `ModelRequest.metadata`, which is never sent to the model. A run
+  recorded before this release has no copy, and of several user messages posted in one turn only the
+  last gets its `metadata` back.
 - **An agent with no `name=` or `description=` no longer lists `null` for them in the agents
   directory.** The published contract says both are strings. Such an agent is now listed by its `id`,
   with an empty description.
