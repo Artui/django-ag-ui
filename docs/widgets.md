@@ -193,7 +193,11 @@ AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(step
 - A [forked](step-persistence.md#resume-and-fork) thread shows the surfaces drawn before the fork, as
   they were at that point, and they can be saved there. They are found in the thread it was forked
   from, and so on back through a fork of a fork. A surface whose turn the fork edited away is not
-  shown, and deleting the forked run from the step store loses them all.
+  shown.
+- A fork is tied to the thread it came from by two runs in the step store: the run it was forked
+  from, and the fork's own first run. Deleting either, by pruning for example, loses the surfaces
+  drawn before the fork, also when the fork has later runs. In a fork of a fork this holds for each
+  thread on the way back.
 - Reading a thread costs at most two more reads of the step store for each of its runs, however many
   tools they called. When a tool call of a fork drew nothing in the fork's own runs, the read goes on
   through the earlier runs of the thread it was forked from, at the same cost for each run. Each

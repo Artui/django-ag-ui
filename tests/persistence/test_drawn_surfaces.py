@@ -367,6 +367,34 @@ async def test_a_fork_whose_source_run_is_gone_shows_nothing() -> None:
     assert await _save(server, ana, "t2") == 404
 
 
+@pytest.mark.parametrize("goes_on", [False, True])
+async def test_a_fork_whose_own_first_run_is_gone_has_lost_its_source(goes_on: bool) -> None:
+    ana, server = await person("ana"), _server(model=chatting())
+    await chat(_server(), ana, run="r1")
+    await _fork(server, ana, "r1", run="r2", thread="t2")
+    if goes_on:
+        messages = [m for m in await _messages(server, ana, "t2") if m["role"] != "activity"]
+        await chat(server, ana, run="r3", thread="t2", messages=_asked_after(messages))
+        assert len(_surfaces(await _messages(server, ana, "t2"))) == 1
+    await StoredRun.objects.filter(run_id="r2").adelete()
+
+    assert _surfaces(await _messages(server, ana, "t2")) == []
+    assert await _save(server, ana, "t2") == 404
+
+
+async def test_a_fork_of_a_fork_stops_at_a_thread_whose_first_run_is_gone() -> None:
+    ana, server = await person("ana"), _server(model=chatting())
+    await chat(_server(), ana, run="r1")
+    await _fork(server, ana, "r1", run="r2", thread="t2")
+    posted = _asked_after(await _messages(server, ana, "t2"))
+    await chat(server, ana, run="r3", thread="t2", messages=posted)
+    await _fork(server, ana, "r3", run="r4", thread="t3")
+    assert len(_surfaces(await _messages(server, ana, "t3"))) == 1
+    await StoredRun.objects.filter(run_id="r2").adelete()
+
+    assert await _save(server, ana, "t3") == 404
+
+
 async def test_runs_that_name_each_other_as_parents_are_read_once() -> None:
     ana, counting = await person("ana"), _Counting()
     server = _server(counting, model=chatting(("list_orders", {}, "call-1")))

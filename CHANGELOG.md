@@ -44,8 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `POST fork/<run>/` returned only what its own runs drew, and saving an earlier surface as a widget
   answered `404`. Both now go on to the thread it was forked from, up to the forked run, and so on
   back through a fork of a fork. Only the caller's own runs are read. A surface whose turn the fork
-  edited away is not shown, and a source run deleted from the step store gives nothing back. A
-  forked thread costs more step store reads: at most two for each earlier run it goes through, plus
+  edited away is not shown. Deleting the forked run or the fork's own first run from the step store
+  loses the surfaces drawn before the fork. A forked thread costs more step store reads: at most two for each earlier run it goes through, plus
   one `get_run` and one `list_runs` for each thread it goes back through. The number does not grow
   with the tool calls. A custom step store needs no change.
 - **A resumed or forked run tells the agent about files attached before it.** The list of attached
