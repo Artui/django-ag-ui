@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
+from copy import deepcopy
 from typing import Any
 
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
@@ -66,37 +67,48 @@ def replay_head(
     prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in made]
     opening = _unique([*prior, *prefix.messages])
     roles = {m.get("role") for m in opening}
-    if "reasoning" not in roles:
-        opening = _unique([*opening, *_placeholders(log, cut, opening)])
+    if "reasoning" not in roles or "activity" not in roles:
+        opening = _unique([*opening, *_placeholders(log, cut, opening, roles)])
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
-    drawn += [e.event.get("activityType") for e in log if e.seq > cut and _draws(e.event)]
-    if drawn and "activity" not in roles:
-        snapshot["metadata"] = {"@ag-ui/client": {_GONE: list(dict.fromkeys(drawn))}}
+    if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
+        snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
     started = {k: v for k, v in first.items() if k != "input"}
     return [started, snapshot, *prefix.reopen()], cut
 
 
-def _draws(event: dict[str, Any]) -> bool:
-    return event.get("type") == "ACTIVITY_SNAPSHOT" and isinstance(event.get("activityType"), str)
-
-
 def _placeholders(
-    log: Sequence[RunLogEntry], cut: int, opening: Sequence[dict[str, Any]]
+    log: Sequence[RunLogEntry], cut: int, opening: Sequence[dict[str, Any]], roles: set[Any]
 ) -> list[dict[str, Any]]:
-    """The run's messages, blank, to its first reasoning past ``cut``, less results with a call."""
-    thinks = (e.seq for e in log if e.event.get("type") == "REASONING_MESSAGE_START")
-    upto = next((seq for seq in thinks if seq > cut), cut)
-    fold = _Fold({}, ids_only=True)
+    """The run's messages, blank, to its first thought or last drawing past ``cut``, if missing."""
+    later = [e for e in log if e.seq > cut]
+    thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
+    draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
+    thought = thinks[0] if thinks and "reasoning" not in roles else cut
+    upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
+    fold, first = _Fold({}, ids_only=True), {}
     for entry in log[1:]:
         if entry.seq <= upto:
             fold.add(entry.event)
+        if entry.seq <= thought or entry.seq > upto:
+            continue
+        for message in fold.messages:
+            first.setdefault(message["id"], deepcopy(message))
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
     called = {c.get("id") for m in [*opening, *fold.messages] for c in m.get("toolCalls") or ()}
     started = [
         m for m in fold.messages if merged or m["role"] != "tool" or m["toolCallId"] not in called
     ]
-    return [m if m["id"] in merged else _blank(m) for m in started]
+    return [_stand_in(m, first.get(m["id"]), m["id"] in merged) for m in started]
+
+
+def _stand_in(
+    message: dict[str, Any], first: dict[str, Any] | None, merged: bool
+) -> dict[str, Any]:
+    """``message`` blank; past the thought, as it first stood, a merged drawing kept whole."""
+    if first is not None:
+        return first if merged and first["role"] in ("activity", "tool") else _blank(first)
+    return message if merged else _blank(message)
 
 
 def _blank(message: dict[str, Any]) -> dict[str, Any]:

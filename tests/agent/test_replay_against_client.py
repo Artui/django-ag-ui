@@ -1048,3 +1048,25 @@ def test_a_call_answered_twice_replays_its_second_answer_after_its_first(tmp_pat
 
     assert [m["id"] for m in held["live"]] == ["k1", "k1-result", "k1-again", "g1"]
     assert held["wrong"] == []
+
+
+@pytest.mark.parametrize("more", [{}, {"replace": False}], ids=["replaces", "merges"])
+def test_a_run_that_draws_a_chart_keeps_an_earlier_turns_chart_the_row_lacks(
+    tmp_path: Path, more: dict[str, Any]
+) -> None:
+    earlier = {"id": "c0", "role": "activity", "activityType": "chart", "content": {"points": [0]}}
+    users = [{"id": f"u{n}", "role": "user", "content": "hi"} for n in (0, 1)]
+    run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1], **more), *_finish()]
+    live = {"live": {"streams": [_sse(run)], "messages": [users[0], earlier, users[1]]}}
+    expected = _verify(live, tmp_path)["results"]["live"]["messages"]
+    log, row = log_of(run), users
+    cases = {}
+    for after in range(run.index(run[-1])):
+        head, cut = replay_head(log, row, after=after)
+        replay = _sse([*head, *(e.event for e in log[cut:])])
+        cases[str(after)] = {"streams": [replay], "messages": expected}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    assert [m["id"] for m in expected] == ["u0", "c0", "u1", "m1", "c1"]
+    assert [after for after, r in results.items() if r["messages"] != expected] == []

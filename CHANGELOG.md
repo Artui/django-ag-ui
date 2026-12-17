@@ -13,12 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moved, though no content was lost. A chart the client saw live, replayed from before it with no
   row saved, jumped above the text before it. A host tool's activity first drawn with
   `replace: false` had its patches applied twice. A late tool result could sit past a thought
-  instead of after its call. A replay's snapshot now names the activity types the log draws after
-  `after` in `authoritativeActivityTypes`, so the client drops its own copy and the replay draws
-  it again in its place, and a late tool result goes where the client's reducer puts it. The last
-  reply of a reattach and its event ids do not change. Two cases remain: a tool result whose call
-  the log does not hold, and an activity the stored conversation leaves out, for a client that
-  loaded the thread. See
+  instead of after its call. A replay's snapshot now also stands in blank for the run's messages
+  up to the last activity the log draws after `after`, as it already did up to the next thought,
+  so a client keeps its own copies where they are and the replay fills them, and a late tool
+  result goes where the client's reducer puts it. No activity is declared gone that 0.113.0 kept.
+  The last reply of a reattach and its event ids do not change. Three cases remain, unchanged
+  from 0.113.0 and listed on the page: a tool result whose call the log does not hold, and two
+  kinds of activity the stored conversation leaves out. See
   [Detached and headless runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
 - **`capabilities/` declares `humanInTheLoop` for a mount with `connectors=`.** A connector's tools
   ask on every call whatever `TOOL_GUARD` says (django-spec-agents' `ConnectorToolset` raises
