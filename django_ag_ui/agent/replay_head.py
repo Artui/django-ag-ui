@@ -87,7 +87,7 @@ def _placeholders(
     later = [e for e in log if e.seq > cut]
     thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
     draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
-    if _tangled(log):
+    if _tangled(log, opening):
         draws = []
     thought = thinks[0] if thinks and "reasoning" not in roles else cut
     upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
@@ -101,18 +101,22 @@ def _placeholders(
             first.setdefault(message["id"], deepcopy(message))
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
     called = {c.get("id") for m in [*opening, *fold.messages] for c in m.get("toolCalls") or ()}
+    own = {e.event.get("toolCallId") for e in log if e.event.get("type") == "TOOL_CALL_START"}
     started = [
         m
         for m in fold.messages
-        if merged or m["role"] != "tool" or m["toolCallId"] not in called or m["id"] in first
+        if m["role"] != "tool"
+        or (m["toolCallId"] in own or m["toolCallId"] not in called)
+        and (merged or m["toolCallId"] not in called or m["id"] in first)
     ]
     return [_stand_in(m, first.get(m["id"]), m["id"] in merged) for m in started]
 
 
-def _tangled(log: Sequence[RunLogEntry]) -> bool:
-    """A result to a call the log lacks, or a drawing over another message's id: left as was."""
+def _tangled(log: Sequence[RunLogEntry], opening: Sequence[dict[str, Any]]) -> bool:
+    """A result to a call nothing holds, or a drawing over another message's id: left as was."""
     events = [e.event for e in log]
     calls = {e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_START"}
+    calls |= {c.get("id") for m in opening for c in m.get("toolCalls") or ()}
     named = {
         str(e.get("messageId") or e.get("toolCallId")) for e in events if e.get("type") in _NAMES
     }

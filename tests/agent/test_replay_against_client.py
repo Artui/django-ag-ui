@@ -1029,6 +1029,26 @@ def test_a_chart_seen_live_and_replayed_from_before_it_stays_after_the_text_it_f
     assert held["wrong"] == []
 
 
+def test_a_resumed_call_of_an_earlier_turn_keeps_the_chart_after_the_text_it_followed(
+    tmp_path: Path,
+) -> None:
+    stored = [_THREAD[0], _ASKED_BEFORE]
+    run = [*_begin(), _answered("k0"), *_text("m1", "Plotted"), _chart("c1", [1]), *_finish()]
+    log = log_of(run)
+    replays = []
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, stored, after=after)
+        replays.append(_sse([*head, *(e.event for e in log[cut:])]))
+    cases = {"live": {"streams": [_sse(run)], "messages": stored}} | _rewound(run, replays, stored)
+    cases |= {f"fresh-{i}": {"streams": [r], "messages": stored} for i, r in enumerate(replays)}
+
+    results = _verify(cases, tmp_path)["results"]
+
+    live = results["live"]["messages"]
+    assert [m["id"] for m in live] == ["u0", "a0", "k0-result", "m1", "c1"]
+    assert [name for name, r in results.items() if r["messages"] != live] == []
+
+
 def test_a_late_tool_result_replays_next_to_its_call_not_past_a_thought(tmp_path: Path) -> None:
     asked = [e for e in _called("k1", ["{}"]) if e["type"] != "TOOL_CALL_RESULT"]
     thought_first = [*asked, *_reasoning("g1", "hm"), _answered("k1"), *_text("m1", "Done")]
