@@ -179,8 +179,10 @@ widget uses, so the image still loads. Deleting the widget through `DELETE widge
 its references in the same transaction as the delete, and a file nothing else uses goes once it
 commits. A widget deleted another way (a queryset, the admin, a cascade) leaves its references
 to django-spec-agents' `agent_store_prune_attachments`, which drops those whose widget is gone.
-Only the caller's own uploads count. Another attachment store records nothing, and a file then
-goes with the last conversation that used it.
+A database router that puts django-spec-agents' store tables on another database than your
+widget model also puts these references in a separate transaction. Only the caller's own uploads
+count. Another attachment store records nothing, and a file then goes with the last conversation
+that used it.
 
 ## Saving after a reload
 
