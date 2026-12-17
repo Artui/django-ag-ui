@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **django-spec-agents 0.52.0 is the floor** (was 0.51.0), for the widget file references and the
+  write callbacks below. See the
+  [django-spec-agents 0.52.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.52.0).
 - **A host's tool announces a connector it writes, with `announce_connector_changed`.** The
   mount no longer listens for connector saves and deletes, so a save during a run no longer
   sends `ag_ui.connectors_changed` by itself. No tool of this package writes a connector, so
@@ -20,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A saved widget keeps the files it shows.** A widget that showed an upload by its
+  `attachments/<id>/` address lost the image once the last conversation quoting that file was
+  deleted. With django-spec-agents' `DefaultAttachmentStore` as `attachment_store=`, a save now
+  records those files as ones the widget uses, in the same transaction, and `DELETE widgets/<id>/`
+  releases them in the same transaction as the delete, so a file goes only once neither a
+  conversation nor a widget uses it. Another attachment store behaves as before. Needs
+  django-spec-agents 0.52.0, now the floor. See
+  [Widgets](https://artui.github.io/django-ag-ui/widgets/#after-the-conversation-is-deleted).
 - **A reattached client holds the run's messages in the order it saw them live.** Seven cases went
   wrong, though no content was lost. A chart the client saw live, replayed from before it with no
   row saved, jumped above the text before it. A host tool's activity first drawn with `replace:
@@ -50,9 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A saved widget outlives its conversation, and the docs say so.** Deleting the conversation a
   widget was saved from leaves it listed and openable, a live one still refreshes, and its buttons
   still ask for consent and run; saving from that chat again is a `404`. Only deleting the widget,
-  or a cascade from a foreign key of the host's own widget model, removes it. The one thing a
-  widget can lose is a file it shows by its `attachments/<id>/` address, which goes with the last
-  conversation that used it. See
+  or a cascade from a foreign key of the host's own widget model, removes it. See
   [Widgets](https://artui.github.io/django-ag-ui/widgets/#after-the-conversation-is-deleted).
 
 ## [0.113.0] — 2026-12-16

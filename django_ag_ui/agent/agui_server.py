@@ -719,6 +719,7 @@ class AGUIServer:
             step_store=self._step_store,
             tools=lambda request: self._view.viewer_tools(request, mount.client_tools),
             model=self._view.recipe_model,
+            files=self._attachment_store,
             **self._policy,
         )
 

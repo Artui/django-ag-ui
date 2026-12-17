@@ -9,6 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from asgiref.sync import sync_to_async
+from django.db import router, transaction
 from django.http import HttpRequest
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.bind_actions import bind_actions
@@ -31,7 +32,7 @@ from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
 from django_ag_ui.widgets.save_key import SaveKey
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
-from django_ag_ui.widgets.utils import may_save
+from django_ag_ui.widgets.utils import may_save, shown_files
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
 _logger = logging.getLogger("django_ag_ui.widgets")
@@ -56,8 +57,10 @@ class WidgetSaver:
         tools: Callable[[HttpRequest], Awaitable[WidgetTools]],
         model: Callable[[HttpRequest], Any],
         find: Callable[[HttpRequest, str], AbstractWidget],
+        files: Any = None,
     ) -> None:
         self._mount = mount
+        self._keep = getattr(files, "keep_for_widget", None)
         self._policy = policy
         self._step_store = step_store
         self._tools = tools
@@ -118,8 +121,11 @@ class WidgetSaver:
     def _write(
         self, request: HttpRequest, draft: WidgetDraft, key: SaveKey | None
     ) -> AbstractWidget:
-        """Both in one call, since a thread ends what it started after its caller is cancelled."""
-        widget = save_widget(self._policy, request, draft)
+        """All in one call, since a thread ends what it started after its caller is cancelled."""
+        with transaction.atomic(using=router.db_for_write(self._mount.model)):
+            widget = save_widget(self._policy, request, draft)
+            if self._keep is not None:
+                self._keep(widget, shown_files(draft.operations), request=request)
         if key is not None:
             key.keep(widget)
         return widget

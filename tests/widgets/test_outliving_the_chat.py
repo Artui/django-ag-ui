@@ -106,15 +106,11 @@ async def _quoting(server: Any, user: Any, file: str, thread: str) -> None:
     await chat(server, user, thread=thread, run=f"r-{thread}", messages=quoted)
 
 
-@pytest.mark.parametrize(("others", "served"), [(False, 404), (True, 200)])
-async def test_a_file_only_the_deleted_conversation_used_leaves_a_widget_without_it(
-    others: bool, served: int
-) -> None:
+async def _saved_showing_a_file(others: bool) -> tuple[Any, Any, str, str]:
     ana = await person("ana")
     options = {"conversation_store": DefaultConversationStore()}
     options |= {"attachment_store": DefaultAttachmentStore()}
-    server = serve(**options)
-    file = await _upload(server, ana)
+    file = await _upload(serve(**options), ana)
     address = f"attachments/{file}/"
     shown_file = {"component": "Image", "id": "i", "url": address}
     drawn = SURFACE | {"components": [*SURFACE["components"], shown_file]}
@@ -123,14 +119,33 @@ async def test_a_file_only_the_deleted_conversation_used_leaves_a_widget_without
     await _quoting(server, ana, file, "t1")
     if others:
         await _quoting(server, ana, file, "t2")
-    saved = await send(server, ana, "post", "widgets/", asking(mode="snapshot"))
-    widget = read(saved, "saved")
+    widget = read(await send(server, ana, "post", "widgets/", asking(mode="snapshot")), "saved")
+    return server, ana, str(widget["id"]), address
 
-    before = await send(server, ana, "get", address)
+
+@pytest.mark.parametrize("others", [False, True], ids=["only that chat", "another chat too"])
+async def test_a_file_a_saved_widget_shows_outlives_the_conversation_that_quoted_it(
+    others: bool,
+) -> None:
+    server, ana, widget, address = await _saved_showing_a_file(others)
+
     await send(server, ana, "delete", "threads/t1/")
-    opened = await _open(server, ana, widget["id"])
+    opened = await _open(server, ana, widget)
     image = await send(server, ana, "get", address)
 
     components = opened["operations"][1]["updateComponents"]["components"]
     assert components[-1]["url"] == address
-    assert (before.status_code, image.status_code) == (200, served)
+    assert image.status_code == 200
+
+
+@pytest.mark.parametrize(("others", "served"), [(False, 404), (True, 200)])
+async def test_deleting_the_widget_deletes_a_file_nothing_else_uses(
+    others: bool, served: int
+) -> None:
+    server, ana, widget, address = await _saved_showing_a_file(others)
+    await send(server, ana, "delete", "threads/t1/")
+
+    deleted = await send(server, ana, "delete", f"widgets/{widget}/")
+    image = await send(server, ana, "get", address)
+
+    assert (deleted.status_code, image.status_code) == (204, served)

@@ -171,10 +171,16 @@ runs once gave it is only needed to save from that chat, and saving from it agai
 | Deleting the widget, `DELETE widgets/<id>/`, which only whoever `can_write` it may do | Yes |
 | A foreign key of your own widget model that cascades, such as an owner who is deleted | Yes, with whatever that key deletes |
 
-A conversation's deletion also deletes the files no other conversation uses, and
-a widget does not count as one that uses a file. A surface that shows an upload by its
-`attachments/<id>/` address keeps the address after the file is gone, and the image then
-answers `404`. A widget that must keep an image should show it from an address your own storage serves.
+A widget keeps the files it shows. With django-spec-agents' `DefaultAttachmentStore` as the
+mount's `attachment_store=`, a save records each upload the surface shows by its
+`attachments/<id>/` address as one the widget uses, in the same transaction as the save. A
+conversation's deletion then deletes only the files that neither another conversation nor a
+widget uses, so the image still loads. Deleting the widget through `DELETE widgets/<id>/` drops
+its references in the same transaction as the delete, and a file nothing else uses goes once it
+commits. A widget deleted another way (a queryset, the admin, a cascade) leaves its references
+to django-spec-agents' `agent_store_prune_attachments`, which drops those whose widget is gone.
+Only the caller's own uploads count. Another attachment store records nothing, and a file then
+goes with the last conversation that used it.
 
 ## Saving after a reload
 
