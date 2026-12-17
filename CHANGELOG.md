@@ -12,6 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **django-spec-agents 0.52.0 is the floor** (was 0.51.0), for the widget file references and the
   write callbacks below. See the
   [django-spec-agents 0.52.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.52.0).
+- **Skill and routine events come from this package's authoring tools, not from the save.** The
+  mount no longer listens for skill and routine saves. `ag_ui.skills_changed` is sent when the
+  authoring tools (`skill_authoring=True`) create, update, disable or enable a stored skill, and the
+  `routines` / `routines/<id>` invalidation (reason `routine_saved`) when the routine tools
+  (`routine_authoring=True`) make an approved create, update or pause. Each is queued through
+  django-spec-agents' `on_write` and streams once the write commits, as before; a refused write
+  still sends nothing. A host's own code that saves a skill or routine during a run no longer sends
+  the event by itself, and a mount with `skill_policy=` or `routine_model=` but without the
+  matching authoring setting sends neither. A host tool that writes a routine sends the same
+  invalidation with `transaction.on_commit(lambda: publish_invalidation(ROUTINES_KEY, key,
+  reason="routine_saved"))` from the thread that writes. The skill and routine editors' own writes
+  never sent an event, since they do not run inside a run, and still send none. See
+  [User skills](https://artui.github.io/django-ag-ui/user-skills/) and
+  [Routines](https://artui.github.io/django-ag-ui/routines/).
 - **A host's tool announces a connector it writes, with `announce_connector_changed`.** The
   mount no longer listens for connector saves and deletes, so a save during a run no longer
   sends `ag_ui.connectors_changed` by itself. No tool of this package writes a connector, so

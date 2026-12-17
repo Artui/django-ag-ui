@@ -334,8 +334,8 @@ class AGUIServer:
     **User skills.** ``skill_policy`` takes a django-spec-agents ``SkillPolicy``:
     the ``skills/`` catalog lists each caller's stored skills beside the
     registry's, and every run gets the caller's model-invocable ones through
-    ``StoredSkills``, with its authoring tools when ``skill_authoring=True``. A
-    run that saves a stored skill sends the ``ag_ui.skills_changed`` CUSTOM event.
+    ``StoredSkills``, with its authoring tools when ``skill_authoring=True``. Those
+    tools send the ``ag_ui.skills_changed`` CUSTOM event after each write.
     The policy is wrapped so the registry's skill names are reserved. An
     ``agent_factory`` builds its own agent and gets none of this. See
     [User skills](user-skills.md).
