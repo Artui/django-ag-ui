@@ -1057,3 +1057,73 @@ def test_a_stored_activity_the_run_has_not_drawn_yet_is_declared_gone(
 
     declared = head[1].get("metadata", {}).get("@ag-ui/client", {})
     assert declared.get("authoritativeActivityTypes") == gone
+
+
+def _asked_k1(**start: Any) -> list[dict[str, Any]]:
+    return [
+        {"type": "TOOL_CALL_START", "toolCallId": "k1", "toolCallName": "ask", **start},
+        {"type": "TOOL_CALL_ARGS", "toolCallId": "k1", "delta": "{}"},
+        {"type": "TOOL_CALL_END", "toolCallId": "k1"},
+    ]
+
+
+def _answer_k1(message_id: str = "k1-result") -> dict[str, Any]:
+    result = {"messageId": message_id, "toolCallId": "k1", "content": "ok"}
+    return {"type": "TOOL_CALL_RESULT", **result}
+
+
+def _thought(message_id: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "REASONING_START", "messageId": message_id},
+        {"type": "REASONING_MESSAGE_START", "messageId": message_id, "role": "reasoning"},
+        {"type": "REASONING_MESSAGE_CONTENT", "messageId": message_id, "delta": "hm"},
+        {"type": "REASONING_MESSAGE_END", "messageId": message_id},
+        {"type": "REASONING_END", "messageId": message_id},
+    ]
+
+
+@pytest.mark.parametrize("after", [5, 6, 7])
+def test_a_message_a_drawing_erases_replays_without_the_call_it_asked(after: int) -> None:
+    run = [
+        SUBAGENT_RUN[0],
+        *_said("m1"),
+        *_asked_k1(parentMessageId="m1"),
+        _drawn("m1"),
+        *_said("m2"),
+        _answer_k1(),
+        *_thought("g1"),
+    ]
+
+    head, _ = replay_head(log_of(run), [], after=after)
+
+    messages = head[1]["messages"]
+    assert [m["id"] for m in messages] == ["m1", "m2", "k1-result", "g1"]
+    assert messages[0]["toolCalls"] == []
+
+
+def test_a_call_answered_twice_replays_its_second_answer_after_its_first() -> None:
+    run = [SUBAGENT_RUN[0], *_asked_k1(), _answer_k1(), *_thought("g1"), _answer_k1("k1-again")]
+
+    head, _ = replay_head(log_of(run), [], after=len(run))
+
+    assert [m["id"] for m in head[1]["messages"]] == ["k1", "k1-result", "k1-again", "g1"]
+
+
+@pytest.mark.parametrize(
+    ("after", "tail"),
+    [(2, ["k0-result", "c1", "g1", "k0-later"]), (8, ["k0-result", "k0-later", "c1", "g1"])],
+)
+def test_an_answer_to_a_call_two_stored_messages_hold_follows_their_answers(
+    after: int, tail: list[str]
+) -> None:
+    call = {"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}
+    asked = {"id": "a0", "role": "assistant", "toolCalls": [call]}
+    answered = {"id": "k0-result", "role": "tool", "toolCallId": "k0", "content": "ok"}
+    stored = [{"id": "u0", "role": "user", "content": "hi"}, asked, {**asked, "id": "a1"}, answered]
+    later = {"type": "TOOL_CALL_RESULT", "messageId": "k0-later", "toolCallId": "k0"}
+    run = [SUBAGENT_RUN[0], later | {"content": "ok"}, _drawn("c1"), *_thought("g1")]
+
+    head, _ = replay_head(log_of(run), stored, after=after)
+
+    ids = [m["id"] for m in head[1]["messages"]]
+    assert ids == ["u0", "a0", "a1", *tail]
