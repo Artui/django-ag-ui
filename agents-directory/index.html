@@ -1396,7 +1396,7 @@ fields left out.</p>
 <tr>
 <td><code>humanInTheLoop</code></td>
 <td><code>supported</code>, <code>approvals</code>, <code>interrupts</code></td>
-<td><code>TOOL_GUARD</code> enabled and no <code>agent_factory=</code> (a factory builds the agent the guard is composed into), or <code>routine_authoring=True</code>, whose writes always ask</td>
+<td><code>TOOL_GUARD</code> enabled and no <code>agent_factory=</code> (a factory builds the agent the guard is composed into), <code>routine_authoring=True</code>, whose writes always ask, or <code>connectors=</code>, whose tools ask unless always allowed and which a run composes beside an <code>agent_factory=</code> agent too</td>
 </tr>
 <tr>
 <td><code>reasoning</code></td>

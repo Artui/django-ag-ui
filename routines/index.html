@@ -1485,12 +1485,29 @@ so every firing's thread is named, not only the newest. The names come from one 
 the routine model per page; a routine since deleted, or another user's, names nothing. A
 mount without routines sends <code>null</code> on every row.</p>
 <h2 id="refreshing-an-open-panel">Refreshing an open panel<a class="headerlink" href="#refreshing-an-open-panel" title="Permanent link">&para;</a></h2>
-<p>A run that saves a routine, through the agent's routine tools or any tool of yours,
-sends the <a href="../invalidation/"><code>ag_ui.invalidate</code></a> CUSTOM event with the keys <code>routines</code>
-and <code>routines/&lt;id&gt;</code>, once the write commits. The web component re-dispatches it as the
-DOM <code>ag-ui-invalidate</code> event; a routines panel listening for the <code>routines</code> key refetches.
-A write through the editor's own endpoints is not a run and sends nothing: the panel
-that made it already has the answer.</p>
+<p>When the agent's routine tools (<code>routine_authoring=True</code>) write a routine during a run, an
+approved create, update or pause, the stream carries the
+<a href="../invalidation/"><code>ag_ui.invalidate</code></a> CUSTOM event with the keys <code>routines</code> and
+<code>routines/&lt;id&gt;</code> and the reason <code>routine_saved</code>, once the write commits. The web component
+re-dispatches it as the DOM <code>ag-ui-invalidate</code> event; a routines panel listening for the
+<code>routines</code> key refetches. A write through the editor's own endpoints is not a run and
+sends nothing: the panel that made it already has the answer.</p>
+<p>The event comes from those tools, not from the save. A tool of yours that saves a routine
+row itself sends nothing unless it publishes the same event, from the thread that writes,
+once the write commits:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>        <span class="p">)</span>
+</span></code></pre></div>
 <h2 id="reference">Reference<a class="headerlink" href="#reference" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal" title="RoutineEditorView" href="../api/#django_ag_ui.routines.routine_editor_view.RoutineEditorView"><code>RoutineEditorView</code></a> is on the
 <a href="../api/">API page</a>.</p>

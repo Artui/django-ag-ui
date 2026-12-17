@@ -1298,10 +1298,15 @@ guess.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">One key is the package's own: <code>routines</code></p>
-<p>A run that saves a routine on a mount with <code>routine_model=</code> announces <code>routines</code> and
-<code>routines/&lt;id&gt;</code> itself, with the reason <code>routine_saved</code> (see <a href="../routines/">Routines</a>).
+<p>The routine tools a mount offers with <code>routine_authoring=True</code> announce <code>routines</code> and
+<code>routines/&lt;id&gt;</code> after each write, with the reason <code>routine_saved</code>; a tool of yours that
+saves a routine itself publishes them (see <a href="../routines/">Routines</a>).
 <code>ROUTINES_KEY</code> is the first of them, exported for a host that matches on it; name your
 own keys around it.</p>
+<p>Skills and connectors are told with their own <code>CUSTOM</code> events rather than keys: a tool
+of yours that writes one during a run calls <code>announce_skill_changed</code> (see
+<a href="../user-skills/">User skills</a>) or <code>announce_connector_changed</code> (see
+<a href="../connectors/">Connectors</a>).</p>
 </div>
 <h2 id="announce-after-the-commit-not-during">Announce after the commit, not during<a class="headerlink" href="#announce-after-the-commit-not-during" title="Permanent link">&para;</a></h2>
 <div class="admonition danger">

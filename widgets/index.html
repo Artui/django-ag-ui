@@ -967,6 +967,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#after-the-conversation-is-deleted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After the conversation is deleted
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1276,6 +1287,17 @@
     <span class="md-ellipsis">
       
         The model that writes recipes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#after-the-conversation-is-deleted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After the conversation is deleted
       
     </span>
   </a>
@@ -1714,6 +1736,45 @@ it; by default it is the model the caller's runs use:</p>
 save spends money, so limit them with <code>WidgetMount(throttle=)</code>, which takes what
 <a href="../configuration/#throttle"><code>throttle=</code></a> takes. A snapshot spends none of it. The cost of each
 save is on the audit log, as <code>widget.compile</code> and <code>widget.bind_actions</code>.</p>
+<h3 id="after-the-conversation-is-deleted">After the conversation is deleted<a class="headerlink" href="#after-the-conversation-is-deleted" title="Permanent link">&para;</a></h3>
+<p>A saved widget holds its own operations, recipe and buttons, and no thread, message or run, so
+deleting the conversation it was saved from does not take it away. It stays in the list and
+opens, a live one refreshes, and a button still asks for consent and runs. What a chat's stored
+runs once gave it is only needed to save from that chat, and saving from it again is a <code>404</code>.</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Does it remove the widget</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deleting the conversation, or clearing its stored runs</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Deleting the widget, <code>DELETE widgets/&lt;id&gt;/</code>, which only whoever <code>can_write</code> it may do</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>A foreign key of your own widget model that cascades, such as an owner who is deleted</td>
+<td>Yes, with whatever that key deletes</td>
+</tr>
+</tbody>
+</table>
+<p>A widget keeps the files it shows. With django-spec-agents' <code>DefaultAttachmentStore</code> as the
+mount's <code>attachment_store=</code>, a save records each upload the surface shows by its
+<code>attachments/&lt;id&gt;/</code> address as one the widget uses, in the same transaction as the save. A
+conversation's deletion then deletes only the files that neither another conversation nor a
+widget uses, so the image still loads. Deleting the widget through <code>DELETE widgets/&lt;id&gt;/</code> drops
+its references in the same transaction as the delete, and a file nothing else uses goes once it
+commits. A widget deleted another way (a queryset, the admin, a cascade) leaves its references
+to django-spec-agents' <code>agent_store_prune_attachments</code>, which drops those whose widget is gone.
+A database router that puts django-spec-agents' store tables on another database than your
+widget model also puts these references in a separate transaction. Only the caller's own uploads
+count. Another attachment store records nothing, and a file then goes with the last conversation
+that used it.</p>
 <h2 id="saving-after-a-reload">Saving after a reload<a class="headerlink" href="#saving-after-a-reload" title="Permanent link">&para;</a></h2>
 <p>A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
 <a href="../configuration/#conversation_store"><code>conversation_store=</code></a> a reloaded chat shows no surface to

@@ -1388,13 +1388,30 @@ carry. A <code>deps_factory=</code> that builds its own deps must put the reques
 without it fails rather than quietly running without the caller's skills. An
 <code>agent_factory=</code> builds its own agent and gets none of this wiring.</p>
 <h2 id="telling-the-page">Telling the page<a class="headerlink" href="#telling-the-page" title="Permanent link">&para;</a></h2>
-<p>When a run saves a stored skill, the stream carries a <code>CUSTOM</code> event once the save
-commits:</p>
+<p>When the authoring tools (<code>skill_authoring=True</code>) write a stored skill during a run, the
+stream carries a <code>CUSTOM</code> event once the write commits:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CUSTOM"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ag_ui.skills_changed"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">}}</span>
 </span></code></pre></div>
 <p>The name is <code>SKILLS_CHANGED_EVENT_NAME</code>. The page refetches its catalog on it. The
-event names the skill and never carries its body. A save the policy refuses sends
+event names the skill and never carries its body. A write the policy refuses sends
 nothing.</p>
+<p>The event comes from those tools, not from the save: a save does not announce itself. A
+tool of yours that saves a skill row during a run calls <code>announce_skill_changed(skill)</code> from
+the thread that writes, inside the write's transaction, the way a connector tool calls
+<code>announce_connector_changed</code> (see <a href="../connectors/">Connectors</a>) and a routine tool publishes
+its keys (see <a href="../routines/">Routines</a>). The event streams once the write commits, and not
+at all if it rolls back; outside a run the call does nothing:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.skills</span><span class="w"> </span><span class="kn">import</span> <span class="n">announce_skill_changed</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_skill</span><span class="p">(</span><span class="n">skill</span><span class="p">:</span> <span class="n">MySkill</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>        <span class="n">skill</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>        <span class="n">skill</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>        <span class="n">announce_skill_changed</span><span class="p">(</span><span class="n">skill</span><span class="p">)</span>
+</span></code></pre></div>
+<p>An async tool runs this through <code>sync_to_async(..., thread_sensitive=True)</code>.</p>
 <p>The editor's own writes send no event: there is no run stream to carry one, and its
 response already is the answer.</p>
 

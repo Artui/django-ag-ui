@@ -1632,40 +1632,53 @@ client that loaded the finished run's row, or that saw the reasoning live and re
 before it, would keep the run's reasoning, and the replayed events would write the same text
 into it again. Two additions to the snapshot prevent that:</p>
 <ul>
-<li><strong>For reasoning, the snapshot also holds the run's messages after <code>after</code>, up to and
-  including its next reasoning message, as blanks.</strong> It does so when the snapshot as described
-  above has no reasoning and the log holds some after <code>after</code>, whether or not the conversation
-  row is saved. So a replay from <code>after=0</code> of a first turn that reasons opens with blank
-  messages, for a client that held nothing too. A text or reasoning message has an empty
-  <code>content</code>, an assistant message has no tool calls yet, and an activity is an empty assistant
-  message under its id. Two are not blank: a call that shares its message's id is there with
-  empty arguments, and an activity the run draws with <code>replace: false</code> is there with its
-  content. Tool results are left out, unless there is such an activity or the snapshot does not
-  hold the call they answer. No event is skipped: each blank is filled by the run's own events,
-  which follow.</li>
+<li><strong>The snapshot also holds the run's messages after <code>after</code> as blanks, up to and including its
+  next reasoning message, or its last activity if that comes later.</strong> It does so for reasoning
+  when the snapshot as described above has none and the log holds some after <code>after</code>, and for
+  activities on the same terms, whether or not the conversation row is saved. So a replay from
+  <code>after=0</code> of a first turn that reasons or draws opens with blank messages, for a client that
+  held nothing too. A text or reasoning message has an empty <code>content</code>, an assistant message has
+  no tool calls yet, and an activity is an empty assistant message under its id. Two are not
+  blank: a call that shares its message's id is there with empty arguments, also when an
+  activity is later drawn over that message, and an activity whose id the run first names with a
+  <code>replace: false</code> drawing is there with the content it was first drawn with. A message
+  past the reasoning stands in as it first was, so one the run later draws over stays text. A
+  tool result is there only where its own event would put it elsewhere: when nothing holds the
+  call it answers, or when an activity or a result to another call follows it. Each blank sits
+  where a client that stayed connected has that message, a result to a call of an earlier turn
+  after that call. A call whose message the run later draws over is left out of that message.
+  A message drawn over while a call in it is still open is a blank too, and the replay reopens
+  the call in it and then draws the activity again, as a client that stayed connected saw it.
+  No event is skipped: each blank is filled by the run's own events, which
+  follow, and a client holding the run keeps its copies where they are.</li>
 <li><strong>For activities, when the stored conversation holds some and the snapshot as described above
   has none, the snapshot's <code>metadata</code> is
   <code>{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}</code></strong>, naming the types of the stored
   activities. It tells the client that an activity of these types which the snapshot leaves out
-  is gone, and the run's events draw it again in its place.</li>
+  is gone, and the run's events draw it again in its place. When only the blanks hold an
+  activity, the list is empty, so the client keeps the activities of earlier turns it holds.</li>
 </ul>
-<p>A stored conversation does not hold every activity: a chart a tool pushed, for example, is
-<a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">not in it</a>. A client that loaded the
-thread gets such an activity of the run once, but not always in the order the run drew it. The
-same is true of a client that saw the run draw an activity and replays from before it while the
-stored conversation does not hold it. If a host tool first drew that activity with
-<code>replace: false</code>, its patches are applied to it a second time.</p>
-<h4 id="where-the-messages-can-differ">Where the messages can differ<a class="headerlink" href="#where-the-messages-can-differ" title="Permanent link">&para;</a></h4>
-<p>The messages can differ in two more cases, both of which need a host tool to stream AG-UI
-events of its own through <code>ToolReturn.metadata</code>:</p>
+<p>A replayed client holds the run's messages in the order a client that stayed connected holds
+them: text, reasoning, tool calls, activities patched once, and each tool result after the call
+it answers. Three cases are not covered:</p>
 <ul>
-<li><strong>An activity sent under the id of the message that holds a tool call still open.</strong> The
-  activity replaces that message for a client that watched the run. A replay opened before
-  the call ends shows the call again, in a message of its own.</li>
-<li><strong>A tool call whose own id is also an activity's id.</strong> A client that watched the run holds
-  both under that id. A replay can drop the call or show the activity twice.</li>
+<li><strong>An activity the stored conversation leaves out, for a client that loaded the thread.</strong> A
+  chart a tool pushed, for example, is
+  <a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">not in it</a>. Such a client gets the
+  activity once, but not always in the order the run drew it.</li>
+<li><strong>An activity of an earlier turn that the stored conversation leaves out</strong>, for a client that
+  holds it, when the replay opens after the run drew an activity of its own, or the stored
+  conversation holds one of the same type. The client drops it.</li>
+<li><strong>Several answers to one call of an earlier turn, two of them before <code>after</code></strong>, for a client
+  that holds a message after that call. The client moves only the last of them next to the call.</li>
 </ul>
-<p>Give each activity an id that nothing else in the thread uses, and neither can happen.</p>
+<h4 id="where-the-messages-can-differ">Where the messages can differ<a class="headerlink" href="#where-the-messages-can-differ" title="Permanent link">&para;</a></h4>
+<p>The messages can differ in one more case, which needs a host tool to stream AG-UI events of
+its own through <code>ToolReturn.metadata</code>: <strong>a tool call whose own id is also an activity's id.</strong> A
+client that watched the run holds both under that id. A replay can drop the call or show the
+activity twice.</p>
+<p>Give each activity an id that nothing else in the thread uses, and it cannot happen. A run that
+draws an activity under another message's id has blanks only up to its next reasoning message.</p>
 <h3 id="how-a-reader-follows-a-run">How a reader follows a run<a class="headerlink" href="#how-a-reader-follows-a-run" title="Permanent link">&para;</a></h3>
 <p>The stream follows a run that is still going in one of two ways:</p>
 <ul>

@@ -1483,6 +1483,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.skills.announce_skill_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_skill_changed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="announce_skill_changed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.skills.announce_skill_changed.announce_skill_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_skill_changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.GUIDES_OFFERED_EVENT_NAME" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1620,6 +1648,34 @@
     <span class="md-ellipsis">
       
         connectors_changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.announce_connector_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_connector_changed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="announce_connector_changed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.announce_connector_changed.announce_connector_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_connector_changed
       
     </span>
   </a>
@@ -3767,6 +3823,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="DefaultAttachmentStore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.keep_for_widget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        keep_for_widget
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.release_widget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        release_widget
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4227,7 +4311,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why ThreadBusyError &para; Bases: RuntimeError A run was started on a thread another run still holds; run_id names that run. beside the tagged tool calls
+        Why AGUIHeadlessRunner &para; A HeadlessRunner over this package's mounts. Each mount is keyed by its AGUIServer(id=), and is checked when the runner is built: a headless run needs the mount's run_store=, its step_store=, and a conversation store that persists without a browser session. A run takes timeout= and a principal that is a user; an anonymous one is refused, since its owner scope needs a browser session. The caller authorizes the run: the mount's get_user, authorize and throttle are not consulted. The prompt is the run's only new message; the thread's stored conversation, loaded once the run holds the thread, is its history, and it carries no client tools. A parent and lineage are saved on the child's conversation before start returns, and every run of the thread, the first included, composes the bounds they describe. answers resumes a thread parked on a question with no new prompt. After a run's end is recorded, mail that arrived during a run that did not fail wakes its thread. parent_run_id is stamped on the run's RUN_STARTED as parentRunId, and a routine_id is saved on the thread's conversation as parent is. With a queue, start claims the thread for queued_lease, then enqueues spec_name for a worker, whose runner takes the claim up by its run_id. With an index, it answers children and delete_thread across its mounts, and every mount's conversation store must be an UnlinkableConversationStore. A child is found in the mount whose id is its scope, or, in an unscoped store, its parent's mount. queued property &para; queued: bool Whether start enqueues the run for a worker rather than start it here. start async &para; start( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; HeadlessStart Start the run and return once it has claimed its thread; it goes on elsewhere. run_to_first_stop async &para; run_to_first_stop( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), run_id: str | None = None, answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; RunStop Run until it ends; a run_id takes up the claim a queued start made. cancel async &para; cancel(thread_id: str, principal: Any) -&gt; bool Record a cancel for the thread's live run; False if no run holds it. children async &para; children(agent_id: str, thread_id: str, principal: Any) -&gt; list[ChildSession] The principal's child sessions the thread on the mount agent_id started. delete_thread async &para; delete_thread(agent_id: str, thread_id: str, principal: Any) -&gt; None Delete the thread on the mount agent_id, keeping its children. Every live descendant gets a cancel recorded in its own mount, and each direct child is unlinked there; an idle one is not cancelled. The tree is resolved before anything changes, so a child in a scope no mount serves raises LookupError and changes nothing. beside the tagged tool calls
       
     </span>
   </a>
@@ -4915,6 +4999,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.skills.announce_skill_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_skill_changed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="announce_skill_changed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.skills.announce_skill_changed.announce_skill_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_skill_changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.GUIDES_OFFERED_EVENT_NAME" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5052,6 +5164,34 @@
     <span class="md-ellipsis">
       
         connectors_changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.announce_connector_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_connector_changed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="announce_connector_changed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.connectors.announce_connector_changed.announce_connector_changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        announce_connector_changed
       
     </span>
   </a>
@@ -7199,6 +7339,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="DefaultAttachmentStore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.keep_for_widget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        keep_for_widget
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.release_widget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        release_widget
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -7659,7 +7827,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why ThreadBusyError &para; Bases: RuntimeError A run was started on a thread another run still holds; run_id names that run. beside the tagged tool calls
+        Why AGUIHeadlessRunner &para; A HeadlessRunner over this package's mounts. Each mount is keyed by its AGUIServer(id=), and is checked when the runner is built: a headless run needs the mount's run_store=, its step_store=, and a conversation store that persists without a browser session. A run takes timeout= and a principal that is a user; an anonymous one is refused, since its owner scope needs a browser session. The caller authorizes the run: the mount's get_user, authorize and throttle are not consulted. The prompt is the run's only new message; the thread's stored conversation, loaded once the run holds the thread, is its history, and it carries no client tools. A parent and lineage are saved on the child's conversation before start returns, and every run of the thread, the first included, composes the bounds they describe. answers resumes a thread parked on a question with no new prompt. After a run's end is recorded, mail that arrived during a run that did not fail wakes its thread. parent_run_id is stamped on the run's RUN_STARTED as parentRunId, and a routine_id is saved on the thread's conversation as parent is. With a queue, start claims the thread for queued_lease, then enqueues spec_name for a worker, whose runner takes the claim up by its run_id. With an index, it answers children and delete_thread across its mounts, and every mount's conversation store must be an UnlinkableConversationStore. A child is found in the mount whose id is its scope, or, in an unscoped store, its parent's mount. queued property &para; queued: bool Whether start enqueues the run for a worker rather than start it here. start async &para; start( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; HeadlessStart Start the run and return once it has claimed its thread; it goes on elsewhere. run_to_first_stop async &para; run_to_first_stop( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), run_id: str | None = None, answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; RunStop Run until it ends; a run_id takes up the claim a queued start made. cancel async &para; cancel(thread_id: str, principal: Any) -&gt; bool Record a cancel for the thread's live run; False if no run holds it. children async &para; children(agent_id: str, thread_id: str, principal: Any) -&gt; list[ChildSession] The principal's child sessions the thread on the mount agent_id started. delete_thread async &para; delete_thread(agent_id: str, thread_id: str, principal: Any) -&gt; None Delete the thread on the mount agent_id, keeping its children. Every live descendant gets a cancel recorded in its own mount, and each direct child is unlinked there; an idle one is not cancelled. The tree is resolved before anything changes, so a child in a scope no mount serves raises LookupError and changes nothing. beside the tagged tool calls
       
     </span>
   </a>
@@ -9243,9 +9411,80 @@ names this routine, both <code>null</code>. CSRF and authentication are the skil
 
     <div class="doc doc-contents first">
 
-        <p><code>name</code> of the <code>CUSTOM</code> event a run sends when it saved a stored skill.</p>
+        <p><code>name</code> of the <code>CUSTOM</code> event <code>announce_skill_changed</code> queues for a written stored skill.</p>
 <p>The page refetches its skill catalog on it. The value is <code>{"name": &lt;skill name&gt;}</code>,
 never a body: the catalog the page refetches is what decides what it may see.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="django_ag_ui.skills.announce_skill_changed" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">announce_skill_changed</span>
+
+
+<a href="#django_ag_ui.skills.announce_skill_changed" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_ag_ui.skills.announce_skill_changed.announce_skill_changed" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">announce_skill_changed</span>
+
+
+<a href="#django_ag_ui.skills.announce_skill_changed.announce_skill_changed" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">announce_skill_changed</span><span class="p">(</span><span class="n">skill</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Queue <code>ag_ui.skills_changed</code> for the stored <code>skill</code> on the run streaming, once committed.</p>
+<p>The authoring tools (<code>skill_authoring=True</code>) call it after each write. A host's own tool
+calls it after it saves a skill row during a run: a save does not announce itself. Call it
+from the thread that writes, inside the write's <code>transaction.atomic()</code>, so the event is
+queued only if the write commits and is dropped if it rolls back::</p>
+<div class="language-text highlight"><pre><span></span><code>def rename_skill(skill: MySkill, name: str) -&gt; None:
+    with transaction.atomic():
+        skill.name = name
+        skill.save(update_fields=["name"])
+        announce_skill_changed(skill)
+</code></pre></div>
+<p>Outside a run (an HTTP view, a management command, a worker) it does nothing.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
 
     </div>
 
@@ -9572,7 +9811,7 @@ one shared credential.</p>
 
     <div class="doc doc-contents first">
 
-        <p><code>name</code> of the <code>CUSTOM</code> event a run sends when it saved or deleted a connector.</p>
+        <p><code>name</code> of the <code>CUSTOM</code> event <code>announce_connector_changed</code> queues on a run.</p>
 <p>The page refetches its connectors on it. The value is <code>{"id": &lt;pk&gt;, "name": &lt;name&gt;}</code>.</p>
 
     </div>
@@ -9626,7 +9865,7 @@ one shared credential.</p>
 
     <div class="doc doc-contents ">
 
-        <p><code>name</code> of the <code>CUSTOM</code> event a run sends when it saved or deleted a connector.</p>
+        <p><code>name</code> of the <code>CUSTOM</code> event <code>announce_connector_changed</code> queues on a run.</p>
 <p>The page refetches its connectors on it. The value is <code>{"id": &lt;pk&gt;, "name": &lt;name&gt;}</code>.</p>
 
     </div>
@@ -9650,6 +9889,77 @@ one shared credential.</p>
     <div class="doc doc-contents ">
 
         <p>The event announcing that the connector <code>connector_id</code> was written or removed.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="django_ag_ui.connectors.announce_connector_changed" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">announce_connector_changed</span>
+
+
+<a href="#django_ag_ui.connectors.announce_connector_changed" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_ag_ui.connectors.announce_connector_changed.announce_connector_changed" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">announce_connector_changed</span>
+
+
+<a href="#django_ag_ui.connectors.announce_connector_changed.announce_connector_changed" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">announce_connector_changed</span><span class="p">(</span><span class="n">connector</span><span class="p">:</span> <span class="n">AbstractConnector</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Queue <code>ag_ui.connectors_changed</code> for <code>connector</code> on the run streaming, once committed.</p>
+<p>A host's own tool calls it after it writes a connector during a run: a save does not
+announce itself. Call it from the thread that writes, inside the write's
+<code>transaction.atomic()</code>, so the event is queued only if the write commits and is dropped
+if it rolls back. The event's <code>{"id", "name"}</code> is read at the call, so for a delete
+call it before <code>delete()</code>, which clears the primary key::</p>
+<div class="language-text highlight"><pre><span></span><code>def remove_connector(connector: MyConnector) -&gt; None:
+    with transaction.atomic():
+        announce_connector_changed(connector)
+        connector.delete()
+</code></pre></div>
+<p>Outside a run (an HTTP view, a management command, a worker) it does nothing.</p>
 
 
     </div>
@@ -10379,8 +10689,8 @@ browser run for a worker; see <a href="../queued-runs/#a-detached-browser-start"
 <p><strong>User skills.</strong> <code>skill_policy</code> takes a django-spec-agents <code>SkillPolicy</code>:
 the <code>skills/</code> catalog lists each caller's stored skills beside the
 registry's, and every run gets the caller's model-invocable ones through
-<code>StoredSkills</code>, with its authoring tools when <code>skill_authoring=True</code>. A
-run that saves a stored skill sends the <code>ag_ui.skills_changed</code> CUSTOM event.
+<code>StoredSkills</code>, with its authoring tools when <code>skill_authoring=True</code>. Those
+tools send the <code>ag_ui.skills_changed</code> CUSTOM event after each write.
 The policy is wrapped so the registry's skill names are reserved. An
 <code>agent_factory</code> builds its own agent and gets none of this. See
 <a href="../user-skills/">User skills</a>.</p>
@@ -10994,7 +11304,8 @@ authoritative; what the mount cannot know is left out, which the protocol reads 
 <li><code>tools</code>: <code>supported</code> and <code>clientProvided</code>, the tools a browser run posts.</li>
 <li><code>humanInTheLoop</code>: <code>supported</code>, <code>approvals</code> and <code>interrupts</code> when the tool
   guard is enabled and no <code>agent_factory</code> replaces the agent it is composed into,
-  or with <code>routine_authoring</code>, whose writes always ask.</li>
+  or with <code>routine_authoring</code> (whose writes always ask) or <code>connectors</code> (whose
+  tools ask unless always allowed), each composed into a run beside any factory.</li>
 <li><code>reasoning</code>: <code>supported: false</code> when <code>forward_reasoning</code> is off, since every
   reasoning event is dropped; with it on, whether any arrive is the model's.</li>
 <li><code>multimodal</code>: <code>input.file</code> when <code>attachments/</code> is mounted and
@@ -16650,6 +16961,48 @@ composer showed. The blob goes when the last row pointing at it does.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.keep_for_widget" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">keep_for_widget</span>
+
+
+<a href="#django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.keep_for_widget" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">keep_for_widget</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">widget</span><span class="p">:</span> <span class="n">AbstractWidget</span><span class="p">,</span> <span class="n">attachment_ids</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">HttpRequest</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Record the caller's <code>attachment_ids</code> as all the files a saved <code>widget</code> shows.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.release_widget" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">release_widget</span>
+
+
+<a href="#django_spec_agents.contrib.store.default_attachment_store.DefaultAttachmentStore.release_widget" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">release_widget</span><span class="p">(</span><span class="n">widget</span><span class="p">:</span> <span class="n">AbstractWidget</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Drop every reference <code>widget</code> holds; call it before deleting the widget, atomically.</p>
+
+
+    </div>
+
+</div>
 
 
 
