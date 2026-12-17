@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result goes where the client's reducer puts it. No activity is declared gone that 0.113.0 kept.
   The last reply of a reattach and its event ids do not change. Three cases remain, unchanged
   from 0.113.0 and listed on the page: a tool result whose call the log does not hold, and two
-  kinds of activity the stored conversation leaves out. See
+  kinds of activity the stored conversation leaves out. A run with such a result, or one that
+  draws an activity under the id of another of its messages, replays as in 0.113.0. See
   [Detached and headless runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
 - **`capabilities/` declares `humanInTheLoop` for a mount with `connectors=`.** A connector's tools
   ask on every call whatever `TOOL_GUARD` says (django-spec-agents' `ConnectorToolset` raises

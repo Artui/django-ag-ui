@@ -166,9 +166,10 @@ into it again. Two additions to the snapshot prevent that:
   no tool calls yet, and an activity is an empty assistant message under its id. Two are not
   blank: a call that shares its message's id is there with empty arguments, and an activity the
   run draws with `replace: false` is there with the content it was first drawn with. A message
-  past the reasoning stands in as it first was, so one the run later draws over stays text. Tool
-  results are left out, unless there is such an activity or the snapshot does not hold the call
-  they answer. No event is skipped: each blank is filled by the run's own events, which follow,
+  past the reasoning stands in as it first was, so one the run later draws over stays text. Up to
+  the reasoning, tool results are left out, unless there is such an activity or the snapshot does
+  not hold the call they answer; past it, each result is there, and its event replaces it in
+  place. No event is skipped: each blank is filled by the run's own events, which follow,
   and a client holding the run keeps its copies where they are.
 - **For activities, when the stored conversation holds some and the snapshot as described above
   has none, the snapshot's `metadata` is
@@ -190,7 +191,9 @@ it answers. Three cases are not covered:
   conversation holds one of the same type. The client drops it.
 - **A tool result whose call the run's log does not hold**, such as an answer to a call of an
   earlier turn, or two answers to one call of an earlier turn. It can sit elsewhere among the
-  run's messages, with the same content.
+  run's messages, with the same content. In such a run, and in one that draws an activity under
+  the id of another of its messages, the blanks stop at the reasoning as they did in 0.113.0, so
+  an activity there can also sit elsewhere.
 
 #### Where the messages can differ
 

@@ -10,6 +10,9 @@ from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
 from django_ag_ui.agent.apply_json_patch import apply_json_patch
 
+_NAMES = frozenset(
+    {"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_START", "TOOL_CALL_RESULT"}
+)
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _MAKES = frozenset({"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_RESULT"})
 # Events that change what a message holds, never an id or a role.
@@ -84,6 +87,8 @@ def _placeholders(
     later = [e for e in log if e.seq > cut]
     thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
     draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
+    if _tangled(log):
+        draws = []
     thought = thinks[0] if thinks and "reasoning" not in roles else cut
     upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
     fold, first = _Fold({}, ids_only=True), {}
@@ -97,9 +102,25 @@ def _placeholders(
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
     called = {c.get("id") for m in [*opening, *fold.messages] for c in m.get("toolCalls") or ()}
     started = [
-        m for m in fold.messages if merged or m["role"] != "tool" or m["toolCallId"] not in called
+        m
+        for m in fold.messages
+        if merged or m["role"] != "tool" or m["toolCallId"] not in called or m["id"] in first
     ]
     return [_stand_in(m, first.get(m["id"]), m["id"] in merged) for m in started]
+
+
+def _tangled(log: Sequence[RunLogEntry]) -> bool:
+    """A result to a call the log lacks, or a drawing over another message's id: left as was."""
+    events = [e.event for e in log]
+    calls = {e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_START"}
+    named = {
+        str(e.get("messageId") or e.get("toolCallId")) for e in events if e.get("type") in _NAMES
+    }
+    return any(
+        (e.get("type") == "TOOL_CALL_RESULT" and e.get("toolCallId") not in calls)
+        or (e.get("type") == "ACTIVITY_SNAPSHOT" and str(e.get("messageId")) in named)
+        for e in events
+    )
 
 
 def _stand_in(
@@ -107,7 +128,7 @@ def _stand_in(
 ) -> dict[str, Any]:
     """``message`` blank; past the thought, as it first stood, a merged drawing kept whole."""
     if first is not None:
-        return first if merged and first["role"] in ("activity", "tool") else _blank(first)
+        return first if first["role"] == "activity" else _blank(first)
     return message if merged else _blank(message)
 
 

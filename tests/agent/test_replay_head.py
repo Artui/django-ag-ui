@@ -1027,9 +1027,11 @@ def test_a_snapshot_the_client_already_drops_its_thoughts_for_stands_in_only_to_
 
     head, _ = replay_head(log, stored, after=after)
 
-    kept = {"u1", "r0", "k2", *sent, *({"m1", "c1"} if after == 0 else ())}
+    drawing = {"m1", "k1-result", "k2-result", "c1"}
+    kept = {"u1", "r0", "k2", *sent, *(drawing if after == 0 else ())}
     assert [m["id"] for m in head[1]["messages"] if m["id"] not in kept] == []
-    assert "metadata" not in head[1]
+    kept_all = {"@ag-ui/client": {"authoritativeActivityTypes": []}}
+    assert head[1].get("metadata") == (kept_all if after == 0 else None)
 
 
 @pytest.mark.parametrize(
@@ -1037,7 +1039,7 @@ def test_a_snapshot_the_client_already_drops_its_thoughts_for_stands_in_only_to_
     [
         ([_PROMPT, *_OWN], 0, ["chart"]),
         ([_PROMPT, *_OWN], 5, None),
-        ([_PROMPT, _OWN[0]], 0, None),
+        ([_PROMPT, _OWN[0]], 0, []),
         ([*_EARLIER, _PROMPT, *_OWN], 0, None),
     ],
     ids=["stored", "already drawn", "not stored", "beside an earlier one"],
