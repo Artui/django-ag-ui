@@ -1119,3 +1119,60 @@ def test_results_to_a_call_nothing_holds_replay_after_the_answers_before_them(
     run = [*_begin(), *asked, *_reasoning("g1", "hm"), *_finish()]
 
     assert _every_cut(run, [], tmp_path)
+
+
+@pytest.mark.parametrize("drawn_at", [3, 1], ids=["after the call ends", "while it is open"])
+def test_a_result_to_a_call_a_drawing_erased_replays_where_its_event_put_it(
+    tmp_path: Path, drawn_at: int
+) -> None:
+    asked = [e for e in _called("k1", ["{}"], parentMessageId="m1") if "RESULT" not in e["type"]]
+    asked.insert(drawn_at, _chart("m1", [1]))
+    drawn = [*_text("m1", "Plotting"), *asked, *_text("m2", "Done")]
+    run = [*_begin(), *drawn, _answered("k1"), *_reasoning("g1", "hm")]
+
+    held = _seen_then_rewound([*run, *_finish()], tmp_path)
+
+    assert [m["id"] for m in held["live"]] == ["m1", "m2", "k1-result", "g1"]
+    assert held["wrong"] == []
+
+
+def test_an_answer_to_a_call_two_earlier_messages_hold_is_left_to_its_event(
+    tmp_path: Path,
+) -> None:
+    answered = {"id": "k0-result", "role": "tool", "toolCallId": "k0", "content": "ok"}
+    stored = [_THREAD[0], _ASKED_BEFORE, {**_ASKED_BEFORE, "id": "a1"}, answered]
+    later = _answered("k0") | {"messageId": "k0-later"}
+    run = [*_begin(), later, _chart("c1", [1]), *_reasoning("g1", "hm"), *_finish()]
+    log = log_of(run)
+
+    held = _every_cut(run, stored, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k0-later", "a1", "k0-result", "c1", "g1"]
+    head, _ = replay_head(log, stored, after=1)
+    assert "k0-later" not in [m["id"] for m in head[1]["messages"]]
+
+
+def test_a_late_result_past_a_drawing_replays_after_the_drawing(tmp_path: Path) -> None:
+    asked = [e for e in _called("k1", ["{}"]) if e["type"] != "TOOL_CALL_RESULT"]
+    run = [*_begin(), *asked, _chart("c1", [1]), _answered("k1"), *_reasoning("g1", "hm")]
+
+    held = _seen_then_rewound([*run, *_finish()], tmp_path)
+
+    assert [m["id"] for m in held["live"]] == ["k1", "c1", "k1-result", "g1"]
+    assert held["wrong"] == []
+
+
+@pytest.mark.parametrize("then", ["draws", "thinks"])
+def test_a_result_past_a_text_drawn_over_replays_before_the_next_drawing(
+    tmp_path: Path, then: str
+) -> None:
+    asked = [e for e in _called("k1", ["{}"]) if e["type"] != "TOOL_CALL_RESULT"]
+    drawn = [*asked, *_text("m2", "Plotting"), _chart("m2", [2]), _answered("k1")]
+    drawn.append(_chart("c3", [3]))
+    drawing = [*_called("k4", ["{}"]), _chart("c5", [5])]
+    after = drawing if then == "draws" else _reasoning("g4", "hm")
+    run = [*_begin(), *drawn, *after, *_finish()]
+
+    held = _every_cut(run, [], tmp_path)
+
+    assert [m["id"] for m in held][:4] == ["k1", "m2", "k1-result", "c3"]

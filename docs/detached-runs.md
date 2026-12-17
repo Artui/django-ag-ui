@@ -170,7 +170,10 @@ into it again. Two additions to the snapshot prevent that:
   tool result is there only where its own event would put it elsewhere: when nothing holds the
   call it answers, or when an activity or a result to another call follows it. Each blank sits
   where a client that stayed connected has that message, a result to a call of an earlier turn
-  after that call. No event is skipped: each blank is filled by the run's own events, which
+  after that call. A call whose message the run later draws over is left out of that message.
+  A message drawn over while a call in it is still open is a blank too, and the replay reopens
+  the call in it and then draws the activity again, as a client that stayed connected saw it.
+  No event is skipped: each blank is filled by the run's own events, which
   follow, and a client holding the run keeps its copies where they are.
 - **For activities, when the stored conversation holds some and the snapshot as described above
   has none, the snapshot's `metadata` is
@@ -195,18 +198,13 @@ it answers. Three cases are not covered:
 
 #### Where the messages can differ
 
-The messages can differ in two more cases, both of which need a host tool to stream AG-UI
-events of its own through `ToolReturn.metadata`:
+The messages can differ in one more case, which needs a host tool to stream AG-UI events of
+its own through `ToolReturn.metadata`: **a tool call whose own id is also an activity's id.** A
+client that watched the run holds both under that id. A replay can drop the call or show the
+activity twice.
 
-- **An activity sent under the id of the message that holds a tool call still open.** The
-  activity replaces that message for a client that watched the run. A replay opened before
-  the call ends shows the call again, in a message of its own.
-- **A tool call whose own id is also an activity's id.** A client that watched the run holds
-  both under that id. A replay can drop the call or show the activity twice.
-
-Give each activity an id that nothing else in the thread uses, and neither can happen. A run
-that draws an activity under another message's id has blanks only up to its next reasoning
-message.
+Give each activity an id that nothing else in the thread uses, and it cannot happen. A run that
+draws an activity under another message's id has blanks only up to its next reasoning message.
 
 ### How a reader follows a run
 

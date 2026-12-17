@@ -9,18 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A reattached client holds the run's messages in the order it saw them live.** Four cases
-  moved, though no content was lost. A chart the client saw live, replayed from before it with no
-  row saved, jumped above the text before it. A host tool's activity first drawn with
-  `replace: false` had its patches applied twice. A late tool result could sit past a thought
-  instead of after its call, and a result to a call nothing holds could sit past the answers
-  before it. A replay's snapshot now also stands in for the run's messages up to the last activity
-  the log draws after `after`, as it already did up to the next thought, each where a client that
-  stayed connected has it, and holds a tool result only where its own event would put it
-  elsewhere. No activity is declared gone that 0.113.0 kept. The last reply of a reattach and its
-  event ids do not change. Three cases remain, listed on the page: two kinds of activity the
-  stored conversation leaves out, and several answers to one call of an earlier turn. See
-  [Detached and headless runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
+- **A reattached client holds the run's messages in the order it saw them live.** Six cases went
+  wrong, though no content was lost. A chart the client saw live, replayed from before it with no
+  row saved, jumped above the text before it. A host tool's activity first drawn with `replace:
+  false` had its patches applied twice. A late tool result could sit past a thought instead of after
+  its call, and a result to a call nothing holds could sit past the answers before it. A result to a
+  call whose message the run then drew an activity over could sit past a thought, and a replay
+  opened while that call was still open showed it again in a message of its own; the snapshot leaves
+  such a call out of its message, and the replay reopens an open one in it and draws the activity
+  again. A replay's snapshot now also stands in for the run's messages up to the last activity the
+  log draws after `after`, as it already did up to the next thought, each where a client that stayed
+  connected has it, and holds a tool result only where its own event would put it elsewhere. No
+  activity is declared gone that 0.113.0 kept. The last reply of a reattach and its event ids do not
+  change. Three cases remain, listed on the page: two kinds of activity the stored conversation
+  leaves out, and several answers to one call of an earlier turn. See [Detached and headless
+  runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
 - **`capabilities/` declares `humanInTheLoop` for a mount with `connectors=`.** A connector's tools
   ask on every call whatever `TOOL_GUARD` says (django-spec-agents' `ConnectorToolset` raises
   `ApprovalRequired`), but `AGUIServer.agent_capabilities()` declared approvals only for an enabled

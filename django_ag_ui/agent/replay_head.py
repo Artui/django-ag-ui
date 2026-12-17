@@ -68,7 +68,9 @@ def replay_head(
             prefix.add(entry.event)
     made = whole.ids()
     prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in made]
-    opening = _unique([*prior, *prefix.messages])
+    redrawn = prefix.redrawn()
+    opening = [_erased(m) if m.get("id") in redrawn else m for m in [*prior, *prefix.messages]]
+    opening = _unique(opening)
     roles = {m.get("role") for m in opening}
     if "reasoning" not in roles or "activity" not in roles:
         opening = _placeholders(log, cut, opening, roles, prior)
@@ -107,7 +109,7 @@ def _placeholders(
         for message in fold.messages:
             first.setdefault(message.get("id"), deepcopy(message))
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
-    called = {c.get("id") for m in [*opening, *fold.messages] for c in m.get("toolCalls") or ()}
+    called = {c.get("id") for m in fold.messages for c in m.get("toolCalls") or ()}
     msgs = fold.messages
     started = [
         m
@@ -120,7 +122,16 @@ def _placeholders(
     stand = {
         m.get("id"): _stand_in(m, first.get(m.get("id")), m.get("id") in merged) for m in started
     }
-    return _woven(opening, fold.messages, stand)
+    kept = [_without(m, called) for m in opening]
+    return _woven(kept, fold.messages, stand)
+
+
+def _without(message: dict[str, Any], called: set[Any]) -> dict[str, Any]:
+    """``message`` less the calls a later drawing over it erases, which the client regroups by."""
+    calls = message.get("toolCalls")
+    if not calls or all(c.get("id") in called for c in calls):
+        return message
+    return {**message, "toolCalls": [c for c in calls if c.get("id") in called]}
 
 
 def _skipped(messages: list[dict[str, Any]], at: int) -> bool:
@@ -173,6 +184,8 @@ class _Fold:
         self._known = known
         self._open: dict[tuple[Any, Any], tuple[int, dict[str, Any]]] = {}
         self._seen = 0
+        self._holders: dict[Any, Any] = {}
+        self._erased_at: dict[Any, int] = {}
 
     def ids(self) -> set[str]:
         return {m["id"] for m in self.messages}
@@ -187,10 +200,23 @@ class _Fold:
             self._open.pop((opener, _key(opener, event)), None)
         self._reduce(kind, event)
 
+    def redrawn(self) -> dict[Any, int]:
+        """Each message a drawing erased while a call in it was open, with when it was drawn."""
+        out = {}
+        for seen, event in self._open.values():
+            holder = self._holders.get(event.get("toolCallId"))
+            if event["type"] == "TOOL_CALL_START" and self._erased_at.get(holder, 0) > seen:
+                out[holder] = self._erased_at[holder]
+        return out
+
     def reopen(self) -> list[dict[str, Any]]:
-        """Each open entity's opener, in log order; a tool call's carries its arguments so far."""
+        """Each open entity's opener in log order, a call's with its arguments, erasures redrawn."""
         out: list[dict[str, Any]] = []
-        for _, event in sorted(self._open.values(), key=lambda opened: opened[0]):
+        redraws = [(seen, {"type": "", "messageId": m}) for m, seen in self.redrawn().items()]
+        for _, event in sorted([*self._open.values(), *redraws], key=lambda opened: opened[0]):
+            if not event["type"]:
+                out.append(_redraw(self._held(event["messageId"]) or {}))
+                continue
             out.append(event)
             if event["type"] == "TOOL_CALL_START":
                 args = self._call(event["toolCallId"])["function"]["arguments"]
@@ -237,6 +263,7 @@ class _Fold:
             fallback = call_id if parent is not None or parent_id is None else parent_id
             parent = _tag({"id": fallback, "role": "assistant", "toolCalls": []}, event)
             self.messages.append(parent)
+        self._holders[call_id] = parent["id"]
         call = {"id": call_id, "type": "function"}
         call["function"] = {"name": event["toolCallName"], "arguments": ""}
         parent.setdefault("toolCalls", []).append(_carry(call, event))
@@ -321,6 +348,8 @@ class _Fold:
             message = _tag({**base, **new, "content": event["content"]}, event)
         else:
             return
+        if held is not None and existing is None:
+            self._erased_at.setdefault(event["messageId"], self._seen)
         self._put(_carry(message, event))
 
     def _delta(self, event: dict[str, Any]) -> None:
@@ -344,6 +373,20 @@ class _Fold:
         """The call arguments go to: a throwaway once an activity has replaced its message."""
         calls = (c for m in self.messages for c in m.get("toolCalls", ()))
         return next((c for c in calls if c["id"] == call_id), {"function": {"arguments": ""}})
+
+
+def _erased(message: dict[str, Any]) -> dict[str, Any]:
+    """A drawing as the message it erased, for a reopened call to land in before the redraw."""
+    return {"id": message["id"], "role": "assistant", "content": ""}
+
+
+def _redraw(message: dict[str, Any]) -> dict[str, Any]:
+    """The event that draws ``message`` again, whole, over what the client holds under its id."""
+    keys = ("messageId", "activityType", "content", "metadata", "subagentRunId")
+    values = (message.get("id"), message.get("activityType"), message.get("content"))
+    values += (message.get("metadata"), message.get("subagentRunId"))
+    event = {k: v for k, v in zip(keys, values, strict=True) if v is not None}
+    return {"type": "ACTIVITY_SNAPSHOT", **event}
 
 
 def _asks(message: dict[str, Any], call_id: str) -> bool:
