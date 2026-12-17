@@ -1043,7 +1043,8 @@ class AGUIServer:
         - ``tools``: ``supported`` and ``clientProvided``, the tools a browser run posts.
         - ``humanInTheLoop``: ``supported``, ``approvals`` and ``interrupts`` when the tool
           guard is enabled and no ``agent_factory`` replaces the agent it is composed into,
-          or with ``routine_authoring``, whose writes always ask.
+          or with ``routine_authoring`` (whose writes always ask) or ``connectors`` (whose
+          tools ask unless always allowed), each composed into a run beside any factory.
         - ``reasoning``: ``supported: false`` when ``forward_reasoning`` is off, since every
           reasoning event is dropped; with it on, whether any arrive is the model's.
         - ``multimodal``: ``input.file`` when ``attachments/`` is mounted and
@@ -1085,7 +1086,7 @@ class AGUIServer:
             human_in_the_loop=HumanInTheLoopCapabilities(
                 supported=True, approvals=True, interrupts=True
             )
-            if guarded or self._routine_authoring
+            if guarded or self._routine_authoring or self._connectors is not None
             else None,
         )
 
