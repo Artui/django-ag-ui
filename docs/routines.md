@@ -187,12 +187,32 @@ mount without routines sends `null` on every row.
 
 ## Refreshing an open panel
 
-A run that saves a routine, through the agent's routine tools or any tool of yours,
-sends the [`ag_ui.invalidate`](invalidation.md) CUSTOM event with the keys `routines`
-and `routines/<id>`, once the write commits. The web component re-dispatches it as the
-DOM `ag-ui-invalidate` event; a routines panel listening for the `routines` key refetches.
-A write through the editor's own endpoints is not a run and sends nothing: the panel
-that made it already has the answer.
+When the agent's routine tools (`routine_authoring=True`) write a routine during a run, an
+approved create, update or pause, the stream carries the
+[`ag_ui.invalidate`](invalidation.md) CUSTOM event with the keys `routines` and
+`routines/<id>` and the reason `routine_saved`, once the write commits. The web component
+re-dispatches it as the DOM `ag-ui-invalidate` event; a routines panel listening for the
+`routines` key refetches. A write through the editor's own endpoints is not a run and
+sends nothing: the panel that made it already has the answer.
+
+The event comes from those tools, not from the save. A tool of yours that saves a routine
+row itself sends nothing unless it publishes the same event, from the thread that writes,
+once the write commits:
+
+```python
+from django.db import transaction
+from django_ag_ui import ROUTINES_KEY, publish_invalidation
+
+
+def rename_routine(routine: MyRoutine, name: str) -> None:
+    with transaction.atomic():
+        routine.name = name
+        routine.save(update_fields=["name"])
+        key = f"{ROUTINES_KEY}/{routine.pk}"
+        transaction.on_commit(
+            lambda: publish_invalidation(ROUTINES_KEY, key, reason="routine_saved")
+        )
+```
 
 ## Reference
 

@@ -6,22 +6,14 @@ from typing import Any
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
-from django.db.models.signals import post_save
 from django.http import HttpRequest
-from django_spec_agents.skills import (
-    AbstractSkill,
-    SkillPolicy,
-    StoredSkills,
-    list_visible_skills,
-)
+from django_spec_agents.skills import SkillPolicy, StoredSkills, list_visible_skills
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, Capability, CombinedCapability
 from pydantic_ai.messages import UserPromptPart
 
 from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
 from django_ag_ui.skills.skills_changed import skills_changed
-
-_RECEIVER_UID = "django_ag_ui.skills.announce_skill_saved"
 
 
 class ReservingPolicy:
@@ -62,7 +54,6 @@ class StoredSkillsForRun(AbstractCapability[Any]):
         self.policy = policy
         self.authoring = authoring
         self.exclude = frozenset(exclude)
-        post_save.connect(announce_skill_saved, weak=False, dispatch_uid=_RECEIVER_UID)
 
     async def for_run(self, ctx: RunContext[Any]) -> AbstractCapability[Any]:
         request = getattr(ctx.deps, "call_context", {}).get("request")
@@ -71,7 +62,13 @@ class StoredSkillsForRun(AbstractCapability[Any]):
                 "AGUIServer(skill_policy=) reads the run's request from "
                 "deps.call_context['request']; a deps_factory must put it there"
             )
-        stored = StoredSkills(self.policy, request, authoring=self.authoring, exclude=self.exclude)
+        stored = StoredSkills(
+            self.policy,
+            request,
+            authoring=self.authoring,
+            exclude=self.exclude,
+            on_write=announce_skill_written,
+        )
         offered = await stored.for_run(ctx)
         name = _picked_name(ctx)
         if name is None or name in self.exclude:
@@ -109,10 +106,10 @@ def _user_only_body(policy: SkillPolicy[Any], request: HttpRequest, name: str) -
     return None
 
 
-def announce_skill_saved(sender: Any, instance: Any, **kwargs: Any) -> None:
+def announce_skill_written(skill: Any) -> None:
     """Queue a skills-changed event on the run streaming in this context, once committed."""
     sink = INVALIDATION_SINK.get()
-    if sink is None or not isinstance(instance, AbstractSkill):
+    if sink is None:
         return
-    event = skills_changed(instance.name)
+    event = skills_changed(skill.name)
     transaction.on_commit(lambda: sink.append(event))

@@ -88,8 +88,9 @@ query keys.
 
 !!! note "One key is the package's own: `routines`"
 
-    A run that saves a routine on a mount with `routine_model=` announces `routines` and
-    `routines/<id>` itself, with the reason `routine_saved` (see [Routines](routines.md)).
+    The routine tools a mount offers with `routine_authoring=True` announce `routines` and
+    `routines/<id>` after each write, with the reason `routine_saved`; a tool of yours that
+    saves a routine itself publishes them (see [Routines](routines.md)).
     `ROUTINES_KEY` is the first of them, exported for a host that matches on it; name your
     own keys around it.
 
