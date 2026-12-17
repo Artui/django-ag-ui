@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A reattached client holds the run's messages in the order it saw them live.** Three cases
+  moved, though no content was lost. A chart the client saw live, replayed from before it with no
+  row saved, jumped above the text before it. A host tool's activity first drawn with
+  `replace: false` had its patches applied twice. A late tool result could sit past a thought
+  instead of after its call. A replay's snapshot now names the activity types the log draws after
+  `after` in `authoritativeActivityTypes`, so the client drops its own copy and the replay draws
+  it again in its place, and a late tool result goes where the client's reducer puts it. The last
+  reply of a reattach and its event ids do not change. Two cases remain: a tool result whose call
+  the log does not hold, and an activity the stored conversation leaves out, for a client that
+  loaded the thread. See
+  [Detached and headless runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
+- **`capabilities/` declares `humanInTheLoop` for a mount with `connectors=`.** A connector's tools
+  ask on every call whatever `TOOL_GUARD` says (django-spec-agents' `ConnectorToolset` raises
+  `ApprovalRequired`), but `AGUIServer.agent_capabilities()` declared approvals only for an enabled
+  guard with no `agent_factory=`, or for `routine_authoring=True`. A mount with `connectors=` now
+  declares `supported`, `approvals` and `interrupts`, with or without an `agent_factory=`. A mount
+  with neither is unchanged. The `humanInTheLoop` row of the agents directory page names
+  connectors.
+
+### Documentation
+
+- **A saved widget outlives its conversation, and the docs say so.** Deleting the conversation a
+  widget was saved from leaves it listed and openable, a live one still refreshes, and its buttons
+  still ask for consent and run; saving from that chat again is a `404`. Only deleting the widget,
+  or a cascade from a foreign key of the host's own widget model, removes it. The one thing a
+  widget can lose is a file it shows by its `attachments/<id>/` address, which goes with the last
+  conversation that used it. See
+  [Widgets](https://artui.github.io/django-ag-ui/widgets/#after-the-conversation-is-deleted).
+
 ## [0.113.0] — 2026-12-16
 
 ### Added
