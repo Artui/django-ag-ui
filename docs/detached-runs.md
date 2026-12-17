@@ -168,18 +168,23 @@ into it again. Two additions to the snapshot prevent that:
   content. Tool results are left out, unless there is such an activity or the snapshot does not
   hold the call they answer. No event is skipped: each blank is filled by the run's own events,
   which follow.
-- **For activities, when the stored conversation holds some and the snapshot as described above
-  has none, the snapshot's `metadata` is
+- **For activities, when the snapshot as described above has none, its `metadata` is
   `{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}`**, naming the types of the stored
-  activities. It tells the client that an activity of these types which the snapshot leaves out
-  is gone, and the run's events draw it again in its place.
+  conversation's activities and of those the log draws after `after`. It tells the client that
+  an activity of these types which the snapshot leaves out is gone, and the run's events draw it
+  again in its place, patched once, even when the client saw it live and no row is saved.
 
-A stored conversation does not hold every activity: a chart a tool pushed, for example, is
-[not in it](charts.md#a-pushed-chart-is-not-in-the-stored-thread). A client that loaded the
-thread gets such an activity of the run once, but not always in the order the run drew it. The
-same is true of a client that saw the run draw an activity and replays from before it while the
-stored conversation does not hold it. If a host tool first drew that activity with
-`replace: false`, its patches are applied to it a second time.
+A replayed client holds the run's messages in the order a client that stayed connected holds
+them: text, reasoning, tool calls, activities, and each tool result after the call it answers.
+Two cases are not covered:
+
+- **An activity the stored conversation leaves out, for a client that loaded the thread.** A
+  chart a tool pushed, for example, is
+  [not in it](charts.md#a-pushed-chart-is-not-in-the-stored-thread). Such a client gets the
+  activity once, but not always in the order the run drew it.
+- **A tool result whose call the run's log does not hold**, such as an answer to a call of an
+  earlier turn, or two answers to one call. It can sit elsewhere among the run's messages, with
+  the same content.
 
 #### Where the messages can differ
 
