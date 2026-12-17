@@ -158,6 +158,24 @@ save spends money, so limit them with `WidgetMount(throttle=)`, which takes what
 [`throttle=`](configuration.md#throttle) takes. A snapshot spends none of it. The cost of each
 save is on the audit log, as `widget.compile` and `widget.bind_actions`.
 
+### After the conversation is deleted
+
+A saved widget holds its own operations, recipe and buttons, and no thread, message or run, so
+deleting the conversation it was saved from does not take it away. It stays in the list and
+opens, a live one refreshes, and a button still asks for consent and runs. What a chat's stored
+runs once gave it is only needed to save from that chat, and saving from it again is a `404`.
+
+| What | Does it remove the widget |
+| --- | --- |
+| Deleting the conversation, or clearing its stored runs | No |
+| Deleting the widget, `DELETE widgets/<id>/`, which only whoever `can_write` it may do | Yes |
+| A foreign key of your own widget model that cascades, such as an owner who is deleted | Yes, with whatever that key deletes |
+
+A conversation's deletion also deletes the files no other conversation uses, and
+a widget does not count as one that uses a file. A surface that shows an upload by its
+`attachments/<id>/` address keeps the address after the file is gone, and the image then
+answers `404`. A widget that must keep an image should show it from an address your own storage serves.
+
 ## Saving after a reload
 
 A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
