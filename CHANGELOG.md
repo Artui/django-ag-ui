@@ -9,19 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A reattached client holds the run's messages in the order it saw them live.** Three cases
+- **A reattached client holds the run's messages in the order it saw them live.** Four cases
   moved, though no content was lost. A chart the client saw live, replayed from before it with no
   row saved, jumped above the text before it. A host tool's activity first drawn with
   `replace: false` had its patches applied twice. A late tool result could sit past a thought
-  instead of after its call. A replay's snapshot now also stands in blank for the run's messages
-  up to the last activity the log draws after `after`, as it already did up to the next thought,
-  so a client keeps its own copies where they are and the replay fills them, and a late tool
-  result goes where the client's reducer puts it. No activity is declared gone that 0.113.0 kept.
-  The last reply of a reattach and its event ids do not change. Three cases remain, unchanged
-  from 0.113.0 and listed on the page: a tool result whose call neither the log nor the stored
-  conversation holds, and two kinds of activity the stored conversation leaves out. In a run with
-  such a result, or one that draws an activity under the id of another of its messages, the
-  stand-ins stop at the next thought, as in 0.113.0. See
+  instead of after its call, and a result to a call nothing holds could sit past the answers
+  before it. A replay's snapshot now also stands in for the run's messages up to the last activity
+  the log draws after `after`, as it already did up to the next thought, each where a client that
+  stayed connected has it, and holds a tool result only where its own event would put it
+  elsewhere. No activity is declared gone that 0.113.0 kept. The last reply of a reattach and its
+  event ids do not change. Three cases remain, listed on the page: two kinds of activity the
+  stored conversation leaves out, and several answers to one call of an earlier turn. See
   [Detached and headless runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
 - **`capabilities/` declares `humanInTheLoop` for a mount with `connectors=`.** A connector's tools
   ask on every call whatever `TOOL_GUARD` says (django-spec-agents' `ConnectorToolset` raises

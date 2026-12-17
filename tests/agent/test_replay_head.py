@@ -940,6 +940,7 @@ def test_a_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it(
                 _PROMPT,
                 {"id": "m1", "role": "assistant", "content": "", "toolCalls": []},
                 {"id": "k2", "role": "assistant", "toolCalls": [unfilled]},
+                {"id": "k2-result", "role": "tool", "toolCallId": "k2", "content": "ok"},
                 {"id": "c1", "role": "assistant", "content": ""},
                 {"id": "r1", "role": "reasoning", "content": ""},
             ],
@@ -947,7 +948,7 @@ def test_a_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it(
     ]
 
 
-def test_a_result_stands_in_only_where_neither_the_run_nor_the_thread_holds_its_call() -> None:
+def test_a_result_stands_in_where_its_own_event_would_land_past_a_later_result() -> None:
     calls = [{"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}]
     stored = [
         {"id": "a0", "role": "assistant", "content": "earlier", "toolCalls": None},
@@ -962,8 +963,9 @@ def test_a_result_stands_in_only_where_neither_the_run_nor_the_thread_holds_its_
         _own_run(*results, *_asked("k1"), *_mused("r1"), echoed=[]), stored, after=0
     )
 
-    assert [m["id"] for m in head[1]["messages"]] == ["a0", "a1", "lost-result", "k1", "r1"]
-    assert head[1]["messages"][2]["content"] == "ok"
+    ids = ["a0", "a1", "k0-result", "lost-result", "k1", "r1"]
+    assert [m["id"] for m in head[1]["messages"]] == ids
+    assert head[1]["messages"][3]["content"] == "ok"
 
 
 def test_a_run_that_never_reasons_has_no_stand_ins() -> None:
@@ -994,7 +996,7 @@ def test_a_message_the_cut_has_reached_is_not_blanked_by_the_stand_ins() -> None
         ("u1", "hi"),
         ("m1", "hi"),
     ]
-    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "c1", "r1"]
+    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "k2-result", "c1", "r1"]
 
 
 def test_a_thought_drawn_over_before_the_cut_leaves_the_next_one_to_stand_in() -> None:

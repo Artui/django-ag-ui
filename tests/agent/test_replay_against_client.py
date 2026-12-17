@@ -1090,3 +1090,32 @@ def test_a_run_that_draws_a_chart_keeps_an_earlier_turns_chart_the_row_lacks(
 
     assert [m["id"] for m in expected] == ["u0", "c0", "u1", "m1", "c1"]
     assert [after for after, r in results.items() if r["messages"] != expected] == []
+
+
+def test_a_resumed_call_answered_then_drawn_keeps_its_result_before_the_drawing(
+    tmp_path: Path,
+) -> None:
+    run = [*_begin(), _answered("k0"), _chart("c1", [1]), *_finish()]
+
+    assert _every_cut(run, [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+
+def test_a_late_result_past_a_thought_and_then_a_drawing_stays_next_to_its_call(
+    tmp_path: Path,
+) -> None:
+    asked = [e for e in _called("k1", ["{}"]) if e["type"] != "TOOL_CALL_RESULT"]
+    chips = {"type": "ACTIVITY_SNAPSHOT", "messageId": "s1", "activityType": "suggestions"}
+    chips |= {"content": {"prompts": ["more"]}}
+    run = [*_begin(), *asked, *_reasoning("g1", "hm"), _answered("k1"), chips, *_finish()]
+
+    assert _every_cut(run, [], tmp_path)
+
+
+def test_results_to_a_call_nothing_holds_replay_after_the_answers_before_them(
+    tmp_path: Path,
+) -> None:
+    lost = [_answered("lost") | {"messageId": f"lost-{n}"} for n in (1, 2)]
+    asked = [*_called("k1", ["{}"]), *_called("k2", ["{}"]), *lost, _chart("c1", [1])]
+    run = [*_begin(), *asked, *_reasoning("g1", "hm"), *_finish()]
+
+    assert _every_cut(run, [], tmp_path)

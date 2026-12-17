@@ -166,12 +166,12 @@ into it again. Two additions to the snapshot prevent that:
   no tool calls yet, and an activity is an empty assistant message under its id. Two are not
   blank: a call that shares its message's id is there with empty arguments, and an activity the
   run draws with `replace: false` is there with the content it was first drawn with. A message
-  past the reasoning stands in as it first was, so one the run later draws over stays text. Up to
-  the reasoning, tool results are left out, unless there is such an activity or the snapshot does
-  not hold the call they answer; past it, each result is there, and its event replaces it in
-  place. A result to a call of an earlier turn is never a blank: its event puts it after that
-  call, where a client that stayed connected has it. No event is skipped: each blank is filled by the run's own events, which follow,
-  and a client holding the run keeps its copies where they are.
+  past the reasoning stands in as it first was, so one the run later draws over stays text. A
+  tool result is there only where its own event would put it elsewhere: when nothing holds the
+  call it answers, or when an activity or a result to another call follows it. Each blank sits
+  where a client that stayed connected has that message, a result to a call of an earlier turn
+  after that call. No event is skipped: each blank is filled by the run's own events, which
+  follow, and a client holding the run keeps its copies where they are.
 - **For activities, when the stored conversation holds some and the snapshot as described above
   has none, the snapshot's `metadata` is
   `{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}`**, naming the types of the stored
@@ -190,10 +190,8 @@ it answers. Three cases are not covered:
 - **An activity of an earlier turn that the stored conversation leaves out**, for a client that
   holds it, when the replay opens after the run drew an activity of its own, or the stored
   conversation holds one of the same type. The client drops it.
-- **A tool result whose call neither the run's log nor the stored conversation holds.** It can
-  sit elsewhere among the run's messages, with the same content. In such a run, and in one that
-  draws an activity under the id of another of its messages, the blanks stop at the reasoning as
-  they did in 0.113.0, so an activity there can also sit elsewhere.
+- **Several answers to one call of an earlier turn, two of them before `after`**, for a client
+  that holds a message after that call. The client moves only the last of them next to the call.
 
 #### Where the messages can differ
 
@@ -206,7 +204,9 @@ events of its own through `ToolReturn.metadata`:
 - **A tool call whose own id is also an activity's id.** A client that watched the run holds
   both under that id. A replay can drop the call or show the activity twice.
 
-Give each activity an id that nothing else in the thread uses, and neither can happen.
+Give each activity an id that nothing else in the thread uses, and neither can happen. A run
+that draws an activity under another message's id has blanks only up to its next reasoning
+message.
 
 ### How a reader follows a run
 

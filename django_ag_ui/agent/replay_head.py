@@ -71,7 +71,7 @@ def replay_head(
     opening = _unique([*prior, *prefix.messages])
     roles = {m.get("role") for m in opening}
     if "reasoning" not in roles or "activity" not in roles:
-        opening = _unique([*opening, *_placeholders(log, cut, opening, roles)])
+        opening = _placeholders(log, cut, opening, roles, prior)
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
     if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
@@ -81,49 +81,66 @@ def replay_head(
 
 
 def _placeholders(
-    log: Sequence[RunLogEntry], cut: int, opening: Sequence[dict[str, Any]], roles: set[Any]
+    log: Sequence[RunLogEntry],
+    cut: int,
+    opening: Sequence[dict[str, Any]],
+    roles: set[Any],
+    prior: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """The run's messages, blank, to its first thought or last drawing past ``cut``, if missing."""
     later = [e for e in log if e.seq > cut]
     thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
     draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
-    if _tangled(log, opening):
+    reused = _reused(log)
+    if reused:
         draws = []
     thought = thinks[0] if thinks and "reasoning" not in roles else cut
     upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
     fold, first = _Fold({}, ids_only=True), {}
+    fold.messages = [dict(m) for m in prior]
+    before_ids = {m.get("id") for m in prior}
     for entry in log[1:]:
         if entry.seq <= upto:
             fold.add(entry.event)
         if entry.seq <= thought or entry.seq > upto:
             continue
         for message in fold.messages:
-            first.setdefault(message["id"], deepcopy(message))
+            first.setdefault(message.get("id"), deepcopy(message))
     merged = [e.event.get("messageId") for e in log if e.event.get("replace") is False]
     called = {c.get("id") for m in [*opening, *fold.messages] for c in m.get("toolCalls") or ()}
-    own = {e.event.get("toolCallId") for e in log if e.event.get("type") == "TOOL_CALL_START"}
+    msgs = fold.messages
     started = [
         m
-        for m in fold.messages
-        if m["role"] != "tool"
-        or (m["toolCallId"] in own or m["toolCallId"] not in called)
-        and (merged or m["toolCallId"] not in called or m["id"] in first)
+        for i, m in enumerate(msgs)
+        if m.get("id") not in before_ids
+        and (
+            m["role"] != "tool" or m["toolCallId"] not in called or not reused and _skipped(msgs, i)
+        )
     ]
-    return [_stand_in(m, first.get(m["id"]), m["id"] in merged) for m in started]
+    stand = {
+        m.get("id"): _stand_in(m, first.get(m.get("id")), m.get("id") in merged) for m in started
+    }
+    return _woven(opening, fold.messages, stand)
 
 
-def _tangled(log: Sequence[RunLogEntry], opening: Sequence[dict[str, Any]]) -> bool:
-    """A result to a call nothing holds, or a drawing over another message's id: left as was."""
+def _skipped(messages: list[dict[str, Any]], at: int) -> bool:
+    """Whether the client's insert of the result at ``at`` would pass a message it came before."""
+    for message in messages[at + 1 :]:
+        if message["role"] not in ("tool", "activity"):
+            return False
+        if message["role"] == "activity" or message["toolCallId"] != messages[at]["toolCallId"]:
+            return True
+    return False
+
+
+def _reused(log: Sequence[RunLogEntry]) -> bool:
+    """A drawing over the id of another of the run's messages."""
     events = [e.event for e in log]
-    calls = {e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_START"}
-    calls |= {c.get("id") for m in opening for c in m.get("toolCalls") or ()}
     named = {
         str(e.get("messageId") or e.get("toolCallId")) for e in events if e.get("type") in _NAMES
     }
     return any(
-        (e.get("type") == "TOOL_CALL_RESULT" and e.get("toolCallId") not in calls)
-        or (e.get("type") == "ACTIVITY_SNAPSHOT" and str(e.get("messageId")) in named)
-        for e in events
+        e.get("type") == "ACTIVITY_SNAPSHOT" and str(e.get("messageId")) in named for e in events
     )
 
 
@@ -368,6 +385,22 @@ def _own(
     )
     first_made = min((i for i, m in enumerate(stored) if m.get("id") in made), default=len(stored))
     return {m.get("id") for m in stored[min(after_turn, first_made) :]}
+
+
+def _woven(
+    opening: Sequence[dict[str, Any]], order: list[dict[str, Any]], stand: dict[Any, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """``opening`` with each stand-in placed after the message before it in ``order``."""
+    woven = list(opening)
+    place = len(woven)
+    for message in order:
+        ids = [m.get("id") for m in woven]
+        if message.get("id") in ids:
+            place = ids.index(message.get("id")) + 1
+        elif message.get("id") in stand:
+            woven.insert(place, stand[message.get("id")])
+            place += 1
+    return woven
 
 
 def _unique(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
