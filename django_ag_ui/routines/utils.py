@@ -7,7 +7,7 @@ from django.db import transaction
 from django.http import HttpRequest
 from django_spec_agents import DESTRUCTIVE_METADATA_KEY
 from django_spec_agents.registry.tool_registry import ToolRegistry
-from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS, AbstractRoutine
+from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
@@ -82,12 +82,12 @@ def _spec_tool_defs(specs: Mapping[str, Any]) -> list[ToolDefinition]:
     ]
 
 
-def announce_routine_saved(sender: Any, instance: AbstractRoutine, **kwargs: Any) -> None:
+def announce_routine_written(routine: Any) -> None:
     """Queue the routines invalidation on the run streaming in this context, once committed."""
     sink = INVALIDATION_SINK.get()
     if sink is None:
         return
     event = resource_invalidation(
-        ROUTINES_KEY, f"{ROUTINES_KEY}/{instance.pk}", reason="routine_saved"
+        ROUTINES_KEY, f"{ROUTINES_KEY}/{routine.pk}", reason="routine_saved"
     )
     transaction.on_commit(lambda: sink.append(event))

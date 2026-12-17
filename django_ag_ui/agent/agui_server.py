@@ -21,7 +21,6 @@ from ag_ui.core import (
     TransportCapabilities,
 )
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models.signals import post_save
 from django.http import HttpRequest
 from django.urls import URLPattern, path
 from django_spec_agents import ToolGuard
@@ -631,7 +630,7 @@ class AGUIServer:
         # Imported late: the routines define a model, so need the app registry.
         try:
             from django_ag_ui.routines.routine_editor_view import RoutineEditorView
-            from django_ag_ui.routines.utils import announce_routine_saved, grantable_tool_defs
+            from django_ag_ui.routines.utils import grantable_tool_defs
         except ImportError as error:
             raise ImportError(
                 "AGUIServer(routine_model=...) requires django-service-specs: "
@@ -644,12 +643,6 @@ class AGUIServer:
             raise ImproperlyConfigured(
                 f"AGUIServer(routine_model={model.__name__}) has no routine_policy()"
             )
-        post_save.connect(
-            announce_routine_saved,
-            sender=model,
-            weak=False,
-            dispatch_uid=f"django_ag_ui.routines.{model._meta.label}",
-        )
 
         def tool_defs(request: HttpRequest) -> list[Any]:
             return grantable_tool_defs(
@@ -677,12 +670,15 @@ class AGUIServer:
         # Imported late: the routines define a model, so need the app registry.
         from django_spec_agents.routines import authoring_toolset
 
+        from django_ag_ui.routines.utils import announce_routine_written
+
         assert self.id is not None
         return authoring_toolset(
             self._routine_model.routine_policy(),
             request,
             agent_id=self.id,
             guard=self._routine_guard(),
+            on_write=announce_routine_written,
         )
 
     def _routine_tool_names(self) -> frozenset[str]:

@@ -208,16 +208,19 @@ without it fails rather than quietly running without the caller's skills. An
 
 ## Telling the page
 
-When a run saves a stored skill, the stream carries a `CUSTOM` event once the save
-commits:
+When the authoring tools (`skill_authoring=True`) write a stored skill during a run, the
+stream carries a `CUSTOM` event once the write commits:
 
 ```json
 {"type": "CUSTOM", "name": "ag_ui.skills_changed", "value": {"name": "triage"}}
 ```
 
 The name is `SKILLS_CHANGED_EVENT_NAME`. The page refetches its catalog on it. The
-event names the skill and never carries its body. A save the policy refuses sends
+event names the skill and never carries its body. A write the policy refuses sends
 nothing.
+
+The event comes from those tools, not from the save: a tool of yours that saves a skill
+row itself sends no event, and the page sees the change on its next refetch.
 
 The editor's own writes send no event: there is no run stream to carry one, and its
 response already is the answer.

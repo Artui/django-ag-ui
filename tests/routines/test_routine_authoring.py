@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
+from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.test import RequestFactory
 from django_service_specs import SelectorKind, SelectorSpec, Unrestricted, adispatch
@@ -31,7 +32,7 @@ from pydantic_ai import Agent
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets.function import FunctionToolset
 
-from django_ag_ui import AGUIServer
+from django_ag_ui import ROUTINES_KEY, AGUIServer, publish_invalidation
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.resource_invalidation import INVALIDATE_EVENT_NAME
 from django_ag_ui.answers import AnswersServer
@@ -200,8 +201,10 @@ async def test_a_browser_run_creates_a_routine_once_the_person_approves(
 
     made = [(r.name, r.principal_id, r.agent_id) async for r in TeamRoutine.objects.all()]
     assert made == ([("morning triage", ann.pk, "helper")] if approved else [])
-    announced = [e for e in events if e.get("name") == INVALIDATE_EVENT_NAME]
-    assert len(announced) == len(made)
+    announced = [e["value"] for e in events if e.get("name") == INVALIDATE_EVENT_NAME]
+    pks = [r.pk async for r in TeamRoutine.objects.all()]
+    keys = [{"keys": ["routines", f"routines/{pk}"], "reason": "routine_saved"} for pk in pks]
+    assert announced == keys
 
 
 @pytest.mark.django_db(transaction=True)
@@ -226,6 +229,39 @@ async def test_an_approval_posted_to_the_endpoint_with_its_history_creates_the_r
 
     made = await TeamRoutine.objects.aget()
     assert (made.name, made.principal_id, made.agent_id) == ("morning triage", ann.pk, "helper")
+
+
+def _saving(ann: Any, *, publish: bool) -> ToolRegistry:
+    registry = ToolRegistry()
+
+    @tool(registry, name="save")
+    def save() -> str:
+        with transaction.atomic():
+            made = routine(ann)
+            if publish:
+                key = f"{ROUTINES_KEY}/{made.pk}"
+                transaction.on_commit(
+                    lambda: publish_invalidation(ROUTINES_KEY, key, reason="routine_saved")
+                )
+        return "saved"
+
+    return registry
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("publish", [False, True])
+async def test_a_tool_of_yours_that_saves_a_routine_announces_only_what_it_publishes(
+    publish: bool,
+) -> None:
+    ann = await _ann()
+    server = _server(_Model(("save", {})), _saving(ann, publish=publish))
+
+    events = await _turn(server, ann)
+
+    made = await TeamRoutine.objects.aget()
+    announced = [e["value"] for e in events if e.get("name") == INVALIDATE_EVENT_NAME]
+    keys = {"keys": ["routines", f"routines/{made.pk}"], "reason": "routine_saved"}
+    assert announced == ([keys] if publish else [])
 
 
 @pytest.mark.django_db(transaction=True)

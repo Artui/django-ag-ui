@@ -8,7 +8,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 
 from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
-from django_ag_ui.skills.utils import ReservingPolicy, StoredSkillsForRun, announce_skill_saved
+from django_ag_ui.skills.utils import ReservingPolicy, StoredSkillsForRun, announce_skill_written
 from tests.forwarding_store import ForwardingStore
 from tests.skillapp.models import ReservingTenantSkillPolicy, TenantSkill, TenantSkillPolicy
 
@@ -30,29 +30,19 @@ async def test_a_run_whose_deps_carry_no_django_request_is_refused(context: dict
         await capability.for_run(ctx)  # ty: ignore[invalid-argument-type]
 
 
-def test_a_save_outside_a_run_announces_nothing() -> None:
-    announce_skill_saved(TenantSkill, TenantSkill(name="triage"))
+def test_a_write_outside_a_run_announces_nothing() -> None:
+    announce_skill_written(TenantSkill(name="triage"))
     assert INVALIDATION_SINK.get() is None
-
-
-def test_only_a_skill_save_is_announced() -> None:
-    sink: list = []
-    token = INVALIDATION_SINK.set(sink)
-    try:
-        announce_skill_saved(object, object())
-    finally:
-        INVALIDATION_SINK.reset(token)
-    assert sink == []
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("commits", [True, False])
-def test_a_save_is_announced_only_once_its_transaction_commits(commits: bool) -> None:
+def test_a_write_is_announced_only_once_its_transaction_commits(commits: bool) -> None:
     sink: list = []
     token = INVALIDATION_SINK.set(sink)
     try:
         with contextlib.suppress(RuntimeError), transaction.atomic():
-            announce_skill_saved(TenantSkill, TenantSkill(name="triage"))
+            announce_skill_written(TenantSkill(name="triage"))
             assert sink == []
             if not commits:
                 raise RuntimeError

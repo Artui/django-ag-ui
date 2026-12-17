@@ -13,6 +13,7 @@ from django.http import StreamingHttpResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.test import RequestFactory
 from django_spec_agents.agent.types.agent_deps import AgentDeps
+from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -289,6 +290,26 @@ async def test_a_run_that_saves_a_skill_announces_it() -> None:
     events = await _events(server, ann)
     announced = [e for e in events if e.get("name") == SKILLS_CHANGED_EVENT_NAME]
     assert [e["value"] for e in announced] == [{"name": "triage"}]
+    assert await sync_to_async(TenantSkill.objects.filter(name="triage").exists)()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_tool_of_yours_that_saves_a_skill_announces_nothing() -> None:
+    tenant = await sync_to_async(Tenant.objects.create)(name="a")
+    ann = await sync_to_async(member)("ann", tenant)
+    registry = ToolRegistry()
+
+    @tool(registry, name="save")
+    def save() -> str:
+        skill(tenant, "triage")
+        return "saved"
+
+    model = _calling("save", {}, [])
+    server = AGUIServer(
+        registry, model=model, skill_policy=TenantSkillPolicy(), skill_authoring=True
+    )
+    events = await _events(server, ann)
+    assert not [e for e in events if e.get("name") == SKILLS_CHANGED_EVENT_NAME]
     assert await sync_to_async(TenantSkill.objects.filter(name="triage").exists)()
 
 
