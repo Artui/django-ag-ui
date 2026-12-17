@@ -1038,3 +1038,13 @@ def test_a_late_tool_result_replays_next_to_its_call_not_past_a_thought(tmp_path
 
     assert [m["id"] for m in held["live"]] == ["k1", "k1-result", "g1", "m1"]
     assert held["wrong"] == []
+
+
+def test_a_call_answered_twice_replays_its_second_answer_after_its_first(tmp_path: Path) -> None:
+    again = _answered("k1") | {"messageId": "k1-again", "content": "again"}
+    run = [*_begin(), *_called("k1", ["{}"]), *_reasoning("g1", "hm"), again, *_finish()]
+
+    held = _seen_then_rewound(run, tmp_path)
+
+    assert [m["id"] for m in held["live"]] == ["k1", "k1-result", "k1-again", "g1"]
+    assert held["wrong"] == []
