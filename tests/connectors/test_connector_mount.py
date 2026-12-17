@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-import contextlib
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
+from ag_ui.core import BaseEvent, CustomEvent
+from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.middleware.csrf import CsrfViewMiddleware
@@ -12,10 +14,9 @@ from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui import AGUIServer
-from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
-from django_ag_ui.connectors import CONNECTORS_CHANGED_EVENT_NAME, ConnectorMount
-from django_ag_ui.connectors.utils import announce_connector_changed
-from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
+from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
+from django_ag_ui.connectors import ConnectorMount
+from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
 
@@ -109,44 +110,21 @@ def test_an_explicit_exempt_mount_exempts_the_editor() -> None:
     assert routes["connectors"].callback.csrf_exempt is True
 
 
-def test_a_change_outside_a_run_announces_nothing() -> None:
-    announce_connector_changed(TenantConnector, TenantConnector(name="x"))
-    assert INVALIDATION_SINK.get() is None
-
-
-def test_only_a_connector_change_is_announced() -> None:
-    sink: list[Any] = []
-    token = INVALIDATION_SINK.set(sink)
-    try:
-        announce_connector_changed(object, object())
-    finally:
-        INVALIDATION_SINK.reset(token)
-    assert sink == []
-
-
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("commits", [True, False])
-def test_a_save_and_a_delete_are_announced_once_committed(commits: bool) -> None:
+async def test_a_connector_written_in_a_run_without_the_helper_announces_nothing() -> None:
     _routes(connectors=_mount(), csrf_exempt=False)
-    acme = Tenant.objects.create(name="acme")
-    sink: list[Any] = []
-    token = INVALIDATION_SINK.set(sink)
-    try:
-        with contextlib.suppress(RuntimeError), transaction.atomic():
-            row = connector(acme, "Linear")
-            pk = str(row.pk)
-            row.delete()
-            if not commits:
-                raise RuntimeError
-    finally:
-        INVALIDATION_SINK.reset(token)
-    if not commits:
-        assert sink == []
-        return
-    assert [(event.name, event.value) for event in sink] == [
-        (CONNECTORS_CHANGED_EVENT_NAME, {"id": pk, "name": "Linear"}),
-        (CONNECTORS_CHANGED_EVENT_NAME, {"id": pk, "name": "Linear"}),
-    ]
+    acme = await Tenant.objects.acreate(name="acme")
+
+    def write() -> None:
+        with transaction.atomic():
+            connector(acme, "Linear").delete()
+
+    async def tool_turn() -> AsyncIterator[BaseEvent]:
+        await sync_to_async(write, thread_sensitive=True)()
+        yield CustomEvent(name="after", value=None)
+
+    events = [event.name async for event in inject_invalidation_events(tool_turn())]
+    assert events == ["after"]
 
 
 def test_views_are_off_and_allow_no_domains_by_default() -> None:

@@ -7,18 +7,13 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx2
-from django.db import transaction
 from django.http import HttpRequest
 from django_spec_agents.connectors import (
-    AbstractConnector,
     connector_http_client,
     connector_server_toolset,
     list_connector_tools,
 )
 from pydantic_ai.tools import ToolDefinition
-
-from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
-from django_ag_ui.connectors.connectors_changed import connectors_changed
 
 
 class ConnectorRequestError(Exception):
@@ -112,12 +107,3 @@ async def list_server_tools(
         with anyio.CancelScope(shield=True):
             await client.aclose()
     return [*model, *app_only]
-
-
-def announce_connector_changed(sender: Any, instance: Any, **kwargs: Any) -> None:
-    """Queue a connectors-changed event on the run streaming in this context, once committed."""
-    sink = INVALIDATION_SINK.get()
-    if sink is None or not isinstance(instance, AbstractConnector):
-        return
-    event = connectors_changed(str(instance.pk), instance.name)
-    transaction.on_commit(lambda: sink.append(event))

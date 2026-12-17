@@ -21,7 +21,7 @@ from ag_ui.core import (
     TransportCapabilities,
 )
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_save
 from django.http import HttpRequest
 from django.urls import URLPattern, path
 from django_spec_agents import ToolGuard
@@ -514,8 +514,6 @@ class AGUIServer:
             raise ImproperlyConfigured("AGUIServer(connector_editor=True) needs connectors=")
         self._connectors = connectors
         self._connector_editor = connector_editor
-        if connectors is not None:
-            _announce_connector_changes()
         self._conversation_store: ConversationStore = (
             conversation_store if conversation_store is not None else NullConversationStore()
         )
@@ -1357,15 +1355,6 @@ def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tupl
             )
         seen.add(guide.name)
     return tuple(guides)
-
-
-def _announce_connector_changes() -> None:
-    # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
-    from django_ag_ui.connectors.utils import announce_connector_changed
-
-    uid = "django_ag_ui.connectors.announce_connector_changed"
-    post_save.connect(announce_connector_changed, weak=False, dispatch_uid=uid)
-    post_delete.connect(announce_connector_changed, weak=False, dispatch_uid=uid)
 
 
 def _resolve_spec_source(
