@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -17,6 +18,19 @@ from django_spec_agents.widgets.types.widget_policy import WidgetPolicy
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 from django_spec_agents.widgets.widget_refresh_interval import widget_refresh_interval
+
+_SHOWN_FILE = re.compile(r"(?:^|/)attachments/([^/?#\s]+)/")
+
+
+def shown_files(operations: Any) -> list[str]:
+    """The attachment ids behind every ``attachments/<id>/`` address the operations hold."""
+    if isinstance(operations, str):
+        return _SHOWN_FILE.findall(operations)
+    if isinstance(operations, Mapping):
+        operations = operations.values()
+    elif not isinstance(operations, list):
+        return []
+    return [found for value in operations for found in shown_files(value)]
 
 
 def readable_recipe(widget: AbstractWidget) -> Recipe | None:

@@ -7,6 +7,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.113.1] — 2026-12-17
+
+### Changed
+
+- **django-spec-agents 0.52.0 is the floor** (was 0.51.0), for the widget file references and the
+  write callbacks below. See the
+  [django-spec-agents 0.52.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.52.0).
+- **Skill and routine events come from this package's authoring tools, not from the save.** The
+  mount no longer listens for skill and routine saves. `ag_ui.skills_changed` is sent when the
+  authoring tools (`skill_authoring=True`) create, update, disable or enable a stored skill, and the
+  `routines` / `routines/<id>` invalidation (reason `routine_saved`) when the routine tools
+  (`routine_authoring=True`) make an approved create, update or pause. Each is queued through
+  django-spec-agents' `on_write` and streams once the write commits, as before; a refused write
+  still sends nothing. A host's own code that saves a skill or routine during a run no longer sends
+  the event by itself, and a mount with `skill_policy=` or `routine_model=` but without the
+  matching authoring setting sends neither. A host tool that writes a routine sends the same
+  invalidation with `transaction.on_commit(lambda: publish_invalidation(ROUTINES_KEY, key,
+  reason="routine_saved"))` from the thread that writes, and one that saves a skill calls
+  `announce_skill_changed(skill)`, below. The skill and routine editors' own writes
+  never sent an event, since they do not run inside a run, and still send none. See
+  [User skills](https://artui.github.io/django-ag-ui/user-skills/) and
+  [Routines](https://artui.github.io/django-ag-ui/routines/).
+- **A host's tool announces a skill it saves, with `announce_skill_changed`.** A host tool that
+  saves a skill row during a run calls `django_ag_ui.skills.announce_skill_changed(skill)` inside
+  the write's transaction, and `ag_ui.skills_changed` streams once the write commits, and not at
+  all if it rolls back. Outside a run the call does nothing. The authoring tools announce through
+  it too. See [User skills](https://artui.github.io/django-ag-ui/user-skills/).
+- **A host's tool announces a connector it writes, with `announce_connector_changed`.** The
+  mount no longer listens for connector saves and deletes, so a save during a run no longer
+  sends `ag_ui.connectors_changed` by itself. No tool of this package writes a connector, so
+  only a host's own tool loses the event: it now calls
+  `django_ag_ui.connectors.announce_connector_changed(connector)` inside the write's
+  transaction, before a delete, and the event streams once the write commits, as before.
+  Outside a run the call does nothing. See
+  [Connectors](https://artui.github.io/django-ag-ui/connectors/).
+
+### Fixed
+
+- **A saved widget keeps the files it shows.** A widget that showed an upload by its
+  `attachments/<id>/` address lost the image once the last conversation quoting that file was
+  deleted. With django-spec-agents' `DefaultAttachmentStore` as `attachment_store=`, a save now
+  records those files as ones the widget uses, in the same transaction, and `DELETE widgets/<id>/`
+  releases them in the same transaction as the delete, so a file goes only once neither a
+  conversation nor a widget uses it. Another attachment store behaves as before. Needs
+  django-spec-agents 0.52.0, now the floor. See
+  [Widgets](https://artui.github.io/django-ag-ui/widgets/#after-the-conversation-is-deleted).
+- **A reattached client holds the run's messages in the order it saw them live.** Seven cases went
+  wrong, though no content was lost. A chart the client saw live, replayed from before it with no
+  row saved, jumped above the text before it. A host tool's activity first drawn with `replace:
+  false` had its patches applied twice. A late tool result could sit past a thought instead of after
+  its call, and a result to a call nothing holds could sit past the answers before it. A result to a
+  call whose message the run then drew an activity over could sit past a thought, and a replay
+  opened while that call was still open showed it again in a message of its own; the snapshot leaves
+  such a call out of its message, and the replay reopens an open one in it and draws the activity
+  again. A call the run then drew an activity over showed again in a message of its own when it had
+  no parent message, or when the run merged into that activity with `replace: false`. A replay's
+  snapshot now also stands in for the run's messages up to the last activity the log draws after
+  `after`, as it already did up to the next thought, each where a client that stayed connected has
+  it, and holds a tool result only where its own event would put it elsewhere. No activity is
+  declared gone that 0.113.0 kept. The last reply of a reattach and its event ids do not change.
+  Three cases remain, listed on the page: two kinds of activity the stored conversation leaves out,
+  and several answers to one call of an earlier turn. See [Detached and headless
+  runs](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
+- **`capabilities/` declares `humanInTheLoop` for a mount with `connectors=`.** A connector's tools
+  ask on every call whatever `TOOL_GUARD` says (django-spec-agents' `ConnectorToolset` raises
+  `ApprovalRequired`), but `AGUIServer.agent_capabilities()` declared approvals only for an enabled
+  guard with no `agent_factory=`, or for `routine_authoring=True`. A mount with `connectors=` now
+  declares `supported`, `approvals` and `interrupts`, with or without an `agent_factory=`. A mount
+  with neither is unchanged. The `humanInTheLoop` row of the agents directory page names
+  connectors.
+
+### Documentation
+
+- **A saved widget outlives its conversation, and the docs say so.** Deleting the conversation a
+  widget was saved from leaves it listed and openable, a live one still refreshes, and its buttons
+  still ask for consent and run; saving from that chat again is a `404`. Only deleting the widget,
+  or a cascade from a foreign key of the host's own widget model, removes it. See
+  [Widgets](https://artui.github.io/django-ag-ui/widgets/#after-the-conversation-is-deleted).
+
 ## [0.113.0] — 2026-12-16
 
 ### Added
@@ -6207,7 +6286,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.113.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.113.1...HEAD
+[0.113.1]: https://github.com/Artui/django-ag-ui/compare/v0.113.0...v0.113.1
 [0.113.0]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/Artui/django-ag-ui/compare/v0.110.0...v0.111.0

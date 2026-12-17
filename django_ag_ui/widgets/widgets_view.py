@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
-from django.db import NotSupportedError
+from django.db import NotSupportedError, router, transaction
 from django.db.models import QuerySet, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
@@ -76,6 +76,7 @@ class WidgetsView:
         get_user: GetUser | None = None,
         authorize: AuthorizePredicate | None = None,
         csrf_exempt: bool | None = None,
+        files: Any = None,
     ) -> None:
         policy = mount.model.widget_policy()
         assert policy is not None
@@ -86,8 +87,15 @@ class WidgetsView:
         in_thread = sync_to_async(tools, thread_sensitive=True)
         self._tools = in_thread
         self._saver = WidgetSaver(
-            mount, policy, step_store=step_store, tools=in_thread, model=model, find=self._find
+            mount,
+            policy,
+            step_store=step_store,
+            tools=in_thread,
+            model=model,
+            find=self._find,
+            files=files,
         )
+        self._release = getattr(files, "release_widget", None)
         self._refresher = WidgetRefresher(mount, namespace=namespace, tools=in_thread)
         self._reader = WidgetReader(
             policy, refresher=self._refresher, find=self._find, detail=self._detail
@@ -262,7 +270,10 @@ class WidgetsView:
     def _delete(self, request: HttpRequest, widget: AbstractWidget) -> None:
         if not self._policy.can_write(request, widget):
             raise WidgetRequestError(403, "this caller may not delete the widget")
-        widget.delete()
+        with transaction.atomic(using=router.db_for_write(type(widget))):
+            if self._release is not None:
+                self._release(widget)
+            widget.delete()
 
     def _pin(self, request: HttpRequest, widget: AbstractWidget) -> None:
         pin: dict[str, Any] = {"user_id": request.user.pk, "widget_id": widget.pk}

@@ -83,9 +83,33 @@ the caller's `can_write` for that connector: "your connector" only when it is tr
 shared connector otherwise, whose card offers no "Always allow". `sharedCredential` says
 the call connects with the connector's one credential rather than the caller's.
 
-**When connectors change.** A run that saves or deletes a connector sends the
-`ag_ui.connectors_changed` CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`) with
-`{"id", "name"}` once the write commits; the page refetches its list on it.
+**When connectors change.** The page refetches its list on the `ag_ui.connectors_changed`
+CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`), `{"id", "name"}`. No tool this package
+offers writes a connector, and a save does not announce itself, so a tool of yours that
+writes one during a run calls `announce_connector_changed(connector)` from the thread that
+writes, inside the write's transaction. The event streams once the write commits, and not at
+all if it rolls back; outside a run the call does nothing. For a delete, call it first, since
+`delete()` clears the primary key the event carries:
+
+```python
+from django.db import transaction
+from django_ag_ui.connectors import announce_connector_changed
+
+
+def rename_connector(connector: MyConnector, name: str) -> None:
+    with transaction.atomic():
+        connector.name = name
+        connector.save(update_fields=["name", "updated_at"])
+        announce_connector_changed(connector)
+
+
+def remove_connector(connector: MyConnector) -> None:
+    with transaction.atomic():
+        announce_connector_changed(connector)
+        connector.delete()
+```
+
+An async tool runs these through `sync_to_async(..., thread_sensitive=True)`.
 
 **When a connector needs Connect.** A connector that left the run for want of the caller's
 credential (a per-member connector they never connected, or a shared one whose keyless

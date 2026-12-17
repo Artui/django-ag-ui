@@ -158,6 +158,32 @@ save spends money, so limit them with `WidgetMount(throttle=)`, which takes what
 [`throttle=`](configuration.md#throttle) takes. A snapshot spends none of it. The cost of each
 save is on the audit log, as `widget.compile` and `widget.bind_actions`.
 
+### After the conversation is deleted
+
+A saved widget holds its own operations, recipe and buttons, and no thread, message or run, so
+deleting the conversation it was saved from does not take it away. It stays in the list and
+opens, a live one refreshes, and a button still asks for consent and runs. What a chat's stored
+runs once gave it is only needed to save from that chat, and saving from it again is a `404`.
+
+| What | Does it remove the widget |
+| --- | --- |
+| Deleting the conversation, or clearing its stored runs | No |
+| Deleting the widget, `DELETE widgets/<id>/`, which only whoever `can_write` it may do | Yes |
+| A foreign key of your own widget model that cascades, such as an owner who is deleted | Yes, with whatever that key deletes |
+
+A widget keeps the files it shows. With django-spec-agents' `DefaultAttachmentStore` as the
+mount's `attachment_store=`, a save records each upload the surface shows by its
+`attachments/<id>/` address as one the widget uses, in the same transaction as the save. A
+conversation's deletion then deletes only the files that neither another conversation nor a
+widget uses, so the image still loads. Deleting the widget through `DELETE widgets/<id>/` drops
+its references in the same transaction as the delete, and a file nothing else uses goes once it
+commits. A widget deleted another way (a queryset, the admin, a cascade) leaves its references
+to django-spec-agents' `agent_store_prune_attachments`, which drops those whose widget is gone.
+A database router that puts django-spec-agents' store tables on another database than your
+widget model also puts these references in a separate transaction. Only the caller's own uploads
+count. Another attachment store records nothing, and a file then goes with the last conversation
+that used it.
+
 ## Saving after a reload
 
 A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a

@@ -1,14 +1,10 @@
 from __future__ import annotations
 
 import contextlib
-import json
-from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from asgiref.sync import sync_to_async
 from django.db import transaction
-from django.http import StreamingHttpResponse
 from django.test import RequestFactory
 from django_service_specs import (
     Parameter,
@@ -23,13 +19,9 @@ from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
 from django_spec_mcp.protocol.types.json_rpc_error import JsonRpcError
-from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from django_ag_ui import AGUIServer
-from django_ag_ui.agent.resource_invalidation import INVALIDATE_EVENT_NAME
-from django_ag_ui.routines.utils import announce_routine_saved, grantable_tool_defs
-from tests.routineapp.models import TeamRoutine
+from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
+from django_ag_ui.routines.utils import announce_routine_written, grantable_tool_defs
 from tests.routineapp.people import person, routine
 
 
@@ -144,71 +136,24 @@ def test_a_failed_mcp_listing_raises() -> None:
 
 
 @pytest.mark.django_db
-def test_a_save_off_any_run_announces_nothing() -> None:
-    ann = person("ann")
-    announce_routine_saved(TeamRoutine, routine(ann))
-
-
-def _saving_model() -> FunctionModel:
-    turns: list[Any] = [{0: DeltaToolCall(name="save", json_args="{}", tool_call_id="c1")}]
-
-    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[Any]:
-        yield turns.pop(0) if turns else "Done."
-
-    return FunctionModel(stream_function=stream)
-
-
-async def _invalidations(registry: ToolRegistry, ann: Any) -> list[Any]:
-    server = AGUIServer(registry, model=_saving_model(), routine_model=TeamRoutine, id="helper")
-    patterns, _, _ = server.urls
-    endpoint = next(p.callback for p in patterns if p.name == "endpoint")
-    body = {
-        "threadId": "t1",
-        "runId": "r1",
-        "state": {},
-        "messages": [{"id": "u1", "role": "user", "content": "Go."}],
-        "tools": [],
-        "context": [],
-        "forwardedProps": {},
-    }
-    request = RequestFactory().post("/", data=json.dumps(body), content_type="application/json")
-    request.user = ann
-    response = await endpoint(request)
-    assert isinstance(response, StreamingHttpResponse)
-    text = ""
-    async for chunk in response.streaming_content:
-        text += chunk if isinstance(chunk, str) else chunk.decode()
-    events = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
-    return [e["value"] for e in events if e.get("name") == INVALIDATE_EVENT_NAME]
+def test_a_write_off_any_run_announces_nothing() -> None:
+    announce_routine_written(routine(person("ann")))
+    assert INVALIDATION_SINK.get() is None
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_run_that_saves_a_routine_invalidates_the_routines_keys() -> None:
-    ann = await sync_to_async(person)("ann")
-    saved: list[int] = []
-    registry = ToolRegistry()
-
-    @tool(registry, name="save")
-    def save() -> str:
-        saved.append(routine(ann).pk)
-        return "saved"
-
-    assert await _invalidations(registry, ann) == [
-        {"keys": ["routines", f"routines/{saved[0]}"], "reason": "routine_saved"}
-    ]
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_a_routine_save_that_rolls_back_invalidates_nothing() -> None:
-    ann = await sync_to_async(person)("ann")
-    registry = ToolRegistry()
-
-    @tool(registry, name="save")
-    def save() -> str:
+@pytest.mark.parametrize("commits", [True, False])
+def test_a_write_is_announced_only_once_its_transaction_commits(commits: bool) -> None:
+    sink: list = []
+    token = INVALIDATION_SINK.set(sink)
+    try:
         with contextlib.suppress(RuntimeError), transaction.atomic():
-            routine(ann)
-            raise RuntimeError("roll back")
-        return "rolled back"
-
-    assert await _invalidations(registry, ann) == []
-    assert not await TeamRoutine.objects.aexists()
+            made = routine(person("ann"))
+            announce_routine_written(made)
+            assert sink == []
+            if not commits:
+                raise RuntimeError
+    finally:
+        INVALIDATION_SINK.reset(token)
+    keys = {"keys": ["routines", f"routines/{made.pk}"], "reason": "routine_saved"}
+    assert [event.value for event in sink] == ([keys] if commits else [])

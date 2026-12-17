@@ -5,7 +5,7 @@ from ag_ui.core import CustomEvent
 from django_ag_ui.agent.event_timestamp import event_timestamp
 
 CONNECTORS_CHANGED_EVENT_NAME = "ag_ui.connectors_changed"
-"""``name`` of the ``CUSTOM`` event a run sends when it saved or deleted a connector.
+"""``name`` of the ``CUSTOM`` event ``announce_connector_changed`` queues on a run.
 
 The page refetches its connectors on it. The value is ``{"id": <pk>, "name": <name>}``.
 """

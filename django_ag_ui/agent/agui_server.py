@@ -21,7 +21,6 @@ from ag_ui.core import (
     TransportCapabilities,
 )
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models.signals import post_delete, post_save
 from django.http import HttpRequest
 from django.urls import URLPattern, path
 from django_spec_agents import ToolGuard
@@ -335,8 +334,8 @@ class AGUIServer:
     **User skills.** ``skill_policy`` takes a django-spec-agents ``SkillPolicy``:
     the ``skills/`` catalog lists each caller's stored skills beside the
     registry's, and every run gets the caller's model-invocable ones through
-    ``StoredSkills``, with its authoring tools when ``skill_authoring=True``. A
-    run that saves a stored skill sends the ``ag_ui.skills_changed`` CUSTOM event.
+    ``StoredSkills``, with its authoring tools when ``skill_authoring=True``. Those
+    tools send the ``ag_ui.skills_changed`` CUSTOM event after each write.
     The policy is wrapped so the registry's skill names are reserved. An
     ``agent_factory`` builds its own agent and gets none of this. See
     [User skills](user-skills.md).
@@ -514,8 +513,6 @@ class AGUIServer:
             raise ImproperlyConfigured("AGUIServer(connector_editor=True) needs connectors=")
         self._connectors = connectors
         self._connector_editor = connector_editor
-        if connectors is not None:
-            _announce_connector_changes()
         self._conversation_store: ConversationStore = (
             conversation_store if conversation_store is not None else NullConversationStore()
         )
@@ -633,7 +630,7 @@ class AGUIServer:
         # Imported late: the routines define a model, so need the app registry.
         try:
             from django_ag_ui.routines.routine_editor_view import RoutineEditorView
-            from django_ag_ui.routines.utils import announce_routine_saved, grantable_tool_defs
+            from django_ag_ui.routines.utils import grantable_tool_defs
         except ImportError as error:
             raise ImportError(
                 "AGUIServer(routine_model=...) requires django-service-specs: "
@@ -646,12 +643,6 @@ class AGUIServer:
             raise ImproperlyConfigured(
                 f"AGUIServer(routine_model={model.__name__}) has no routine_policy()"
             )
-        post_save.connect(
-            announce_routine_saved,
-            sender=model,
-            weak=False,
-            dispatch_uid=f"django_ag_ui.routines.{model._meta.label}",
-        )
 
         def tool_defs(request: HttpRequest) -> list[Any]:
             return grantable_tool_defs(
@@ -679,12 +670,15 @@ class AGUIServer:
         # Imported late: the routines define a model, so need the app registry.
         from django_spec_agents.routines import authoring_toolset
 
+        from django_ag_ui.routines.utils import announce_routine_written
+
         assert self.id is not None
         return authoring_toolset(
             self._routine_model.routine_policy(),
             request,
             agent_id=self.id,
             guard=self._routine_guard(),
+            on_write=announce_routine_written,
         )
 
     def _routine_tool_names(self) -> frozenset[str]:
@@ -721,6 +715,7 @@ class AGUIServer:
             step_store=self._step_store,
             tools=lambda request: self._view.viewer_tools(request, mount.client_tools),
             model=self._view.recipe_model,
+            files=self._attachment_store,
             **self._policy,
         )
 
@@ -1043,7 +1038,8 @@ class AGUIServer:
         - ``tools``: ``supported`` and ``clientProvided``, the tools a browser run posts.
         - ``humanInTheLoop``: ``supported``, ``approvals`` and ``interrupts`` when the tool
           guard is enabled and no ``agent_factory`` replaces the agent it is composed into,
-          or with ``routine_authoring``, whose writes always ask.
+          or with ``routine_authoring`` (whose writes always ask) or ``connectors`` (whose
+          tools ask unless always allowed), each composed into a run beside any factory.
         - ``reasoning``: ``supported: false`` when ``forward_reasoning`` is off, since every
           reasoning event is dropped; with it on, whether any arrive is the model's.
         - ``multimodal``: ``input.file`` when ``attachments/`` is mounted and
@@ -1085,7 +1081,7 @@ class AGUIServer:
             human_in_the_loop=HumanInTheLoopCapabilities(
                 supported=True, approvals=True, interrupts=True
             )
-            if guarded or self._routine_authoring
+            if guarded or self._routine_authoring or self._connectors is not None
             else None,
         )
 
@@ -1356,15 +1352,6 @@ def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tupl
             )
         seen.add(guide.name)
     return tuple(guides)
-
-
-def _announce_connector_changes() -> None:
-    # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
-    from django_ag_ui.connectors.utils import announce_connector_changed
-
-    uid = "django_ag_ui.connectors.announce_connector_changed"
-    post_save.connect(announce_connector_changed, weak=False, dispatch_uid=uid)
-    post_delete.connect(announce_connector_changed, weak=False, dispatch_uid=uid)
 
 
 def _resolve_spec_source(
