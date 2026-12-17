@@ -94,6 +94,11 @@ query keys.
     `ROUTINES_KEY` is the first of them, exported for a host that matches on it; name your
     own keys around it.
 
+    Skills and connectors are told with their own `CUSTOM` events rather than keys: a tool
+    of yours that writes one during a run calls `announce_skill_changed` (see
+    [User skills](user-skills.md)) or `announce_connector_changed` (see
+    [Connectors](connectors.md)).
+
 ## Announce after the commit, not during
 
 !!! danger "This is wrong by default, not in an edge case"

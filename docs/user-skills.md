@@ -219,8 +219,26 @@ The name is `SKILLS_CHANGED_EVENT_NAME`. The page refetches its catalog on it. T
 event names the skill and never carries its body. A write the policy refuses sends
 nothing.
 
-The event comes from those tools, not from the save: a tool of yours that saves a skill
-row itself sends no event, and the page sees the change on its next refetch.
+The event comes from those tools, not from the save: a save does not announce itself. A
+tool of yours that saves a skill row during a run calls `announce_skill_changed(skill)` from
+the thread that writes, inside the write's transaction, the way a connector tool calls
+`announce_connector_changed` (see [Connectors](connectors.md)) and a routine tool publishes
+its keys (see [Routines](routines.md)). The event streams once the write commits, and not
+at all if it rolls back; outside a run the call does nothing:
+
+```python
+from django.db import transaction
+from django_ag_ui.skills import announce_skill_changed
+
+
+def rename_skill(skill: MySkill, name: str) -> None:
+    with transaction.atomic():
+        skill.name = name
+        skill.save(update_fields=["name"])
+        announce_skill_changed(skill)
+```
+
+An async tool runs this through `sync_to_async(..., thread_sensitive=True)`.
 
 The editor's own writes send no event: there is no run stream to carry one, and its
 response already is the answer.

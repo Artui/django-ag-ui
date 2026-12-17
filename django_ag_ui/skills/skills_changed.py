@@ -5,7 +5,7 @@ from ag_ui.core import CustomEvent
 from django_ag_ui.agent.event_timestamp import event_timestamp
 
 SKILLS_CHANGED_EVENT_NAME = "ag_ui.skills_changed"
-"""``name`` of the ``CUSTOM`` event the skill authoring tools send when they write a stored skill.
+"""``name`` of the ``CUSTOM`` event ``announce_skill_changed`` queues for a written stored skill.
 
 The page refetches its skill catalog on it. The value is ``{"name": <skill name>}``,
 never a body: the catalog the page refetches is what decides what it may see.

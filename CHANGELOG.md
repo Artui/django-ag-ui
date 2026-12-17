@@ -24,10 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the event by itself, and a mount with `skill_policy=` or `routine_model=` but without the
   matching authoring setting sends neither. A host tool that writes a routine sends the same
   invalidation with `transaction.on_commit(lambda: publish_invalidation(ROUTINES_KEY, key,
-  reason="routine_saved"))` from the thread that writes. The skill and routine editors' own writes
+  reason="routine_saved"))` from the thread that writes, and one that saves a skill calls
+  `announce_skill_changed(skill)`, below. The skill and routine editors' own writes
   never sent an event, since they do not run inside a run, and still send none. See
   [User skills](https://artui.github.io/django-ag-ui/user-skills/) and
   [Routines](https://artui.github.io/django-ag-ui/routines/).
+- **A host's tool announces a skill it saves, with `announce_skill_changed`.** A host tool that
+  saves a skill row during a run calls `django_ag_ui.skills.announce_skill_changed(skill)` inside
+  the write's transaction, and `ag_ui.skills_changed` streams once the write commits, and not at
+  all if it rolls back. Outside a run the call does nothing. The authoring tools announce through
+  it too. See [User skills](https://artui.github.io/django-ag-ui/user-skills/).
 - **A host's tool announces a connector it writes, with `announce_connector_changed`.** The
   mount no longer listens for connector saves and deletes, so a save during a run no longer
   sends `ag_ui.connectors_changed` by itself. No tool of this package writes a connector, so

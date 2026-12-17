@@ -5,15 +5,13 @@ from typing import Any
 
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
 from django.http import HttpRequest
 from django_spec_agents.skills import SkillPolicy, StoredSkills, list_visible_skills
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, Capability, CombinedCapability
 from pydantic_ai.messages import UserPromptPart
 
-from django_ag_ui.agent.publish_invalidation import INVALIDATION_SINK
-from django_ag_ui.skills.skills_changed import skills_changed
+from django_ag_ui.skills.announce_skill_changed import announce_skill_changed
 
 
 class ReservingPolicy:
@@ -67,7 +65,7 @@ class StoredSkillsForRun(AbstractCapability[Any]):
             request,
             authoring=self.authoring,
             exclude=self.exclude,
-            on_write=announce_skill_written,
+            on_write=announce_skill_changed,
         )
         offered = await stored.for_run(ctx)
         name = _picked_name(ctx)
@@ -104,12 +102,3 @@ def _user_only_body(policy: SkillPolicy[Any], request: HttpRequest, name: str) -
         if skill.name == name and skill.user_invocable and not skill.model_invocable:
             return skill.body
     return None
-
-
-def announce_skill_written(skill: Any) -> None:
-    """Queue a skills-changed event on the run streaming in this context, once committed."""
-    sink = INVALIDATION_SINK.get()
-    if sink is None:
-        return
-    event = skills_changed(skill.name)
-    transaction.on_commit(lambda: sink.append(event))
