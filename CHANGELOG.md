@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A host's tool announces a connector it writes, with `announce_connector_changed`.** The
+  mount no longer listens for connector saves and deletes, so a save during a run no longer
+  sends `ag_ui.connectors_changed` by itself. No tool of this package writes a connector, so
+  only a host's own tool loses the event: it now calls
+  `django_ag_ui.connectors.announce_connector_changed(connector)` inside the write's
+  transaction, before a delete, and the event streams once the write commits, as before.
+  Outside a run the call does nothing. See
+  [Connectors](https://artui.github.io/django-ag-ui/connectors/).
+
 ### Fixed
 
 - **A reattached client holds the run's messages in the order it saw them live.** Six cases went
