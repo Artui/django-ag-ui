@@ -949,11 +949,9 @@ def test_a_client_that_saw_part_of_an_unsaved_run_rewinds_to_any_seq_and_holds_i
     assert [m["content"] for m in live if m["role"] == "reasoning"] == ["a thought", "another"]
 
 
-@pytest.mark.parametrize(
-    ("more", "points"), [({}, [1, 2]), ({"replace": False}, [1, 2, 2])], ids=["replaces", "merges"]
-)
-def test_an_activity_seen_live_with_no_row_is_held_once_and_patched_twice_if_it_replaces_nothing(
-    tmp_path: Path, more: dict[str, Any], points: list[int]
+@pytest.mark.parametrize("more", [{}, {"replace": False}], ids=["replaces", "merges"])
+def test_an_activity_seen_live_with_no_row_is_held_once_and_patched_once(
+    tmp_path: Path, more: dict[str, Any]
 ) -> None:
     patch = _patch("c1", _op("add", "/series/0/points/-", value=2))
     run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1], **more), patch, *_finish()]
@@ -969,7 +967,7 @@ def test_an_activity_seen_live_with_no_row_is_held_once_and_patched_twice_if_it_
     for after, result in results.items():
         assert [m["id"] for m in result["messages"] if m["role"] == "activity"] == ["c1"], after
         chart = next(m for m in result["messages"] if m["id"] == "c1")
-        assert chart["content"]["series"][0]["points"] == points, after
+        assert chart["content"]["series"][0]["points"] == [1, 2], after
 
 
 def test_a_run_that_drew_the_threads_first_activity_replays_it_in_its_place(tmp_path: Path) -> None:
@@ -1003,3 +1001,40 @@ def test_a_chart_of_an_earlier_turn_the_row_lacks_stays_with_the_client_that_hol
     assert [m["id"] for m in expected] == ["u0", "c0", "u1", "r1", "m1", "n1"]
     for after, result in results.items():
         assert result["messages"] == expected, after
+
+
+def _seen_then_rewound(run: list[dict[str, Any]], tmp_path: Path) -> dict[str, Any]:
+    """The live client's messages, and each client that saw part of ``run`` and rewound."""
+    log = log_of(run)
+    replays = []
+    for after in range(len(log) + 1):
+        head, cut = replay_head(log, [], after=after)
+        replays.append(_sse([*head, *(e.event for e in log[cut:])]))
+    cases = {"live": {"streams": [_sse(run)], "messages": []}} | _rewound(run, replays, [])
+    cases |= {f"fresh-{i}": {"streams": [r], "messages": []} for i, r in enumerate(replays)}
+    results = _verify(cases, tmp_path)["results"]
+    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
+    live = results["live"]["messages"]
+    return {"live": live, "wrong": [name for name, r in results.items() if r["messages"] != live]}
+
+
+def test_a_chart_seen_live_and_replayed_from_before_it_stays_after_the_text_it_followed(
+    tmp_path: Path,
+) -> None:
+    run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1]), *_text("m2", "Done"), *_finish()]
+
+    held = _seen_then_rewound(run, tmp_path)
+
+    assert [m["id"] for m in held["live"]] == ["m1", "c1", "m2"]
+    assert held["wrong"] == []
+
+
+def test_a_late_tool_result_replays_next_to_its_call_not_past_a_thought(tmp_path: Path) -> None:
+    asked = [e for e in _called("k1", ["{}"]) if e["type"] != "TOOL_CALL_RESULT"]
+    thought_first = [*asked, *_reasoning("g1", "hm"), _answered("k1"), *_text("m1", "Done")]
+    run = [*_begin(), *thought_first, *_finish()]
+
+    held = _seen_then_rewound(run, tmp_path)
+
+    assert [m["id"] for m in held["live"]] == ["k1", "k1-result", "g1", "m1"]
+    assert held["wrong"] == []

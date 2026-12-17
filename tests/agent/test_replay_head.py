@@ -943,6 +943,7 @@ def test_a_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it(
                 {"id": "c1", "role": "assistant", "content": ""},
                 {"id": "r1", "role": "reasoning", "content": ""},
             ],
+            "metadata": {"@ag-ui/client": {"authoritativeActivityTypes": ["chart"]}},
         }
     ]
 
@@ -1029,7 +1030,8 @@ def test_a_snapshot_the_client_already_drops_its_thoughts_for_has_no_stand_ins(
 
     kept = {"u1", "r0", "k2", *sent}
     assert [m["id"] for m in head[1]["messages"] if m["id"] not in kept] == []
-    assert "metadata" not in head[1]
+    redrawn = {"@ag-ui/client": {"authoritativeActivityTypes": ["chart"]}}
+    assert head[1].get("metadata") == (redrawn if after == 0 else None)
 
 
 @pytest.mark.parametrize(
@@ -1037,12 +1039,12 @@ def test_a_snapshot_the_client_already_drops_its_thoughts_for_has_no_stand_ins(
     [
         ([_PROMPT, *_OWN], 0, ["chart"]),
         ([_PROMPT, *_OWN], 5, None),
-        ([_PROMPT, _OWN[0]], 0, None),
+        ([_PROMPT, _OWN[0]], 0, ["chart"]),
         ([*_EARLIER, _PROMPT, *_OWN], 0, None),
     ],
     ids=["stored", "already drawn", "not stored", "beside an earlier one"],
 )
-def test_a_stored_activity_the_run_has_not_drawn_yet_is_declared_gone(
+def test_an_activity_the_run_has_not_drawn_yet_is_declared_gone_stored_or_not(
     stored: list[dict[str, Any]], after: int, gone: list[str] | None
 ) -> None:
     head, _ = replay_head(

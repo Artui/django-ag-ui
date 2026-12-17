@@ -70,10 +70,15 @@ def replay_head(
         opening = _unique([*opening, *_placeholders(log, cut, opening)])
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
+    drawn += [e.event.get("activityType") for e in log if e.seq > cut and _draws(e.event)]
     if drawn and "activity" not in roles:
-        snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
+        snapshot["metadata"] = {"@ag-ui/client": {_GONE: list(dict.fromkeys(drawn))}}
     started = {k: v for k, v in first.items() if k != "input"}
     return [started, snapshot, *prefix.reopen()], cut
+
+
+def _draws(event: dict[str, Any]) -> bool:
+    return event.get("type") == "ACTIVITY_SNAPSHOT" and isinstance(event.get("activityType"), str)
 
 
 def _placeholders(
@@ -189,7 +194,30 @@ class _Fold:
             "role": event.get("role") or "tool",
             "content": event["content"],
         }
-        self.messages.append(_carry(_tag(message, event), event))
+        self.messages.insert(
+            self._answers(event["toolCallId"]), _carry(_tag(message, event), event)
+        )
+
+    def _answers(self, call_id: str) -> int:
+        """Where the client puts a result: after its call, past any results and activities."""
+        asker, latest, answered = None, None, False
+        for at in range(len(self.messages) - 1, -1, -1):
+            message = self.messages[at]
+            if message["role"] == "tool" and message.get("toolCallId") == call_id:
+                answered = True
+            elif message["role"] == "assistant" and _asks(message, call_id):
+                latest = at if latest is None else latest
+                if not answered:
+                    asker = at
+                    break
+                answered = False
+        asker = latest if asker is None else asker
+        if asker is None:
+            return len(self.messages)
+        at = asker + 1
+        while at < len(self.messages) and self.messages[at]["role"] in ("tool", "activity"):
+            at += 1
+        return at
 
     def _encrypted(self, event: dict[str, Any]) -> None:
         """Keep an opaque value on the call or message it names, as the client's reducer does."""
@@ -262,6 +290,10 @@ class _Fold:
         """The call arguments go to: a throwaway once an activity has replaced its message."""
         calls = (c for m in self.messages for c in m.get("toolCalls", ()))
         return next((c for c in calls if c["id"] == call_id), {"function": {"arguments": ""}})
+
+
+def _asks(message: dict[str, Any], call_id: str) -> bool:
+    return any(c.get("id") == call_id for c in message.get("toolCalls") or ())
 
 
 def _key(opener: str, event: dict[str, Any]) -> Any:
