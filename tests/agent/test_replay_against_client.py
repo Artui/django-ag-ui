@@ -1176,3 +1176,52 @@ def test_a_result_past_a_text_drawn_over_replays_before_the_next_drawing(
     held = _every_cut(run, [], tmp_path)
 
     assert [m["id"] for m in held][:4] == ["k1", "m2", "k1-result", "c3"]
+
+
+def _asked(call_id: str, **start: Any) -> list[dict[str, Any]]:
+    return [e for e in _called(call_id, ["{}"], **start) if e["type"] != "TOOL_CALL_RESULT"]
+
+
+@pytest.mark.parametrize("open_", [False, True], ids=["closed call", "open call"])
+def test_a_message_drawn_over_then_merged_into_replays_its_call_from_every_seq(
+    tmp_path: Path, open_: bool
+) -> None:
+    start, args, end = _asked("k1", parentMessageId="m2")
+    drawn = [_chart("m2", [1]), _chart("m2", [2], replace=False)]
+    asked = [start, args, *drawn, end] if open_ else [start, args, end, *drawn]
+    run = [*_begin(), *_text("m2", "Plotting"), *asked, _answered("k1")]
+
+    held = _every_cut([*run, *_reasoning("g1", "hm"), *_finish()], [], tmp_path)
+
+    assert [m["id"] for m in held] == ["m2", "k1-result", "g1"]
+
+
+def test_a_call_drawn_over_under_its_own_id_replays_from_every_seq(tmp_path: Path) -> None:
+    drawn = [*_asked("k1"), _chart("k1", [1]), *_called("k3", ["{}"])]
+    run = [*_begin(), *drawn, *_reasoning("g4", "hm"), _answered("k1"), *_finish()]
+
+    held = _every_cut(run, [], tmp_path)
+
+    assert [m["id"] for m in held] == ["k1", "k3", "k3-result", "g4", "k1-result"]
+
+
+def test_a_call_drawn_over_while_open_under_its_own_id_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    start, *rest = _asked("k1")
+    run = [*_begin(), start, _chart("k1", [1]), *rest, _answered("k1"), *_finish()]
+
+    assert [m["id"] for m in _every_cut(run, [], tmp_path)] == ["k1", "k1-result"]
+
+
+def test_an_open_call_whose_message_a_drawing_erases_keeps_its_result_before_a_later_one(
+    tmp_path: Path,
+) -> None:
+    earlier = {"id": "c0", "role": "activity", "activityType": "chart", "content": {"p": []}}
+    start, *rest = _asked("k1", parentMessageId="m2")
+    drawn = [*_text("m2", "Plotting"), start, _chart("m2", [1]), _chart("c3", [3]), *rest]
+    run = [*_begin(), *drawn, _answered("k1"), *_reasoning("g1", "hm"), *_finish()]
+
+    held = _every_cut(run, [*_THREAD, earlier], tmp_path)
+
+    assert [m["id"] for m in held][-4:] == ["m2", "c3", "k1-result", "g1"]

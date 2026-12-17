@@ -164,8 +164,9 @@ into it again. Two additions to the snapshot prevent that:
   `after=0` of a first turn that reasons or draws opens with blank messages, for a client that
   held nothing too. A text or reasoning message has an empty `content`, an assistant message has
   no tool calls yet, and an activity is an empty assistant message under its id. Two are not
-  blank: a call that shares its message's id is there with empty arguments, and an activity the
-  run draws with `replace: false` is there with the content it was first drawn with. A message
+  blank: a call that shares its message's id is there with empty arguments, also when an
+  activity is later drawn over that message, and an activity whose id the run first names with a
+  `replace: false` drawing is there with the content it was first drawn with. A message
   past the reasoning stands in as it first was, so one the run later draws over stays text. A
   tool result is there only where its own event would put it elsewhere: when nothing holds the
   call it answers, or when an activity or a result to another call follows it. Each blank sits
