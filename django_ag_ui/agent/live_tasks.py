@@ -30,7 +30,7 @@ class LiveTasks:
         self._cards: Mapping[str, SubAgentDelegation] = {}
         self._remote: frozenset[str] = frozenset()
         self._calls: dict[
-            str, tuple[SubAgentDelegation, anyio.CancelScope, asyncio.Queue[BaseEvent]]
+            str, list[tuple[SubAgentDelegation, anyio.CancelScope, asyncio.Queue[BaseEvent]]]
         ] = {}
 
     def open(
@@ -40,11 +40,14 @@ class LiveTasks:
         sink: asyncio.Queue[BaseEvent],
     ) -> None:
         """Let a stop reach a plain delegation, whose delegate call runs inside ``scope``."""
-        self._calls[delegation.delegation_id] = (delegation, scope, sink)
+        self._calls.setdefault(delegation.delegation_id, []).append((delegation, scope, sink))
 
-    def close(self, delegation: SubAgentDelegation) -> None:
-        """Forget the plain delegation: its delegate call is over."""
-        self._calls.pop(delegation.delegation_id, None)
+    def close(self, delegation: SubAgentDelegation, scope: anyio.CancelScope) -> None:
+        """Forget the plain delegation that ran in ``scope``: its delegate call is over."""
+        calls = self._calls.get(delegation.delegation_id, [])
+        calls[:] = [call for call in calls if call[1] is not scope]
+        if not calls:
+            self._calls.pop(delegation.delegation_id, None)
 
     def attach(
         self,
@@ -147,10 +150,11 @@ class LiveTasks:
             self._owner.request_stop(task_id)
 
     async def _stop(self, delegation_id: str) -> None:
-        if (call := self._calls.get(delegation_id)) is not None:
-            delegation, scope, sink = call
-            if scope.cancel_called:
+        if calls := self._calls.get(delegation_id):
+            stoppable = [call for call in calls if not call[1].cancel_called]
+            if not stoppable:
                 raise _stopping()
+            delegation, scope, sink = stoppable[0]
             sink.put_nowait(_stop_requested(delegation))
             scope.cancel()
             return

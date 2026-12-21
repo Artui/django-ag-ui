@@ -213,13 +213,30 @@ async def test_a_task_no_longer_running_is_no_delegation() -> None:
 async def test_two_delegations_under_one_id_both_close() -> None:
     live = LiveTasks(asyncio.get_running_loop())
     twin = SubAgentDelegation("call-1", "researcher")
-    for _ in range(2):
-        live.open(twin, anyio.CancelScope(), asyncio.Queue())
+    scopes = [anyio.CancelScope(), anyio.CancelScope()]
+    for scope in scopes:
+        live.open(twin, scope, asyncio.Queue())
 
-    live.close(twin)
-    live.close(twin)
+    live.close(twin, scopes[0])
+    await live.stop("call-1")
+    live.close(twin, scopes[1])
 
+    assert [scope.cancel_called for scope in scopes] == [False, True]
     assert await _refusal(live.stop("call-1")) == (404, "no_delegation")
+
+
+async def test_a_stop_reaches_each_twin_once_and_then_finds_them_stopping() -> None:
+    live = LiveTasks(asyncio.get_running_loop())
+    twin = SubAgentDelegation("call-1", "researcher")
+    scopes = [anyio.CancelScope(), anyio.CancelScope()]
+    for scope in scopes:
+        live.open(twin, scope, asyncio.Queue())
+
+    await live.stop("call-1")
+    await live.stop("call-1")
+
+    assert [scope.cancel_called for scope in scopes] == [True, True]
+    assert await _refusal(live.stop("call-1")) == (409, "stopping")
 
 
 async def test_an_owner_whose_observer_cannot_be_chained_is_still_attached_and_cancelled() -> None:

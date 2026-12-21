@@ -56,6 +56,11 @@ _DELEGATION: ContextVar[SubAgentDelegation | None] = ContextVar(
     "django_ag_ui_subagent_delegation", default=None
 )
 
+# The scopes of the plain delegations this call runs inside, whose stop a person may have called.
+_ENCLOSING: ContextVar[tuple[anyio.CancelScope, ...]] = ContextVar(
+    "django_ag_ui_subagent_enclosing", default=()
+)
+
 _TASK_KINDS = ("sub_agents.task_",)
 
 # The tasks a task-controlled run has assigned, by task id, bound beside ``SUBAGENT_SINK``.
@@ -187,13 +192,21 @@ class SubAgentObserver(WrapperCapability[Any]):
                 _DELEGATION.reset(token)
         _emit(_lifecycle(delegation, phase="started"))
         result: Any = SUBAGENT_STOPPED_OUTPUT.format(agent=delegation.agent)
+        enclosing = _ENCLOSING.get()
         try:
             with _stoppable(delegation) as scope, scope:
-                result = await super().wrap_tool_execute(
-                    ctx, call=call, tool_def=tool_def, args=args, handler=handler
-                )
-        except BaseException:
-            _emit(_lifecycle(delegation, phase="failed"))
+                inside = _ENCLOSING.set((*enclosing, scope))
+                try:
+                    result = await super().wrap_tool_execute(
+                        ctx, call=call, tool_def=tool_def, args=args, handler=handler
+                    )
+                finally:
+                    _ENCLOSING.reset(inside)
+        except BaseException as error:
+            stopped = isinstance(error, asyncio.CancelledError) and any(
+                outer.cancel_called for outer in enclosing
+            )
+            _emit(_lifecycle(delegation, phase="cancelled" if stopped else "failed"))
             raise
         else:
             closed = "cancelled" if scope.cancelled_caught else "finished"
@@ -371,7 +384,7 @@ def _stoppable(delegation: SubAgentDelegation) -> Generator[anyio.CancelScope]:
     try:
         yield scope
     finally:
-        live.close(delegation)
+        live.close(delegation, scope)
 
 
 def _say_stoppable(delegation: SubAgentDelegation) -> None:
