@@ -26,7 +26,7 @@ The gate is **off by default** (no surprise gates). Opt in with the
 
 ```python
 DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",
+    "MODEL": "anthropic:claude-sonnet-5-6",
     "TOOL_GUARD": {"ENABLED": True},
 }
 ```

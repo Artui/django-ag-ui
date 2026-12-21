@@ -21,7 +21,7 @@ urlpatterns = [path("agent/", agent.urls)]
 built** — never per request. Every key is optional.
 
 ```python
-DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-4.6", "RETRIES": 2}
+DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-5-6", "RETRIES": 2}
 ```
 
 Override a scalar for one endpoint with
@@ -165,7 +165,7 @@ wraps the *factory*, not a store, because that is what `step_store=` takes.
 
 ## `MODEL`
 
-A Pydantic-AI model string, e.g. `"anthropic:claude-sonnet-4.6"`, **or** a
+A Pydantic-AI model string, e.g. `"anthropic:claude-sonnet-5-6"`, **or** a
 pre-built Pydantic-AI `Model` instance (which passes through untouched).
 Optional in settings, but an agent cannot be built without a model: if `MODEL`
 is unset and no `model=` is passed to
@@ -189,7 +189,7 @@ intended to supply a model, and the second takes full control of construction.
     the first run, and that is not an oversight.
 
 ```python
-DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-4.6"}
+DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-5-6"}
 ```
 
 When [`API_KEY`](#api_key) or [`provider=`](#provider) is set, the `MODEL` string
@@ -278,7 +278,7 @@ set, takes precedence over `API_KEY`.
 
 ```python
 DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",
+    "MODEL": "anthropic:claude-sonnet-5-6",
     "API_KEY": os.environ["ANTHROPIC_API_KEY"],
 }
 ```
@@ -319,13 +319,15 @@ argument to the view takes precedence over both.
 
 ## `MODEL_SETTINGS`
 
-A Pydantic-AI `ModelSettings` dict (e.g. `{"temperature": 0.2, "max_tokens":
-1024}`) passed straight to the `Agent`. `None` leaves model defaults untouched.
+A Pydantic-AI `ModelSettings` dict (e.g. `{"anthropic_effort": "high",
+"max_tokens": 8192}`) passed straight to the `Agent`. `None` leaves model defaults
+untouched. Which settings apply depends on the model: Claude Sonnet 5.6 takes no
+`temperature`, for one, and Pydantic-AI drops it with a warning.
 
 ```python
 DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",
-    "MODEL_SETTINGS": {"temperature": 0.2, "max_tokens": 1024},
+    "MODEL": "anthropic:claude-sonnet-5-6",
+    "MODEL_SETTINGS": {"anthropic_effort": "high", "max_tokens": 8192},
 }
 ```
 
@@ -442,7 +444,7 @@ from pydantic_ai import Agent
 
 
 def build_my_agent(registry, config):
-    return Agent(model="anthropic:claude-sonnet-4.6")  # …plus your own wiring
+    return Agent(model="anthropic:claude-sonnet-5-6")  # …plus your own wiring
 
 
 # urls.py
@@ -732,12 +734,13 @@ chain-of-thought never leaves the server.
 
 Whether the model emits reasoning at all is the model's concern, not this
 package's — but do not read that as "nothing reaches the browser until I opt in".
-For an Anthropic model it is indeed a `MODEL_SETTINGS` matter:
+For an Anthropic model it is indeed a `MODEL_SETTINGS` matter. Claude Sonnet 5.6
+always thinks, but returns the text only when `display` asks for it:
 
 ```python
 DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",
-    "MODEL_SETTINGS": {"anthropic_thinking": {"type": "enabled", "budget_tokens": 2048}},
+    "MODEL": "anthropic:claude-sonnet-5-6",
+    "MODEL_SETTINGS": {"anthropic_thinking": {"type": "adaptive", "display": "summarized"}},
     # "FORWARD_REASONING": False,  # think privately; don't stream the thoughts
 }
 ```

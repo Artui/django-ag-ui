@@ -11,7 +11,7 @@ Set the Pydantic-AI model in your Django settings:
 ```python
 # settings.py
 DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",
+    "MODEL": "anthropic:claude-sonnet-5-6",
 }
 ```
 
@@ -32,7 +32,7 @@ explicitly instead, set [`API_KEY`](configuration.md#api_key) (or
 
 ```python
 DJANGO_AG_UI = {
-    "MODEL": "anthropic:claude-sonnet-4.6",
+    "MODEL": "anthropic:claude-sonnet-5-6",
     "API_KEY": os.environ["ANTHROPIC_API_KEY"],
 }
 ```

@@ -34,12 +34,12 @@ from pydantic_ai import Agent
 from pydantic_ai_harness.sub_agents import SubAgent, SubAgents
 
 researcher = Agent(
-    "anthropic:claude-sonnet-4.6",
+    "anthropic:claude-sonnet-5-6",
     name="researcher",
     instructions="Research the topic and return concise findings.",
 )
 writer = Agent(
-    "anthropic:claude-sonnet-4.6",
+    "anthropic:claude-sonnet-5-6",
     name="writer",
     instructions="Draft prose from the findings you are given.",
 )
@@ -57,7 +57,7 @@ def subagents():
 
 ```python
 # settings.py
-DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-4.6"}
+DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-5-6"}
 ```
 
 ```python

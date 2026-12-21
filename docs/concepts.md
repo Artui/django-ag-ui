@@ -287,7 +287,7 @@ response of a run names its own:
 
 ```json
 {"type": "TEXT_MESSAGE_END", "messageId": "…",
- "metadata": {"model_id": "anthropic:claude-sonnet-4-5", "model_fallback": true}}
+ "metadata": {"model_id": "anthropic:claude-sonnet-5-6", "model_fallback": true}}
 ```
 
 `model_fallback: true` is there only when a model other than the request's first

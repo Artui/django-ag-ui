@@ -36,7 +36,7 @@ class AGUIConfig:
 
     model: Any
     """The Pydantic-AI model: a ``"provider:name"`` string (e.g.
-    ``"anthropic:claude-sonnet-4.6"``) or a pre-built ``Model`` instance. May be
+    ``"anthropic:claude-sonnet-5-6"``) or a pre-built ``Model`` instance. May be
     ``None`` here; the agent factory raises a clear error if it is still unset
     when an agent is actually built."""
 
