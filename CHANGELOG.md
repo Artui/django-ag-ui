@@ -21,26 +21,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types.
 - **The capabilities document names `mentions`, and an agents directory entry carries
   `mentions_url`**, `null` for a mount without sources.
-- **A saved widget can be shared later, and taken back.** `PATCH widgets/<id>/` with `{"scope":
-  "shared"}` or `{"scope": "personal"}` moves the widget in place, so its id, its saver and every
-  pin stay, and answers `200` in the shape of a save's. It is a `400` with `field` `scope` for a
-  frozen path, a button that would stop working once shared, or a policy whose `keeps_viewer` says
-  nobody would see the widget; a `403` when `can_write` or `allows_shared_snapshot` refuses; and a
-  `404` for a widget the caller may not see. Each row of the list has `scopes`, the scopes this
-  caller may move that widget to, `[]` where there is none, so the list now asks the policy about
-  every widget in it. A shared widget is listed for its viewers, not pinned, and only its saver sees
-  the saved values of a live one. See
+- **A saved widget can be shared later, and taken back.** `PATCH widgets/<id>/` with
+  `{"scope": "shared"}` or `{"scope": "personal"}` moves the widget in place, so its id, its saver
+  and every pin stay, and answers `200` in the shape of a save's. It is a `400` with `field` `scope`
+  for a frozen path, a button that would stop working once shared, or a policy whose `keeps_viewer`
+  says nobody would see the widget; a `403` when `can_write` or `allows_shared_snapshot` refuses;
+  and a `404` for a widget the caller may not see. Each row of the list has `scopes`, the scopes
+  this caller may move that widget to, `[]` where there is none, so the list now asks the policy
+  about every widget in it. A shared widget is listed for its viewers, not pinned, and only its
+  saver sees the saved values of a live one. See
   [Sharing](https://artui.github.io/django-ag-ui/widgets/#sharing).
-- **A person can stop one running delegation, and the run goes on.** With a run store, `POST
-  threads/<id>/delegations/<delegation_id>/stop/` (`thread_delegation_stop`) stops any delegation a
-  `SubAgentObserver` reports, task-controlled or not. The delegation closes with `SUBAGENT_ERROR`
-  `code: "cancelled"`, delegations beside it keep their results, and the parent model is told: "A
-  person stopped the sub-agent '<agent>' before it finished; there is no result. Do not delegate
-  this task again unless the person asks." Two new `ag_ui.subagent` steps say what can be stopped:
-  `stoppable` after the open, and `stop_requested` (`source: "user"`) on the first accepted stop.
-  Refusals add the reasons `no_delegation` (`404`) and `stopping` (`409`). There is nothing to
-  configure. See [Stopping a
-  delegation](https://artui.github.io/django-ag-ui/subagents/#stopping-a-delegation).
+- **A person can stop one running delegation, and the run goes on.** With a run store,
+  `POST threads/<id>/delegations/<delegation_id>/stop/` (`thread_delegation_stop`) stops any
+  delegation a `SubAgentObserver` reports, task-controlled or not. The delegation closes with
+  `SUBAGENT_ERROR` `code: "cancelled"`, delegations beside it keep their results, and the parent
+  model is told: "A person stopped the sub-agent '<agent>' before it finished; there is no result.
+  Do not delegate this task again unless the person asks." Two new `ag_ui.subagent` steps say what
+  can be stopped: `stoppable` after the open, and `stop_requested` (`source: "user"`) on the first
+  accepted stop. Refusals add the reasons `no_delegation` (`404`) and `stopping` (`409`). There is
+  nothing to configure. See
+  [Stopping a delegation](https://artui.github.io/django-ag-ui/subagents/#stopping-a-delegation).
 
 ### Changed
 
