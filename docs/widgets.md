@@ -7,7 +7,7 @@ as the person who is looking, and computes the widget's data from what they answ
 
 The record, the policy and the recipe are django-spec-agents'
 ([its guide](https://artui.github.io/django-spec-agents/widgets/)). This package serves the
-routes that save, list, fetch, refresh, pin and delete widgets, and take
+routes that save, list, fetch, refresh, pin, share and delete widgets, and take
 their buttons' clicks.
 
 !!! info "The contract"
@@ -51,7 +51,7 @@ urlpatterns = [path("agent/", agent.urls)]
 | Route | Name | Methods |
 | --- | --- | --- |
 | `widgets/` | `widgets` | `GET` the caller's widgets, `POST` save a surface |
-| `widgets/<id>/` | `widget` | `GET` what draws it, `DELETE` |
+| `widgets/<id>/` | `widget` | `GET` what draws it, `PATCH` [share it or take it back](#sharing), `DELETE` |
 | `widgets/<id>/refresh/` | `widget_refresh` | `POST` read its data again |
 | `widgets/<id>/actions/` | `widget_actions` | `POST` a click on one of its buttons |
 | `widgets/<id>/pin/` | `widget_pin` | `PUT` pin, `DELETE` unpin |
@@ -184,6 +184,68 @@ widget model also puts these references in a separate transaction. Only the call
 count. Another attachment store records nothing, and a file then goes with the last conversation
 that used it.
 
+## Sharing
+
+A person can save a widget for themselves, try it, and share it later. `PATCH widgets/<id>/` with
+`{"scope": "shared"}` shares it, and `{"scope": "personal"}` takes it back. It moves the widget in
+place: the id, the content, the saver, `saved_at` and every pin stay. The answer is a `200` in the
+shape of a save's.
+
+| The move | Answer |
+| --- | --- |
+| To the scope it already has | `200`, and nothing changes |
+| Sharing a live widget with a frozen path | `400`, `field` is `scope` |
+| Sharing one with a button that would answer `unavailable` once shared | `400`, `field` is `scope`, and the message names the button |
+| Taking back one the policy's `keeps_viewer` says nobody would see | `400`, `field` is `scope`; delete it instead |
+| A live widget whose recipe this release cannot read, either way | `400`, `field` is `scope` |
+| The policy's `can_write` refuses, or `allows_shared_snapshot` for a snapshot | `403` |
+| A widget the caller may not see, or one just deleted | `404` |
+
+To share, `can_write` is asked of the widget as it is and as it would be. To take it back, it is
+asked of the shared widget only. The buttons are checked against the tools of the person who
+shares. Nothing is called and no model is asked, so the mount's `throttle` does not count a move.
+
+Your own code should share through `change_widget_scope`, in
+`django_spec_agents.widgets.change_widget_scope`. A `save(update_fields=["scope"])` asks the policy
+nothing and does not check the buttons.
+
+### Which moves to offer
+
+Each row of the list may have `scopes`, the scopes this caller may move that widget to:
+`["shared"]` or `["personal"]`. A row whose widget they may not move has no such key. The server
+works it out from the policy, the mode and the frozen paths. It is a hint: the buttons are checked
+only when the widget is shared, so that move may still be a `400`.
+
+The list therefore asks the policy about every widget in it: `can_write` up to twice, and
+`keeps_viewer` or `allows_shared_snapshot` where they apply. Keep those methods from running a
+query for each widget.
+
+### What the viewers get
+
+- **A shared widget is listed, not pinned.** Sharing puts it in the list of everyone your policy's
+  `visible` shows shared widgets to, and pins it for nobody. A page that shows only pinned widgets
+  (`?pinned=1`) does not show it until the viewer pins it.
+- **The saver is still the only one who sees the saved values.** This holds whoever shared the
+  widget. Everyone else sees what the server reads for them, as [below](#what-each-viewer-sees). A
+  snapshot is the exception, since it shows the saver's data to all.
+- **The title and the text in the components reach everyone** as they were written, and so do the
+  arguments of the calls the browser makes. Check them before you share.
+- **After it is taken back**, the policy's `visible` decides who still sees it. Other viewers' pins
+  are kept but not shown, and count again if it is shared again. A page that has it open gets a
+  `404` at its next refresh.
+
+!!! warning "Nobody reviews the recipe"
+    The server never sends the recipe, so the person who shares a widget cannot see which tools it
+    calls. Every viewer's refresh calls them, with that viewer's permissions.
+
+!!! warning "Viewers on another mount need the same tools and catalog"
+    A widget may be made on one mount, such as an internal site, and shown on another that serves
+    the same widget model, such as a customer site. That mount must offer the same tools under the
+    same toolset ids, and name the same `read_only_tools` and `client_tools`. Its page must serve
+    the same A2UI catalog. Otherwise buttons and refreshed values are `unavailable`, or the page
+    cannot draw the widget. Sharing checks only the mount it is done on. A tool that asks for a
+    permission the customers lack does not refresh for them either.
+
 ## Saving after a reload
 
 A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
@@ -313,6 +375,10 @@ WidgetMount(
   `context` reads, your binding is left out of that widget and the log says so.
 - In a shared widget, an argument is fixed only to a value the tool's schema lists, such as one of
   an enum. A binding of yours that breaks this is kept, and its button answers `unavailable`.
+  [Sharing](#sharing) a personal widget with such a button is refused instead.
+- `bound`, in the `actions` of an answer, says that the widget holds a binding for the button. It does
+  not say that a click will work: the tool may be gone, may have changed, or may be one this viewer
+  does not have. The server finds that out at the click, which then answers `unavailable`.
 - A snapshot binds nothing.
 
 !!! warning "A model can propose the wrong tool"

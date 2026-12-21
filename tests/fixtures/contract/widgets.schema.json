@@ -52,7 +52,7 @@
       "additionalProperties": true
     },
     "saved": {
-      "description": "A 201 from the save, or the 200 of a repeat under its saveKey: the widget, and which of its data paths are bound and which are frozen. It is not a list row: pinned, createdAt and updatedAt may be left out.",
+      "description": "A 201 from the save, the 200 of a repeat under its saveKey, or the 200 of a PATCH that moves it to another scope: the widget, and which of its data paths are bound and which are frozen. It is not a list row: pinned, createdAt and updatedAt may be left out.",
       "type": "object",
       "required": ["id", "title", "scope", "mode", "paths"],
       "if": { "properties": { "mode": { "const": "snapshot" } }, "required": ["mode"] },
@@ -87,7 +87,13 @@
         "savedBy": { "type": "string" },
         "pinned": { "type": "boolean" },
         "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "updatedAt": { "type": "string" },
+        "scopes": {
+          "description": "The scopes this caller may move the widget to with PATCH <url><id>/. Absent, an element offers no move.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/scope" },
+          "uniqueItems": true
+        }
       },
       "additionalProperties": true
     },

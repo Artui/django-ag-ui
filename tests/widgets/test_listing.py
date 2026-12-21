@@ -132,7 +132,14 @@ async def test_a_pin_is_the_viewers_own_and_repeatable() -> None:
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("get", ""), ("delete", ""), ("post", "refresh/"), ("put", "pin/"), ("delete", "pin/")],
+    [
+        ("get", ""),
+        ("patch", ""),
+        ("delete", ""),
+        ("post", "refresh/"),
+        ("put", "pin/"),
+        ("delete", "pin/"),
+    ],
 )
 async def test_a_widget_the_policy_does_not_show_is_a_404(method: str, path: str) -> None:
     ana, bob, server = await person("ana"), await person("bob"), serve()
@@ -249,7 +256,7 @@ async def test_an_id_the_walk_would_not_match_by_its_text_is_a_404(
     ("method", "path", "allow"),
     [
         ("put", "widgets/", "GET, POST"),
-        ("post", "widgets/1/", "GET, DELETE"),
+        ("post", "widgets/1/", "GET, PATCH, DELETE"),
         ("get", "widgets/1/refresh/", "POST"),
         ("get", "widgets/1/pin/", "PUT, DELETE"),
     ],

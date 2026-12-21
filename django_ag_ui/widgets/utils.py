@@ -73,7 +73,7 @@ def widget_paths(widget: AbstractWidget) -> list[dict[str, str]]:
 
 
 def widget_actions(widget: AbstractWidget) -> list[dict[str, str]]:
-    """Each action the surface's components send, and whether a click on it can do anything."""
+    """Each action the components send, ``bound`` where the widget holds a binding for it."""
     return [
         {"name": name, "binding": "bound" if name in widget.actions else "unbound"}
         for name in surface_actions(widget.operations)
@@ -152,10 +152,33 @@ def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, 
     return offered
 
 
+def movable_scopes(
+    policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractWidget
+) -> list[str]:
+    """The scopes this caller may move ``widget`` to; its buttons are checked only by the move."""
+    sharing = widget.scope != WidgetScope.SHARED
+    if widget.mode == WidgetMode.LIVE:
+        recipe = readable_recipe(widget)
+        if recipe is None or (sharing and recipe.frozen):
+            return []
+    if not policy.can_write(request, widget):
+        return []
+    moved = copy.copy(widget)
+    moved.scope = WidgetScope.SHARED if sharing else WidgetScope.PERSONAL
+    if not sharing:
+        return [str(moved.scope)] if policy.keeps_viewer(request, moved) else []
+    if not policy.can_write(request, moved):
+        return []
+    if widget.mode == WidgetMode.SNAPSHOT and not policy.allows_shared_snapshot(request, moved):
+        return []
+    return [str(moved.scope)]
+
+
 __all__ = [
     "blank_widget",
     "is_saver",
     "may_save",
+    "movable_scopes",
     "offered_modes",
     "readable_recipe",
     "refresh_seconds",
