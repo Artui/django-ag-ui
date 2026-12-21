@@ -593,6 +593,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../mentions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mentions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../answers/" class="md-nav__link">
         
   
@@ -984,6 +1011,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sharing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sharing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sharing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-moves-to-offer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which moves to offer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-viewers-get" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the viewers get
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#saving-after-a-reload" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1310,6 +1376,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sharing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sharing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sharing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-moves-to-offer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which moves to offer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-viewers-get" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the viewers get
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#saving-after-a-reload" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1491,7 +1596,7 @@ runs when a widget is opened or refreshed. The server makes the tool calls that 
 as the person who is looking, and computes the widget's data from what they answer.</p>
 <p>The record, the policy and the recipe are django-spec-agents'
 (<a href="https://artui.github.io/django-spec-agents/widgets/">its guide</a>). This package serves the
-routes that save, list, fetch, refresh, pin and delete widgets, and take
+routes that save, list, fetch, refresh, pin, share and delete widgets, and take
 their buttons' clicks.</p>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -1570,7 +1675,7 @@ shows. Then hand the mount a <code>WidgetMount</code>:</p>
 <tr>
 <td><code>widgets/&lt;id&gt;/</code></td>
 <td><code>widget</code></td>
-<td><code>GET</code> what draws it, <code>DELETE</code></td>
+<td><code>GET</code> what draws it, <code>PATCH</code> <a href="#sharing">share it or take it back</a>, <code>DELETE</code></td>
 </tr>
 <tr>
 <td><code>widgets/&lt;id&gt;/refresh/</code></td>
@@ -1775,6 +1880,92 @@ A database router that puts django-spec-agents' store tables on another database
 widget model also puts these references in a separate transaction. Only the caller's own uploads
 count. Another attachment store records nothing, and a file then goes with the last conversation
 that used it.</p>
+<h2 id="sharing">Sharing<a class="headerlink" href="#sharing" title="Permanent link">&para;</a></h2>
+<p>A person can save a widget for themselves, try it, and share it later. <code>PATCH widgets/&lt;id&gt;/</code> with
+<code>{"scope": "shared"}</code> shares it, and <code>{"scope": "personal"}</code> takes it back. It moves the widget in
+place: the id, the content, the saver, <code>saved_at</code> and every pin stay. The answer is a <code>200</code> in the
+shape of a save's.</p>
+<table>
+<thead>
+<tr>
+<th>The move</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>To the scope it already has</td>
+<td><code>200</code>, and nothing changes</td>
+</tr>
+<tr>
+<td>Sharing a live widget with a frozen path</td>
+<td><code>400</code>, <code>field</code> is <code>scope</code></td>
+</tr>
+<tr>
+<td>Sharing one with a button that would answer <code>unavailable</code> once shared</td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>, and the message names the button</td>
+</tr>
+<tr>
+<td>Taking back one the policy's <code>keeps_viewer</code> says nobody would see</td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>; delete it instead</td>
+</tr>
+<tr>
+<td>A live widget whose recipe this release cannot read, either way</td>
+<td><code>400</code>, <code>field</code> is <code>scope</code></td>
+</tr>
+<tr>
+<td>The policy's <code>can_write</code> refuses, or <code>allows_shared_snapshot</code> for a snapshot</td>
+<td><code>403</code></td>
+</tr>
+<tr>
+<td>A widget the caller may not see, or one just deleted</td>
+<td><code>404</code></td>
+</tr>
+</tbody>
+</table>
+<p>To share, <code>can_write</code> is asked of the widget as it is and as it would be. To take it back, it is
+asked of the shared widget only. The buttons are checked against the tools of the person who
+shares. No tool runs and no model is asked, so the mount's <code>throttle</code> does not count a move.
+The row is locked on the database the router writes to, even when <code>visible</code> read it from a replica.</p>
+<p>Your own code should share through <code>change_widget_scope</code>, in
+<code>django_spec_agents.widgets.change_widget_scope</code>. A <code>save(update_fields=["scope"])</code> asks the policy
+nothing and does not check the buttons.</p>
+<h3 id="which-moves-to-offer">Which moves to offer<a class="headerlink" href="#which-moves-to-offer" title="Permanent link">&para;</a></h3>
+<p>Each row of the list has <code>scopes</code>, the scopes this caller may move that widget to:
+<code>["shared"]</code>, <code>["personal"]</code>, or <code>[]</code> where they may not move it. The server
+works it out from the policy, the mode and the frozen paths. It is a hint: the buttons are checked
+only when the widget is shared, so that move may still be a <code>400</code>.</p>
+<p>The list therefore asks the policy about every widget in it: <code>can_write</code> up to twice, and
+<code>keeps_viewer</code> or <code>allows_shared_snapshot</code> where they apply. Keep those methods from running a
+query for each widget.</p>
+<h3 id="what-the-viewers-get">What the viewers get<a class="headerlink" href="#what-the-viewers-get" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>A shared widget is listed, not pinned.</strong> Sharing puts it in the list of everyone your policy's
+  <code>visible</code> shows shared widgets to, and pins it for nobody. A page that shows only pinned widgets
+  (<code>?pinned=1</code>) does not show it until the viewer pins it.</li>
+<li><strong>The saver is still the only one who sees the saved values.</strong> This holds whoever shared the
+  widget. Everyone else sees what the server reads for them, as <a href="#what-each-viewer-sees">below</a>. A
+  snapshot is the exception, since it shows the saver's data to all.</li>
+<li><strong>The title and the text in the components reach everyone</strong> as they were written, and so do the
+  arguments of the calls the browser makes. Check them before you share.</li>
+<li><strong>After it is taken back</strong>, the policy's <code>visible</code> decides who still sees it. Other viewers' pins
+  are kept but not shown, and count again if it is shared again. A page that has it open gets a
+  <code>404</code> at its next refresh.</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">Nobody reviews the recipe</p>
+<p>The server never sends the recipe, so the person who shares a widget cannot see which tools it
+calls. Every viewer's refresh calls them, with that viewer's permissions.</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">Viewers on another mount need the same tools and catalog</p>
+<p>A widget may be made on one mount, such as an internal site, and shown on another that serves
+the same widget model, such as a customer site. That mount must offer the same tools under the
+same toolset ids, and name the same <code>read_only_tools</code> and <code>client_tools</code>. Its page must serve
+the same A2UI catalog. Otherwise buttons and refreshed values are <code>unavailable</code>, or the page
+cannot draw the widget. Sharing checks only the mount it is done on. A tool that asks for a
+permission the customers lack does not refresh for them either.</p>
+</div>
 <h2 id="saving-after-a-reload">Saving after a reload<a class="headerlink" href="#saving-after-a-reload" title="Permanent link">&para;</a></h2>
 <p>A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
 <a href="../configuration/#conversation_store"><code>conversation_store=</code></a> a reloaded chat shows no surface to
@@ -1883,7 +2074,11 @@ save lists the button as <code>unbound</code>. Bind buttons in either of two way
   button sends, and <code>fixed</code> holds the rest. Where some button that sends the name lacks a value
   <code>context</code> reads, your binding is left out of that widget and the log says so.</li>
 <li>In a shared widget, an argument is fixed only to a value the tool's schema lists, such as one of
-  an enum. A binding of yours that breaks this is kept, and its button answers <code>unavailable</code>.</li>
+  an enum. A binding of yours that breaks this is kept, and its button answers <code>unavailable</code>.
+  <a href="#sharing">Sharing</a> a personal widget with such a button is refused instead.</li>
+<li><code>bound</code>, in the <code>actions</code> of an answer, says that the widget holds a binding for the button. It does
+  not say that a click will work: the tool may be gone, may have changed, or may be one this viewer
+  does not have. The server finds that out at the click, which then answers <code>unavailable</code>.</li>
 <li>A snapshot binds nothing.</li>
 </ul>
 <div class="admonition warning">

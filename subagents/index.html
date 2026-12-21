@@ -613,6 +613,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stopping-a-delegation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping a delegation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#task-controls" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -754,6 +765,33 @@
     
   
     Connectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mentions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mentions
   
 
     
@@ -1293,6 +1331,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stopping-a-delegation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping a delegation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#task-controls" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1452,7 +1501,8 @@ events; each tool call the child makes rides a <code>CUSTOM</code> step and the 
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"researcher"</span><span class="p">,</span><span class="w"> </span><span class="nt">"parentToolCallId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"call_abc123"</span><span class="p">}</span>
 </span></code></pre></div>
 <p>and closes with exactly one <code>SUBAGENT_FINISHED</code> carrying the same
-<code>subagentRunId</code>, or a <code>SUBAGENT_ERROR</code> carrying it plus a <code>message</code>.</p>
+<code>subagentRunId</code>, or a <code>SUBAGENT_ERROR</code> carrying it plus a <code>message</code>, and
+<code>code: "cancelled"</code> when a person <a href="#stopping-a-delegation">stopped it</a>.</p>
 <ul>
 <li><strong><code>parentToolCallId</code> is the parent's own <code>delegate_task</code> tool call id</strong> — the
   <code>toolCallId</code> the client already drew a card for. That is what makes this an
@@ -1483,11 +1533,12 @@ events; each tool call the child makes rides a <code>CUSTOM</code> step and the 
   as <code>parentToolCallId</code>. That is what joins the two carriers.</li>
 <li><strong><code>phase</code></strong> is <code>tool_call</code> or <code>tool_result</code> on a tool step. Any number of the
   pair sit between the delegation's open and its close; under task control the
-  task phases below join them.</li>
+  task phases below join them. A delegation a person can stop adds the
+  <a href="#stopping-a-delegation">stop phases</a>.</li>
 <li><strong><code>status</code></strong> is a rendered one-line summary, so a client that draws a collapsed
   row and never expands it needs nothing else.</li>
-<li><strong><code>tool</code></strong> has all three keys on a tool step, and is <code>null</code> on a task step.
-  <code>ok</code> is <code>null</code> on <code>tool_call</code>, <code>true</code> on a result the child accepted and
+<li><strong><code>tool</code></strong> has all three keys on a tool step, and is <code>null</code> on a task
+  or stop step. <code>ok</code> is <code>null</code> on <code>tool_call</code>, <code>true</code> on a result the child accepted and
   <code>false</code> on one that came back as a retry — a fixed shape, so a client creates
   the row on <code>tool_call</code> and updates it in place on <code>tool_result</code>.</li>
 </ul>
@@ -1636,6 +1687,99 @@ the text is stored there and replays through <code>threads/&lt;id&gt;/events/</c
 <code>TaskRetriedEvent</code>, <code>TaskCompletedEvent</code>, <code>TaskFailedEvent</code>, <code>TaskCancelledEvent</code>).
 Without <code>task_control</code> nothing here changes: the delegation opens and closes on the
 <code>delegate_task</code> call, as above.</p>
+<h2 id="stopping-a-delegation">Stopping a delegation<a class="headerlink" href="#stopping-a-delegation" title="Permanent link">&para;</a></h2>
+<p>With a <a href="../detached-runs/">run store</a>, a person can stop one running delegation, whether or not
+it runs under <a href="#task-control">task control</a>, and the run goes on:</p>
+<div class="language-http highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="err">POST &lt;mount&gt;/threads/&lt;id&gt;/delegations/&lt;delegation_id&gt;/stop/</span>
+</span></code></pre></div>
+<p><code>&lt;delegation_id&gt;</code> is the <code>delegationId</code> every step carries. The route is named
+<code>thread_delegation_stop</code>, takes no body, and answers <code>202</code>:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"delegation_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"call_abc123"</span><span class="p">,</span><span class="w"> </span><span class="nt">"stop_requested"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}</span>
+</span></code></pre></div>
+<p>There is nothing to configure: every <code>SubAgentObserver</code> on a mount with a run store has it. The
+stream says which delegations it reaches, one a sub-agent started under its own
+<code>SubAgentObserver</code> included, with two more <code>CUSTOM</code> steps, each with <code>tool: null</code> and
+no <code>task</code>:</p>
+<table>
+<thead>
+<tr>
+<th><code>phase</code></th>
+<th>When</th>
+<th>Carries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stoppable</code></td>
+<td>right after <code>SUBAGENT_STARTED</code>, when the process serving the stream can stop the delegation</td>
+<td>nothing more</td>
+</tr>
+<tr>
+<td><code>stop_requested</code></td>
+<td>the first stop it accepted for the delegation</td>
+<td><code>source: "user"</code></td>
+</tr>
+</tbody>
+</table>
+<p>Only the process that runs the run can stop it, so <code>stoppable</code> is left out of a stream or a
+page of <a href="../detached-runs/"><code>threads/&lt;id&gt;/events/</code></a> read through any other process, with the
+event ids unchanged. A run in a queue worker process is followed only through other
+processes: Stop is not offered there.</p>
+<p>A stopped delegation closes with <code>SUBAGENT_ERROR</code> and <code>code: "cancelled"</code>. A delegation running
+beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
+delegation closes with <code>SUBAGENT_FINISHED</code> and the parent gets its result.</p>
+<p><strong>The parent's model is told, not left to guess.</strong> In place of the result it receives:</p>
+<blockquote>
+<p>A person stopped the sub-agent 'researcher' before it finished; there is no result. Do not
+delegate this task again unless the person asks.</p>
+</blockquote>
+<p>A task a person stops, through this route or through <code>tasks/&lt;task_id&gt;/cancel/</code>, gives its parent
+the same words: under the task's own heading for a foreground task, and as the body of the task's
+report for a background one. A task the model itself cancelled keeps the harness's words.
+An application that binds its own <code>DelegationTasks</code> has its <code>observer</code> told as before, with
+these words already in the task's <code>output</code>.</p>
+<p>On a task-controlled delegation the stop is the task's <code>cancel/</code> with <code>force: true</code>, so the stream
+carries that control's <code>cancel_requested</code> step too, and a forced <code>cancel/</code> sends <code>stop_requested</code>.
+The answer waits for the task to finish its cleanup, as that control's does.</p>
+<p>The route has the same auth, CSRF and owner scope as the task controls below, reaches only a run
+live in this process, and refuses with the same body, <code>{"error", "reason", "thread_id"}</code> and
+<code>"delegation_id"</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th><code>reason</code></th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>404</code></td>
+<td><code>no_run</code></td>
+<td>the thread has no run in progress</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td><code>not_live_here</code></td>
+<td>the run is not live in this process</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td><code>no_delegation</code></td>
+<td>no running delegation has that id: it ended, or never was</td>
+</tr>
+<tr>
+<td><code>409</code></td>
+<td><code>stopping</code></td>
+<td>a stop was already asked for it</td>
+</tr>
+<tr>
+<td><code>409</code></td>
+<td><code>remote</code></td>
+<td>the task runs on a remote worker, which is never <code>stoppable</code></td>
+</tr>
+</tbody>
+</table>
 <h2 id="task-controls">Task controls<a class="headerlink" href="#task-controls" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -1686,7 +1830,8 @@ The mount serves four routes under the same auth, CSRF and owner scope as
   answer a newer question.</li>
 <li><strong><code>cancel/</code></strong> stops the task. <code>force: false</code> stops it before its next model request, and
   <code>force: true</code> stops it at once. The task settles as a <code>SUBAGENT_ERROR</code> with
-  <code>code: "cancelled"</code>.</li>
+  <code>code: "cancelled"</code>, and the parent is told that
+  <a href="#stopping-a-delegation">a person stopped it</a>.</li>
 <li><strong><code>GET</code></strong> lists each running top-level task this process can control (a remote task is
   not listed) as
   <code>{"task_id", "delegation_id", "agent", "status", "background", "question"}</code>. <code>question</code> is <code>null</code>, or
