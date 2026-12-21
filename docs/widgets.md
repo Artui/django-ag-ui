@@ -211,8 +211,8 @@ nothing and does not check the buttons.
 
 ### Which moves to offer
 
-Each row of the list may have `scopes`, the scopes this caller may move that widget to:
-`["shared"]` or `["personal"]`. A row whose widget they may not move has no such key. The server
+Each row of the list has `scopes`, the scopes this caller may move that widget to:
+`["shared"]`, `["personal"]`, or `[]` where they may not move it. The server
 works it out from the policy, the mode and the frozen paths. It is a hint: the buttons are checked
 only when the widget is shared, so that move may still be a `400`.
 

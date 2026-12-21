@@ -262,15 +262,11 @@ class WidgetsView:
                 "pinned": widget.pk in pinned,
                 "createdAt": widget.created_at.isoformat(),
                 "updatedAt": widget.saved_at.isoformat(),
+                "scopes": movable_scopes(self._policy, request, widget),
             }
-            | self._moves(request, widget)
             for widget in widgets
         ]
         return {"widgets": rows, "modes": offered_modes(self._policy, request)}
-
-    def _moves(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, list[str]]:
-        scopes = movable_scopes(self._policy, request, widget)
-        return {"scopes": scopes} if scopes else {}
 
     def _find(self, request: HttpRequest, widget_id: str) -> AbstractWidget:
         visible = self._policy.visible(request)

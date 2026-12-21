@@ -65,6 +65,7 @@ async def test_a_row_says_what_the_widget_is_and_a_snapshot_whose_data_it_holds(
         "pinned": False,
         "createdAt": live.created_at.isoformat(),
         "updatedAt": live.saved_at.isoformat(),
+        "scopes": [],
     }
     assert rows[str(still.pk)]["savedBy"] == "ana"
     assert rows[str(still.pk)]["savedAt"] == still.saved_at.isoformat()

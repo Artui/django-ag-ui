@@ -295,17 +295,17 @@ async def test_a_row_names_the_scopes_this_caller_may_move_the_widget_to() -> No
 
     async def scopes(user: Any) -> dict[int, Any]:
         rows = await _rows(server, user)
-        return {int(pk): row.get("scopes", "absent") for pk, row in rows.items()}
+        return {int(pk): row["scopes"] for pk, row in rows.items()}
 
     assert await scopes(ana) == {
         whole.pk: ["shared"],
-        frozen.pk: "absent",
-        **{widget.pk: "absent" for widget in unreadable},
+        frozen.pk: [],
+        **{widget.pk: [] for widget in unreadable},
         old.pk: ["personal"],
-        still.pk: "absent",
+        still.pk: [],
         shared.pk: ["personal"],
     }
-    others = dict.fromkeys((shared.pk, old.pk, unreadable[1].pk), "absent")
+    others = dict.fromkeys((shared.pk, old.pk, unreadable[1].pk), [])
     assert await scopes(desk) == others | {pressed.pk: ["shared"]}
 
 
@@ -316,13 +316,13 @@ async def test_a_row_offers_no_move_the_policy_refuses_of_the_result(
     for scope in ("personal", "shared"):
         await saved(ana, **WHOLE, scope=scope)
     only_personal = lambda self, request, widget: widget.scope == "personal"  # noqa: E731
-    offered = lambda rows: [row.get("scopes") for row in rows.values()]  # noqa: E731
+    offered = lambda rows: [row["scopes"] for row in rows.values()]  # noqa: E731
 
     with monkeypatch.context() as patch:
         patch.setattr(OwnerWidgetPolicy, "can_write", only_personal)
-        assert offered(await _rows(server, ana)) == [None, None]
+        assert offered(await _rows(server, ana)) == [[], []]
     monkeypatch.setattr(OwnerWidgetPolicy, "keeps_viewer", lambda *_: False)
-    assert offered(await _rows(server, ana)) == [None, ["shared"]]
+    assert offered(await _rows(server, ana)) == [[], ["shared"]]
 
 
 async def test_a_button_is_checked_when_sharing_and_not_for_the_row() -> None:
