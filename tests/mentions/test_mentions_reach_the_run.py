@@ -154,7 +154,8 @@ async def test_a_forged_id_and_a_revoked_one_are_refused_in_the_same_words(deliv
     before = await _told([turn], people.source(), delivery=delivery)
     del people.known["9"]
 
-    after = await _told([turn, said("m2", reference("666", "@Eve"))], people.source())
+    later = [turn, said("m2", reference("666", "@Eve"))]
+    after = await _told(later, people.source(), delivery=delivery)
 
     assert "on the board" in before
     assert "on the board" not in after
