@@ -350,7 +350,7 @@ async def test_a_mount_without_the_widgets_toolset_neither_refreshes_nor_acts() 
     ana, bob, shop = await person("ana"), await person("bob"), Orders()
     shop.toolset = FunctionToolset([shop.list_orders, shop.set_status], id="shop")
     widget = await saved(ana, **WHOLE, actions=acts(mark_paid=PAYS))
-    await _move(serve(), ana, widget, "shared")
+    assert (await _move(serve(), ana, widget, "shared")).status_code == 200
     path, click = f"widgets/{widget.pk}/", {"name": "mark_paid", "context": {"order": 7}}
 
     refreshed = read(await send(serve(shop), bob, "post", f"{path}refresh/"), "refresh")
