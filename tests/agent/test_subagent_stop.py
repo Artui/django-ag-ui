@@ -633,3 +633,29 @@ async def test_an_outer_cancel_wins_over_a_stop() -> None:
     assert story == ["SUBAGENT_STARTED", "stoppable", "stop_requested", "SUBAGENT_ERROR"]
     with pytest.raises(TaskControlRefused, match="no running delegation"):
         await live.stop("call-1")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stream_read_through_a_process_that_cannot_stop_the_run_is_not_stoppable() -> None:
+    child = _Child()
+    owner, other = _Run(child), _Run(_Child())
+    await owner.start(child)
+    request = _factory().get("/", headers={"Accept": "text/event-stream"})
+    response = await _route(other.server, "thread_events")(request, thread_id="t1")
+    heard: list[str] = []
+
+    async def listen() -> None:
+        async for chunk in response:
+            heard.append(chunk if isinstance(chunk, str) else chunk.decode())
+
+    listener = asyncio.ensure_future(listen())
+    while "SUBAGENT_STARTED" not in "".join(heard):
+        await asyncio.sleep(0.02)
+    status, _ = await other.stop()
+    child.release.set()
+    through_owner = _story(await owner.events())
+    await _within(listener)
+
+    assert status == 404
+    assert _story(_events("".join(heard))) == ["SUBAGENT_STARTED", "SUBAGENT_FINISHED"]
+    assert through_owner == ["SUBAGENT_STARTED", "stoppable", "SUBAGENT_FINISHED"]

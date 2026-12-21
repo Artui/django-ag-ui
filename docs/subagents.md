@@ -347,8 +347,13 @@ no `task`:
 
 | `phase` | When | Carries |
 | --- | --- | --- |
-| `stoppable` | right after `SUBAGENT_STARTED`, when this server can stop the delegation | nothing more |
+| `stoppable` | right after `SUBAGENT_STARTED`, when the process serving the stream can stop the delegation | nothing more |
 | `stop_requested` | the first stop it accepted for the delegation | `source: "user"` |
+
+Only the process that runs the run can stop it, so `stoppable` is left out of a stream or a
+page of [`threads/<id>/events/`](detached-runs.md) read through any other process, with the
+event ids unchanged. A run in a queue worker process is followed only through other
+processes: Stop is not offered there.
 
 A stopped delegation closes with `SUBAGENT_ERROR` and `code: "cancelled"`. A delegation running
 beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the

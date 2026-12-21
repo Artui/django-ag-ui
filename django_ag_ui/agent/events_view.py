@@ -28,6 +28,7 @@ from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.replay_head import replay_head
+from django_ag_ui.agent.subagent_progress import SUBAGENT_EVENT_NAME
 from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
@@ -108,7 +109,8 @@ class EventsView:
             return JsonResponse({"error": message}, status=400)
         read = await self._runs.read(run_id, request=request, after=after, limit=limit)
         last = read[-1].seq if read else after
-        entries = _kept(read)
+        here = self._stoppable_here(request, state.thread_id, run_id)
+        entries = _kept(read, stoppable=here)
         live = state.active_run_id == run_id
         done = not live and len(read) < limit
         etag = f'"{run_id}:{last}:{state.status}"'
@@ -230,9 +232,11 @@ class EventsView:
         while True:
             # The state before the read: a run seen ended has every entry in that read.
             state = await self._runs.get(thread_id, request=request)
+            here = self._stoppable_here(request, thread_id, run_id)
             entries = await self._runs.read(run_id, request=request, after=cursor)
             for entry in entries:
-                yield _frame(entry.event, seq=entry.seq)
+                if here or not _stoppable_step(entry.event):
+                    yield _frame(entry.event, seq=entry.seq)
                 cursor = entry.seq
                 if entry.event.get("type") in _TERMINAL:
                     return
@@ -244,6 +248,11 @@ class EventsView:
             else:
                 woken = False
 
+    def _stoppable_here(self, request: HttpRequest, thread_id: str, run_id: str) -> bool:
+        """Whether a stop is served by this process: the run is live here, on any loop."""
+        live = self._live
+        return live is not None and live.find_tasks(request, thread_id, run_id) is not None
+
     async def _idle(self, request: HttpRequest, run_id: str, after: int, woken: bool) -> bool:
         """Until the log may have moved: the store's wait, or a pause once a wake brought none."""
         if self._watch is None or woken:
@@ -252,8 +261,20 @@ class EventsView:
         return await self._watch.wait(run_id, after=after, timeout=_WAIT, request=request)
 
 
-def _kept(entries: list[RunLogEntry]) -> list[RunLogEntry]:
-    return [entry for entry in entries if not is_queued_input(entry.event)]
+def _kept(entries: list[RunLogEntry], *, stoppable: bool = True) -> list[RunLogEntry]:
+    """``entries`` less the queued inputs, and the stoppable steps unless ``stoppable``."""
+    return [
+        entry
+        for entry in entries
+        if not is_queued_input(entry.event) and (stoppable or not _stoppable_step(entry.event))
+    ]
+
+
+def _stoppable_step(event: dict[str, Any]) -> bool:
+    """A step saying a stop is served, which a reader in another process cannot say."""
+    value = event.get("value")
+    named = event.get("name") == SUBAGENT_EVENT_NAME
+    return named and isinstance(value, dict) and value.get("phase") == "stoppable"
 
 
 def _live(state: ThreadRunState | None, run_id: str) -> bool:
