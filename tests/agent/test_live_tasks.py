@@ -44,6 +44,19 @@ class _Owner:
         self.calls.append(("cancel", task_id, user))
 
 
+class _Unobserved(_Owner):
+    """An owner whose ``observer`` cannot be read, nor set to anything."""
+
+    @property
+    def observer(self) -> Any:
+        raise AttributeError("observer")
+
+    @observer.setter
+    def observer(self, value: Any) -> None:
+        if value is not None:
+            raise AttributeError("observer")
+
+
 def _record(**fields: Any) -> SimpleNamespace:
     base = {
         "parent_id": None,
@@ -160,6 +173,18 @@ async def test_a_remote_task_is_neither_stoppable_nor_stopped() -> None:
     assert (owner.calls, _steps(sink)) == ([], [])
 
 
+async def test_a_second_hand_over_adds_the_nested_observers_remote_agents() -> None:
+    owner, other = _Owner(far=_record(agent_name="far")), _Owner()
+    live, _ = _live(owner)
+    live.attach(owner, sink=asyncio.Queue(), cards={}, remote=("far",))
+    live.attach(other, sink=asyncio.Queue(), cards={}, remote=("t1",))
+
+    assert not live.reaches("far")
+    assert await _refusal(live.stop("call-1")) == (409, "remote")
+    assert await _refusal(live.cancel("far", force=False)) == (409, "remote")
+    assert await live.tasks() == []
+
+
 async def test_a_stop_for_another_delegation_leaves_the_running_task_alone() -> None:
     owner = _Owner(t1=_record())
     live, sink = _live(owner)
@@ -195,6 +220,16 @@ async def test_two_delegations_under_one_id_both_close() -> None:
     live.close(twin)
 
     assert await _refusal(live.stop("call-1")) == (404, "no_delegation")
+
+
+async def test_an_owner_whose_observer_cannot_be_chained_is_still_attached_and_cancelled() -> None:
+    owner = _Unobserved(t1=_record())
+    live, sink = _live(owner)
+
+    await live.cancel("t1", force=False)
+
+    assert owner.calls == [("request_stop", "t1")]
+    assert [step["phase"] for step in _steps(sink)] == ["cancel_requested"]
 
 
 async def test_the_list_holds_running_carded_tasks_with_their_question() -> None:

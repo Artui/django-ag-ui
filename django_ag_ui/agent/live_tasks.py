@@ -54,11 +54,12 @@ class LiveTasks:
         cards: Mapping[str, SubAgentDelegation],
         remote: Collection[str],
     ) -> None:
-        """Keep the run's ``DelegationTasks``, its sub-agent sink and carded tasks; first wins."""
+        """Keep the run's ``DelegationTasks``, its sink and cards; first wins, remote adds."""
         if self._owner is None:
             self._owner, self._sink, self._cards = owner, sink, cards
-            self._remote = frozenset(remote)
             StoppedTaskOutput.on(owner)
+        if owner is self._owner:
+            self._remote |= frozenset(remote)
 
     def reaches(self, task_id: str) -> bool:
         """Whether a stop would reach the task: it runs, and not on a remote worker."""
@@ -141,7 +142,8 @@ class LiveTasks:
             await self._force(record, delegation, task_id)
         else:
             self._report(delegation, task_id, "cancel_requested", _CANCELLED, forced=False)
-            StoppedTaskOutput.on(self._owner).asked(task_id)
+            if (words := StoppedTaskOutput.on(self._owner)) is not None:
+                words.asked(task_id)
             self._owner.request_stop(task_id)
 
     async def _stop(self, delegation_id: str) -> None:
