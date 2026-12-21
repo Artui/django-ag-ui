@@ -171,6 +171,9 @@ class AGUIServer:
       ``thread_task_cancel`` — a ``run_store`` is configured (``threads/<id>/tasks/``
       and ``threads/<id>/tasks/<task_id>/steer|answer|cancel/``, a live run's sub-agent
       tasks; see [Task controls](subagents.md#task-controls)).
+    - ``thread_delegation_stop`` — a ``run_store`` is configured
+      (``threads/<id>/delegations/<delegation_id>/stop/``, any running delegation; see
+      [Stopping a delegation](subagents.md#stopping-a-delegation)).
     - ``thread_read`` — a ``run_store`` and a live conversation store
       (``threads/<id>/read/``, ``POST`` marks the thread read); with a run
       store the ``threads/`` rows also carry each thread's run status, see
@@ -1300,6 +1303,14 @@ class AGUIServer:
                         name=f"thread_task_{action}",
                     )
                 )
+            patterns.append(
+                path(
+                    "threads/<str:thread_id>/delegations/<str:delegation_id>/stop/",
+                    task_controls,
+                    {"action": "stop"},
+                    name="thread_delegation_stop",
+                )
+            )
             if not isinstance(self._conversation_store, NullConversationStore):
                 read_view = ThreadReadView(
                     self._run_store, self._conversation_store, **self._policy
