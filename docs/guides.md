@@ -11,7 +11,7 @@ from django_spec_agents.guides import load_app_guides
 
 server = AGUIServer(
     registry,
-    model="anthropic:claude-sonnet-4-5",
+    model="anthropic:claude-sonnet-5-6",
     guides=load_app_guides(),  # every installed app's guides/<name>/SKILL.md
     guide_client_tools=["drag_to_slot", "navigate_to_route"],
 )

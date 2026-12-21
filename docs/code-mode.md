@@ -42,7 +42,7 @@ def code_mode():
 
 ```python
 # settings.py
-DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-4.6"}
+DJANGO_AG_UI = {"MODEL": "anthropic:claude-sonnet-5-6"}
 ```
 
 ```python

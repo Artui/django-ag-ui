@@ -1068,7 +1068,7 @@ class DjangoAGUIView:
         if model is None:
             raise ImproperlyConfigured(
                 "django-ag-ui requires a model: set DJANGO_AG_UI['MODEL'] "
-                "(e.g. 'anthropic:claude-sonnet-4.6') or pass model= to "
+                "(e.g. 'anthropic:claude-sonnet-5-6') or pass model= to "
                 "AGUIServer / DjangoAGUIView.",
             )
         return self._resolve_model_value(model)
