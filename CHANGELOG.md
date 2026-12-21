@@ -12,10 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A project says what `@` and `#` find, and the agent is told what a person mentioned.**
   `AGUIServer(mentions=[MentionSource(...)])` serves `mentions/`, the triggers and the search a
   composer reads, under the mount's own policy. Each run resolves the references in
-  `metadata.mentions` again as its own user, once per source and at most 20, and puts the answers
-  first in the fenced client context, on both `RUN_CONTEXT` channels. A reference that does not
-  resolve reads `not found or not permitted`, whichever it was. On a resume or a fork the stored
-  turns count too. `MentionSource`, `MentionMatch` and `MentionRef` are exported. See
+  `metadata.mentions` again as its own user, once per source and at most 20, where a cancel and the
+  run timeout reach an async `resolve`, and puts the answers first in the fenced client context, on
+  both `RUN_CONTEXT` channels; on the `tool` channel the sources are asked only when the model calls
+  `get_client_context`. A reference that does not resolve reads `not found or not permitted`,
+  whichever it was, ahead of the browser's own text. On a resume or a fork the stored turns count
+  too. `MentionSource`, `MentionMatch` and `MentionRef` are exported. See
   [Mentions](https://artui.github.io/django-ag-ui/mentions/).
 - **`mentions_throttle=` limits the searches of `mentions/`**, which a composer sends while a person
   types.
