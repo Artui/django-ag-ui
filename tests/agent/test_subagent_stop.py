@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
@@ -12,6 +13,7 @@ from ag_ui.core import BaseEvent, SubagentStartedEvent
 from django.urls import Resolver404, URLResolver
 from django.urls.resolvers import RegexPattern
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from jsonschema import Draft202012Validator
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import RunCancelled
@@ -27,6 +29,7 @@ from pydantic_ai_harness.sub_agents import (
 )
 
 from django_ag_ui import SUBAGENT_EVENT_NAME, SubAgentObserver
+from django_ag_ui.agent import run_owner as run_owner_module
 from django_ag_ui.agent.live_tasks import RUN_TASKS, LiveTasks
 from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK, SUBAGENT_TASKS
 from django_ag_ui.agent.task_control_refused import TaskControlRefused
@@ -175,13 +178,13 @@ class _Run:
         }
 
     def reported(self) -> list[str]:
-        """The body of each ``<task_output>`` frame the parent model reads."""
+        """The body of each task output frame the parent model reads, tagged either way."""
         return [
             block[1].content
             for message in self.told
             for part in message.parts
             if isinstance(block := getattr(part, "content", None), list)
-            and str(getattr(block[0], "content", "")).startswith("<task_output ")
+            and "task_output" in str(getattr(block[0], "content", ""))
         ]
 
 
@@ -633,3 +636,159 @@ async def test_an_outer_cancel_wins_over_a_stop() -> None:
     assert story == ["SUBAGENT_STARTED", "stoppable", "stop_requested", "SUBAGENT_ERROR"]
     with pytest.raises(TaskControlRefused, match="no running delegation"):
         await live.stop("call-1")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stream_read_through_a_process_that_cannot_stop_the_run_is_not_stoppable() -> None:
+    child = _Child()
+    owner, other = _Run(child), _Run(_Child())
+    await owner.start(child)
+    request = _factory().get("/", headers={"Accept": "text/event-stream"})
+    response = await _route(other.server, "thread_events")(request, thread_id="t1")
+    heard: list[str] = []
+
+    async def listen() -> None:
+        async for chunk in response:
+            heard.append(chunk if isinstance(chunk, str) else chunk.decode())
+
+    listener = asyncio.ensure_future(listen())
+    while "SUBAGENT_STARTED" not in "".join(heard):
+        await asyncio.sleep(0.02)
+    status, _ = await other.stop()
+    child.release.set()
+    through_owner = _story(await owner.events())
+    await _within(listener)
+
+    assert status == 404
+    assert _story(_events("".join(heard))) == ["SUBAGENT_STARTED", "SUBAGENT_FINISHED"]
+    assert through_owner == ["SUBAGENT_STARTED", "stoppable", "SUBAGENT_FINISHED"]
+
+
+def _closes(events: list[BaseEvent]) -> dict[str, str]:
+    """How each delegation closed, by call id: its event type and code."""
+    return {
+        e.subagent_run_id.removeprefix("subagent-"): f"{e.type.value}:{getattr(e, 'code', None)}"
+        for e in events
+        if e.type.value in ("SUBAGENT_FINISHED", "SUBAGENT_ERROR")
+    }
+
+
+async def _nested(stop: str | None) -> dict[str, str]:
+    """Three plain delegations, each inside the last, then ``stop`` (or an outer cancel)."""
+    live, sink = LiveTasks(asyncio.get_running_loop()), asyncio.Queue[BaseEvent]()
+    observer = SubAgentObserver(SubAgents(agents=[SubAgent(_Child().agent)], agent_folders=None))
+    tokens = RUN_TASKS.set(live), SUBAGENT_SINK.set(sink)
+
+    async def delegate(depth: int) -> Any:
+        async def run(_args: Any) -> Any:
+            if depth < 3:
+                return await delegate(depth + 1)
+            if stop is None:
+                task = asyncio.current_task()
+                assert task is not None
+                task.cancel()
+            else:
+                await live.stop(stop)
+            await asyncio.Event().wait()
+
+        call = SimpleNamespace(tool_name="delegate_task", tool_call_id=f"call-{depth}")
+        args = {"agent_name": "researcher"}
+        return await observer.wrap_tool_execute(
+            None, call=call, tool_def=None, args=args, handler=run
+        )
+
+    try:
+        await delegate(1)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        RUN_TASKS.reset(tokens[0])
+        SUBAGENT_SINK.reset(tokens[1])
+    return _closes([sink.get_nowait() for _ in range(sink.qsize())])
+
+
+_CANCELLED = "SUBAGENT_ERROR:cancelled"
+
+
+@pytest.mark.parametrize(
+    ("stop", "closed"),
+    [
+        ("call-1", {"call-3": _CANCELLED, "call-2": _CANCELLED, "call-1": _CANCELLED}),
+        (
+            "call-2",
+            {"call-3": _CANCELLED, "call-2": _CANCELLED, "call-1": "SUBAGENT_FINISHED:None"},
+        ),
+        (None, {f"call-{n}": "SUBAGENT_ERROR:None" for n in (1, 2, 3)}),
+    ],
+    ids=["outer", "middle", "run-cancelled"],
+)
+async def test_a_delegation_inside_a_stopped_one_closes_cancelled_at_every_level(
+    stop: str | None, closed: dict[str, str]
+) -> None:
+    assert await _nested(stop) == closed
+
+
+async def test_a_stop_reaches_the_delegation_still_running_beside_a_twin_that_closed() -> None:
+    live, sink = LiveTasks(asyncio.get_running_loop()), asyncio.Queue[BaseEvent]()
+    observer = SubAgentObserver(SubAgents(agents=[SubAgent(_Child().agent)], agent_folders=None))
+    tokens = RUN_TASKS.set(live), SUBAGENT_SINK.set(sink)
+    leave = asyncio.Event()
+
+    async def twin(held: Any) -> Any:
+        async def run(_args: Any) -> str:
+            await held.wait()
+            return "Found it."
+
+        args = {"agent_name": "researcher"}
+        return await observer.wrap_tool_execute(
+            None, call=_DelegateCall(), tool_def=None, args=args, handler=run
+        )
+
+    try:
+        first = asyncio.ensure_future(twin(leave))
+        await anyio.sleep(0)
+        second = asyncio.ensure_future(twin(asyncio.Event()))
+        await anyio.sleep(0)
+        leave.set()
+        assert await _within(first) == "Found it."
+        await live.stop("call-1")
+        result = await _within(second)
+    finally:
+        RUN_TASKS.reset(tokens[0])
+        SUBAGENT_SINK.reset(tokens[1])
+
+    assert result == _words("researcher")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stop_then_a_cancel_ends_the_run_cancelled_without_another_model_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(run_owner_module, "_WATCH_SECONDS", 0.01)
+    outcomes: list[Any] = []
+    finish = DefaultRunStore.finish
+
+    async def recording(
+        self: DefaultRunStore, thread_id: str, run_id: str, outcome: Any, **kw: Any
+    ) -> Any:
+        outcomes.append(outcome)
+        return await finish(self, thread_id, run_id, outcome, **kw)
+
+    monkeypatch.setattr(DefaultRunStore, "finish", recording)
+    child = _Child()
+    child.clean.clear()
+    run = _Run(child)
+    await run.start(child)
+
+    stopped = await run.stop()
+    await _within(child.stopping.wait())
+    cancelled = await run.post("cancel/", None)
+    await asyncio.sleep(0.2)
+    child.clean.set()
+    events = await run.events()
+
+    assert (stopped[0], cancelled[0]) == (202, 202)
+    assert _story(events)[-1].startswith("SUBAGENT_ERROR")
+    assert outcomes == [RunOutcome.CANCELLED]
+    assert not run.next.is_set()
+    assert run.told == []

@@ -341,3 +341,25 @@ async def test_the_task_map_is_bound_for_the_stream_and_reset_after() -> None:
 
     assert seen == [{}]
     assert SUBAGENT_TASKS.get() is None
+
+
+@pytest.mark.parametrize("ticks", [0, 1, 2, 5])
+async def test_steps_queued_together_all_come_before_the_close_that_follows(ticks: int) -> None:
+    async def upstream() -> AsyncIterator[BaseEvent]:
+        yield _text("a")
+
+    out: list[BaseEvent] = []
+    async for event in inject_subagent_events(upstream()):
+        out.append(event)
+        if len(out) == 1:
+            for _ in range(5):
+                await asyncio.sleep(0)
+            _step("one")
+            _step("two")
+        elif len(out) == 2:
+            for _ in range(ticks):
+                await asyncio.sleep(0)
+            _close()
+
+    said = [getattr(e, "value", {}).get("status", e.type.value) for e in out]
+    assert said == ["TEXT_MESSAGE_START", "one", "two", "SUBAGENT_FINISHED"]

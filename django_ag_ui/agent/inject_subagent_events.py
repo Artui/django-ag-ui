@@ -44,11 +44,14 @@ async def _interleave(stream: AsyncIterator[BaseEvent]) -> AsyncGenerator[BaseEv
     ended = False
     try:
         while True:
-            if next_progress is not None and next_progress.done():
-                yield next_progress.result()
-                next_progress = None
-            while not progress.empty():
-                yield progress.get_nowait()
+            while True:
+                if next_progress is not None and next_progress.done():
+                    yield next_progress.result()
+                    next_progress = None
+                elif not progress.empty():
+                    yield progress.get_nowait()
+                else:
+                    break
             if ended:
                 break
             if next_event is None:
