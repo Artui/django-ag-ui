@@ -808,10 +808,11 @@ def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_ro
     _approve_move(row)
 
     async def slow(self: Any, name: str, arguments: Any) -> Any:
-        await asyncio.sleep(1)
+        await asyncio.sleep(30)
 
     monkeypatch.setattr(LeafServer, "call_tool_for_app", slow, raising=False)
-    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=0.2))
+    # The limit bounds the connect too, so it is ample for a loaded runner.
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=2))
     monkeypatch.setattr(TenantConnector, "connector_limits", limited)
     error = _call(view, ann, row)["error"]
     assert error["code"] == -32602
