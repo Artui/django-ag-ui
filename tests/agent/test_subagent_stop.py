@@ -30,12 +30,13 @@ from pydantic_ai_harness.sub_agents import (
 
 from django_ag_ui import SUBAGENT_EVENT_NAME, SubAgentObserver
 from django_ag_ui.agent import run_owner as run_owner_module
+from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.live_tasks import RUN_TASKS, LiveTasks
 from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK, SUBAGENT_TASKS
 from django_ag_ui.agent.task_control_refused import TaskControlRefused
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
-from tests.agent.test_events_view import _body, _events, _factory, _route, _server
+from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _server
 from tests.agent.test_subagent_task_control import _call
 from tests.agent.test_task_controls_view import Step, _model, _said
 
@@ -664,6 +665,30 @@ async def test_a_stream_read_through_a_process_that_cannot_stop_the_run_is_not_s
     assert through_owner == ["SUBAGENT_STARTED", "stoppable", "SUBAGENT_FINISHED"]
 
 
+@pytest.mark.parametrize("same_loop", [True, False])
+@pytest.mark.django_db(transaction=True)
+async def test_a_page_and_a_stream_read_where_the_run_is_live_are_stoppable(
+    same_loop: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not same_loop:
+        monkeypatch.setattr(LiveRuns, "find", lambda *_args, **_options: None)
+    child = _Child()
+    run = _Run(child)
+    await run.start(child)
+    view = _route(run.server, "thread_events")
+    page = await view(_factory().get("/?after=0"), thread_id="t1")
+    stream = await view(
+        _factory().get("/", headers={"Accept": "text/event-stream"}), thread_id="t1"
+    )
+    child.release.set()
+    heard = await _within(_drain(stream))
+
+    paged = [entry["event"] for entry in json.loads(page.content)["events"]]
+    assert _story(paged) == ["SUBAGENT_STARTED", "stoppable"]
+    assert _story(_events(heard)) == ["SUBAGENT_STARTED", "stoppable", "SUBAGENT_FINISHED"]
+    await run.events()
+
+
 def _closes(events: list[BaseEvent]) -> dict[str, str]:
     """How each delegation closed, by call id: its event type and code."""
     return {
@@ -726,6 +751,33 @@ async def test_a_delegation_inside_a_stopped_one_closes_cancelled_at_every_level
     stop: str | None, closed: dict[str, str]
 ) -> None:
     assert await _nested(stop) == closed
+
+
+async def test_a_delegation_that_fails_by_itself_inside_a_stopped_one_is_not_cancelled() -> None:
+    live, sink = LiveTasks(asyncio.get_running_loop()), asyncio.Queue[BaseEvent]()
+    observer = SubAgentObserver(SubAgents(agents=[SubAgent(_Child().agent)], agent_folders=None))
+    tokens = RUN_TASKS.set(live), SUBAGENT_SINK.set(sink)
+
+    async def delegate(call_id: str, handler: Any) -> Any:
+        call = SimpleNamespace(tool_name="delegate_task", tool_call_id=call_id)
+        args = {"agent_name": "researcher"}
+        return await observer.wrap_tool_execute(
+            None, call=call, tool_def=None, args=args, handler=handler
+        )
+
+    async def fails(_args: Any) -> Any:
+        await live.stop("call-1")
+        raise ValueError("no such page")
+
+    try:
+        with pytest.raises(ValueError, match="no such page"):
+            await delegate("call-1", lambda _args: delegate("call-2", fails))
+    finally:
+        RUN_TASKS.reset(tokens[0])
+        SUBAGENT_SINK.reset(tokens[1])
+
+    closed = _closes([sink.get_nowait() for _ in range(sink.qsize())])
+    assert closed["call-2"] == "SUBAGENT_ERROR:None"
 
 
 async def test_a_stop_reaches_the_delegation_still_running_beside_a_twin_that_closed() -> None:

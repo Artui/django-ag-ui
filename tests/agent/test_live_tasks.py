@@ -185,6 +185,13 @@ async def test_a_second_hand_over_adds_the_nested_observers_remote_agents() -> N
     assert await live.tasks() == []
 
 
+async def test_another_owners_remote_agents_are_not_this_runs() -> None:
+    live, _ = _live(_Owner(t1=_record()))
+    live.attach(_Owner(), sink=asyncio.Queue(), cards={}, remote=("researcher",))
+
+    assert live.reaches("t1")
+
+
 async def test_a_stop_for_another_delegation_leaves_the_running_task_alone() -> None:
     owner = _Owner(t1=_record())
     live, sink = _live(owner)
@@ -233,9 +240,10 @@ async def test_a_stop_reaches_each_twin_once_and_then_finds_them_stopping() -> N
         live.open(twin, scope, asyncio.Queue())
 
     await live.stop("call-1")
+    assert [scope.cancel_called for scope in scopes] == [True, False]
     await live.stop("call-1")
-
     assert [scope.cancel_called for scope in scopes] == [True, True]
+
     assert await _refusal(live.stop("call-1")) == (409, "stopping")
 
 
