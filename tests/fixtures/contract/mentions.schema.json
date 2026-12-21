@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/mentions.schema.json",
+  "title": "Mentions surface",
+  "description": "The bodies of the mentions surface (mentions.md), one per $defs entry, and the reference a user message carries in metadata.mentions. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "triggers": {
+      "description": "GET <url>: the triggers the server offers. No two share a trigger or a name, which the conformance kit checks beside this schema.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/trigger" }
+    },
+    "trigger": {
+      "description": "One trigger: the character that opens a search in the composer, the name a search names it by, and what the menu calls it.",
+      "type": "object",
+      "required": ["name", "trigger", "label"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "trigger": {
+          "description": "One character: not a letter, digit, whitespace or /, which belongs to skills. The pattern refuses ASCII letters and digits, whitespace and /, in a dialect every validator reads; the conformance kit refuses every other Unicode letter and digit too.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "pattern": "^[^A-Za-z0-9\\s/]$"
+        },
+        "label": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "matches": {
+      "description": "GET <url>?trigger=<name>&q=<text>: what the caller may mention under that trigger. An empty q answers suggestions.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/match" }
+    },
+    "match": {
+      "description": "One thing that can be mentioned. kind is the server's own word; id is unique within its kind.",
+      "type": "object",
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "label": { "type": "string" },
+        "description": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "mentions": {
+      "description": "metadata.mentions on a user message: one reference per mention whose text still stands in the message. Absent when there is none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/reference" }
+    },
+    "reference": {
+      "description": "A claim from the browser that the message names this thing: a server resolves the id again, as the run's user, on every run.",
+      "type": "object",
+      "required": ["id", "kind", "label", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "label": {
+          "description": "The match's label as the composer showed it. It comes from the browser, so a server treats it as client text.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Exactly what stands in the message's content for this mention.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

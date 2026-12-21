@@ -100,7 +100,7 @@ SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W001"]
   "runs_url": null, "skills_url": "/agent/skills/", "skill_editor_url": null,
   "routines_url": null, "attachments_url": null, "transcribe_url": null,
   "connectors_url": null, "capabilities_url": "/agent/capabilities/",
-  "widgets_url": null,
+  "widgets_url": null, "mentions_url": null,
   "capabilities": {"identity": {"name": "Board", "description": "The board agent"},
     "transport": {"streaming": true, "resumable": false},
     "tools": {"supported": true, "clientProvided": true}}}]}
@@ -110,7 +110,7 @@ One entry per admitted mount, in the order the servers were given. A mount with 
 is listed by its `id`, and one with no `description=` has an empty one. The URL keys are named
 as django-admin-agent's sidebar context names them, each `null` for a route that mount does
 not serve (`connectors_url` is `connectors/`, the base of the connector routes, `null` without `connectors=`, `capabilities_url` is
-the mount's [`capabilities/`](#capabilities-document), `widgets_url` is `widgets/`, where the agent's [saved widgets](widgets.md) are, `null` without `widgets=`); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
+the mount's [`capabilities/`](#capabilities-document), `widgets_url` is `widgets/`, where the agent's [saved widgets](widgets.md) are, `null` without `widgets=`, `mentions_url` is `mentions/`, what the composer may [mention](mentions.md), `null` without `mentions=`); which routes it serves is [`AGUIServer.routes()`][django_ag_ui.AGUIServer.routes].
 Per-thread routes (`threads/<id>/events/`, `cancel/`, `read/`) are derived from
 `threads_url`, as the web component does. The answer carries an ETag and answers a matching
 `If-None-Match` with `304`; it does not stream, since the set changes only with a deploy or
@@ -168,13 +168,14 @@ of the web component's
 optional surface the mount serves, read from the mounted routes: `threads`, `thread-runs`
 (`thread_events`, a run store), `runs`, `tools`, `skills`, `skill-editor`, `routines`,
 `attachments`, `transcribe`, `connectors` (a mount with `connectors=`, editor or not, since
-`connectors/available/` lets members connect), `mcp-apps` and `widgets`. A host that mounts `capabilities_url` as a chat's
+`connectors/available/` lets members connect), `mcp-apps`, `widgets` and `mentions` (a mount with `mentions=`, whose runs then read `metadata.mentions`). A host that mounts `capabilities_url` as a chat's
 `data-capabilities-url` gets exactly the controls the mount serves.
 
 `maxContextChars` is the mount's [`RUN_CONTEXT["MAX_CHARS"]`](configuration.md#run_context):
 the most characters of client context the model is shown in one run, summed over the `value`
 of every `context` entry and counted in Unicode code points, descriptions not counted. The
 entries take the ceiling before the attachment manifest does, so the manifest never lowers it.
+[Mentions](mentions.md) take it first, so a run that carries some leaves the entries less.
 The key is left out when `CLIENT_CONTEXT` is off or `MAX_CHARS` is below 1, since no entry
 then reaches the model.
 

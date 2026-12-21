@@ -75,6 +75,16 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.widgets.WidgetsView
 
+## Mentions
+
+::: django_ag_ui.MentionSource
+
+::: django_ag_ui.MentionMatch
+
+::: django_ag_ui.MentionRef
+
+::: django_ag_ui.mentions.MentionsView
+
 ## Answers
 
 ::: django_ag_ui.AnswersServer
@@ -157,7 +167,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 ## Rate limiting
 
 The seam both spending routes take — the agent endpoint via `throttle=` and
-`transcribe/` via `transcribe_throttle=`. See
+`transcribe/` via `transcribe_throttle=` — and the searches of `mentions/` via
+`mentions_throttle=`. See
 [`throttle=`](configuration.md#throttle) for the contract and its ordering.
 
 ::: django_ag_ui.Throttle

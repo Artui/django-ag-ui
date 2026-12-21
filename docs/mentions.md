@@ -1,0 +1,185 @@
+# Mentions
+
+A person types `@` and picks a colleague, or `#` and picks one of their conversations, and the
+agent is told what they picked. **Your project says what each character finds**, and what the
+agent is told of it: this package knows neither people nor conversations.
+
+Hand `AGUIServer` one [`MentionSource`][django_ag_ui.MentionSource] per character:
+
+```python title="urls.py"
+from django_ag_ui import AGUIServer
+from myproject.mentions import conversations, people
+
+agent = AGUIServer(registry, csrf_exempt=False, mentions=[people, conversations])
+```
+
+With a source, the mount serves `mentions/` (route name `mentions`), which is what the web
+component's `data-mentions-url` points at, names `mentions` in its
+[capabilities document](agents-directory.md#capabilities-document), and fills `mentions_url` in
+an [agents directory](agents-directory.md#agents). Without one there is no route and nothing
+changes.
+
+## People under `@`
+
+```python title="myproject/mentions.py"
+from django.contrib.auth import get_user_model
+from django_ag_ui import MentionMatch, MentionSource
+
+
+def _colleagues(request):
+    """The people this caller may see: whoever shares a group with them."""
+    shared = request.user.groups.all()
+    return get_user_model().objects.filter(is_active=True, groups__in=shared).distinct()
+
+
+def search_people(request, query):
+    found = _colleagues(request).filter(username__icontains=query).order_by("username")
+    return [
+        MentionMatch(id=str(user.pk), kind="person", label=user.username, description=user.email)
+        for user in found[:20]
+    ]
+
+
+def resolve_people(request, refs):
+    ids = [ref.id for ref in refs if ref.id.isdecimal()]
+    found = _colleagues(request).filter(pk__in=ids)
+    return {("person", str(user.pk)): f"{user.username}, {user.email}" for user in found}
+
+
+people = MentionSource(
+    name="people",
+    trigger="@",
+    label="People",
+    kinds=("person",),
+    search=search_people,
+    resolve=resolve_people,
+)
+```
+
+`search` and `resolve` read through the same `_colleagues`, so what a person is offered and what
+the agent is told follow one rule. Both are plain functions that use the ORM: a sync callable runs
+off the event loop.
+
+## The user's own conversations under `#`
+
+Both callables may be `async` instead. This source reads the mount's own conversation store, which
+lists only the caller's threads:
+
+```python title="myproject/mentions.py"
+from django_ag_ui import MentionMatch, MentionSource
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+
+store = DefaultConversationStore()
+
+
+async def search_conversations(request, query):
+    rows = await store.list(request=request)
+    return [
+        MentionMatch(id=row.thread_id, kind="conversation", label=row.title)
+        for row in rows
+        if query.lower() in row.title.lower()
+    ]
+
+
+async def resolve_conversations(request, refs):
+    rows = await store.list(request=request)
+    return {("conversation", row.thread_id): row.title for row in rows}
+
+
+conversations = MentionSource(
+    name="conversations",
+    trigger="#",
+    label="Conversations",
+    kinds=("conversation",),
+    search=search_conversations,
+    resolve=resolve_conversations,
+)
+```
+
+**A conversation resolves to its title, not to what was said in it.** The agent learns which
+conversation the person means, with its id. To read it, the agent needs a tool, and that is yours
+to give: a [`@tool`][django_ag_ui.tool] that takes the thread id, loads the conversation through
+the store as the acting user, and returns as much of it as you want the model to pay for.
+
+## A source
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The word a search names the source by. |
+| `trigger` | The one character that opens the menu: not a letter, a digit, whitespace or `/`, which opens skills. |
+| `label` | What the menu calls it. |
+| `kinds` | The kinds of thing it answers. One source may answer several (people and teams under `@`). |
+| `search(request, query)` | The matches, best first, **already limited to what this user may see**. An empty `query` asks for suggestions. |
+| `resolve(request, refs)` | A short text by `(kind, id)`. Leave a key out when the thing does not exist or the user may not see it. |
+
+A wrong list raises `ImproperlyConfigured` at startup: a trigger the table forbids, an empty
+`name`, no `kinds`, or two sources that share a trigger, a name or a kind. A reference names only
+its kind, so two sources with one kind could not be told apart. Mentions also need
+[`RUN_CONTEXT["MAX_CHARS"]`](configuration.md#run_context) above 0, because at 0 the agent would
+never be told of them.
+
+## The route
+
+`mentions/` answers `GET` only and has the mount's own policy (`require_authenticated`,
+`get_user`, `authorize`), as `tools/` does. `search` gets the request that policy admitted.
+
+| Request | Answer |
+| --- | --- |
+| `GET mentions/` | The triggers: `[{"name": "people", "trigger": "@", "label": "People"}, ...]` |
+| `GET mentions/?trigger=people&q=an` | The matches: `[{"id": "42", "kind": "person", "label": "ana", "description": "..."}]`, or `404` for a name no source has |
+
+- `trigger` is the source's `name`, never its character.
+- At most 50 matches are sent. A `q` longer than 200 characters matches nothing and is not searched.
+- A match whose kind the source does not declare is left out and logged, since a run could not
+  resolve it.
+- A composer searches while the person types. `mentions_throttle=` takes the same `Throttle` as
+  [`throttle=`](configuration.md#mentions_throttle) and limits the searches; the list of triggers
+  is not counted.
+
+## What the agent is told
+
+The composer sends what was picked on the user message, as `metadata.mentions`. A run collects the
+references of the whole conversation, newest message first and each thing once, and resolves at
+most 20. On a resume or a fork that includes the stored turns the client did not post again. Each
+source is asked **once per run**, before the agent starts, with the run's own request. On a queued
+or headless run that request carries the run's user and no session.
+
+The answers go inside the [fenced client context](configuration.md#run_context), one line each:
+
+```text
+description: What the user mentioned in this conversation
+value:
+- @ana (kind: person, id: 42): ana, ana@example.com
+- @bob: not found or not permitted
+```
+
+- **An id from the browser is a claim.** Each run resolves every reference again, so access that
+  was taken away after the first turn is refused in the next. The search having offered it proves
+  nothing. An id may be any string, so check its shape before a query that would raise on it.
+- **There is one refusal.** A thing that does not exist, one the user may not see and a kind no
+  source answers read the same, so the agent cannot reveal which it was.
+- **A `resolve` that raises does not fail the run.** The error is logged on the
+  `django_ag_ui.mentions` logger and all of that source's references read as refused.
+- **Resolved text is data other people wrote.** It is never placed beside your instructions, its
+  whitespace is collapsed so that it stays on its own line, and it cannot close the fence. The
+  same holds for the text the browser sent.
+- **Keep it short.** 500 characters of each text are used. Mentions share `MAX_CHARS` with the
+  rest of the client context and come first, so a long page map is cut before they are.
+- A malformed reference is skipped.
+
+`RUN_CONTEXT`'s `CLIENT_CONTEXT` and `ATTACHMENT_MANIFEST` do not turn mentions off: passing a
+source is what turns them on.
+
+### The two channels
+
+[`RUN_CONTEXT["DELIVERY"]`](configuration.md#delivery-two-defensible-answers) says how the block
+travels, and mentions work on both.
+
+- `"instructions"` (the default): the block is part of the run's instructions. It is there on every
+  model request, and it is neither stored in the thread nor sent to the browser, so **each run is
+  told only what resolves now**.
+- `"tool"`: the block is what the `get_client_context` tool returns. The model has to call it, and
+  the result is streamed to the browser and stored in the thread like any tool's. A later run still
+  reads that stored result, so **the text of a mention resolved in an earlier turn stays in the
+  conversation after access is taken away**, although the new block refuses it. Choose
+  `"instructions"` when that matters.
