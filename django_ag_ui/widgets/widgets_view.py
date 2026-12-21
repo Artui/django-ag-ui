@@ -170,6 +170,7 @@ class WidgetsView:
         if scope not in list(WidgetScope):
             raise WidgetRequestError(400, "scope must be personal or shared", field="scope")
         tools = await self._tools(request)
+        _on_the_write_alias(widget)
         try:
             return await change_widget_scope(
                 self._policy,
@@ -325,6 +326,11 @@ def _refused(error: WidgetRequestError) -> JsonResponse:
     if error.retry_after is not None:
         response["Retry-After"] = str(error.retry_after)
     return response
+
+
+def _on_the_write_alias(widget: AbstractWidget) -> None:
+    """Point ``widget`` at its write alias: a scope change locks its row, and a replica cannot."""
+    widget._state.db = router.db_for_write(type(widget), instance=widget)
 
 
 def _body(request: HttpRequest) -> dict[str, Any]:

@@ -44,7 +44,7 @@ def test_the_people_source_offers_and_resolves_only_who_the_caller_may_see() -> 
     ana, bob, eve = (User.objects.create_user(n, f"{n}@example.com") for n in ("ana", "bob", "eve"))
     for member in (ana, bob):
         member.groups.add(team)
-    refs = [_ref("person", id) for id in (str(bob.pk), str(eve.pk), "not-a-number")]
+    refs = [_ref("person", id) for id in (str(bob.pk), str(eve.pk), "not-a-number", "9" * 30)]
 
     assert [m.label for m in people.search(_request(ana), "")] == ["ana", "bob"]
     assert people.resolve(_request(ana), refs) == {("person", str(bob.pk)): "bob, bob@example.com"}

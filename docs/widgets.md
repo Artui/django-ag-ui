@@ -204,6 +204,7 @@ shape of a save's.
 To share, `can_write` is asked of the widget as it is and as it would be. To take it back, it is
 asked of the shared widget only. The buttons are checked against the tools of the person who
 shares. No tool runs and no model is asked, so the mount's `throttle` does not count a move.
+The row is locked on the database the router writes to, even when `visible` read it from a replica.
 
 Your own code should share through `change_widget_scope`, in
 `django_spec_agents.widgets.change_widget_scope`. A `save(update_fields=["scope"])` asks the policy
