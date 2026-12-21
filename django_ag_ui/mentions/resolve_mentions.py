@@ -50,10 +50,10 @@ async def _resolved(
 
 
 def _line(ref: MentionRef, text: str | None) -> str:
-    """One mention; its own line is all it can write, whoever chose the words."""
+    """One mention on its own line; a refusal leads, so a cut line never shows words alone."""
     said = _one_line(ref.text, _MAX_CLIENT_CHARS)
     if text is None:
-        return f"- {said}: {MENTION_NOT_RESOLVED}"
+        return f"- {MENTION_NOT_RESOLVED}: {said}"
     told = _one_line(text, MAX_MENTION_TEXT_CHARS)
     return f"- {said} (kind: {ref.kind}, id: {_one_line(ref.id, _MAX_CLIENT_CHARS)}): {told}"
 

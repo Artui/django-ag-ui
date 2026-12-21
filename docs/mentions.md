@@ -41,7 +41,7 @@ def search_people(request, query):
 
 
 def resolve_people(request, refs):
-    ids = [ref.id for ref in refs if ref.id.isdecimal()]
+    ids = [ref.id for ref in refs if ref.id.isdecimal() and len(ref.id) < 19]
     found = _colleagues(request).filter(pk__in=ids)
     return {("person", str(user.pk)): f"{user.username}, {user.email}" for user in found}
 
@@ -141,8 +141,10 @@ never be told of them.
 The composer sends what was picked on the user message, as `metadata.mentions`. A run collects the
 references of the whole conversation, newest message first and each thing once, and resolves at
 most 20. On a resume or a fork that includes the stored turns the client did not post again. Each
-source is asked **once per run**, before the agent starts, with the run's own request. On a queued
-or headless run that request carries the run's user and no session.
+source is asked **once per run**, inside the run, with the run's own request. A cancel and the run
+timeout reach an `async` `resolve` that is still waiting, and end the run. A `resolve` that is
+`sync` and blocks cannot be interrupted: give a lookup its own timeout. On a queued or headless run
+the request carries the run's user and no session.
 
 The answers go inside the [fenced client context](configuration.md#run_context), one line each:
 
@@ -150,14 +152,16 @@ The answers go inside the [fenced client context](configuration.md#run_context),
 description: What the user mentioned in this conversation
 value:
 - @ana (kind: person, id: 42): ana, ana@example.com
-- @bob: not found or not permitted
+- not found or not permitted: @bob
 ```
 
 - **An id from the browser is a claim.** Each run resolves every reference again, so access that
   was taken away after the first turn is refused in the next. The search having offered it proves
-  nothing. An id may be any string, so check its shape before a query that would raise on it.
+  nothing. An id may be any string, so check its shape and length before a query that would
+  raise on it: a 30-digit id is a `pk` no integer column holds.
 - **There is one refusal.** A thing that does not exist, one the user may not see and a kind no
-  source answers read the same, so the agent cannot reveal which it was.
+  source answers read the same, so the agent cannot reveal which it was. The verdict leads the
+  line, so a block cut short never shows the browser's words without it.
 - **A `resolve` that raises does not fail the run.** The error is logged on the
   `django_ag_ui.mentions` logger and all of that source's references read as refused.
 - **Resolved text is data other people wrote.** It is never placed beside your instructions, its
@@ -177,9 +181,11 @@ travels, and mentions work on both.
 
 - `"instructions"` (the default): the block is part of the run's instructions. It is there on every
   model request, and it is neither stored in the thread nor sent to the browser, so **each run is
-  told only what resolves now**.
+  told only what resolves now**. The sources are asked when the run's first model request is built.
 - `"tool"`: the block is what the `get_client_context` tool returns. The model has to call it,
-  and on a mount with sources the tool says it holds what the user mentioned. The result is streamed to the browser and stored in the thread like any tool's. A later run still
+  and on a mount with sources the tool says it holds what the user mentioned. **`resolve` is asked
+  only when the model calls the tool**, once, even if it calls it twice in one response; a run that
+  never calls it asks no source. The result is streamed to the browser and stored in the thread like any tool's. A later run still
   reads that stored result, so **the text of a mention resolved in an earlier turn stays in the
   conversation after access is taken away**, although the new block refuses it. Choose
   `"instructions"` when that matters.

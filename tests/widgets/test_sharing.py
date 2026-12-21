@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from django.core.cache import cache
 from django_spec_agents.widgets.actions.types.action_binding import ActionBinding
+from pydantic_ai.capabilities import Capability
 from pydantic_ai.toolsets import FunctionToolset
 
+from django_ag_ui.widgets import widgets_view
+from django_ag_ui.widgets.widgets_view import WidgetsView
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget, WidgetPin
 from tests.widgetapp.people import (
     PAYS,
@@ -358,3 +361,64 @@ async def test_a_mount_without_the_widgets_toolset_neither_refreshes_nor_acts() 
 
     assert refreshed["paths"] == [{"path": "/total", "status": "unavailable"}]
     assert clicked == {"status": "unavailable"}
+
+
+def _settle(order: int, status: Literal["open", "paid"]) -> dict[str, Any]:
+    return {"order": order, "status": status}
+
+
+async def test_a_button_bound_to_a_capabilitys_tool_can_be_shared() -> None:
+    extras: FunctionToolset[Any] = FunctionToolset(id="extras")
+    extras.add_function(_settle, name="settle")
+    ana = await person("ana")
+    server = serve(capabilities=[Capability[Any](toolsets=[extras])])
+    binding = ActionBinding(
+        tool="settle", toolset="extras", fixed={"status": "paid"}, context={"order": "/order"}
+    )
+    widget = await saved(ana, **WHOLE, actions=acts(mark_paid=binding))
+
+    shared = await _move(server, ana, widget, "shared")
+
+    assert shared.status_code == 200, shared.content
+    assert await _scope(widget) == "shared"
+
+
+class _WritesToDefault:
+    """A router that writes to ``default``, noting the instance it was asked about."""
+
+    def __init__(self) -> None:
+        self.hints: list[Any] = []
+
+    def db_for_write(self, model: Any, **hints: Any) -> str:
+        self.hints.append(hints.get("instance"))
+        return "default"
+
+
+async def test_sharing_locks_the_row_on_the_write_alias_when_it_was_read_elsewhere(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    router = _WritesToDefault()
+    settings.DATABASE_ROUTERS = [router]
+    ana, aliases = await person("ana"), []
+    real_find = WidgetsView._find
+
+    def found_on_the_replica(self: Any, request: Any, widget_id: str) -> Any:
+        widget = real_find(self, request, widget_id)
+        widget._state.db = "replica"
+        return widget
+
+    async def change_widget_scope(
+        policy: Any, request: Any, widget: Any, *args: Any, **kw: Any
+    ) -> Any:
+        aliases.append(widget._state.db)
+        return await Widget.objects.aget(pk=widget.pk)
+
+    monkeypatch.setattr(WidgetsView, "_find", found_on_the_replica)
+    monkeypatch.setattr(widgets_view, "change_widget_scope", change_widget_scope)
+    widget = await saved(ana, **WHOLE)
+    router.hints.clear()
+
+    assert (await _move(serve(), ana, widget, "shared")).status_code == 200
+
+    assert aliases == ["default"]
+    assert widget.pk in [getattr(hint, "pk", None) for hint in router.hints]
