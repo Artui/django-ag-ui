@@ -175,13 +175,13 @@ class _Run:
         }
 
     def reported(self) -> list[str]:
-        """The body of each ``<task_output>`` frame the parent model reads."""
+        """The body of each task output frame the parent model reads, tagged either way."""
         return [
             block[1].content
             for message in self.told
             for part in message.parts
             if isinstance(block := getattr(part, "content", None), list)
-            and str(getattr(block[0], "content", "")).startswith("<task_output ")
+            and "task_output" in str(getattr(block[0], "content", ""))
         ]
 
 
