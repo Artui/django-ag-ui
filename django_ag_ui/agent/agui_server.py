@@ -375,8 +375,8 @@ class AGUIServer:
 
     **Saved widgets.** ``widgets`` takes a [`WidgetMount`][django_ag_ui.widgets.WidgetMount]:
     ``widgets/`` saves the surfaces the agent drew, then lists, refreshes and pins them for
-    each viewer, and takes their buttons' clicks, with no model in the loop.
-    It needs ``step_store=``. See [Saved widgets](widgets.md).
+    each viewer, shares them or takes them back, and takes their buttons' clicks, with no model
+    in the loop. It needs ``step_store=``. See [Saved widgets](widgets.md).
 
     **Mentions.** ``mentions`` takes [`MentionSource`][django_ag_ui.MentionSource]s: each
     says what one trigger character finds in the composer, served at ``mentions/``, and what

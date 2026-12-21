@@ -178,8 +178,8 @@ travels, and mentions work on both.
 - `"instructions"` (the default): the block is part of the run's instructions. It is there on every
   model request, and it is neither stored in the thread nor sent to the browser, so **each run is
   told only what resolves now**.
-- `"tool"`: the block is what the `get_client_context` tool returns. The model has to call it, and
-  the result is streamed to the browser and stored in the thread like any tool's. A later run still
+- `"tool"`: the block is what the `get_client_context` tool returns. The model has to call it,
+  and on a mount with sources the tool says it holds what the user mentioned. The result is streamed to the browser and stored in the thread like any tool's. A later run still
   reads that stored result, so **the text of a mention resolved in an earlier turn stays in the
   conversation after access is taken away**, although the new block refuses it. Choose
   `"instructions"` when that matters.

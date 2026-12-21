@@ -344,7 +344,7 @@ class AgentSession:
         if self._config.run_context.delivery == "tool":
             block = self._client_context_block(mentions)
             if block is not None:
-                added.append(build_client_context_toolset(block))
+                added.append(build_client_context_toolset(block, mentions=bool(self._mentions)))
         return [*(self._toolsets or []), *added] if added else self._toolsets
 
     async def _persist_on_error(

@@ -28,6 +28,7 @@ class _Mount:
     def __init__(self, people: People, delivery: Any = "instructions") -> None:
         self.told: list[str] = []
         self.history = ""
+        self.offered: list[str] = []
         run_context = RunContextConfig(
             client_context=True, attachment_manifest=True, max_chars=20000, delivery=delivery
         )
@@ -43,6 +44,7 @@ class _Mount:
         )
 
     async def _answer(self, messages: list[ModelMessage], info: AgentInfo) -> Any:
+        self.offered = [str(tool.description) for tool in info.function_tools]
         read = [p for p in messages[-1].parts if isinstance(p, ToolReturnPart)]
         if info.function_tools and not read:
             yield {0: DeltaToolCall(name="get_client_context", json_args="{}")}
@@ -120,3 +122,11 @@ async def test_only_the_tool_channel_keeps_what_an_earlier_turn_resolved(
     assert "- @Ana Silva: not found or not permitted" in told
     assert "head of sales" not in told
     assert ("head of sales" in mount.history) is kept
+
+
+async def test_the_context_tool_says_it_holds_what_a_message_mentions() -> None:
+    mount = _Mount(People(), "tool")
+
+    await mount.run("r1", said("m1", reference()))
+
+    assert ["the user mentioned" in text for text in mount.offered] == [True]

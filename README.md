@@ -171,7 +171,11 @@ the persistence stores, and the MCP bridge.
   `A2UI user action:` block).
 - **Saved widgets** — `AGUIServer(widgets=WidgetMount(...))` keeps a surface the agent drew outside
   the chat: save it, pin it, read its data again as each viewer with no model in the loop, and let
-  its buttons call a tool once the viewer agrees ([guide](https://artui.github.io/django-ag-ui/widgets/)).
+  its buttons call a tool once the viewer agrees, share it later or take it back
+  ([guide](https://artui.github.io/django-ag-ui/widgets/)).
+- **Mentions** — `AGUIServer(mentions=[MentionSource(...)])` says what `@` and `#` find in the
+  composer and what the agent is told of it, resolved again on every run as its user
+  ([guide](https://artui.github.io/django-ag-ui/mentions/)).
 - **100% test coverage**, type-checked, Python 3.11–3.14, Django 4.2–6.0.
 
 ## Security defaults
