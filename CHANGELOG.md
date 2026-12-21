@@ -33,13 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Sharing](https://artui.github.io/django-ag-ui/widgets/#sharing).
 - **A person can stop one running delegation, and the run goes on.** With a run store,
   `POST threads/<id>/delegations/<delegation_id>/stop/` (`thread_delegation_stop`) stops any
-  delegation a `SubAgentObserver` reports, task-controlled or not. The delegation closes with
-  `SUBAGENT_ERROR` `code: "cancelled"`, delegations beside it keep their results, and the parent
-  model is told: "A person stopped the sub-agent '<agent>' before it finished; there is no result.
-  Do not delegate this task again unless the person asks." Two new `ag_ui.subagent` steps say what
-  can be stopped: `stoppable` after the open, and `stop_requested` (`source: "user"`) on the first
-  accepted stop. Refusals add the reasons `no_delegation` (`404`) and `stopping` (`409`). There is
-  nothing to configure. See
+  delegation a `SubAgentObserver` reports, task-controlled or not, except a task on a remote worker,
+  which answers `409` `remote`. The delegation closes with `SUBAGENT_ERROR` `code: "cancelled"`,
+  delegations beside it keep their results, and the parent model is told: "A person stopped the
+  sub-agent '<agent>' before it finished; there is no result. Do not delegate this task again unless
+  the person asks." Two new `ag_ui.subagent` steps say what can be stopped: `stoppable` after the
+  open, and `stop_requested` (`source: "user"`) on the first accepted stop. Refusals add the reasons
+  `no_delegation` (`404`) and `stopping` (`409`). There is nothing to configure. See
   [Stopping a delegation](https://artui.github.io/django-ag-ui/subagents/#stopping-a-delegation).
 
 ### Changed
