@@ -63,6 +63,7 @@ from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
@@ -70,6 +71,10 @@ from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.mentions.posted_mentions import posted_mentions
+from django_ag_ui.mentions.resolve_mentions import resolve_mentions
+from django_ag_ui.mentions.types.mention_ref import MentionRef
+from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_to_jsonable
 
@@ -109,6 +114,10 @@ class AgentSession:
 
     ``guide_selection`` is the run's django-spec-agents ``GuideSelection`` when the mount
     has guides, else ``None``: what the run loads, offers and withholds, with each reason.
+
+    ``mentions`` are the mount's [`MentionSource`][django_ag_ui.MentionSource]s: what the
+    user messages mention is resolved once, as the run's user, before the agent starts, and
+    leads the run's client context.
     """
 
     def __init__(
@@ -140,6 +149,7 @@ class AgentSession:
         guides_offered: Sequence[str] = (),
         offered_before: Sequence[str] = (),
         persist_partial: bool = True,
+        mentions: Sequence[MentionSource] = (),
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._posted = run_input.messages
@@ -169,6 +179,7 @@ class AgentSession:
         self._config = config
         self._conversation_store = conversation_store
         self._persist_partial = persist_partial
+        self._mentions = tuple(mentions)
         self._message_history = message_history
         self._source_messages = source_messages
         self._stored_messages = stored_messages or []
@@ -222,18 +233,8 @@ class AgentSession:
         transcript = RunTranscript()
         if self._refusal is not None:
             return self._refused_owner(transcript, run_store)
-        native = self._adapter.run_stream_native(
-            message_history=self._message_history,
-            deferred_tool_results=self._deferred_tool_results,
-            deps=self._deps,
-            model=self._model,
-            instructions=self._run_instructions(),
-            toolsets=self._run_toolsets(),
-            capabilities=self._capabilities,
-            cancellation_token=self._token,
-            timeout=self._timeout,
-            run_id=self._run_input.run_id or None,
-        )
+        refs = posted_mentions(self._told_messages()) if self._mentions else ()
+        native = self._mentioning_events(refs) if refs else self._native_events()
         marker = ToolMessageMarker()
         events = self._adapter.transform_stream(
             marker.watch(native),
@@ -274,6 +275,27 @@ class AgentSession:
             preserve_file_data=self._config.preserve_file_data,
         )
 
+    def _native_events(self, mentions: UntrustedContextItem | None = None) -> AsyncIterator[Any]:
+        return self._adapter.run_stream_native(
+            message_history=self._message_history,
+            deferred_tool_results=self._deferred_tool_results,
+            deps=self._deps,
+            model=self._model,
+            instructions=self._run_instructions(mentions),
+            toolsets=self._run_toolsets(mentions),
+            capabilities=self._capabilities,
+            cancellation_token=self._token,
+            timeout=self._timeout,
+            run_id=self._run_input.run_id or None,
+        )
+
+    async def _mentioning_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
+        """The native events of a run that starts once ``refs`` are resolved, as its user."""
+        mentions = await resolve_mentions(refs, self._mentions, self._request)
+        async with contextlib.aclosing(cast("Any", self._native_events(mentions))) as events:
+            async for event in events:
+                yield event
+
     def _refused_owner(self, transcript: RunTranscript, run_store: RunStore | None) -> RunOwner:
         """An owner whose stream is only the refusal: the agent never runs, the row is untouched."""
         refused = self._refused_events()
@@ -293,29 +315,34 @@ class AgentSession:
         yield RunStartedEvent(thread_id=self._run_input.thread_id, run_id=self._run_input.run_id)
         yield RunErrorEvent(message=self._refusal or "", code=ERROR_CODE)
 
-    def _client_context_block(self) -> str | None:
-        """This run's fenced client context, naming the files of the turns before it too."""
-        run_input = self._run_input
-        if self._source_messages:
-            told = [*self._prior_messages(), *run_input.messages]
-            run_input = run_input.model_copy(update={"messages": told})
-        return build_untrusted_context(run_input, config=self._config.run_context)
+    def _told_messages(self) -> list[Message]:
+        """The posted messages, after the stored turns a resumed or forked run did not post."""
+        if not self._source_messages:
+            return self._run_input.messages
+        return [*self._prior_messages(), *self._run_input.messages]
 
-    def _run_instructions(self) -> list[Any] | str | None:
+    def _client_context_block(self, mentions: UntrustedContextItem | None) -> str | None:
+        """This run's fenced client context, naming the files of the turns before it too."""
+        run_input = self._run_input.model_copy(update={"messages": self._told_messages()})
+        return build_untrusted_context(
+            run_input, config=self._config.run_context, mentions=mentions
+        )
+
+    def _run_instructions(self, mentions: UntrustedContextItem | None) -> list[Any] | str | None:
         """The operator instructions and loaded guides, then client context when it rides here."""
         parts: list[Any] = [text for text in (self._instructions, self._guide_instructions) if text]
         block = None
         if self._config.run_context.delivery == "instructions":
-            block = self._client_context_block()
+            block = self._client_context_block(mentions)
         if block is not None:
             parts.append(cast("Any", lambda _ctx: block))
         return parts if block is not None or self._guide_instructions else self._instructions
 
-    def _run_toolsets(self) -> list[Any] | None:
+    def _run_toolsets(self, mentions: UntrustedContextItem | None) -> list[Any] | None:
         """The session's toolsets, plus the client-context tool when this run has one."""
         added: list[Any] = []
         if self._config.run_context.delivery == "tool":
-            block = self._client_context_block()
+            block = self._client_context_block(mentions)
             if block is not None:
                 added.append(build_client_context_toolset(block))
         return [*(self._toolsets or []), *added] if added else self._toolsets

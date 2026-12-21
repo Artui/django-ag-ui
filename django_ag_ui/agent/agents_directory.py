@@ -34,6 +34,7 @@ _URL_KEYS = (
     ("transcribe", "transcribe_url"),
     ("capabilities", "capabilities_url"),
     ("widgets", "widgets_url"),
+    ("mentions", "mentions_url"),
 )
 
 
@@ -49,7 +50,8 @@ class AgentsDirectory:
       caller may use, in list order: ``id``, ``name``, ``description`` and one URL per
       list-level route (``endpoint``, ``tools_url``, ``threads_url``, ``runs_url``,
       ``skills_url``, ``skill_editor_url``, ``routines_url``, ``attachments_url``,
-      ``transcribe_url``), ``None`` for a route that mount does not serve, and
+      ``transcribe_url``, ``capabilities_url``, ``connectors_url``, ``widgets_url``,
+      ``mentions_url``), ``None`` for a route that mount does not serve, and
       ``capabilities``, the mount's
       [`agent_capabilities()`][django_ag_ui.AGUIServer.agent_capabilities] under AG-UI's
       wire keys. ETag and ``304`` as on ``threads/``; no stream.

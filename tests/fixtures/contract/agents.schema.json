@@ -14,7 +14,7 @@
       "additionalProperties": true
     },
     "entry": {
-      "description": "One agent: its identity and one URL per route its mount serves. A URL key that is null or absent leaves the chat attribute it fills unset, except connectors_url and widgets_url, whose absence leaves the attribute as it is.",
+      "description": "One agent: its identity and one URL per route its mount serves. A URL key that is null or absent leaves the chat attribute it fills unset, except connectors_url and widgets_url, whose absence leaves the attribute as it is. No element reads mentions_url yet.",
       "type": "object",
       "required": ["id", "name", "description", "endpoint"],
       "properties": {
@@ -33,6 +33,7 @@
         "capabilities_url": { "$ref": "#/$defs/url" },
         "connectors_url": { "$ref": "#/$defs/url" },
         "widgets_url": { "$ref": "#/$defs/url" },
+        "mentions_url": { "$ref": "#/$defs/url" },
         "capabilities": {
           "description": "AG-UI's AgentCapabilities under its wire keys; an undeclared key is absent.",
           "type": "object"

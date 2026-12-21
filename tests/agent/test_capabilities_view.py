@@ -27,6 +27,7 @@ from tests.agent.test_agui_server import _DummyTranscriptionBackend
 from tests.authed_request_factory import AuthedAsyncRequestFactory
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore
+from tests.mentions.people import People
 from tests.routineapp.models import TeamRoutine
 from tests.skillapp.models import TenantSkillPolicy
 from tests.widgetapp.models import Widget, WidgetPin
@@ -80,6 +81,7 @@ CONFIGURATIONS: list[tuple[str, dict[str, Any], list[str]]] = [
         {"widgets": WidgetMount(Widget, WidgetPin), "step_store": DefaultStepStore},
         ["runs", "tools", "mcp-apps", "widgets"],
     ),
+    ("mentions", {"mentions": [People().source()]}, ["tools", "mcp-apps", "mentions"]),
 ]
 
 
