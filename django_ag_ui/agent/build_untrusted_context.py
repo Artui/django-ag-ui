@@ -8,9 +8,11 @@ from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 
 
-def build_untrusted_context(run_input: Any, *, config: RunContextConfig) -> str | None:
-    """This run's fenced client-supplied context, or ``None`` when there is none."""
-    items: list[UntrustedContextItem] = []
+def build_untrusted_context(
+    run_input: Any, *, config: RunContextConfig, mentions: UntrustedContextItem | None = None
+) -> str | None:
+    """This run's fenced client context, or ``None``; ``mentions`` lead, so they are cut last."""
+    items: list[UntrustedContextItem] = [] if mentions is None else [mentions]
     if config.client_context:
         items.extend(
             UntrustedContextItem(label=entry.description, value=entry.value)

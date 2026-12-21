@@ -1109,6 +1109,15 @@ def test_a_call_answered_twice_replays_its_second_answer_after_its_first() -> No
     assert [m["id"] for m in head[1]["messages"]] == ["k1", "k1-result", "k1-again", "g1"]
 
 
+def test_a_call_answered_twice_in_a_row_leaves_both_answers_to_their_events() -> None:
+    answers = [_answer_k1(), _answer_k1("k1-again")]
+    run = [SUBAGENT_RUN[0], *_asked_k1(), _drawn("c1"), *answers, *_thought("g1")]
+
+    head, _ = replay_head(log_of(run), [], after=1)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["k1", "c1", "g1"]
+
+
 @pytest.mark.parametrize(
     ("after", "tail"),
     [(2, ["k0-result", "c1", "g1", "k0-later"]), (8, ["k0-result", "k0-later", "c1", "g1"])],

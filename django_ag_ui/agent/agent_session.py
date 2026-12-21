@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import time
@@ -63,6 +64,7 @@ from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
@@ -70,6 +72,10 @@ from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.mentions.posted_mentions import posted_mentions
+from django_ag_ui.mentions.resolve_mentions import resolve_mentions
+from django_ag_ui.mentions.types.mention_ref import MentionRef
+from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_to_jsonable
 
@@ -109,6 +115,11 @@ class AgentSession:
 
     ``guide_selection`` is the run's django-spec-agents ``GuideSelection`` when the mount
     has guides, else ``None``: what the run loads, offers and withholds, with each reason.
+
+    ``mentions`` are the mount's [`MentionSource`][django_ag_ui.MentionSource]s: what the
+    user messages mention is resolved once, as the run's user, inside the run, so a cancel and
+    the run timeout reach it, and leads the run's client context. On the ``tool`` channel that
+    happens when the model first calls ``get_client_context``.
     """
 
     def __init__(
@@ -140,6 +151,7 @@ class AgentSession:
         guides_offered: Sequence[str] = (),
         offered_before: Sequence[str] = (),
         persist_partial: bool = True,
+        mentions: Sequence[MentionSource] = (),
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._posted = run_input.messages
@@ -169,6 +181,7 @@ class AgentSession:
         self._config = config
         self._conversation_store = conversation_store
         self._persist_partial = persist_partial
+        self._mentions = tuple(mentions)
         self._message_history = message_history
         self._source_messages = source_messages
         self._stored_messages = stored_messages or []
@@ -222,18 +235,8 @@ class AgentSession:
         transcript = RunTranscript()
         if self._refusal is not None:
             return self._refused_owner(transcript, run_store)
-        native = self._adapter.run_stream_native(
-            message_history=self._message_history,
-            deferred_tool_results=self._deferred_tool_results,
-            deps=self._deps,
-            model=self._model,
-            instructions=self._run_instructions(),
-            toolsets=self._run_toolsets(),
-            capabilities=self._capabilities,
-            cancellation_token=self._token,
-            timeout=self._timeout,
-            run_id=self._run_input.run_id or None,
-        )
+        refs = posted_mentions(self._told_messages()) if self._mentions else ()
+        native = self._native_events(self._mentioned_context(refs) if refs else None)
         marker = ToolMessageMarker()
         events = self._adapter.transform_stream(
             marker.watch(native),
@@ -274,6 +277,35 @@ class AgentSession:
             preserve_file_data=self._config.preserve_file_data,
         )
 
+    def _native_events(self, told: _Told | None = None) -> AsyncIterator[Any]:
+        block = self._client_context_block(None) if told is None else told
+        return self._adapter.run_stream_native(
+            message_history=self._message_history,
+            deferred_tool_results=self._deferred_tool_results,
+            deps=self._deps,
+            model=self._model,
+            instructions=self._run_instructions(block),
+            toolsets=self._run_toolsets(block),
+            capabilities=self._capabilities,
+            cancellation_token=self._token,
+            timeout=self._timeout,
+            run_id=self._run_input.run_id or None,
+        )
+
+    def _mentioned_context(self, refs: Sequence[MentionRef]) -> _Told:
+        """The run's client context, resolving ``refs`` on the first ask, inside the run."""
+        lock = asyncio.Lock()
+        held: list[str | None] = []
+
+        async def told() -> str | None:
+            async with lock:
+                if not held:
+                    item = await resolve_mentions(refs, self._mentions, self._request)
+                    held.append(self._client_context_block(item))
+                return held[0]
+
+        return told
+
     def _refused_owner(self, transcript: RunTranscript, run_store: RunStore | None) -> RunOwner:
         """An owner whose stream is only the refusal: the agent never runs, the row is untouched."""
         refused = self._refused_events()
@@ -293,31 +325,33 @@ class AgentSession:
         yield RunStartedEvent(thread_id=self._run_input.thread_id, run_id=self._run_input.run_id)
         yield RunErrorEvent(message=self._refusal or "", code=ERROR_CODE)
 
-    def _client_context_block(self) -> str | None:
-        """This run's fenced client context, naming the files of the turns before it too."""
-        run_input = self._run_input
-        if self._source_messages:
-            told = [*self._prior_messages(), *run_input.messages]
-            run_input = run_input.model_copy(update={"messages": told})
-        return build_untrusted_context(run_input, config=self._config.run_context)
+    def _told_messages(self) -> list[Message]:
+        """The posted messages, after the stored turns a resumed or forked run did not post."""
+        if not self._source_messages:
+            return self._run_input.messages
+        return [*self._prior_messages(), *self._run_input.messages]
 
-    def _run_instructions(self) -> list[Any] | str | None:
+    def _client_context_block(self, mentions: UntrustedContextItem | None) -> str | None:
+        """This run's fenced client context, naming the files of the turns before it too."""
+        run_input = self._run_input.model_copy(update={"messages": self._told_messages()})
+        return build_untrusted_context(
+            run_input, config=self._config.run_context, mentions=mentions
+        )
+
+    def _run_instructions(self, block: str | _Told | None) -> list[Any] | str | None:
         """The operator instructions and loaded guides, then client context when it rides here."""
         parts: list[Any] = [text for text in (self._instructions, self._guide_instructions) if text]
-        block = None
-        if self._config.run_context.delivery == "instructions":
-            block = self._client_context_block()
+        if self._config.run_context.delivery != "instructions":
+            block = None
         if block is not None:
-            parts.append(cast("Any", lambda _ctx: block))
+            parts.append(_instruction(block))
         return parts if block is not None or self._guide_instructions else self._instructions
 
-    def _run_toolsets(self) -> list[Any] | None:
+    def _run_toolsets(self, block: str | _Told | None) -> list[Any] | None:
         """The session's toolsets, plus the client-context tool when this run has one."""
         added: list[Any] = []
-        if self._config.run_context.delivery == "tool":
-            block = self._client_context_block()
-            if block is not None:
-                added.append(build_client_context_toolset(block))
+        if self._config.run_context.delivery == "tool" and block is not None:
+            added.append(build_client_context_toolset(block, mentions=bool(self._mentions)))
         return [*(self._toolsets or []), *added] if added else self._toolsets
 
     async def _persist_on_error(
@@ -529,6 +563,7 @@ class AgentSession:
         return _on_error
 
 
+_Told = Callable[[], Awaitable[str | None]]
 _CLIENT_FILES = "django_ag_ui_client_files"
 _CLIENT_METADATA = "django_ag_ui_client_metadata"
 
@@ -550,6 +585,17 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
             if digests or _CLIENT_FILES in metadata:
                 message.metadata = {**metadata, _CLIENT_FILES: digests}
         return loaded
+
+
+def _instruction(block: str | _Told) -> Any:
+    """``block`` as an instruction: a plain one, or an async one that resolves on first use."""
+    if isinstance(block, str):
+        return lambda _ctx: block
+
+    async def told(_ctx: Any) -> str | None:
+        return await block()
+
+    return told
 
 
 def _client_digests(message: ModelMessage) -> list[str]:

@@ -3,7 +3,15 @@ from __future__ import annotations
 from typing import Literal
 
 TaskControlReason = Literal[
-    "invalid", "no_run", "not_live_here", "no_task", "not_running", "not_waiting", "remote"
+    "invalid",
+    "no_run",
+    "not_live_here",
+    "no_task",
+    "not_running",
+    "not_waiting",
+    "remote",
+    "no_delegation",
+    "stopping",
 ]
 
 

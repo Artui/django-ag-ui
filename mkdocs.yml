@@ -106,6 +106,7 @@ nav:
   - Guides: guides.md
   - Routines: routines.md
   - Connectors: connectors.md
+  - Mentions: mentions.md
   - Answers: answers.md
   - Durable step persistence: step-persistence.md
   - Detached and headless runs: detached-runs.md

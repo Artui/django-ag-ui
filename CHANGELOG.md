@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.114.0] — 2026-12-21
+
+### Added
+
+- **A project says what `@` and `#` find, and the agent is told what a person mentioned.**
+  `AGUIServer(mentions=[MentionSource(...)])` serves `mentions/`, the triggers and the search a
+  composer reads, under the mount's own policy. Each run resolves the references in
+  `metadata.mentions` again as its own user, once per source and at most 20, where a cancel and the
+  run timeout reach an async `resolve`, and puts the answers first in the fenced client context, on
+  both `RUN_CONTEXT` channels; on the `tool` channel the sources are asked only when the model calls
+  `get_client_context`. A reference that does not resolve reads `not found or not permitted`,
+  whichever it was, ahead of the browser's own text. On a resume or a fork the stored turns count
+  too. `MentionSource`, `MentionMatch` and `MentionRef` are exported. See
+  [Mentions](https://artui.github.io/django-ag-ui/mentions/).
+- **`mentions_throttle=` limits the searches of `mentions/`**, which a composer sends while a person
+  types.
+- **The capabilities document names `mentions`, and an agents directory entry carries
+  `mentions_url`**, `null` for a mount without sources.
+- **A saved widget can be shared later, and taken back.** `PATCH widgets/<id>/` with
+  `{"scope": "shared"}` or `{"scope": "personal"}` moves the widget in place, so its id, its saver
+  and every pin stay, and answers `200` in the shape of a save's. It is a `400` with `field` `scope`
+  for a frozen path, a button that would stop working once shared, or a policy whose `keeps_viewer`
+  says nobody would see the widget; a `403` when `can_write` or `allows_shared_snapshot` refuses;
+  and a `404` for a widget the caller may not see. Each row of the list has `scopes`, the scopes
+  this caller may move that widget to, `[]` where there is none, so the list now asks the policy
+  about every widget in it. A shared widget is listed for its viewers, not pinned, and only its
+  saver sees the saved values of a live one. See
+  [Sharing](https://artui.github.io/django-ag-ui/widgets/#sharing).
+- **A person can stop one running delegation, and the run goes on.** With a run store,
+  `POST threads/<id>/delegations/<delegation_id>/stop/` (`thread_delegation_stop`) stops any
+  delegation a `SubAgentObserver` reports, task-controlled or not, except a task on a remote worker,
+  which answers `409` `remote`. The delegation closes with `SUBAGENT_ERROR` `code: "cancelled"`, and
+  so does any plain delegation it started; delegations beside it keep their results, and the parent
+  model is told: "A person stopped the sub-agent '<agent>' before it finished; there is no result.
+  Do not delegate this task again unless the person asks." Two new `ag_ui.subagent` steps say what
+  can be stopped: `stoppable` after the open, and `stop_requested` (`source: "user"`) on the first
+  accepted stop. `stoppable` is left out of a stream or page read through a process that cannot stop
+  the run, as for a run in a queue worker. Refusals add the reasons `no_delegation` (`404`) and
+  `stopping` (`409`). There is nothing to configure. See
+  [Stopping a delegation](https://artui.github.io/django-ag-ui/subagents/#stopping-a-delegation).
+
+### Changed
+
+- **A task a person stops gives its parent the same words.** After
+  `threads/<id>/tasks/<task_id>/cancel/`, forced or not, the parent of a cancelled task reads that a
+  person stopped it, in the foreground result and in a background task's report, instead of the
+  harness's "Task stopped; no successful result is available." A forced `cancel/` also sends the
+  `stop_requested` step.
+
+### Fixed
+
+- **A sub-agent step no longer arrives after its delegation's close.** When the client was slow to
+  read, a step taken from the queue could be sent after the events queued behind it.
+
 ## [0.113.1] — 2026-12-17
 
 ### Changed
@@ -6286,7 +6340,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.113.1...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.114.0...HEAD
+[0.114.0]: https://github.com/Artui/django-ag-ui/compare/v0.113.1...v0.114.0
 [0.113.1]: https://github.com/Artui/django-ag-ui/compare/v0.113.0...v0.113.1
 [0.113.0]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/Artui/django-ag-ui/compare/v0.111.0...v0.112.0

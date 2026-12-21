@@ -1092,6 +1092,18 @@ def test_a_run_that_draws_a_chart_keeps_an_earlier_turns_chart_the_row_lacks(
     assert [after for after, r in results.items() if r["messages"] != expected] == []
 
 
+def test_a_call_answered_twice_before_a_thought_replays_both_answers_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    again = _answered("k1") | {"messageId": "k1-again", "content": "again"}
+    asked = [e for e in _called("k1", ["{}"]) if e["type"] != "TOOL_CALL_RESULT"]
+    run = [*_begin(), *asked, _chart("c1", [1]), _answered("k1"), again, *_reasoning("g1", "hm")]
+
+    messages = _every_cut([*run, *_finish()], [], tmp_path)
+
+    assert [m["id"] for m in messages] == ["k1", "c1", "k1-result", "k1-again", "g1"]
+
+
 def test_a_resumed_call_answered_then_drawn_keeps_its_result_before_the_drawing(
     tmp_path: Path,
 ) -> None:

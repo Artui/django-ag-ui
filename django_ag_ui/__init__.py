@@ -83,6 +83,9 @@ from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.config.types.context_delivery import ContextDelivery
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from django_ag_ui.constants import A2UI_ACTIVITY_TYPE, A2UI_SCHEMA_CONTEXT_DESCRIPTION
+from django_ag_ui.mentions.types.mention_match import MentionMatch
+from django_ag_ui.mentions.types.mention_ref import MentionRef
+from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.drawn_surfaces import DrawnSurfaces
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
@@ -163,6 +166,9 @@ __all__ = [
     "DrawnSurfaces",
     "FixedWindowThrottle",
     "LoggingAuditLogger",
+    "MentionMatch",
+    "MentionRef",
+    "MentionSource",
     "ModelAttachmentStore",
     "ModelConversationStore",
     "NullAttachmentStore",

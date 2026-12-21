@@ -90,6 +90,7 @@ from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
+from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
@@ -128,6 +129,9 @@ class DjangoAGUIView:
     caller's routines. Only a run a person started is offered it: never one started
     through ``start_headless``, nor a turn in a child session's thread. ``AGUIServer``
     sets it with ``routine_authoring=True``.
+
+    ``mentions`` are the [`MentionSource`][django_ag_ui.MentionSource]s a run resolves what
+    its user messages mention with. ``AGUIServer`` checks them and serves their route.
 
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
@@ -195,6 +199,7 @@ class DjangoAGUIView:
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
         widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
         routine_toolset: Callable[[HttpRequest], Any] | None = None,
+        mentions: Sequence[MentionSource] = (),
     ) -> None:
         self._registry = registry
         self._model = model
@@ -228,6 +233,7 @@ class DjangoAGUIView:
         self._guide_visible = guide_visible
         self._widget_toolset = widget_toolset
         self._routine_toolset = routine_toolset
+        self._mentions = tuple(mentions)
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -544,6 +550,7 @@ class DjangoAGUIView:
             guides_offered=self._offered_names(guides),
             offered_before=offered_before,
             persist_partial=self._persists_partial(request),
+            mentions=self._mentions,
         )
 
     def _persists_partial(self, request: HttpRequest) -> bool:

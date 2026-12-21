@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/thread-runs.schema.json",
+  "title": "Thread-runs surface",
+  "description": "The bodies of the thread-runs surface (thread-runs.md): the run log's JSON page, the task controls the component sends, the stop of one delegation (POST <url><id>/delegations/<delegation>/stop/, optional, no body, 202 {thread_id, delegation_id, stop_requested}), and the refusals it reads. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "eventsPage": {
+      "description": "GET <url><id>/events/ with Accept: application/json: one page of the thread's current or last run log.",
+      "type": "object",
+      "required": ["run_id", "status"],
+      "properties": {
+        "run_id": { "type": "string" },
+        "status": { "type": "string" },
+        "events": { "type": "array" }
+      },
+      "additionalProperties": true
+    },
+    "taskSteer": {
+      "description": "POST <url><id>/tasks/<task>/steer/: the body the component sends.",
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "taskAnswer": {
+      "description": "POST <url><id>/tasks/<task>/answer/: the body the component sends.",
+      "type": "object",
+      "required": ["question_id", "answer"],
+      "properties": {
+        "question_id": { "type": "string" },
+        "answer": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "taskCancel": {
+      "description": "POST <url><id>/tasks/<task>/cancel/: the body the component sends.",
+      "type": "object",
+      "required": ["force"],
+      "properties": {
+        "force": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "taskRefusal": {
+      "description": "A task control or a delegation's stop a server refused: the reason code the component words the refusal by, such as no_run, no_task, not_running, not_waiting, not_live_here, remote, and for the stop no_delegation and stopping.",
+      "type": "object",
+      "required": ["reason"],
+      "properties": {
+        "reason": { "type": "string" },
+        "error": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "description": "A 404 of events/ or cancel/: the thread has no run, or none in progress.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

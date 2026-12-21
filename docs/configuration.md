@@ -102,6 +102,7 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `throttle=...` | Rate limiter for the agent endpoint (see [`throttle=`](#throttle)). |
 | `transcribe_throttle=...` | Rate limiter for `transcribe/`, the other route that spends provider money (see [`throttle=`](#throttle)). |
 | `mcp_apps_throttle=...` | Rate limiter for `mcp-apps/`, whose `tools/call` runs a service per request (see [MCP Apps views](mcp-apps.md#authorisation)). |
+| `mentions_throttle=...` | Rate limiter for the searches of `mentions/`, sent while a person types (see [`mentions_throttle=`](#mentions_throttle)). |
 | `model_for_request=fn` | `(request) -> model` for this run (per-tenant models). |
 | `instructions_for_request=fn` | `(request) -> str` for this run (per-tenant prompts). |
 | `agent_factory=fn` | Escape hatch replacing `build_agent`. |
@@ -115,6 +116,7 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `routine_model=...` | django-spec-agents `AbstractRoutine` subclass whose editor is served at `routines/`; needs `id=` (see [Routines](routines.md)). |
 | `routine_authoring=True` | Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs `routine_model=`, off by default (see [Let the agent write routines](routines.md#let-the-agent-write-routines)). |
 | `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
+| `mentions=[MentionSource(...)]` | What `@`, `#` and the like find in the composer, served at `mentions/`, and what the agent is told of what a person picked (see [Mentions](mentions.md)). |
 | `mcp_server=...` | django-spec-mcp server whose tools the agent gets (`[mcp]` extra). |
 | `service_specs={...}` | django-service-specs specs exposed as tools, no MCP hop — a mapping, a `SpecRegistry`, or a pre-built `SpecToolset` / `SpecCapability` (`[specs]` extra). |
 
@@ -401,6 +403,21 @@ instance is one counter, so sharing would let voice clips consume the run budget
 — and the two want different numbers anyway. Both default to `None`, so neither
 route is limited until you say so.
 
+### `mentions_throttle=`
+
+The same seam on `mentions/`, whose [searches](mentions.md#the-route) a composer sends while the
+person types. It limits the searches only: the list of triggers, which a page reads once, is
+neither counted nor refused. Give it its own limiter and its own `namespace`, with room for one
+request per keystroke.
+
+```python
+AGUIServer(
+    registry,
+    mentions=[people],
+    mentions_throttle=FixedWindowThrottle(max_runs=300, per_seconds=60, namespace="mentions"),
+)
+```
+
 ## `agent_factory=`
 
 The escape hatch. A callable matching
@@ -496,15 +513,17 @@ DJANGO_AG_UI = {
 | `MAX_CHARS` | `int` | `20000` | Ceiling on the combined length of the delivered values. |
 | `DELIVERY` | `"instructions"` \| `"tool"` | `"instructions"` | Which channel carries the block. An unrecognised value raises at startup. |
 
-**Two sources.** The first is [`RunAgentInput.context`](https://docs.ag-ui.com) —
+**Three sources.** The first is [`RunAgentInput.context`](https://docs.ag-ui.com) —
 an ordered list of `{description, value}` pairs the host application fills in, and
 the answer to "what page is the user on, what have they selected, what does this
 screen show". The second is the attachment refs the composer rides on a user
 message, turned into a list of files the model can read with
 `read_attachment` — the missing half of the [file-upload
-lifecycle](concepts.md#file-uploads), which travels ids rather than bytes.
+lifecycle](concepts.md#file-uploads), which travels ids rather than bytes. The third, on a
+mount with `mentions=`, is what the user [mentioned](mentions.md), resolved on the server. It has
+no key here and comes first in the block, so `MAX_CHARS` cuts the page's entries before it.
 
-**Both are delivered fenced, and labelled as data:**
+**All are delivered fenced, and labelled as data:**
 
 ```text
 <untrusted-client-context>

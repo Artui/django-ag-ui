@@ -83,6 +83,9 @@ from django_ag_ui.constants import (
     RUN_LEASE,
     SURFACE_ROUTES,
 )
+from django_ag_ui.mentions.checked_mentions import checked_mentions
+from django_ag_ui.mentions.mentions_view import MentionsView
+from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
 from django_ag_ui.persistence.thread_read_view import ThreadReadView
@@ -146,6 +149,8 @@ class AGUIServer:
       ``widgets=`` was passed (``widgets/``, ``widgets/<id>/``, ``.../refresh/``,
       ``.../actions/`` and ``.../pin/``, see
       [`WidgetsView`][django_ag_ui.widgets.WidgetsView]).
+    - ``mentions`` — ``mentions=`` names a source (``mentions/``, the composer's
+      ``data-mentions-url``, see [`MentionsView`][django_ag_ui.mentions.MentionsView]).
     - ``threads`` / ``thread`` — the conversation store is not a
       ``NullConversationStore`` (``threads/`` + ``threads/<id>/``, the history
       drawer's ``data-threads-url``). A ``thread_activity_source=`` puts pushed
@@ -166,6 +171,9 @@ class AGUIServer:
       ``thread_task_cancel`` — a ``run_store`` is configured (``threads/<id>/tasks/``
       and ``threads/<id>/tasks/<task_id>/steer|answer|cancel/``, a live run's sub-agent
       tasks; see [Task controls](subagents.md#task-controls)).
+    - ``thread_delegation_stop`` — a ``run_store`` is configured
+      (``threads/<id>/delegations/<delegation_id>/stop/``, any running delegation; see
+      [Stopping a delegation](subagents.md#stopping-a-delegation)).
     - ``thread_read`` — a ``run_store`` and a live conversation store
       (``threads/<id>/read/``, ``POST`` marks the thread read); with a run
       store the ``threads/`` rows also carry each thread's run status, see
@@ -276,7 +284,8 @@ class AGUIServer:
     ``throttle`` because one limiter instance is one counter: sharing would let
     voice clips eat the run budget, and the two want different numbers anyway.
     ``mcp_apps_throttle`` is the same again on ``mcp-apps/``, whose ``tools/call`` runs a
-    service for each request a view sends.
+    service for each request a view sends, and ``mentions_throttle`` on the searches of
+    ``mentions/``, which a composer sends while the person types.
 
         AGUIServer(
             registry,
@@ -369,8 +378,13 @@ class AGUIServer:
 
     **Saved widgets.** ``widgets`` takes a [`WidgetMount`][django_ag_ui.widgets.WidgetMount]:
     ``widgets/`` saves the surfaces the agent drew, then lists, refreshes and pins them for
-    each viewer, and takes their buttons' clicks, with no model in the loop.
-    It needs ``step_store=``. See [Saved widgets](widgets.md).
+    each viewer, shares them or takes them back, and takes their buttons' clicks, with no model
+    in the loop. It needs ``step_store=``. See [Saved widgets](widgets.md).
+
+    **Mentions.** ``mentions`` takes [`MentionSource`][django_ag_ui.MentionSource]s: each
+    says what one trigger character finds in the composer, served at ``mentions/``, and what
+    the agent is told of what a person picked. A run resolves every reference again as its own
+    user, inside the fenced client context. See [Mentions](mentions.md).
 
     **Namespacing.** [`urls`][django_ag_ui.AGUIServer.urls] returns the
     ``(patterns, app_name, namespace)``
@@ -431,6 +445,8 @@ class AGUIServer:
         connectors: Any = None,
         connector_editor: bool = False,
         widgets: Any = None,
+        mentions: Sequence[MentionSource] = (),
+        mentions_throttle: Throttle | None = None,
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_client_tools: Collection[str] = (),
@@ -467,6 +483,8 @@ class AGUIServer:
             toolsets=toolsets,
             transcribe_throttle=transcribe_throttle,
             mcp_apps_throttle=mcp_apps_throttle,
+            mentions=mentions,
+            mentions_throttle=mentions_throttle,
             transcription_backend=transcription_backend,
         )
         self._registry = registry
@@ -490,6 +508,8 @@ class AGUIServer:
         self._config: AGUIConfig = _with_registry_prompts(
             config if config is not None else build_ag_ui_config(), registry
         )
+        self._mentions = checked_mentions(mentions, run_context=self._config.run_context)
+        self._mentions_throttle = mentions_throttle
         self._policy: dict[str, Any] = {
             "require_authenticated": require_authenticated,
             "get_user": get_user,
@@ -606,6 +626,7 @@ class AGUIServer:
             guide_visible=guide_visible,
             widget_toolset=None if widgets is None else self._widget_toolset,
             routine_toolset=self._routine_toolset if routine_authoring else None,
+            mentions=self._mentions,
             **self._policy,
         )
         self._refuse_routine_tool_names()
@@ -1237,6 +1258,11 @@ class AGUIServer:
                 patterns.append(
                     path(f"{item}{action}/", widgets, {"action": action}, name=f"widget_{action}")
                 )
+        if self._mentions:
+            mentions = MentionsView(
+                self._mentions, throttle=self._mentions_throttle, **self._policy
+            )
+            patterns.append(path("mentions/", mentions, name="mentions"))
         if self._threads_view is not None:
             threads_view = self._threads_view
             patterns.append(path("threads/", threads_view, name="threads"))
@@ -1277,6 +1303,14 @@ class AGUIServer:
                         name=f"thread_task_{action}",
                     )
                 )
+            patterns.append(
+                path(
+                    "threads/<str:thread_id>/delegations/<str:delegation_id>/stop/",
+                    task_controls,
+                    {"action": "stop"},
+                    name="thread_delegation_stop",
+                )
+            )
             if not isinstance(self._conversation_store, NullConversationStore):
                 read_view = ThreadReadView(
                     self._run_store, self._conversation_store, **self._policy

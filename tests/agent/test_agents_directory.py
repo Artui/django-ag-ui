@@ -126,6 +126,7 @@ async def test_each_entry_carries_its_identity_and_the_mounted_routes_reversed()
         "transcribe_url": None,
         "connectors_url": None,
         "widgets_url": None,
+        "mentions_url": None,
         "capabilities_url": reverse("spa:capabilities"),
         "capabilities": {
             "identity": {"name": "Board", "description": "The board agent"},
@@ -486,3 +487,15 @@ async def test_an_agent_with_widgets_lists_the_url_its_routes_answer_on() -> Non
     assert (listed.status_code, _body(listed)["widgets"]) == (200, [])
     for entry in (saver, plain):
         Draft202012Validator({"$ref": "#/$defs/entry", "$defs": _SCHEMA["$defs"]}).validate(entry)
+
+
+async def test_an_agent_with_mentions_lists_the_url_its_route_answers_on() -> None:
+    ana = await sync_to_async(User.objects.create_user)("ana")
+
+    saver, plain = _body(await _get(urls.saving, "agents", user=ana))["agents"]
+
+    assert saver["mentions_url"] == "/saver/mentions/"
+    assert plain["mentions_url"] is None
+    match = resolve(saver["mentions_url"])
+    listed = await match.func(_request(saver["mentions_url"], user=ana))
+    assert [entry["name"] for entry in _body(listed)] == ["people"]

@@ -21,6 +21,7 @@ from pydantic_ai.models.test import TestModel
 from django_ag_ui.agent import events_view as events_view_module
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.events_view import EventsView
+from django_ag_ui.agent.subagent_progress import SUBAGENT_EVENT_NAME
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import QUEUED_INPUT_EVENT
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
@@ -457,3 +458,62 @@ def _wait_set_to_none() -> ForwardingStore:
 @pytest.mark.parametrize("make", [lambda: _WithoutWait(DefaultRunStore()), _wait_set_to_none])
 def test_a_store_that_cannot_wait_is_polled(make: Any) -> None:
     assert EventsView(make(), DefaultConversationStore())._watch is None
+
+
+def _step(phase: str, name: str = SUBAGENT_EVENT_NAME) -> dict[str, Any]:
+    value = {"delegationId": "c1", "agent": "a", "phase": phase, "status": "a: working"}
+    return {"type": "CUSTOM", "name": name, "value": value | {"tool": None}}
+
+
+_STOPPABLE = _step("stoppable")
+_KEPT = [_step("tool_call"), _step("stoppable", "something-else")]
+_END = {"type": "TEXT_MESSAGE_END", "messageId": "m1"}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_page_leaves_out_stoppable_where_the_run_is_not_live_and_resumes_past_it() -> None:
+    run_store = DefaultRunStore()
+    server = _server(TestModel(), run_store)
+    request = await _claimed(run_store, _START, *_KEPT, _STOPPABLE)
+
+    first = json.loads((await _get(server, "?after=0")).content)
+    await run_store.append("r1", [_END], request=request)
+    second = json.loads((await _get(server, f"?after={first['after']}")).content)
+
+    assert [e["event"] for e in first["events"]] == [_START, *_KEPT]
+    assert first["after"] == 4
+    assert [e["seq"] for e in second["events"]] == [5]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stream_leaves_out_stoppable_with_the_ids_of_the_frames_it_sends() -> None:
+    run_store = DefaultRunStore()
+    server = _server(TestModel(), run_store)
+    request = await _claimed(run_store, _START, _TEXT, _STOPPABLE, _END, _DONE)
+    await run_store.finish("t1", "r1", RunOutcome.COMPLETED, request=request)
+
+    sse = await _drain(await _get(server, "?after=0", **_SSE))
+
+    assert [line for line in sse.splitlines() if line.startswith("id: ")] == [
+        "id: 2",
+        "id: 4",
+        "id: 5",
+    ]
+    assert _STOPPABLE not in _events(sse)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stream_whose_last_entry_is_stoppable_still_ends_on_the_runs_end() -> None:
+    run_store = DefaultRunStore()
+    server = _server(TestModel(), run_store)
+    request = await _claimed(run_store, _START, _TEXT, _STOPPABLE)
+    await run_store.finish("t1", "r1", RunOutcome.COMPLETED, request=request)
+
+    sse = await asyncio.wait_for(_drain(await _get(server, "?after=0", **_SSE)), 5)
+
+    assert [e["type"] for e in _events(sse)] == [
+        "RUN_STARTED",
+        "MESSAGES_SNAPSHOT",
+        "TEXT_MESSAGE_START",
+        "RUN_ERROR",
+    ]

@@ -25,6 +25,12 @@ A2UI_VERSION_1_0 = "1.0"
 A2UI_RENDER_TOOL_NAME = "render_a2ui"
 """The name the server's A2UI tool is offered under, the middleware's own."""
 
+SUBAGENT_STOPPED_OUTPUT = (
+    "A person stopped the sub-agent '{agent}' before it finished; there is no result. "
+    "Do not delegate this task again unless the person asks."
+)
+"""What the parent model is told in place of the result of a delegation a person stopped."""
+
 PLACE_CONTEXT = "place"
 """The ``RunAgentInput.context`` description of the page the user is on; its JSON may name
 a ``route_id``, which picks the guides a run offers and loads."""
@@ -166,6 +172,21 @@ the model reads. It is absent on a message the model gave. A client can set it o
 so it is no proof of who wrote a message.
 """
 
+MAX_RUN_MENTIONS = 20
+"""How many mentions one run resolves, the newest messages' first; the rest are not told."""
+
+MAX_MENTION_MATCHES = 50
+"""How many matches one search of ``mentions/`` sends."""
+
+MAX_MENTION_QUERY_CHARS = 200
+"""The longest ``q`` that ``mentions/`` searches for; a longer one matches nothing."""
+
+MAX_MENTION_TEXT_CHARS = 500
+"""How much of one mention's resolved text reaches the model."""
+
+MENTION_NOT_RESOLVED = "not found or not permitted"
+"""What the agent is told of a mention that did not resolve, the same whichever it was."""
+
 CONTRACT_VERSION = 1
 
 # The WC contract's surface names, in its order, each served when its route is mounted.
@@ -182,6 +203,7 @@ SURFACE_ROUTES = (
     ("connectors", "connectors_available"),
     ("mcp-apps", "mcp_apps"),
     ("widgets", "widgets"),
+    ("mentions", "mentions"),
 )
 
 __all__ = [
@@ -195,7 +217,12 @@ __all__ = [
     "CONTRACT_VERSION",
     "DETACH_PROP",
     "ENQUEUED_MESSAGES_ACTIVITY_TYPE",
+    "MAX_MENTION_MATCHES",
+    "MAX_MENTION_QUERY_CHARS",
+    "MAX_MENTION_TEXT_CHARS",
+    "MAX_RUN_MENTIONS",
     "MCP_APPS_ACTIVITY_TYPE",
+    "MENTION_NOT_RESOLVED",
     "PLACE_CONTEXT",
     "QUEUED_INPUT_EVENT",
     "QUEUED_RUN_LEASE",

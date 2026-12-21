@@ -33,7 +33,7 @@ async def inject_subagent_events(stream: AsyncIterator[BaseEvent]) -> AsyncItera
 
 
 async def _interleave(stream: AsyncIterator[BaseEvent]) -> AsyncGenerator[BaseEvent]:
-    """Forward ``stream``, racing each upstream event against the next announced one."""
+    """Forward ``stream``, racing each upstream event against the announced ones, oldest first."""
     progress: asyncio.Queue[BaseEvent] = asyncio.Queue()
     token = SUBAGENT_SINK.set(progress)
     tasks_token = SUBAGENT_TASKS.set({})
@@ -44,8 +44,14 @@ async def _interleave(stream: AsyncIterator[BaseEvent]) -> AsyncGenerator[BaseEv
     ended = False
     try:
         while True:
-            while not progress.empty():
-                yield progress.get_nowait()
+            while True:
+                if next_progress is not None and next_progress.done():
+                    yield next_progress.result()
+                    next_progress = None
+                elif not progress.empty():
+                    yield progress.get_nowait()
+                else:
+                    break
             if ended:
                 break
             if next_event is None:
