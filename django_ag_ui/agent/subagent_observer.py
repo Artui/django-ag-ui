@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, Generator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal, cast
 
+import anyio
 from ag_ui.core import BaseEvent
 from django.core.exceptions import ImproperlyConfigured
 from pydantic_ai import CapabilityEvent
@@ -16,6 +18,7 @@ from django_ag_ui.agent.subagent_lifecycle import subagent_lifecycle
 from django_ag_ui.agent.subagent_progress import subagent_progress, task_text
 from django_ag_ui.agent.subagent_tool_calls import subagent_tool_calls
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
+from django_ag_ui.constants import SUBAGENT_STOPPED_OUTPUT
 
 # The per-run channel the observer announces onto, drained by
 # ``inject_subagent_events`` while it forwards the AG-UI stream.
@@ -161,6 +164,9 @@ class SubAgentObserver(WrapperCapability[Any]):
         still open, so the omission would take down the run it was trying not to
         disturb. Announcing into a sink nobody is draining costs nothing, which
         makes the safe direction the cheap one.
+
+        A person's stop is the one cancellation that does not leave this hook: the
+        parent gets a sentence saying so as the call's result, and its run goes on.
         """
         if call.tool_name != self._delegate_tool_name:
             return await super().wrap_tool_execute(
@@ -180,15 +186,18 @@ class SubAgentObserver(WrapperCapability[Any]):
             finally:
                 _DELEGATION.reset(token)
         _emit(_lifecycle(delegation, phase="started"))
+        result: Any = SUBAGENT_STOPPED_OUTPUT.format(agent=delegation.agent)
         try:
-            result = await super().wrap_tool_execute(
-                ctx, call=call, tool_def=tool_def, args=args, handler=handler
-            )
+            with _stoppable(delegation) as scope, scope:
+                result = await super().wrap_tool_execute(
+                    ctx, call=call, tool_def=tool_def, args=args, handler=handler
+                )
         except BaseException:
             _emit(_lifecycle(delegation, phase="failed"))
             raise
         else:
-            _emit(_lifecycle(delegation, phase="finished"))
+            closed = "cancelled" if scope.cancelled_caught else "finished"
+            _emit(_lifecycle(delegation, phase=closed))
             return result
         finally:
             _DELEGATION.reset(token)
@@ -281,6 +290,9 @@ def _report_task(event: CapabilityEvent) -> None:
     agent = delegation.agent
     if isinstance(event, TaskStartedEvent):
         _emit(_lifecycle(delegation, phase="started"))
+        live = RUN_TASKS.get()
+        if live is not None and live.reaches(task_id):
+            _say_stoppable(delegation)
     elif isinstance(event, TaskCompletedEvent | TaskFailedEvent | TaskCancelledEvent):
         del tasks[task_id]
         phase: Literal["finished", "failed", "cancelled"] = (
@@ -345,6 +357,32 @@ def _report_task(event: CapabilityEvent) -> None:
             f"{agent}: retrying, attempt {event.attempt}",
             attempt=event.attempt,
         )
+
+
+@contextmanager
+def _stoppable(delegation: SubAgentDelegation) -> Generator[anyio.CancelScope]:
+    """The scope a person's stop cancels, within reach of the run's stop route if it has one."""
+    live, sink, scope = RUN_TASKS.get(), SUBAGENT_SINK.get(), anyio.CancelScope()
+    if live is None or sink is None:
+        yield scope
+        return
+    live.open(delegation, scope, sink)
+    _say_stoppable(delegation)
+    try:
+        yield scope
+    finally:
+        live.close(delegation)
+
+
+def _say_stoppable(delegation: SubAgentDelegation) -> None:
+    _emit(
+        subagent_progress(
+            delegation_id=delegation.delegation_id,
+            agent=delegation.agent,
+            phase="stoppable",
+            status=f"{delegation.agent}: working",
+        )
+    )
 
 
 def _step(

@@ -19,7 +19,7 @@ from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
 
 class TaskControlsView:
-    """``threads/<id>/tasks/`` and its ``steer/``, ``answer/``, ``cancel/``: the live run's tasks.
+    """``threads/<id>/tasks/``, its three controls, and ``delegations/<id>/stop/``: a live run's.
 
     Only a run live in this process is reached; any other answers ``404`` ``not_live_here``."""
 
@@ -43,7 +43,13 @@ class TaskControlsView:
         markcoroutinefunction(cast("Any", self))
 
     async def __call__(
-        self, request: HttpRequest, thread_id: str, task_id: str = "", *, action: str
+        self,
+        request: HttpRequest,
+        thread_id: str,
+        task_id: str = "",
+        delegation_id: str = "",
+        *,
+        action: str,
     ) -> HttpResponseBase:
         deny = await aauthorize(
             request,
@@ -61,6 +67,10 @@ class TaskControlsView:
             if action == "list":
                 listed = await tasks.tasks()
                 return JsonResponse({"thread_id": thread_id, "run_id": run_id, "tasks": listed})
+            if action == "stop":
+                await tasks.stop(delegation_id)
+                reply = {"thread_id": thread_id, "delegation_id": delegation_id}
+                return JsonResponse(reply | {"stop_requested": True}, status=202)
             return await self._control(tasks, action, task_id, _body(request), thread_id)
         except AnonymousOperationError:
             return auth_error_response(403)
@@ -68,6 +78,8 @@ class TaskControlsView:
             body = {"error": refused.error, "reason": refused.reason, "thread_id": thread_id}
             if task_id:
                 body["task_id"] = task_id
+            if delegation_id:
+                body["delegation_id"] = delegation_id
             return JsonResponse(body, status=refused.status)
 
     async def _live(self, request: HttpRequest, thread_id: str) -> tuple[str, LiveTasks]:

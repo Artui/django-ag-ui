@@ -152,7 +152,8 @@ events; each tool call the child makes rides a `CUSTOM` step and the protocol's
 ```
 
 and closes with exactly one `SUBAGENT_FINISHED` carrying the same
-`subagentRunId`, or a `SUBAGENT_ERROR` carrying it plus a `message`.
+`subagentRunId`, or a `SUBAGENT_ERROR` carrying it plus a `message`, and
+`code: "cancelled"` when a person [stopped it](#stopping-a-delegation).
 
 - **`parentToolCallId` is the parent's own `delegate_task` tool call id** — the
   `toolCallId` the client already drew a card for. That is what makes this an
@@ -185,11 +186,12 @@ and closes with exactly one `SUBAGENT_FINISHED` carrying the same
   as `parentToolCallId`. That is what joins the two carriers.
 - **`phase`** is `tool_call` or `tool_result` on a tool step. Any number of the
   pair sit between the delegation's open and its close; under task control the
-  task phases below join them.
+  task phases below join them. A delegation a person can stop adds the
+  [stop phases](#stopping-a-delegation).
 - **`status`** is a rendered one-line summary, so a client that draws a collapsed
   row and never expands it needs nothing else.
-- **`tool`** has all three keys on a tool step, and is `null` on a task step.
-  `ok` is `null` on `tool_call`, `true` on a result the child accepted and
+- **`tool`** has all three keys on a tool step, and is `null` on a task
+  or stop step. `ok` is `null` on `tool_call`, `true` on a result the child accepted and
   `false` on one that came back as a retry — a fixed shape, so a client creates
   the row on `tool_call` and updates it in place on `tool_result`.
 
@@ -322,6 +324,63 @@ These follow the harness's task events under their current names
 Without `task_control` nothing here changes: the delegation opens and closes on the
 `delegate_task` call, as above.
 
+## Stopping a delegation
+
+With a [run store](detached-runs.md), a person can stop one running delegation, whether or not
+it runs under [task control](#task-control), and the run goes on:
+
+```http
+POST <mount>/threads/<id>/delegations/<delegation_id>/stop/
+```
+
+`<delegation_id>` is the `delegationId` every step carries. The route is named
+`thread_delegation_stop`, takes no body, and answers `202`:
+
+```json
+{"thread_id": "t1", "delegation_id": "call_abc123", "stop_requested": true}
+```
+
+There is nothing to configure: every `SubAgentObserver` on a mount with a run store has it. The
+stream says which delegations it reaches, one a sub-agent started under its own
+`SubAgentObserver` included, with two more `CUSTOM` steps, each with `tool: null` and
+no `task`:
+
+| `phase` | When | Carries |
+| --- | --- | --- |
+| `stoppable` | right after `SUBAGENT_STARTED`, when this server can stop the delegation | nothing more |
+| `stop_requested` | the first stop it accepted for the delegation | `source: "user"` |
+
+A stopped delegation closes with `SUBAGENT_ERROR` and `code: "cancelled"`. A delegation running
+beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
+delegation closes with `SUBAGENT_FINISHED` and the parent gets its result.
+
+**The parent's model is told, not left to guess.** In place of the result it receives:
+
+> A person stopped the sub-agent 'researcher' before it finished; there is no result. Do not
+> delegate this task again unless the person asks.
+
+A task a person stops, through this route or through `tasks/<task_id>/cancel/`, gives its parent
+the same words: under the task's own heading for a foreground task, and as the body of the task's
+report for a background one. A task the model itself cancelled keeps the harness's words.
+An application that binds its own `DelegationTasks` has its `observer` told as before, with
+these words already in the task's `output`.
+
+On a task-controlled delegation the stop is the task's `cancel/` with `force: true`, so the stream
+carries that control's `cancel_requested` step too, and a forced `cancel/` sends `stop_requested`.
+The answer waits for the task to finish its cleanup, as that control's does.
+
+The route has the same auth, CSRF and owner scope as the task controls below, reaches only a run
+live in this process, and refuses with the same body, `{"error", "reason", "thread_id"}` and
+`"delegation_id"`:
+
+| Status | `reason` | When |
+| --- | --- | --- |
+| `404` | `no_run` | the thread has no run in progress |
+| `404` | `not_live_here` | the run is not live in this process |
+| `404` | `no_delegation` | no running delegation has that id: it ended, or never was |
+| `409` | `stopping` | a stop was already asked for it |
+| `409` | `remote` | the task runs on a remote worker, which is never `stoppable` |
+
 ## Task controls
 
 !!! info "The contract"
@@ -349,7 +408,8 @@ What each route does:
   answer a newer question.
 - **`cancel/`** stops the task. `force: false` stops it before its next model request, and
   `force: true` stops it at once. The task settles as a `SUBAGENT_ERROR` with
-  `code: "cancelled"`.
+  `code: "cancelled"`, and the parent is told that
+  [a person stopped it](#stopping-a-delegation).
 - **`GET`** lists each running top-level task this process can control (a remote task is
   not listed) as
   `{"task_id", "delegation_id", "agent", "status", "background", "question"}`. `question` is `null`, or

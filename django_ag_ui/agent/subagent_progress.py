@@ -43,8 +43,8 @@ A tool step carries the same five keys::
   something the client has never heard of. It is also the value the lifecycle
   events carry as ``parentToolCallId``, which is what joins the two carriers.
 - ``agent`` is the sub-agent's name, as the parent model asked for it.
-- ``phase`` is ``tool_call`` or ``tool_result`` on a tool step (the task phases
-  are below). Any number of the pair sit
+- ``phase`` is ``tool_call`` or ``tool_result`` on a tool step (the task and
+  stop phases are below). Any number of the pair sit
   between the ``SUBAGENT_STARTED`` that opens the delegation and the
   ``SUBAGENT_FINISHED`` / ``SUBAGENT_ERROR`` that closes it.
 - ``status`` is a rendered one-line summary. **A client that never expands a row
@@ -52,7 +52,7 @@ A tool step carries the same five keys::
   costs no client-side assembly and no phase-to-wording table. A client that
   wants its own wording (a localised UI) builds it from the structured keys and
   ignores this one.
-- ``tool`` has all three keys on a tool step and is ``null`` on a task step. ``ok`` is
+- ``tool`` has all three keys on a tool step and is ``null`` on a task or stop step. ``ok`` is
   ``null`` on ``tool_call`` (the call has not returned yet), ``true`` on a result the
   child accepted, and ``false`` on one it did not -- which pydantic-ai surfaces to the
   child as a retry, and which the ``status`` line calls *failed*, because that is what a
@@ -80,6 +80,13 @@ Under ``SubAgents(task_control=...)`` a task's own moments are steps too:
 ``TASK_TEXT_LIMIT`` with ``truncated`` beside it when cut. ``source`` on ``steered``,
 ``answered`` and ``cancel_requested`` is ``"user"`` for a task route, else ``"model"``
 (the parent model's tool, or a listener that answered).
+
+## Stop steps
+
+``stoppable`` follows the open of a delegation the server can stop by its
+``delegationId``, and ``stop_requested`` the first stop it accepted, with a
+top-level ``source`` of ``"user"``. Both have ``tool: null`` and no ``task``, on a
+plain delegation and on a task-controlled one.
 
 ## Why ``CUSTOM`` beside the tagged tool calls
 
@@ -114,8 +121,10 @@ _StepPhase = Literal[
     "answered",
     "cancel_requested",
     "retried",
+    "stoppable",
+    "stop_requested",
 ]
-"""The ``phase`` values a step event carries: two tool phases, then the task-control ones."""
+"""The ``phase`` values a step event carries: tool, then task-control, then stop phases."""
 
 
 TASK_TEXT_LIMIT = 8000
@@ -138,6 +147,7 @@ def subagent_progress(
     tool_name: str | None = None,
     ok: bool | None = None,
     task: dict[str, Any] | None = None,
+    source: Literal["user"] | None = None,
 ) -> CustomEvent:
     """One step event for the delegation ``delegation_id``."""
     value: dict[str, Any] = {
@@ -151,6 +161,8 @@ def subagent_progress(
     }
     if task is not None:
         value["task"] = task
+    if source is not None:
+        value["source"] = source
     return CustomEvent(name=SUBAGENT_EVENT_NAME, value=value, timestamp=event_timestamp())
 
 

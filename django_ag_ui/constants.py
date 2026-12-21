@@ -25,6 +25,12 @@ A2UI_VERSION_1_0 = "1.0"
 A2UI_RENDER_TOOL_NAME = "render_a2ui"
 """The name the server's A2UI tool is offered under, the middleware's own."""
 
+SUBAGENT_STOPPED_OUTPUT = (
+    "A person stopped the sub-agent '{agent}' before it finished; there is no result. "
+    "Do not delegate this task again unless the person asks."
+)
+"""What the parent model is told in place of the result of a delegation a person stopped."""
+
 PLACE_CONTEXT = "place"
 """The ``RunAgentInput.context`` description of the page the user is on; its JSON may name
 a ``route_id``, which picks the guides a run offers and loads."""

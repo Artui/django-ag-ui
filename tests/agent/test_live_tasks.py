@@ -5,6 +5,7 @@ import threading
 from types import SimpleNamespace
 from typing import Any
 
+import anyio
 import pytest
 from ag_ui.core import BaseEvent
 
@@ -22,6 +23,7 @@ class _Owner:
         self.calls: list[tuple[Any, ...]] = []
         self.question: tuple[str, str] | None = None
         self.answers = True
+        self.observer: Any = None
 
     def steer(self, task_id: str, text: str) -> bool:
         self.calls.append(("steer", task_id, text))
@@ -38,11 +40,17 @@ class _Owner:
         self.calls.append(("request_stop", task_id))
 
     async def cancel(self, task_id: str, *, user: bool) -> None:
+        self.records[task_id].user_stopped = user
         self.calls.append(("cancel", task_id, user))
 
 
 def _record(**fields: Any) -> SimpleNamespace:
-    base = {"parent_id": None, "status": "running", "agent_name": "researcher"}
+    base = {
+        "parent_id": None,
+        "status": "running",
+        "agent_name": "researcher",
+        "user_stopped": False,
+    }
     return SimpleNamespace(**{"background": True, **base, **fields})
 
 
@@ -125,9 +133,68 @@ async def test_a_cancel_asks_softly_or_forces(force: bool, call: Any) -> None:
     await live.cancel("t1", force=force)
 
     assert owner.calls == [call or ("cancel", "t1", True)]
-    [step] = _steps(sink)
+    step, *stops = _steps(sink)
     assert step["phase"] == "cancel_requested"
+    assert [stop["phase"] for stop in stops] == ["stop_requested"] * force
     assert step["task"] == {"taskId": "t1", "forced": force, "source": "user"}
+
+
+async def test_a_second_forced_cancel_asks_again_but_says_one_stop() -> None:
+    owner = _Owner(t1=_record())
+    live, sink = _live(owner)
+
+    await live.cancel("t1", force=True)
+    await live.cancel("t1", force=True)
+
+    phases = [step["phase"] for step in _steps(sink)]
+    assert phases == ["cancel_requested", "stop_requested", "cancel_requested"]
+    assert await _refusal(live.stop("call-1")) == (409, "stopping")
+
+
+async def test_a_remote_task_is_neither_stoppable_nor_stopped() -> None:
+    owner = _Owner(far=_record(agent_name="far"))
+    live, sink = _live(owner, remote=("far",))
+
+    assert not live.reaches("far")
+    assert await _refusal(live.stop("call-1")) == (409, "remote")
+    assert (owner.calls, _steps(sink)) == ([], [])
+
+
+async def test_a_stop_for_another_delegation_leaves_the_running_task_alone() -> None:
+    owner = _Owner(t1=_record())
+    live, sink = _live(owner)
+
+    assert await _refusal(live.stop("call-9")) == (404, "no_delegation")
+    assert (owner.calls, _steps(sink)) == ([], [])
+
+
+async def test_a_carded_task_another_owner_holds_is_no_delegation() -> None:
+    owner = _Owner(t1=_record())
+    live, _ = _live(owner)
+    owner.records = {}
+
+    assert not live.reaches("t1")
+    assert await _refusal(live.stop("call-1")) == (404, "no_delegation")
+
+
+async def test_a_task_no_longer_running_is_no_delegation() -> None:
+    owner = _Owner(t1=_record(status="finished"))
+    live, _ = _live(owner)
+
+    assert not live.reaches("t1")
+    assert await _refusal(live.stop("call-1")) == (404, "no_delegation")
+
+
+async def test_two_delegations_under_one_id_both_close() -> None:
+    live = LiveTasks(asyncio.get_running_loop())
+    twin = SubAgentDelegation("call-1", "researcher")
+    for _ in range(2):
+        live.open(twin, anyio.CancelScope(), asyncio.Queue())
+
+    live.close(twin)
+    live.close(twin)
+
+    assert await _refusal(live.stop("call-1")) == (404, "no_delegation")
 
 
 async def test_the_list_holds_running_carded_tasks_with_their_question() -> None:

@@ -5,13 +5,17 @@ from collections.abc import Callable, Collection, Coroutine, Mapping
 from contextvars import ContextVar
 from typing import Any, TypeVar
 
+import anyio
 from ag_ui.core import BaseEvent
 
+from django_ag_ui.agent.stopped_task_output import StoppedTaskOutput
 from django_ag_ui.agent.subagent_progress import subagent_progress, task_text
 from django_ag_ui.agent.task_control_refused import TaskControlRefused
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
 
 _T = TypeVar("_T")
+
+_CANCELLED = "cancellation requested by you"
 
 
 class LiveTasks:
@@ -25,6 +29,22 @@ class LiveTasks:
         self._sink: asyncio.Queue[BaseEvent] = asyncio.Queue()
         self._cards: Mapping[str, SubAgentDelegation] = {}
         self._remote: frozenset[str] = frozenset()
+        self._calls: dict[
+            str, tuple[SubAgentDelegation, anyio.CancelScope, asyncio.Queue[BaseEvent]]
+        ] = {}
+
+    def open(
+        self,
+        delegation: SubAgentDelegation,
+        scope: anyio.CancelScope,
+        sink: asyncio.Queue[BaseEvent],
+    ) -> None:
+        """Let a stop reach a plain delegation, whose delegate call runs inside ``scope``."""
+        self._calls[delegation.delegation_id] = (delegation, scope, sink)
+
+    def close(self, delegation: SubAgentDelegation) -> None:
+        """Forget the plain delegation: its delegate call is over."""
+        self._calls.pop(delegation.delegation_id, None)
 
     def attach(
         self,
@@ -38,6 +58,16 @@ class LiveTasks:
         if self._owner is None:
             self._owner, self._sink, self._cards = owner, sink, cards
             self._remote = frozenset(remote)
+            StoppedTaskOutput.on(owner)
+
+    def reaches(self, task_id: str) -> bool:
+        """Whether a stop would reach the task: it runs, and not on a remote worker."""
+        record = self._running(task_id)
+        return record is not None and record.agent_name not in self._remote
+
+    def _running(self, task_id: str) -> Any:
+        record = None if self._owner is None else self._owner.records.get(task_id)
+        return record if record is not None and record.status == "running" else None
 
     async def tasks(self) -> list[dict[str, Any]]:
         """Every carded task still running, with the question it waits on, if any."""
@@ -54,6 +84,10 @@ class LiveTasks:
     async def cancel(self, task_id: str, *, force: bool) -> None:
         """Stop the task before its next model request, or at once with ``force``."""
         await self._on_loop(lambda: self._cancel(task_id, force))
+
+    async def stop(self, delegation_id: str) -> None:
+        """Stop the running delegation at once, whether it is a plain one or a task."""
+        await self._on_loop(lambda: self._stop(delegation_id))
 
     async def _tasks(self) -> list[dict[str, Any]]:
         listed = []
@@ -102,13 +136,39 @@ class LiveTasks:
         )
 
     async def _cancel(self, task_id: str, force: bool) -> None:
-        delegation = self._card(task_id)[1]
-        said = "cancellation requested by you"
-        self._report(delegation, task_id, "cancel_requested", said, forced=force)
+        record, delegation = self._card(task_id)
         if force:
-            await self._owner.cancel(task_id, user=True)
+            await self._force(record, delegation, task_id)
         else:
+            self._report(delegation, task_id, "cancel_requested", _CANCELLED, forced=False)
+            StoppedTaskOutput.on(self._owner).asked(task_id)
             self._owner.request_stop(task_id)
+
+    async def _stop(self, delegation_id: str) -> None:
+        if (call := self._calls.get(delegation_id)) is not None:
+            delegation, scope, sink = call
+            if scope.cancel_called:
+                raise _stopping()
+            sink.put_nowait(_stop_requested(delegation))
+            scope.cancel()
+            return
+        for task_id, delegation in self._cards.items():
+            record = self._running(task_id)
+            if delegation.delegation_id == delegation_id and record is not None:
+                if record.agent_name in self._remote:
+                    raise _remote()
+                if record.user_stopped:
+                    raise _stopping()
+                return await self._force(record, delegation, task_id)
+        raise TaskControlRefused(
+            404, "no_delegation", "the run has no running delegation by that id"
+        )
+
+    async def _force(self, record: Any, delegation: SubAgentDelegation, task_id: str) -> None:
+        self._report(delegation, task_id, "cancel_requested", _CANCELLED, forced=True)
+        if not record.user_stopped:
+            self._sink.put_nowait(_stop_requested(delegation))
+        await self._owner.cancel(task_id, user=True)
 
     def _card(self, task_id: str) -> tuple[Any, SubAgentDelegation]:
         """The task's record and card, or the refusal a route answers with."""
@@ -121,7 +181,7 @@ class LiveTasks:
         if delegation is None:
             raise TaskControlRefused(404, "no_task", "the run has no task by that id")
         if record.agent_name in self._remote:
-            raise TaskControlRefused(409, "remote", "the task runs on a remote worker")
+            raise _remote()
         return record, delegation
 
     def _report(
@@ -147,6 +207,24 @@ class LiveTasks:
             work.close()
             raise TaskControlRefused(404, "not_live_here", "the run has ended") from None
         return await asyncio.wrap_future(future)
+
+
+def _stop_requested(delegation: SubAgentDelegation) -> BaseEvent:
+    return subagent_progress(
+        delegation_id=delegation.delegation_id,
+        agent=delegation.agent,
+        phase="stop_requested",
+        status=f"{delegation.agent}: stop requested by you",
+        source="user",
+    )
+
+
+def _remote() -> TaskControlRefused:
+    return TaskControlRefused(409, "remote", "the task runs on a remote worker")
+
+
+def _stopping() -> TaskControlRefused:
+    return TaskControlRefused(409, "stopping", "the delegation is already stopping")
 
 
 RUN_TASKS: ContextVar[LiveTasks | None] = ContextVar("django_ag_ui_run_tasks", default=None)
