@@ -113,7 +113,7 @@ class EventsView:
         entries = _kept(read, stoppable=here)
         live = state.active_run_id == run_id
         done = not live and len(read) < limit
-        etag = f'"{run_id}:{last}:{state.status}"'
+        etag = f'"{run_id}:{last}:{state.status}{":here" if here else ""}"'
         if request.headers.get("If-None-Match") == etag:
             response: HttpResponseBase = HttpResponse(status=304)
         else:

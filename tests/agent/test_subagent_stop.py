@@ -689,6 +689,29 @@ async def test_a_page_and_a_stream_read_where_the_run_is_live_are_stoppable(
     await run.events()
 
 
+@pytest.mark.django_db(transaction=True)
+async def test_pages_that_differ_in_stoppable_have_different_etags() -> None:
+    child = _Child()
+    run, other = _Run(child), _Run(_Child())
+    await run.start(child)
+    read = _route(run.server, "thread_events")
+    first = json.loads((await read(_factory().get("/?after=0"), thread_id="t1")).content)
+    (last,) = [e["seq"] for e in first["events"] if _story([e["event"]]) == ["stoppable"]]
+    pages = [
+        await _route(server, "thread_events")(
+            _factory().get(f"/?after=0&limit={last}"), thread_id="t1"
+        )
+        for server in (run.server, other.server)
+    ]
+    child.release.set()
+    await run.events()
+
+    here, elsewhere = (json.loads(page.content) for page in pages)
+    assert here["after"] == elsewhere["after"] == last
+    assert here["events"] != elsewhere["events"]
+    assert pages[0]["ETag"] != pages[1]["ETag"]
+
+
 def _closes(events: list[BaseEvent]) -> dict[str, str]:
     """How each delegation closed, by call id: its event type and code."""
     return {
