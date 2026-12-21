@@ -13,6 +13,7 @@ from ag_ui.core import BaseEvent, SubagentStartedEvent
 from django.urls import Resolver404, URLResolver
 from django.urls.resolvers import RegexPattern
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from jsonschema import Draft202012Validator
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import RunCancelled
@@ -28,6 +29,7 @@ from pydantic_ai_harness.sub_agents import (
 )
 
 from django_ag_ui import SUBAGENT_EVENT_NAME, SubAgentObserver
+from django_ag_ui.agent import run_owner as run_owner_module
 from django_ag_ui.agent.live_tasks import RUN_TASKS, LiveTasks
 from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK, SUBAGENT_TASKS
 from django_ag_ui.agent.task_control_refused import TaskControlRefused
@@ -756,3 +758,37 @@ async def test_a_stop_reaches_the_delegation_still_running_beside_a_twin_that_cl
         SUBAGENT_SINK.reset(tokens[1])
 
     assert result == _words("researcher")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_stop_then_a_cancel_ends_the_run_cancelled_without_another_model_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(run_owner_module, "_WATCH_SECONDS", 0.01)
+    outcomes: list[Any] = []
+    finish = DefaultRunStore.finish
+
+    async def recording(
+        self: DefaultRunStore, thread_id: str, run_id: str, outcome: Any, **kw: Any
+    ) -> Any:
+        outcomes.append(outcome)
+        return await finish(self, thread_id, run_id, outcome, **kw)
+
+    monkeypatch.setattr(DefaultRunStore, "finish", recording)
+    child = _Child()
+    child.clean.clear()
+    run = _Run(child)
+    await run.start(child)
+
+    stopped = await run.stop()
+    await _within(child.stopping.wait())
+    cancelled = await run.post("cancel/", None)
+    await asyncio.sleep(0.2)
+    child.clean.set()
+    events = await run.events()
+
+    assert (stopped[0], cancelled[0]) == (202, 202)
+    assert _story(events)[-1].startswith("SUBAGENT_ERROR")
+    assert outcomes == [RunOutcome.CANCELLED]
+    assert not run.next.is_set()
+    assert run.told == []

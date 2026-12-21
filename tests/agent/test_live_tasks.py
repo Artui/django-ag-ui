@@ -331,3 +331,34 @@ async def test_a_control_from_another_loop_runs_on_the_runs_loop() -> None:
 
     assert seen == [loop]
     assert await _refusal(live.steer("t1", "x")) == (404, "not_live_here")
+
+
+@pytest.mark.parametrize("plain", [True, False], ids=["plain", "task"])
+async def test_a_stop_from_another_loop_runs_on_the_runs_loop(plain: bool) -> None:
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever)
+    thread.start()
+    seen: list[asyncio.AbstractEventLoop] = []
+    live = LiveTasks(loop)
+    delegation = SubAgentDelegation("call-1", "researcher")
+    if plain:
+        scope = SimpleNamespace(
+            cancel_called=False, cancel=lambda: seen.append(asyncio.get_running_loop())
+        )
+        live.open(delegation, scope, asyncio.Queue())  # ty: ignore[invalid-argument-type]
+    else:
+        owner = _Owner(t1=_record())
+
+        async def cancel(task_id: str, *, user: bool) -> None:
+            seen.append(asyncio.get_running_loop())
+
+        owner.cancel = cancel  # ty: ignore[invalid-assignment]
+        live.attach(owner, sink=asyncio.Queue(), cards={"t1": delegation}, remote=())
+    try:
+        await live.stop("call-1")
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()
+        loop.close()
+
+    assert seen == [loop]
