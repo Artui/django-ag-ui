@@ -623,6 +623,7 @@ class AGUIServer:
             guide_visible=guide_visible,
             widget_toolset=None if widgets is None else self._widget_toolset,
             routine_toolset=self._routine_toolset if routine_authoring else None,
+            mentions=self._mentions,
             **self._policy,
         )
         self._refuse_routine_tool_names()
