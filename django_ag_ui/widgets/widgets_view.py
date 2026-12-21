@@ -16,6 +16,7 @@ from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.run_widget_action import run_widget_action
 from django_spec_agents.widgets.actions.types.action_status import ActionStatus
 from django_spec_agents.widgets.actions.utils import dump_binding
+from django_spec_agents.widgets.change_widget_scope import change_widget_scope
 from django_spec_agents.widgets.invalid_widget_error import InvalidWidgetError
 from django_spec_agents.widgets.recipe.same_value import same_value
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
@@ -26,6 +27,7 @@ from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
 from django_ag_ui.widgets.utils import (
+    movable_scopes,
     offered_modes,
     refresh_seconds,
     shown_operations,
@@ -45,13 +47,14 @@ class WidgetsView:
     """The saved widgets of one mount, over the widget model's ``WidgetPolicy``.
 
     Mounted by [`AGUIServer`][django_ag_ui.AGUIServer] with ``widgets=`` at ``widgets/`` and
-    below. It finds a widget only among those the policy's ``visible`` returns, and saves or
+    below. It finds a widget only among those the policy's ``visible`` returns, and saves, moves or
     deletes only what its ``can_write`` admits:
 
     - ``GET    widgets/``               the caller's widgets and the modes they may save;
     - ``POST   widgets/``               save a surface the agent drew in the caller's thread, once
       for each ``saveKey``;
     - ``GET    widgets/<id>/``          the operations that draw it, as this viewer may see them;
+    - ``PATCH  widgets/<id>/``          share it, or take it back as personal;
     - ``DELETE widgets/<id>/``          delete it;
     - ``POST   widgets/<id>/refresh/``  read its bound data again, as this viewer;
     - ``POST   widgets/<id>/actions/``  take a click on it: ask this viewer, unless the mount's
@@ -138,14 +141,12 @@ class WidgetsView:
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])
         widget, is_new = await self._saver.save(request, _body(request))
-        row = await sync_to_async(widget_row, thread_sensitive=True)(widget)
-        kept = {"paths": widget_paths(widget), "actions": widget_actions(widget)}
-        return JsonResponse(row | kept, status=201 if is_new else 200)
+        return JsonResponse(await _kept(widget), status=201 if is_new else 200)
 
     async def _item(
         self, request: HttpRequest, widget_id: str, action: str | None
     ) -> HttpResponseBase:
-        allowed = {"pin": ["PUT", "DELETE"], None: ["GET", "DELETE"]}.get(action, ["POST"])
+        allowed = {"pin": ["PUT", "DELETE"], None: ["GET", "PATCH", "DELETE"]}.get(action, ["POST"])
         if request.method not in allowed:
             return HttpResponseNotAllowed(allowed)
         widget = await sync_to_async(self._find, thread_sensitive=True)(request, widget_id)
@@ -157,9 +158,32 @@ class WidgetsView:
             shown = await self._refresher.last_shown(request, widget)
             detail = sync_to_async(self._detail, thread_sensitive=True)
             return JsonResponse(await detail(request, widget, shown))
+        if request.method == "PATCH":
+            return JsonResponse(await _kept(await self._move(request, widget)))
         change = self._delete if action is None else self._pin
         await sync_to_async(change, thread_sensitive=True)(request, widget)
         return HttpResponse(status=204)
+
+    async def _move(self, request: HttpRequest, widget: AbstractWidget) -> AbstractWidget:
+        """The widget in the scope the body asks for; whatever stops the move is the scope's."""
+        scope = _body(request).get("scope")
+        if scope not in list(WidgetScope):
+            raise WidgetRequestError(400, "scope must be personal or shared", field="scope")
+        tools = await self._tools(request)
+        try:
+            return await change_widget_scope(
+                self._policy,
+                request,
+                widget,
+                WidgetScope(scope),
+                toolsets=tools.toolsets,
+                deps=tools.deps,
+                capabilities=tools.capabilities,
+            )
+        except InvalidWidgetError as error:
+            raise WidgetRequestError(400, str(error), field="scope") from error
+        except type(widget).DoesNotExist as error:
+            raise WidgetRequestError(404, "not found") from error
 
     async def _refresh(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, Any]:
         body = _body(request)
@@ -239,9 +263,14 @@ class WidgetsView:
                 "createdAt": widget.created_at.isoformat(),
                 "updatedAt": widget.saved_at.isoformat(),
             }
+            | self._moves(request, widget)
             for widget in widgets
         ]
         return {"widgets": rows, "modes": offered_modes(self._policy, request)}
+
+    def _moves(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, list[str]]:
+        scopes = movable_scopes(self._policy, request, widget)
+        return {"scopes": scopes} if scopes else {}
 
     def _find(self, request: HttpRequest, widget_id: str) -> AbstractWidget:
         visible = self._policy.visible(request)
@@ -285,6 +314,12 @@ class WidgetsView:
     def _pinned(self, request: HttpRequest) -> set[Any]:
         pins = self._mount.pins._default_manager.filter(user_id=request.user.pk)
         return set(pins.values_list("widget_id", flat=True))
+
+
+async def _kept(widget: AbstractWidget) -> dict[str, Any]:
+    """The answer to a save and to a move."""
+    row = await sync_to_async(widget_row, thread_sensitive=True)(widget)
+    return row | {"paths": widget_paths(widget), "actions": widget_actions(widget)}
 
 
 def _refused(error: WidgetRequestError) -> JsonResponse:
