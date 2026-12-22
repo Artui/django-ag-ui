@@ -1363,11 +1363,15 @@ def test_a_drawing_over_a_run_message_leaves_an_earlier_answer_before_a_merged_d
     assert [m["id"] for m in held] == ["u0", "a0", "c0", "k0-result", "c1", "g1", "m1"]
 
 
+@pytest.mark.parametrize("echoed", [[], _THREAD], ids=["alone", "echoed"])
 def test_a_call_naming_an_earlier_drawing_the_run_then_redraws_replays_from_every_seq(
-    tmp_path: Path,
+    echoed: list[dict[str, Any]], tmp_path: Path
 ) -> None:
     asked = _called("k1", ["{}"], parentMessageId="e1")
-    run = [*_begin(), *asked, _chart("e1", [1]), *_text("m1", "ok"), *_finish()]
+    messages = [*echoed, _USER]
+    sent = {"threadId": "t1", "runId": "r1", "messages": messages, "tools": [], "context": []}
+    begun = {**_begin()[0], "input": sent}
+    run = [begun, *asked, _chart("e1", [1]), *_text("m1", "ok"), *_finish()]
 
     held = _every_cut(run, [*_THREAD, _USER], tmp_path)
 
@@ -1402,3 +1406,59 @@ def test_a_saved_run_that_merged_into_the_earlier_drawing_its_call_named_replays
     held = _after_the_run([*_begin(), *asked, merged, *_finish()], before, before, tmp_path)
 
     assert (held[1]["content"], held[1]["metadata"]) == ({"series": []}, {"k": 1})
+
+
+def test_a_resumed_call_drawn_over_while_open_again_replays_from_every_seq(tmp_path: Path) -> None:
+    start, *rest = _called("k0", ["{}"], parentMessageId="a0")
+    run = [*_begin(), start, _chart("a0", [1]), *rest, *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+    assert [(m["id"], m["role"]) for m in held][:2] == [("u0", "user"), ("a0", "activity")]
+
+
+def test_a_resumed_call_started_again_with_metadata_replays_it_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    again = _called("k0", ["{}"], parentMessageId="a0", **_STAMP)
+
+    held = _every_cut([*_begin(), *again, *_finish()], [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+    assert held[1]["toolCalls"][0]["metadata"] == _STAMP["metadata"]
+
+
+def test_a_call_on_an_earlier_message_the_run_echoed_too_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    sent = {"threadId": "t1", "runId": "r1", "messages": _EARLIER, "tools": [], "context": []}
+    asked = _called("k1", ["{}"], parentMessageId="a0")
+    run = [{**_begin()[0], "input": sent}, *asked, *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, _EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k1-result", "u-r1", "m1"]
+
+
+def test_a_saved_run_that_echoed_the_parent_it_drew_over_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    before = [*_THREAD, _USER, {"id": "a9", "role": "assistant", "content": "hi"}]
+    sent = {"threadId": "t1", "runId": "r1", "messages": before, "tools": [], "context": []}
+    asked = _called("k1", ["{}"], parentMessageId="a9")[:-1]
+    run = [{**_begin()[0], "input": sent}, *asked, _chart("a9", [1]), *_finish()]
+
+    held = _after_the_run(run, before, before, tmp_path)
+
+    assert [(m["id"], m["role"]) for m in held][-1] == ("a9", "activity")
+
+
+def test_an_echoed_call_answered_then_started_again_replays_from_every_seq(tmp_path: Path) -> None:
+    before = [_THREAD[0], _ASKED_BEFORE]
+    sent = {"threadId": "t1", "runId": "r1", "messages": before, "tools": [], "context": []}
+    again = _called("k0", ["{}"])
+    again[-1] = again[-1] | {"messageId": "k0-again"}
+
+    run = [{**_begin()[0], "input": sent}, _answered("k0"), *again, *_finish()]
+    held = _every_cut(run, before, tmp_path)
+
+    assert [m["id"] for m in held][:2] == ["u0", "a0"]

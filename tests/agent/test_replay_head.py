@@ -1169,7 +1169,7 @@ def test_a_run_that_writes_to_a_stored_call_leaves_the_stored_row_alone() -> Non
     stored = [{"id": "a1", "role": "assistant", "toolCalls": [call]}]
     before = deepcopy(stored)
     args = {"type": "TOOL_CALL_ARGS", "toolCallId": "k1", "delta": "{2}"}
-    run = [SUBAGENT_RUN[0], _start_k1(parentMessageId="a1"), args]
+    run = [SUBAGENT_RUN[0], _encrypted("message", "a1"), _start_k1(parentMessageId="a1"), args]
 
     head, _ = replay_head(log_of(run), stored, after=len(run))
 

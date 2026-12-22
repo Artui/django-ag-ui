@@ -55,10 +55,9 @@ def replay_head(
     cut = max(min(cut, log[-1].seq), log[0].seq)
     first = log[0].event
     echoed = (first.get("input") or {}).get("messages") or []
-    held = [*stored, *echoed]
     own = _own(log, stored, echoed)
-    if own:
-        held = _undrawn(log, held)
+    asked = {m.get("id") for m in echoed if m.get("role") == "assistant"}
+    held = [*_undrawn(log, stored, None if own else asked), *echoed]
     whole = _Fold([m for m in held if m.get("id") not in own], ids_only=True)
     for entry in log[1:]:
         whole.add(entry.event)
@@ -483,8 +482,10 @@ def _own(
     return {m.get("id") for m in stored[min(after_turn, first_made) :]}
 
 
-def _undrawn(log: Sequence[RunLogEntry], held: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """``held`` with each drawing a saved run made over a parent of its calls blank, as called."""
+def _undrawn(
+    log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], among: set[Any] | None
+) -> list[dict[str, Any]]:
+    """``stored`` with each drawing the run saved over a parent of its calls blank, as called."""
     called, drawn, over = set(), set(), set()
     for event in (e.event for e in log):
         kind = event.get("type")
@@ -495,9 +496,11 @@ def _undrawn(log: Sequence[RunLogEntry], held: Sequence[dict[str, Any]]) -> list
             over |= called & {str(event.get("messageId"))}
     return [
         {"id": m["id"], "role": "assistant", "content": ""}
-        if m["role"] == "activity" and str(m.get("id")) in over
+        if m["role"] == "activity"
+        and str(m.get("id")) in over
+        and (among is None or m["id"] in among)
         else m
-        for m in held
+        for m in stored
     ]
 
 
