@@ -421,14 +421,15 @@ class _Fold:
 
 
 def _erased(message: dict[str, Any], erased: Mapping[Any, Any]) -> dict[str, Any]:
-    """A drawing as the message it erased, its own calls blank, for reopened calls to land in."""
-    calls = (erased.get(message["id"]) or {}).get("toolCalls") or ()
+    """A drawing as the message it erased, owner kept and own calls blank, for reopened calls."""
+    under = erased.get(message["id"]) or {}
+    calls = under.get("toolCalls") or ()
     own = [
         {**c, "function": {**c["function"], "arguments": ""}}
         for c in calls
         if c["id"] == message["id"]
     ]
-    blank = {"id": message["id"], "role": "assistant", "content": ""}
+    blank = _tag({"id": message["id"], "role": "assistant", "content": ""}, under)
     return {**blank, "toolCalls": own} if own else blank
 
 

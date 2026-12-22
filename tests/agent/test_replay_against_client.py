@@ -1462,3 +1462,51 @@ def test_an_echoed_call_answered_then_started_again_replays_from_every_seq(tmp_p
     held = _every_cut(run, before, tmp_path)
 
     assert [m["id"] for m in held][:2] == ["u0", "a0"]
+
+
+def _owned(events: list[dict[str, Any]], run_id: str = "s1") -> list[dict[str, Any]]:
+    return [event | {"subagentRunId": run_id} for event in events]
+
+
+def _delegated(*events: dict[str, Any]) -> list[dict[str, Any]]:
+    helpers = ("s1", "s2")
+    started = [{"type": "SUBAGENT_STARTED", "subagentRunId": s, "name": "helper"} for s in helpers]
+    finished = [{"type": "SUBAGENT_FINISHED", "subagentRunId": s} for s in helpers]
+    return [*_begin(), *started, *events, *finished, *_finish()]
+
+
+def _redrawn_while_open(shape: str) -> list[dict[str, Any]]:
+    parent = {} if shape == "own id" else {"parentMessageId": "m1"}
+    start, args, end = _owned(_asked("k1", **parent))
+    drawn = _owned([_chart("k1" if shape == "own id" else "m1", [1])])
+    if shape == "replaced":
+        made = _owned(_text("m1", "Plotting"))
+        return [*made, start, args, *drawn, *_owned([_chart("m1", [2])], "s2"), end]
+    if shape == "patched":
+        points = _op("replace", "/series/0/points", value=[2])
+        later = _owned([*_reasoning("g1", "hm"), _patch("m1", points)])
+        return [start, args, *drawn, _patch("m1", points, subagentRunId="s1"), *later, end]
+    return [start, *drawn, args, end]
+
+
+@pytest.mark.parametrize("shape", ["replaced", "patched", "own id"])
+def test_a_subagents_open_call_in_a_message_drawn_over_replays_from_every_seq(
+    tmp_path: Path, shape: str
+) -> None:
+    held = _every_cut(_delegated(*_redrawn_while_open(shape)), [], tmp_path)
+
+    assert held[0]["role"] == "activity"
+
+
+_DELEGATED_EARLIER = [_EARLIER[0], *_owned([_EARLIER[1]]), _USER]
+
+
+def test_a_subagents_open_call_in_an_earlier_message_drawn_over_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    start, args, end, result = _owned(_called("k1", ["{}"], parentMessageId="a0"))
+    run = _delegated(start, *_owned([_chart("a0", [1])]), args, end, result)
+
+    held = _every_cut(run, _DELEGATED_EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "u-r1", "k1-result"]
