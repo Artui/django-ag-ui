@@ -928,3 +928,15 @@ def test_the_answers_validate_against_the_contracts_schema(queue: FakeQueue) -> 
     drop = {**draft, "preapprovedTools": ["drop_table"]}
     refused = _call("routine", ann, "put", drop, routine_id=routine_id)
     assert _valid("error", refused)["destructive"] == ["drop_table"]
+
+
+def test_a_mount_reads_the_run_times_from_its_step_store() -> None:
+    ann = person("ann")
+    mine = routine(ann)
+    fired = _fired(ann, ("t1", str(mine.pk)), step_store=DefaultStepStore)
+    view, defaults = fired["routine_runs"]
+    _record_run(ann, "r1", "t1", _EIGHT)
+
+    runs = _json(view(request_as(ann), **defaults, routine_id=str(mine.pk)))["runs"]
+
+    assert runs[0]["startedAt"] == "2026-11-23T08:00:00+00:00"

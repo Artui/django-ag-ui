@@ -16,11 +16,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   be saved as a widget and refreshed. A run a page starts still uses only the catalog the page
   posts. The catalog joins each headless run's context, 12,143 characters for the web component's
   basic one. A document no run could use is refused when the endpoint is mounted.
+- **A routine can be deleted from the editor.** `DELETE routines/<id>/` removes the caller's own
+  routine and answers `204`; the conversations its firings started are kept and name no routine
+  from then on. It is a `409` while the last firing is pending or its thread waits on a person, a
+  `403` when the policy's `can_write` refuses, and a `404` for any other id. The list now says
+  `"canDelete": true`, which makes the web component (0.47.0 and later) offer Delete. See
+  [Routines](https://artui.github.io/django-ag-ui/routines/#deleting-a-routine).
+- **A routine's runs say when they started.** Each run in `routines/<id>/runs/` carries
+  `startedAt`, and the newest `finishedAt`, read from the mount's `step_store`. A time the store
+  does not hold is `null`.
 
 ### Changed
 
 - **A mount with A2UI enabled and a `run_store=`, but no `a2ui_catalog`, logs a warning once at
   startup**: its headless runs cannot draw. Nothing else changes for it.
+- **A run in `routines/<id>/runs/` leaves out what is not known.** An earlier firing has no `runId`
+  or `state`, and the newest no `state` when the queue cannot say, where each was `null`: the
+  routines contract's schema takes a missing key, not a `null`.
 
 ### Fixed
 

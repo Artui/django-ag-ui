@@ -690,6 +690,7 @@ class AGUIServer:
             tool_defs=tool_defs,
             conversation_store=self._conversation_store,
             thread_list_limit=self._config.thread_list_limit,
+            step_store=self._step_store,
             **self._policy,
         )
 
