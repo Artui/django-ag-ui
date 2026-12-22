@@ -530,6 +530,15 @@ def test_an_activity_event_the_client_cannot_use_leaves_the_messages_as_they_wer
     assert head[1]["messages"][0] is stored[0]
 
 
+def test_a_coming_drawing_with_no_type_over_no_assistant_message_is_let_be() -> None:
+    stored = [_activity("c1")]
+    log = log_of([SUBAGENT_RUN[0], _without(_drawn("c1"), "activityType")])
+
+    head, _ = replay_head(log, stored, after=0)
+
+    assert head[1]["messages"] == stored
+
+
 def test_a_delta_with_no_activity_type_changes_the_metadata_but_not_the_content() -> None:
     stored = [_activity("c1")]
 
@@ -839,6 +848,9 @@ def test_the_ids_a_run_is_followed_by_match_those_of_a_fold_that_keeps_everythin
         ids_only.add(event)
         full.add(event)
         assert ids_only.made == full.made
+        assert [(m["id"], m["role"]) for m in ids_only.messages] == [
+            (m["id"], m["role"]) for m in full.messages
+        ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1268,6 +1280,15 @@ def test_a_stand_in_keeps_its_own_call_as_first_made() -> None:
     assert message["toolCalls"][0]["function"] == {"name": "tell", "arguments": ""}
 
 
+def test_a_stand_in_carries_nothing_a_later_start_of_its_message_brings() -> None:
+    start, *rest = _said("m1")
+    run = [start, *rest, start | {"metadata": {"k": 1}}, *rest, _drawn("m1")]
+
+    messages = _replayed(run, after=0)
+
+    assert messages == [{"id": "m1", "role": "assistant", "content": ""}]
+
+
 def test_a_call_drawn_over_under_its_own_id_opens_blank_of_its_arguments() -> None:
     start, end = _call("a1")
     args = {"type": "TOOL_CALL_ARGS", "toolCallId": "a1", "delta": '{"a":1}'}
@@ -1336,3 +1357,58 @@ def test_a_result_and_a_call_started_over_drawings_open_a_replay_from_every_seq(
         signal.signal(signal.SIGALRM, previous)
 
     assert {head[0]["type"] for head in heads} == {"RUN_STARTED"}
+
+
+def _answered(message_id: str, call_id: str) -> dict[str, Any]:
+    event = {"type": "TOOL_CALL_RESULT", "messageId": message_id, "toolCallId": call_id}
+    return event | {"content": "ok"}
+
+
+def _to_no_call(i: int) -> list[dict[str, Any]]:
+    return [_answered(f"r{i}", f"z{i}"), *_call(f"q{i}"), _answered(f"s{i}", f"q{i}")]
+
+
+def _to_a_call_drawn_over(i: int) -> list[dict[str, Any]]:
+    call = _call(f"q{i}", parentMessageId=f"m{i}")
+    return [*call, _drawn(f"m{i}"), _answered(f"s{i}", f"q{i}")]
+
+
+@pytest.mark.parametrize("answer", [_to_no_call, _to_a_call_drawn_over])
+def test_answers_no_call_holds_are_settled_without_a_fold_for_each(
+    answer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folds: list[ClientFold] = []
+    begin = ClientFold.__init__
+
+    def counted(self: ClientFold, *args: Any, **kwargs: Any) -> None:
+        folds.append(self)
+        begin(self, *args, **kwargs)
+
+    monkeypatch.setattr(ClientFold, "__init__", counted)
+    thought = {"type": "REASONING_MESSAGE_START", "messageId": "g", "role": "reasoning"}
+    counts = []
+    for answers in (3, 12):
+        folds.clear()
+        _replayed([*(e for i in range(answers) for e in answer(i)), thought], after=0)
+        counts.append(len(folds))
+
+    assert counts[0] == counts[1]
+
+
+def test_both_answers_to_a_call_two_messages_ask_for_a_while_open_the_replay() -> None:
+    answers = [_answered("r1", "m1"), _answered("r2", "m1")]
+    run = [*answers, _drawn("a1"), *_call("m1"), _drawn("c1")]
+
+    messages = _replayed(run, [_calling("a1", "m1")], after=0)
+
+    assert [m["id"] for m in messages] == ["a1", "r1", "r2", "m1", "c1"]
+
+
+def test_an_id_the_run_leaves_on_two_messages_keeps_every_answer_in_the_opening() -> None:
+    stored = [_calling("a0", "k2"), _calling("a1", "k2")]
+    answers = [_answered("x2", "k2"), _answered("r1", "k3"), _answered("m2", "k2")]
+    thought = {"type": "REASONING_MESSAGE_START", "messageId": "gz", "role": "reasoning"}
+
+    messages = _replayed([_drawn("m2"), *answers, thought], stored, after=2)
+
+    assert [m["id"] for m in messages] == ["a0", "a1", "m2", "x2", "r1", "gz"]
