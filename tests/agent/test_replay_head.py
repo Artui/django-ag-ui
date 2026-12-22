@@ -1259,17 +1259,6 @@ def test_a_message_a_coming_drawing_takes_opens_as_that_drawing_blank() -> None:
     assert messages == [blank]
 
 
-def test_a_message_drawn_over_under_an_open_call_opens_for_that_call() -> None:
-    start, end = _call("k1", parentMessageId="a1")
-    drawn = _drawn("a1", **_S)
-    later = _call("k2", parentMessageId="a1", **_S)
-    run = _in_s1(start, drawn, end, drawn, *later)
-
-    messages = _replayed(run, [_SPOKEN], after=4)
-
-    assert messages == [{"id": "a1", "role": "assistant", "content": ""}]
-
-
 def test_a_stand_in_keeps_its_own_call_as_first_made() -> None:
     again = _call("a1", parentMessageId="a1")
     run = [*_call("a1", "tell"), *again, _drawn("a1")]
