@@ -213,10 +213,10 @@ the thread uses:
   the first start. At some points in such a run 0.112.0 replayed the messages correctly and later
   versions do not. Pydantic-AI gives each response a message id of its own, so its runs do not
   do this; a host that rewrites the event stream can.
-- **An activity drawn over a message of an earlier turn, once the run is saved.** The stored
+- **An activity drawn over a message of an earlier turn.** Once the run is saved, the stored
   conversation holds the activity and not the message it replaced, so the replay works out what
-  was there from the run's events, and cannot always tell. A tool's answer can then come after
-  the user's message instead of before it.
+  was there from the run's events, and cannot always tell. Before that too, a tool's answer can
+  come after the messages that followed its call, instead of right after the call.
 - **An activity drawn twice over a message of the main agent, with a subagent's tool call naming
   that message afterwards.** The client can refuse the whole replay, with an error that the
   call's `subagentRunId` does not match its parent message, and show none of it.

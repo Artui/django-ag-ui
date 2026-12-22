@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A replay is no longer refused when an activity was drawn over a subagent's message.** The
   blank that stood in for the message lost its `subagentRunId`, so `@ag-ui/client` refused the
   subagent's open call, or its later text or call, on that message.
+- **A replay no longer fails with `KeyError: 'content'`** when a tool call opened a message and
+  text then arrived under that message's id.
 
 ## [0.114.0] — 2026-12-21
 
