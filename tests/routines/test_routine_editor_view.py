@@ -2,25 +2,35 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
+from django.db import connection, transaction
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django_service_specs import NotPermitted
-from django_spec_agents import ToolGuardConfig
+from django_spec_agents import ToolGuard, ToolGuardConfig
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.headless.types.firing_state import FiringState
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
-from django_spec_agents.routines import MAX_ROUTINES_PER_USER, RoutineSweep
-from pydantic_ai.models.function import FunctionModel
+from django_spec_agents.routines import MAX_ROUTINES_PER_USER, RoutineSweep, due_routines
+from jsonschema import Draft202012Validator
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai_harness.step_persistence import RunRecord, StepEvent
 
 from django_ag_ui import AGUIServer
+from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.routines.routine_editor_view import RoutineEditorView
 from tests.routineapp.models import TeamRoutine
 from tests.routineapp.people import WEEKDAYS_AT_8, FakeQueue, person, request_as, routine
 
@@ -66,6 +76,22 @@ def _json(response: Any) -> Any:
     return json.loads(response.content)
 
 
+_SCHEMA = json.loads(
+    (Path(__file__).parent.parent / "fixtures/contract/routines.schema.json").read_text()
+)
+
+
+def _valid(definition: str, response: Any) -> Any:
+    """The body, once the contract's own schema accepts it."""
+    body = _json(response)
+    schema = {"$ref": f"#/$defs/{definition}", "$defs": _SCHEMA["$defs"]}
+    Draft202012Validator(schema).validate(body)
+    return body
+
+
+_UNTIMED = {"startedAt": None, "finishedAt": None}
+
+
 @pytest.fixture
 def queue(monkeypatch: pytest.MonkeyPatch) -> FakeQueue:
     fake = FakeQueue()
@@ -80,6 +106,7 @@ def test_the_list_serves_the_callers_own_writable_routines_on_this_mount() -> No
     routine(ann, "locked-report")
     routine(bob, "teammate")
     body = _json(_call("routines", ann))
+    assert body["canDelete"] is True
     assert [entry["id"] for entry in body["routines"]] == [str(mine.pk)]
     assert body["routines"][0] | {"nextFireAt": None} == {
         "id": str(mine.pk),
@@ -239,7 +266,7 @@ def test_run_now_enqueues_a_firing_into_a_fresh_thread(queue: FakeQueue) -> None
     mine.refresh_from_db()
     assert (mine.last_run_id, mine.last_thread_id) == (body["runId"], body["threadId"])
     runs = _json(_call("routine_runs", ann, routine_id=str(mine.pk)))
-    assert runs == {"runs": [{"runId": "run-1", "threadId": body["threadId"], "state": None}]}
+    assert runs == {"runs": [{"runId": "run-1", "threadId": body["threadId"], **_UNTIMED}]}
     queue.states["run-1"] = FiringState.FINISHED
     runs = _json(_call("routine_runs", ann, routine_id=str(mine.pk)))
     assert runs["runs"][0]["state"] == "finished"
@@ -382,7 +409,7 @@ def test_run_now_without_a_sweep_is_a_409_and_runs_list_the_last_firing() -> Non
     assert response.status_code == 409
     assert _json(response) == {"error": "This routine model has no sweep to fire it on."}
     runs = _json(_call("routine_runs", ann, routine_id=str(mine.pk)))
-    assert runs == {"runs": [{"runId": "run-0", "threadId": "t0", "state": None}]}
+    assert runs == {"runs": [{"runId": "run-0", "threadId": "t0", **_UNTIMED}]}
 
 
 def test_run_now_reports_what_the_queue_refuses(queue: FakeQueue) -> None:
@@ -414,9 +441,9 @@ def test_runs_list_each_firing_of_the_routine_newest_first() -> None:
     runs = _json(view(request_as(ann), **defaults, routine_id=str(mine.pk)))
     assert runs == {
         "runs": [
-            {"runId": "run-2", "threadId": "t2", "state": None},
-            {"runId": None, "threadId": "t3", "state": None},
-            {"runId": None, "threadId": "t1", "state": None},
+            {"runId": "run-2", "threadId": "t2", **_UNTIMED},
+            {"threadId": "t3", **_UNTIMED},
+            {"threadId": "t1", **_UNTIMED},
         ]
     }
 
@@ -509,9 +536,11 @@ def test_an_anonymous_caller_is_refused() -> None:
     ("name", "method", "allowed"),
     [
         ("routines", "delete", "GET, POST"),
-        ("routine", "get", "PUT, PATCH"),
+        ("routine", "get", "PUT, PATCH, DELETE"),
         ("routine_run", "get", "POST"),
+        ("routine_run", "delete", "POST"),
         ("routine_runs", "post", "GET"),
+        ("routine_runs", "delete", "GET"),
     ],
 )
 def test_other_methods_are_a_405(name: str, method: str, allowed: str) -> None:
@@ -577,3 +606,325 @@ def test_the_guards_exempt_list_decides_what_the_editor_pins() -> None:
     assert {"name": "drop_table", "destructive": False} in grantable
     body = {**_DRAFT, "preapprovedTools": ["drop_table"]}
     assert view(request_as(ann, "post", body)).status_code == 201
+
+
+def _delete(user: Any, routine_id: Any) -> Any:
+    return _call("routine", user, "delete", routine_id=str(routine_id))
+
+
+def test_the_owner_deletes_a_routine_without_a_body(queue: FakeQueue) -> None:
+    ann = person("ann")
+    mine, kept = routine(ann), routine(ann, "triage")
+    response = _delete(ann, mine.pk)
+    assert (response.status_code, response.content) == (204, b"")
+    assert list(TeamRoutine.objects.all()) == [kept]
+    assert _delete(ann, mine.pk).status_code == 404
+
+
+@pytest.mark.parametrize("who", ["teammate", "other-mount", "missing"])
+def test_deleting_a_routine_that_is_not_the_callers_here_is_a_404(who: str) -> None:
+    ann, bob = person("ann"), person("bob")
+    routine(bob, "theirs")
+    routine(ann, "elsewhere", agent_id="other")
+    name = {"teammate": "theirs", "other-mount": "elsewhere"}.get(who)
+    pk = 999 if name is None else TeamRoutine.objects.get(name=name).pk
+    response = _delete(ann, pk)
+    assert response.status_code == 404
+    _valid("error", response)
+    assert TeamRoutine.objects.count() == 2
+
+
+def test_deleting_an_own_routine_the_policy_refuses_is_a_403(queue: FakeQueue) -> None:
+    ann = person("ann")
+    locked = routine(ann, "locked-report")
+    response = _delete(ann, locked.pk)
+    assert response.status_code == 403
+    assert "locked-report" in _valid("error", response)["error"]
+    assert TeamRoutine.objects.filter(pk=locked.pk).exists()
+
+
+def test_a_refused_routine_answers_404_to_a_delete_of_its_actions() -> None:
+    ann = person("ann")
+    locked = routine(ann, "locked-report")
+    for name in ("routine_run", "routine_runs"):
+        assert _call(name, ann, "delete", routine_id=str(locked.pk)).status_code == 404
+
+
+def test_a_delete_waits_for_a_pending_firing(queue: FakeQueue) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="run-0")
+    queue.states["run-0"] = FiringState.PENDING
+    response = _delete(ann, mine.pk)
+    assert response.status_code == 409
+    assert _valid("error", response) == {"error": _BUSY}
+    assert TeamRoutine.objects.filter(pk=mine.pk).exists()
+
+
+@pytest.mark.parametrize("swept", [True, False])
+def test_a_delete_waits_for_a_thread_still_waiting_on_a_person(
+    queue: FakeQueue, monkeypatch: pytest.MonkeyPatch, swept: bool
+) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="run-0", last_thread_id="t0")
+    queue.states["run-0"] = FiringState.FINISHED
+    monkeypatch.setattr(TeamRoutine, "waiting", frozenset({"t0"}))
+    if not swept:
+        monkeypatch.setattr(TeamRoutine, "sweep", None)
+    response = _delete(ann, mine.pk)
+    assert response.status_code == 409
+    assert _valid("error", response) == {"error": _BUSY}
+    assert TeamRoutine.objects.filter(pk=mine.pk).exists()
+
+
+@pytest.mark.parametrize("state", [None, FiringState.LAPSED, FiringState.FINISHED])
+def test_a_routine_whose_last_firing_ended_is_deleted(
+    queue: FakeQueue, state: FiringState | None
+) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="run-0", last_thread_id="t0")
+    if state is not None:
+        queue.states["run-0"] = state
+    assert _delete(ann, mine.pk).status_code == 204
+
+
+def test_a_fired_routine_whose_model_has_no_sweep_is_deleted() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="run-0", last_thread_id="t0")
+    assert _delete(ann, mine.pk).status_code == 204
+
+
+def test_a_routine_that_may_not_run_is_still_deleted(queue: FakeQueue) -> None:
+    ann = person("ann")
+    mine = routine(ann, "grounded")
+    assert _delete(ann, mine.pk).status_code == 204
+
+
+@pytest.mark.parametrize(
+    "moved", [{"last_run_id": "run-0"}, {"last_run_id": "run-9", "last_thread_id": "t0"}]
+)
+def test_a_delete_checks_again_on_the_row_it_locks(
+    queue: FakeQueue, monkeypatch: pytest.MonkeyPatch, moved: dict[str, str]
+) -> None:
+    ann = person("ann")
+    mine = routine(ann)
+    queue.states.update({"run-0": FiringState.PENDING, "run-9": FiringState.FINISHED})
+    monkeypatch.setattr(TeamRoutine, "waiting", frozenset({"t0"}))
+    _change_after_listing(monkeypatch, mine.pk, **moved)
+    assert _delete(ann, mine.pk).status_code == 409
+    assert TeamRoutine.objects.filter(pk=mine.pk).exists()
+
+
+def test_a_delete_of_a_routine_deleted_after_it_was_read_is_a_404(
+    queue: FakeQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ann = person("ann")
+    mine = routine(ann)
+    policy = type(TeamRoutine.routine_policy())
+    admits = policy.can_write
+
+    def can_write(self: Any, request: Any, row: Any) -> bool:
+        allowed = admits(self, request, row)
+        TeamRoutine.objects.filter(pk=row.pk).delete()
+        return allowed
+
+    monkeypatch.setattr(policy, "can_write", can_write)
+    assert _delete(ann, mine.pk).status_code == 404
+
+
+def test_a_delete_asks_the_policy_once(queue: FakeQueue, monkeypatch: pytest.MonkeyPatch) -> None:
+    ann = person("ann")
+    mine = routine(ann)
+    asked: list[int] = []
+    monkeypatch.setattr(
+        type(TeamRoutine.routine_policy()),
+        "can_write",
+        lambda self, request, row: asked.append(row.pk) is None,
+    )
+    assert _delete(ann, mine.pk).status_code == 204
+    assert asked == [mine.pk]
+
+
+def test_a_deleted_routines_conversations_stay_and_name_no_routine() -> None:
+    ann = person("ann")
+    mine = routine(ann)
+    routes = _fired(ann, ("t1", str(mine.pk)), ("t2", str(mine.pk)))
+
+    def rows() -> dict[str, Any]:
+        view, defaults = routes["threads"]
+        body = _json(async_to_sync(view)(request_as(ann), **defaults))
+        return {row["thread_id"]: row["routine"] for row in body["threads"]}
+
+    named = {"id": str(mine.pk), "name": "standup"}
+    assert rows() == {"t1": named, "t2": named}
+    view, defaults = routes["routine"]
+    deleted = view(request_as(ann, "delete"), **defaults, routine_id=str(mine.pk))
+    assert deleted.status_code == 204
+    assert rows() == {"t1": None, "t2": None}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_sweep_passes_over_a_routine_deleted_after_it_was_found_due(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[int] = []
+
+    class _CommittingQueue(FakeQueue):
+        def enqueue(self, spec_name: str, params: Any, *, actor: Any) -> str:
+            transaction.on_commit(lambda: sent.append(params["routine_id"]))
+            return super().enqueue(spec_name, params, actor=actor)
+
+    sweep = RoutineSweep(queue=_CommittingQueue(), spec_name="fire")
+    monkeypatch.setattr(TeamRoutine, "sweep", sweep)
+    ann = person("ann")
+    first, doomed, last = routine(ann), routine(ann, "triage"), routine(ann, "digest")
+    deleted: list[int] = []
+
+    def can_run(self: Any, principal: Any, row: Any) -> bool:
+        if row.pk == first.pk:
+            deleted.append(_delete(ann, doomed.pk).status_code)
+        return True
+
+    monkeypatch.setattr(type(TeamRoutine.routine_policy()), "can_run", can_run)
+    result = due_routines(TeamRoutine, sweep)
+    assert deleted == [204]
+    assert (result.fired, result.failed) == ([first.pk, last.pk], [doomed.pk])
+    assert sent == [first.pk, last.pk]
+    assert not TeamRoutine.objects.filter(pk=doomed.pk).exists()
+
+
+_EIGHT = datetime(2026, 11, 23, 8, 0, tzinfo=UTC)
+
+
+def _timed() -> RoutineEditorView:
+    return RoutineEditorView(
+        TeamRoutine,
+        agent_id="helper",
+        guard=ToolGuard(_registry(), config=ToolGuardConfig()),
+        tool_defs=lambda request: [],
+        conversation_store=DefaultConversationStore(),
+        step_store=DefaultStepStore,
+    )
+
+
+def _record_run(user: Any, run_id: str, thread_id: str | None, started: datetime) -> None:
+    record = RunRecord(run_id=run_id, conversation_id=thread_id, started_at=started)
+    async_to_sync(DefaultStepStore(request_as(user)).register_run)(record)
+
+
+def _record_end(user: Any, run_id: str, kind: Any, at: datetime) -> None:
+    event = StepEvent(run_id=run_id, kind=kind, step_index=0, timestamp=at)
+    async_to_sync(DefaultStepStore(request_as(user)).append_event)(event)
+
+
+def _shown(view: RoutineEditorView, user: Any, row: Any) -> list[dict[str, Any]]:
+    response = view(request_as(user), routine_id=str(row.pk), action="runs")
+    return _valid("runs", response)["runs"]
+
+
+def test_each_run_starts_when_its_threads_first_run_did() -> None:
+    ann, bob = person("ann"), person("bob")
+    mine = routine(ann, last_run_id="job-3", last_thread_id="t3")
+    _fired(ann, *((thread, str(mine.pk)) for thread in ("t0", "t1", "t2")))
+    _record_run(ann, "r1", "t1", _EIGHT)
+    _record_run(ann, "r2", "t2", _EIGHT + timedelta(days=1))
+    _record_run(ann, "reply", "t1", _EIGHT + timedelta(days=2))
+    _record_run(bob, "r3", "t3", _EIGHT)
+    assert _shown(_timed(), ann, mine) == [
+        {"runId": "job-3", "threadId": "t3", **_UNTIMED},
+        {"threadId": "t2", "startedAt": "2026-11-24T08:00:00+00:00", "finishedAt": None},
+        {"threadId": "t1", "startedAt": "2026-11-23T08:00:00+00:00", "finishedAt": None},
+        {"threadId": "t0", **_UNTIMED},
+    ]
+
+
+@pytest.mark.parametrize("kind", ["run_completed", "run_failed"])
+def test_the_newest_run_says_when_its_own_run_ended(kind: str) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    _fired(ann, ("t0", str(mine.pk)))
+    _record_run(ann, "r0", "t0", _EIGHT - timedelta(days=1))
+    _record_end(ann, "r0", kind, _EIGHT - timedelta(hours=23))
+    _record_run(ann, "r1", "t1", _EIGHT)
+    _record_run(ann, "reply", "t1", _EIGHT + timedelta(hours=1))
+    _record_end(ann, "r1", "run_started", _EIGHT)
+    [running, _] = _shown(_timed(), ann, mine)
+    assert running["finishedAt"] is None
+    _record_end(ann, "r1", kind, _EIGHT + timedelta(minutes=3))
+    _record_end(ann, "reply", "run_completed", _EIGHT + timedelta(hours=2))
+    [ended, earlier] = _shown(_timed(), ann, mine)
+    assert ended["startedAt"] == "2026-11-23T08:00:00+00:00"
+    assert ended["finishedAt"] == "2026-11-23T08:03:00+00:00"
+    assert (earlier["threadId"], earlier["finishedAt"]) == ("t0", None)
+
+
+def test_a_firing_without_a_thread_takes_no_time_from_a_run_without_one() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1")
+    _record_run(ann, "loose", None, _EIGHT)
+    assert _shown(_timed(), ann, mine) == [{"runId": "job-1", "threadId": None, **_UNTIMED}]
+
+
+def test_listing_more_runs_asks_no_more_queries() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-0", last_thread_id="t0")
+    counts = []
+    for batch in (range(2), range(2, 12)):
+        for n in batch:
+            _fired(ann, (f"t{n}", str(mine.pk)))
+            _record_run(ann, f"r{n}", f"t{n}", _EIGHT + timedelta(days=n))
+        with CaptureQueriesContext(connection) as queries:
+            runs = _shown(_timed(), ann, mine)
+        assert None not in [run["startedAt"] for run in runs]
+        counts.append((len(runs), len(queries)))
+    assert [shown for shown, _ in counts] == [2, 12]
+    assert counts[0][1] == counts[1][1]
+
+
+async def _calls_drop_table(messages: list[ModelMessage], info: AgentInfo) -> Any:
+    yield {0: DeltaToolCall(name="drop_table", json_args='{"name": "t"}', tool_call_id="c1")}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_firing_that_parked_ended_when_it_began_to_wait() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    server = AGUIServer(
+        _registry(),
+        model=FunctionModel(stream_function=_calls_drop_table),
+        id="helper",
+        conversation_store=DefaultConversationStore(),
+        run_store=DefaultRunStore(),
+        step_store=DefaultStepStore,
+        config=build_ag_ui_config(tool_guard=ToolGuardConfig(enabled=True), heartbeat_seconds=0),
+    )
+    before = datetime.now(UTC)
+    stop = async_to_sync(AGUIHeadlessRunner(server).run_to_first_stop)(
+        "helper", "Go.", ann, timeout=5, thread_id="t1", routine_id=str(mine.pk)
+    )
+    assert stop.outcome == "waiting"
+    [run] = _shown(_timed(), ann, mine)
+    started, ended = (datetime.fromisoformat(run[key]) for key in ("startedAt", "finishedAt"))
+    assert before <= started < ended <= datetime.now(UTC)
+
+
+def test_the_answers_validate_against_the_contracts_schema(queue: FakeQueue) -> None:
+    ann = person("ann")
+    draft = {**_DRAFT, "enabled": True, "preapprovedTools": ["look"], "confirmDestructive": []}
+    routine_id = _valid("routine", _call("routines", ann, "post", draft))["id"]
+    _valid("routine", _call("routine", ann, "put", draft, routine_id=routine_id))
+    _valid("routine", _call("routine", ann, "patch", {"enabled": True}, routine_id=routine_id))
+    listed = _valid("list", _call("routines", ann))
+    assert (len(listed["routines"]), listed["canDelete"]) == (1, True)
+    thread_id = _valid("ran", _call("routine_run", ann, "post", {}, routine_id=routine_id))[
+        "threadId"
+    ]
+    view, defaults = _fired(ann, (thread_id, routine_id), ("t-old", routine_id))["routine_runs"]
+    for state in (None, *FiringState):
+        if state is not None:
+            queue.states["run-1"] = state
+        runs = _valid("runs", view(request_as(ann), **defaults, routine_id=routine_id))["runs"]
+        assert [run["threadId"] for run in runs] == [thread_id, "t-old"]
+        assert runs[0].get("state") == state
+    drop = {**draft, "preapprovedTools": ["drop_table"]}
+    refused = _call("routine", ann, "put", drop, routine_id=routine_id)
+    assert _valid("error", refused)["destructive"] == ["drop_table"]

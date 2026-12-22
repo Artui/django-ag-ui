@@ -38,15 +38,16 @@ thread owned by the routine's principal, through the mount's
 | Route | Name | Methods |
 | --- | --- | --- |
 | `routines/` | `routines` | `GET` the list, `POST` a new routine (`201`) |
-| `routines/<id>/` | `routine` | `PUT` replace it, `PATCH {"enabled": bool}` pause or resume |
+| `routines/<id>/` | `routine` | `PUT` replace it, `PATCH {"enabled": bool}` pause or resume, `DELETE` it (`204`) |
 | `routines/<id>/run/` | `routine_run` | `POST` fire it now (`202 {"runId", "threadId"}`) |
 | `routines/<id>/runs/` | `routine_runs` | `GET` its firings, newest first |
 
 **Which routines it serves.** Those whose principal is the caller, whose `agent_id` is
 the mount's `id`, and that the policy's `can_write` admits. Any other id is a `404`,
-whichever of the three left it out: a teammate's routine the policy lets the caller see
-is not the caller's to edit, and one on another mount is that mount's. A create always
-runs as the caller on this mount's agent; an `agentId` in the body is ignored.
+whichever of the three left it out (only a [delete](#deleting-a-routine) tells the third
+apart): a teammate's routine the policy lets the caller see is not the caller's to edit,
+and one on another mount is that mount's. A create always runs as the caller on this
+mount's agent; an `agentId` in the body is ignored.
 
 **A routine on the wire** is `{"id", "name", "agentId", "prompt", "schedule",
 "timezone", "enabled", "pausedReason", "nextFireAt", "preapprovedTools", "lastRunId",
@@ -58,7 +59,8 @@ closed vocabulary `{"kind": "weekly", "weekdays": [0-6], "at": "HH:MM"}` or
 
 The list's `GET` also returns `grantable`, `[{"name", "destructive"}]` for each server
 tool a routine on this mount may be granted, so an editor knows which grants need the
-confirmation below before it submits.
+confirmation below before it submits, and `"canDelete": true`, which tells the web
+component to offer [Delete](#deleting-a-routine).
 
 ### A destructive grant is confirmed by name
 
@@ -86,18 +88,45 @@ when the model has no sweep, when the last firing is still pending or its thread
 waits on a person (`thread_waits`), or when the policy's `can_run` refuses; a refusal the
 queue raises is a `403`. Two clicks at once cannot fire it twice: the checks run again
 on the row, locked for the write. `run/` does not look at `enabled`: **run now fires a
-paused routine once; it stays paused.** `runs/` lists `{"runId", "threadId", "state"}`, `state` being
-the queue's `pending`, `lapsed` or `finished`, for each firing, newest first. The routine
-records only its last firing, so that one leads with its run id and state, even before
-its thread exists. The earlier ones come from the conversation store: each thread among
-the caller's newest `thread_list_limit` whose conversation names the routine, with
-`runId` and `state` `null`, since the queue's id is not kept past the next firing.
+paused routine once; it stays paused.**
+
+`runs/` lists `{"runId", "threadId", "state", "startedAt", "finishedAt"}` for each firing,
+newest first. The routine records only its last firing, so that one leads with its run id
+and its `state`, the queue's `pending`, `lapsed` or `finished`, even before its thread
+exists; `state` is left out when the queue cannot say. The earlier ones come from the
+conversation store: each thread among the caller's newest `thread_list_limit` whose
+conversation names the routine, without `runId` or `state`, since the queue's id is not
+kept past the next firing.
+
+The times are ISO 8601, read from the mount's [`step_store`](step-persistence.md), which
+every mount that fires routines has. `startedAt` is when the first run recorded in the
+firing's thread started: the firing itself, whatever a person asked there later.
+`finishedAt` is when that run ended, and is given for the newest firing only; one that
+parked for approval ended when it began to wait. A time the store does not hold is `null`,
+as for a firing no worker has taken up yet: no other date stands in for it. However many
+firings are listed, the times take two reads of the store.
+
+### Deleting a routine
+
+`DELETE routines/<id>/`, with no body, removes the routine and answers `204`. **The
+conversations its firings started are kept**, and
+[name no routine](#a-firings-thread-names-its-routine) from then on.
+
+It is a `409` while the last firing is still pending or its thread still waits on a person,
+as for run now, checked on the row locked for the write; delete it once the firing has
+ended. Unlike run now it needs no sweep and does not ask `can_run`, so a routine that may no
+longer run can still be removed. A routine of the caller's own on this mount that
+`can_write` refuses is a `403`, where the other routes answer `404`; anyone else's, one on
+another mount and one already gone are a `404`.
+
+A sweep that found the routine due just before it was deleted fires nothing for it: that
+routine is logged and counted under the sweep's `failed`, and the others fire.
 
 ### Errors
 
 A broken rule (a name, prompt or timezone, a schedule outside the vocabulary, a tool the
 mount does not offer, the routine cap) is a `400`; a write `can_write` refuses a `403`;
-each `{"error": "..."}`. A write must be `application/json` (else `415`). Authentication
+each `{"error": "..."}`. A write with a body must be `application/json` (else `415`). Authentication
 follows the mount's policy, and like the skill editor the routines editor is
 CSRF-checked unless `csrf_exempt=True` is passed explicitly.
 
