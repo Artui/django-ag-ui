@@ -1621,6 +1621,40 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ["u-r1", "a1", "k0-result", "k3", "k0"],
             "",
         ),
+        (
+            [
+                *[_answered("k0"), _chart("a1", [1]), *_asked("k0", parentMessageId="a1")],
+                *[_chart("c2", [1]), _asked("k3", parentMessageId="c2")[0], _chart("c2", [2])],
+                *[_asked("k0")[0], _chart("k0", [1]), *_asked("k0")[1:]],
+                *[{**_answered("k0"), "messageId": "k0-again"}, _chart("a1", [2])],
+                *[*_asked("k3")[1:], _answered("k3")],
+            ],
+            [_HELD_CALL],
+            ["a1", "k0-result", "k0", "c2", "k3", "k0-again", "k3-result"],
+            "",
+        ),
+        (
+            [
+                *[*_reasoning("g1", "hm"), *_called("k2", ["{}"], parentMessageId="a1")],
+                *[_chart("a1", [1]), _asked("k5", parentMessageId="u-r1")[0]],
+                *[_chart("u-r1", [2]), *_asked("k5")[1:], _answered("k5")],
+            ],
+            [_HELD_TEXT, _USER],
+            ["a1", "k2-result", "u-r1", "g1", "k5", "k5-result"],
+            "(?!.*fresh-1[1-7]$)",
+        ),
+        (
+            [
+                *[_answered("k0"), *_asked("k0")],
+                {
+                    **{"type": "REASONING_ENCRYPTED_VALUE", "subtype": "tool-call"},
+                    **{"entityId": "k0", "encryptedValue": "sealed"},
+                },
+            ],
+            [],
+            ["k0-result", "k0"],
+            "",
+        ),
     ],
     ids=[
         "answered before it is asked",
@@ -1632,6 +1666,9 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
         "answered twice then asked again and drawn over",
         "a prompt drawn over once a call falls back from it",
         "a call started twice beside one that falls back",
+        "answered again with its call held twice",
+        "a prompt drawn over after a thought",
+        "answered before it is asked and sealed",
     ],
 )
 def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
@@ -1687,12 +1724,25 @@ def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
             ["a1", "k4"],
             ".*-([0-5]|[89]|1.)$",
         ),
+        (
+            [
+                *[_chart("a1", [1]), *_owned(_called("k1", ["{}"], parentMessageId="a1"))],
+                *[_chart("c2", [1]), *_owned(_reasoning("g4", "hm"), "s2")],
+                *_owned(_asked("k5", parentMessageId="c2"), "s2")[:1],
+                *_owned([_chart("c2", [3])]),
+                *_owned(_asked("k5"), "s2")[1:],
+            ],
+            [_HELD_TEXT],
+            ["a1", "k1", "k1-result", "c2", "g4", "k5"],
+            "",
+        ),
     ],
     ids=[
         "an earlier message",
         "the run's own drawing",
         "an earlier message already answered",
         "an earlier message whose call is open",
+        "the run's own drawing after an answer",
     ],
 )
 def test_a_call_naming_a_message_of_another_owner_once_drawn_over_is_not_refused(

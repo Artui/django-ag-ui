@@ -19,7 +19,8 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.apply_json_patch import apply_json_patch
-from django_ag_ui.agent.replay_head import _Fold, replay_head
+from django_ag_ui.agent.client_fold import ClientFold
+from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _settled
 
@@ -599,7 +600,7 @@ def test_an_activity_the_head_would_nest_too_deep_to_encode_is_left_out_not_sent
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     encoder = SimpleNamespace(dumps=_json_of_bounded_depth)
-    monkeypatch.setattr(sys.modules[_Fold.__module__], "json", encoder)
+    monkeypatch.setattr(sys.modules[ClientFold.__module__], "json", encoder)
     content = _nest(_NEST_LIMIT - 2)
     assert _json_of_bounded_depth({"content": content})
     log = log_of([SUBAGENT_RUN[0], _drawn("c1", content)])
@@ -812,7 +813,7 @@ def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
         _drawn("c1"),
         _patched("c1", _OP),
     ]
-    ids_only, full = _Fold([], ids_only=True), _Fold([])
+    ids_only, full = ClientFold([], ids_only=True), ClientFold([])
 
     for event in events:
         ids_only.add(event)
@@ -831,7 +832,7 @@ def test_the_ids_a_run_is_followed_by_match_those_of_a_fold_that_keeps_everythin
     events: list[dict[str, Any]],
 ) -> None:
     known = [_activity("s1"), {"id": "a", "role": "user", "content": "q"}]
-    ids_only, full = _Fold(known, ids_only=True), _Fold(known)
+    ids_only, full = ClientFold(known, ids_only=True), ClientFold(known)
 
     for event in events:
         ids_only.add(event)
@@ -1175,6 +1176,17 @@ def test_a_run_that_writes_to_a_stored_call_leaves_the_stored_row_alone() -> Non
 
     function = head[1]["messages"][0]["toolCalls"][0]["function"]
     assert (function, stored) == ({"name": "ask", "arguments": "{2}"}, before)
+
+
+def test_a_run_that_starts_an_echoed_message_again_leaves_its_log_alone() -> None:
+    sent = {"messages": [{"id": "a1", "role": "assistant", "content": "earlier"}]}
+    start = {"type": "TEXT_MESSAGE_START", "messageId": "a1", "metadata": {"model": "m"}}
+    log = log_of([SUBAGENT_RUN[0] | {"input": sent}, start])
+    before = deepcopy(log)
+
+    replay_head(log, [], after=2)
+
+    assert log == before
 
 
 @pytest.mark.parametrize("named", [{}, {"messageId": ["a1"]}], ids=["no id", "a list"])
