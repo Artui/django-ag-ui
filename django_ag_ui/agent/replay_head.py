@@ -180,8 +180,8 @@ def _stand_in(
         return first if first["role"] == "activity" else _blank(first)
     if merged:
         return message
-    under = erased.get(message["id"])
-    return _blank(under if under is not None and "toolCalls" in under else message)
+    under = erased.get(message["id"]) or {}
+    return _blank(under) if "toolCalls" in under else _tag({**_blank(message)}, under)
 
 
 def _blank(message: dict[str, Any]) -> dict[str, Any]:
@@ -487,16 +487,18 @@ def _undrawn(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], among: set[Any] | None
 ) -> list[dict[str, Any]]:
     """``stored`` with each drawing the run saved over a parent of its calls blank, as called."""
-    called, drawn, over = set(), set(), set()
+    owners, called, drawn, over = {}, set(), set(), set()
     for event in (e.event for e in log):
         kind = event.get("type")
-        if kind == "TOOL_CALL_START" and str(event.get("parentMessageId")) not in drawn:
-            called.add(str(event.get("parentMessageId")))
+        if kind == "TOOL_CALL_START":
+            parent = str(event.get("parentMessageId"))
+            _tag(owners.setdefault(parent, {}), event)
+            called |= {parent} - drawn
         elif kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
             drawn.add(str(event.get("messageId")))
             over |= called & {str(event.get("messageId"))}
     return [
-        {"id": m["id"], "role": "assistant", "content": ""}
+        _tag({"id": m["id"], "role": "assistant", "content": ""}, owners[str(m["id"])])
         if m["role"] == "activity"
         and str(m.get("id")) in over
         and (among is None or m["id"] in among)

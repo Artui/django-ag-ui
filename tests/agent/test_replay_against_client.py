@@ -1510,3 +1510,25 @@ def test_a_subagents_open_call_in_an_earlier_message_drawn_over_replays_from_eve
     held = _every_cut(run, _DELEGATED_EARLIER, tmp_path)
 
     assert [m["id"] for m in held] == ["u0", "a0", "u-r1", "k1-result"]
+
+
+def test_a_subagents_message_drawn_over_and_not_yet_replayed_keeps_its_owner_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    events = [*_text("m1", "Plotting"), _chart("m1", [1]), *_reasoning("g1", "hm")]
+
+    held = _every_cut(_delegated(*_owned(events)), [], tmp_path)
+
+    assert [m["id"] for m in held] == ["m1", "g1"]
+
+
+def test_a_saved_run_that_drew_over_a_subagents_earlier_parent_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    asked = _owned(_called("k1", ["{}"], parentMessageId="a0"))
+    run = _delegated(*asked, *_owned([_chart("a0", [1])]))
+    before = _DELEGATED_EARLIER[:2]
+
+    held = _after_the_run(run, before, before, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k1-result"]
