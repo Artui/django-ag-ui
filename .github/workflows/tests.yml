@@ -163,11 +163,11 @@ jobs:
         working-directory: tests/fixtures/replay_verify
         run: npm ci
       # A bare pytest exits 0 when every test skips, which is what a missing node or
-      # node_modules does to this file, so the junit report must show tests that ran.
+      # node_modules does to these files, so the junit report must show tests that ran.
       - name: pytest, none skipped
         run: |
-          uv run --no-sync pytest tests/agent/test_replay_against_client.py --no-cov \
-            --junitxml=replay.xml
+          uv run --no-sync pytest tests/agent/test_replay_against_client.py \
+            tests/agent/test_replay_redraw_metadata.py --no-cov --junitxml=replay.xml
           python3 - <<'PY'
           import sys
           import xml.etree.ElementTree as ET
