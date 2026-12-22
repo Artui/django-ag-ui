@@ -91,12 +91,12 @@ def _undrawn(
     drawn, over = set(), set()
     for event in (e.event for e in log):
         kind, parent = event.get("type"), str(event.get("parentMessageId"))
-        if kind == "TOOL_CALL_START" and parent not in drawn:
-            held = called.setdefault(parent, {"role": fell_back})
-            if event.get("subagentRunId") is not None:
-                held["subagentRunId"] = event["subagentRunId"]
+        if kind == "TOOL_CALL_START":
+            held = {} if parent in drawn else called.setdefault(parent, {"role": fell_back})
             if event["toolCallId"] not in ids:
                 held["role"] = "assistant"
+            if event.get("subagentRunId") is not None and parent in called:
+                called[parent].setdefault("subagentRunId", event["subagentRunId"])
         elif kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
             drawn.add(str(event.get("messageId")))
             over |= {*called} & {str(event.get("messageId"))}

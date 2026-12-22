@@ -32,9 +32,9 @@ def replay_head(
     roles = {m["role"] for m in opening}
     upto, order, stand = _stand_ins(log, cut, prior, roles)
     opening = _woven(opening, order, stand)
-    opening = _accepted(opening, [e.event for e in log if e.seq > cut], now, doubled)
+    opening, over = _accepted(opening, [e.event for e in log if e.seq > cut], now, doubled)
     opening = _landed(opening, [e.event for e in log if cut < e.seq <= upto], now, order)
-    opening, calls = _unmoved(opening)
+    opening, calls = _unmoved(opening, over)
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
     if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
@@ -102,39 +102,44 @@ def _accepted(
     later: Sequence[dict[str, Any]],
     now: ClientFold,
     doubled: set[Any],
-) -> list[dict[str, Any]]:
-    """``opening`` less the owners a later call would be refused for: drawn already, or left out."""
+) -> tuple[list[dict[str, Any]], dict[Any, dict[str, Any]]]:
+    """``opening`` less the owners a call to come is refused for, and drawings it may hold early."""
     owners = {m.get("id"): m.get("subagentRunId") for m in opening if m["role"] == "assistant"}
     calls = {c.get("id"): m.get("subagentRunId") for m in opening for c in m.get("toolCalls") or ()}
     drawn: dict[Any, dict[str, Any]] = {}
-    drawings: dict[Any, dict[str, Any]] = {}
+    refused = set()
     needed, unsent = now.needed(), {*doubled}
     for event in later:
         kind, parent = event.get("type"), event.get("parentMessageId")
         if kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
             drawn.setdefault(str(event.get("messageId")), event)
-        if kind != "TOOL_CALL_START" or parent not in owners:
+        if kind != "TOOL_CALL_START":
             continue
         call, tag = event["toolCallId"], event.get("subagentRunId")
+        needed |= {m.get("id") for m in opening if ClientFold.asks(m, call)} - {*drawn}
+        if parent not in owners:
+            continue
         if parent not in drawn:
             needed.add(parent)
         if (calls.get(call, owners[parent]) if tag is None else tag) == owners[parent]:
             continue
         if parent in needed:
             unsent.add(call if tag is None else parent)
-            continue
-        over = drawn[parent]
-        blank = {"id": parent, "role": "activity", "activityType": over["activityType"]}
-        owner = {k: v for k, v in over.items() if k == "subagentRunId" and v is not None}
-        drawings[parent] = {**blank, "content": {}, **owner}
+        else:
+            refused.add(parent)
+    over = {k: _drawing(k, drawn[k]) for k in ({*drawn} & {*owners}) - needed}
     ids = [m.get("id") for m in now.messages]
     held = {*ids[:-1], *({*ids[-1:]} - (doubled & now.open_calls()))}
     late = next((i for i, m in enumerate(opening) if m.get("id") in unsent - held), len(opening))
-    return [
-        drawings.get(m.get("id"), m)
-        for i, m in enumerate(opening)
-        if i < late or m.get("id") in held
-    ]
+    kept = [m for i, m in enumerate(opening) if i < late or m.get("id") in held]
+    return [over[m["id"]] if m.get("id") in refused else m for m in kept], over
+
+
+def _drawing(message_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    """The blank activity a client holds ``event`` from the start as."""
+    blank = {"id": message_id, "role": "activity", "activityType": event["activityType"]}
+    owner = {k: v for k, v in event.items() if k == "subagentRunId" and v is not None}
+    return {**blank, "content": {}, **owner}
 
 
 def _landed(
@@ -160,16 +165,23 @@ def _landed(
 
 
 def _unmoved(
-    messages: Sequence[dict[str, Any]],
+    messages: list[dict[str, Any]], over: dict[Any, dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """``messages`` less each call the client would move an answer to, and the events adding it."""
     kept = list(messages)
     while (moved := _moved(kept)) is not None:
         at, call_id = moved
+        holders = [i for i, m in enumerate(kept) if ClientFold.asks(m, call_id)]
+        early = next((i for i in holders if kept[i].get("id") in over), None)
+        if early is not None and len(holders) > 1:
+            kept[early] = over[kept[early]["id"]]
+            continue
         ids = [c.get("id") for c in kept[at]["toolCalls"]]
         kept[at] = {**kept[at], "toolCalls": kept[at]["toolCalls"][: ids.index(call_id)]}
     events = []
     for message, sent in zip(messages, kept, strict=True):
+        if sent["role"] != message["role"]:
+            continue
         for call in (message.get("toolCalls") or ())[len(sent.get("toolCalls") or ()) :]:
             events += ClientFold.call_events(message, call)
     return kept, events

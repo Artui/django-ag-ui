@@ -64,7 +64,7 @@ class ClientFold:
     def needed(self) -> set[Any]:
         """Ids of the messages an open call would land in: its holder, or one erased under it."""
         opened = self.open_calls()
-        return {m.get("id") for m in self.messages if any(_asks(m, k) for k in opened)} | {
+        return {m.get("id") for m in self.messages if any(self.asks(m, k) for k in opened)} | {
             *self._redrawn()
         }
 
@@ -87,6 +87,10 @@ class ClientFold:
                     out.append((seen, _args(event, args)))
         out += [(self._erased[k][0], _redraw(self.held(k) or {})) for k in self._redrawn()]
         return [event for _, event in sorted(out, key=lambda opened: opened[0])]
+
+    @staticmethod
+    def asks(message: dict[str, Any], call_id: str) -> bool:
+        return any(c.get("id") == call_id for c in message.get("toolCalls") or ())
 
     @staticmethod
     def call_events(message: dict[str, Any], call: dict[str, Any]) -> list[dict[str, Any]]:
@@ -265,7 +269,7 @@ class ClientFold:
         return next(c for c in self._editable(at)["toolCalls"] if c.get("id") == call_id)
 
     def _holder(self, call_id: str) -> int | None:
-        return next((i for i, m in enumerate(self.messages) if _asks(m, call_id)), None)
+        return next((i for i, m in enumerate(self.messages) if self.asks(m, call_id)), None)
 
     def _editable(self, at: int) -> dict[str, Any]:
         """The message at ``at``, copied first when it is a stored one."""
@@ -282,7 +286,7 @@ def _landing(messages: Sequence[dict[str, Any]], call_id: str) -> int:
         message = messages[at]
         if message["role"] == "tool" and message.get("toolCallId") == call_id:
             answered = True
-        elif message["role"] == "assistant" and _asks(message, call_id):
+        elif message["role"] == "assistant" and ClientFold.asks(message, call_id):
             latest = at if latest is None else latest
             if not answered:
                 asker = at
@@ -315,10 +319,6 @@ def _redraw(message: dict[str, Any]) -> dict[str, Any]:
     values += (message.get("metadata"), message.get("subagentRunId"))
     event = {k: v for k, v in zip(keys, values, strict=True) if v is not None}
     return {"type": "ACTIVITY_SNAPSHOT", **event}
-
-
-def _asks(message: dict[str, Any], call_id: str) -> bool:
-    return any(c.get("id") == call_id for c in message.get("toolCalls") or ())
 
 
 def _key(opener: str, event: dict[str, Any]) -> Any:
