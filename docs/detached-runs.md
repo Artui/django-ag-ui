@@ -207,7 +207,7 @@ the thread uses:
 
 - **A tool call whose own id is also the activity's id.** A host tool can stream such an activity
   through `ToolReturn.metadata`. A client that watched the run holds both under that id. A
-  replay can drop the call or show the activity twice.
+  replay can drop the call, show the activity twice, or put messages in a different order.
 - **A tool call id the run starts twice, with an activity drawn under the id of the message that
   holds the call.** A replay can show an answer out of place, the call twice, or the arguments of
   the first start. At some points in such a run 0.112.0 replayed the messages correctly and later
@@ -215,9 +215,14 @@ the thread uses:
   do this; a host that rewrites the event stream can.
 - **An activity drawn over a message of an earlier turn, once the run is saved.** The stored
   conversation holds the activity and not the message it replaced, so the replay works out what
-  was there from the run's events, and cannot always tell.
+  was there from the run's events, and cannot always tell. A tool's answer can then come after
+  the user's message instead of before it.
+- **An activity drawn twice over a message of the main agent, with a subagent's tool call naming
+  that message afterwards.** The client can refuse the whole replay, with an error that the
+  call's `subagentRunId` does not match its parent message, and show none of it.
 
-Give each activity an id that nothing else in the thread uses, and none of these can happen.
+Give each activity an id that nothing else in the thread uses, and have a subagent's tool calls
+name only the subagent's own messages. Then none of these can happen.
 
 ### How a reader follows a run
 
