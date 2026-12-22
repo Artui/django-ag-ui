@@ -24,7 +24,7 @@ def replay_head(
     terminal = next((e.seq for e in log if e.event.get("type") in _TERMINAL), None)
     cut = after if terminal is None else min(after, terminal - 1)
     cut = max(min(cut, log[-1].seq), log[0].seq)
-    prior, doubled = messages_before_run(log, stored)
+    prior, doubled, made = messages_before_run(log, stored)
     now = ClientFold(prior)
     for event in (e.event for e in log[1:] if e.seq <= cut):
         now.add(event)
@@ -35,12 +35,13 @@ def replay_head(
     opening, over = _accepted(opening, [e.event for e in log if e.seq > cut], now, doubled)
     opening = _landed(opening, [e.event for e in log if cut < e.seq <= upto], now, order)
     opening, calls = _unmoved(opening, over)
+    opening, answers = _sent(opening, calls, prior, stored, made, log) if made else (opening, [])
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
     if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
         snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
     started = {k: v for k, v in log[0].event.items() if k != "input"}
-    return [started, snapshot, *calls, *now.reopened()], cut
+    return [started, snapshot, *calls, *answers, *now.reopened()], cut
 
 
 def _stand_ins(
@@ -193,6 +194,36 @@ def _put_back(
             ids.insert(ids.index(before[-1]) + 1 if before else 0, message_id)
         if message_id not in due:
             before = [message_id]
+
+
+def _sent(
+    opening: list[dict[str, Any]],
+    calls: Sequence[dict[str, Any]],
+    prior: Sequence[dict[str, Any]],
+    stored: Sequence[dict[str, Any]],
+    made: set[Any],
+    log: Sequence[RunLogEntry],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``opening`` less each answer a client holding ``prior`` appends too low, and its events."""
+    row = {m.get("id") for m in stored}
+    held = {m.get("id") for m in prior} & row
+    order = [m.get("id") for m in opening]
+    last = max((i for i, k in enumerate(order) if k in held), default=0)
+    late = [m for m in opening[:last] if m["role"] == "tool" and m.get("id") not in held]
+    ids = {m["id"] for m in late}
+    drawings = [e.event for e in log if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
+    drawn = {str(e.get("messageId")) for e in drawings}
+    saved = any(m.get("id") in made and m["role"] != "tool" for m in stored)
+    kept = [m for m in opening if m.get("id") not in ids]
+    if ids & drawn or any((k in row) != saved for k in ids) or _moved(kept) is not None:
+        return opening, []
+    events = [event for m in late for event in ClientFold.result_events(m)]
+    fold = ClientFold(kept, ids_only=True)
+    for event in (*calls, *events):
+        fold.add(event)
+    if [m.get("id") for m in fold.messages] != order:
+        return opening, []
+    return kept, events
 
 
 def _unmoved(
