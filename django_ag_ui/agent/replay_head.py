@@ -57,8 +57,10 @@ def replay_head(
     echoed = (first.get("input") or {}).get("messages") or []
     own = _own(log, stored, echoed)
     asked = {m.get("id") for m in echoed if m.get("role") == "assistant"}
-    held = [*_undrawn(log, stored, None if own else asked), *echoed]
-    whole = _Fold([m for m in held if m.get("id") not in own], ids_only=True)
+    sent = {m.get("id"): m for m in echoed if m.get("role") != "activity"}
+    before = [sent.get(m.get("id"), m) if m["role"] == "activity" else m for m in stored]
+    held = [*_undrawn(log, before, None if own else asked), *echoed]
+    whole = _Fold(_unique([m for m in held if m.get("id") not in own]), ids_only=True)
     for entry in log[1:]:
         whole.add(entry.event)
     prior = _unique([m for m in held if m.get("id") not in whole.made])
@@ -73,12 +75,13 @@ def replay_head(
     roles = {m.get("role") for m in opening}
     if "reasoning" not in roles or "activity" not in roles:
         opening = _placeholders(log, cut, opening, roles, prior, prefix.open_calls())
+    opening, calls = _unanswered(opening)
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
     if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
         snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
     started = {k: v for k, v in first.items() if k != "input"}
-    return [started, snapshot, *prefix.reopen()], cut
+    return [started, snapshot, *calls, *prefix.reopen()], cut
 
 
 def _placeholders(
@@ -124,6 +127,63 @@ def _placeholders(
     among = {m["toolCallId"] for m in msgs[: before + 1] if m["role"] == "tool"}
     kept = [_without(m, called | among | (reopened & {m.get("id")})) for m in opening]
     return _woven(kept, fold.messages, stand)
+
+
+def _unanswered(
+    messages: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``messages`` less each call the client would move an answer to, and the events adding it."""
+    open_at: dict[Any, list[int]] = {}
+    stray, anchor = set(), -1
+    for at, message in enumerate(messages):
+        if message["role"] == "tool":
+            asked = message.get("toolCallId")
+            if anchor in open_at.get(asked, ()):
+                open_at[asked].remove(anchor)
+            else:
+                stray.add(asked)
+        elif message["role"] not in ("activity", "reasoning"):
+            anchor = at
+            for call in message.get("toolCalls") or ():
+                open_at.setdefault(call.get("id"), []).append(at)
+    pulls = {(at, k) for k in stray for at in open_at.get(k, ())}
+    kept, events = [], []
+    for at, message in enumerate(messages):
+        calls = message.get("toolCalls") or ()
+        first = next((i for i, c in enumerate(calls) if (at, c.get("id")) in pulls), len(calls))
+        kept.append(message if first == len(calls) else {**message, "toolCalls": calls[:first]})
+        for call in calls[first:]:
+            events += _call_events(message, call)
+    return kept, events
+
+
+def _call_events(message: dict[str, Any], call: dict[str, Any]) -> list[dict[str, Any]]:
+    """The events that add ``call`` to the ``message`` the client holds."""
+    named = {"toolCallId": call["id"]}
+    start = _carry(
+        _tag(
+            {
+                "type": "TOOL_CALL_START",
+                **named,
+                "toolCallName": call["function"]["name"],
+                "parentMessageId": message["id"],
+            },
+            message,
+        ),
+        call,
+    )
+    args = call["function"]["arguments"]
+    sealed = {"type": "REASONING_ENCRYPTED_VALUE", "subtype": "tool-call", "entityId": call["id"]}
+    return [
+        start,
+        *([_args(start, args)] if args else ()),
+        {"type": "TOOL_CALL_END", **named},
+        *(
+            [{**sealed, "encryptedValue": call["encryptedValue"]}]
+            if "encryptedValue" in call
+            else ()
+        ),
+    ]
 
 
 def _merged(log: Sequence[RunLogEntry]) -> set[str]:
@@ -476,6 +536,7 @@ def _own(
     """Ids of the stored messages this run wrote: those after its new turn or from its first."""
     turn = {m.get("id") for m in echoed} - {None}
     made = {e.event.get("messageId") for e in log if e.event.get("type") in _MAKES}
+    made |= {e.event["toolCallId"] for e in log if e.event.get("type") == "TOOL_CALL_START"}
     after_turn = max(
         (i + 1 for i, m in enumerate(stored) if m.get("id") in turn), default=len(stored)
     )
@@ -488,12 +549,13 @@ def _undrawn(
 ) -> list[dict[str, Any]]:
     """``stored`` with each drawing the run saved over a parent of its calls blank, as called."""
     owners, called, drawn, over = {}, set(), set(), set()
+    ids = {m.get("id") for m in stored}
     for event in (e.event for e in log):
         kind = event.get("type")
         if kind == "TOOL_CALL_START":
             parent = str(event.get("parentMessageId"))
             _tag(owners.setdefault(parent, {}), event)
-            called |= {parent} - drawn
+            called |= {parent} - drawn if event["toolCallId"] not in ids else set()
         elif kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
             drawn.add(str(event.get("messageId")))
             over |= called & {str(event.get("messageId"))}
