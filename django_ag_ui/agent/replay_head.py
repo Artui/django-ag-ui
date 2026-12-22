@@ -120,12 +120,19 @@ def _placeholders(
     }
     sent = [stand.get(m.get("id"), m) for m in msgs]
     for i, m in enumerate(msgs):
-        if m["role"] == "tool" and (
-            i <= before or m["toolCallId"] in called and not _skipped(sent, i)
-        ):
+        if m["role"] != "tool":
+            continue
+        call = m["toolCallId"]
+        moved = call in called and not _asks(_asker(msgs, i), call)
+        if not moved and (i <= before or call in called and not _skipped(sent, i)):
             stand.pop(m.get("id"), None)
-    among = {m["toolCallId"] for m in msgs[: before + 1] if m["role"] == "tool"}
-    kept = [_without(m, called | among | (reopened & {m.get("id")})) for m in opening]
+    needed = {m["toolCallId"] for m in msgs[: before + 1] if m["role"] == "tool"}
+    needed |= {e.event["toolCallId"] for e in later if e.event.get("type") == "TOOL_CALL_START"}
+    holds = {m.get("id"): {c.get("id") for c in m.get("toolCalls") or ()} for m in msgs}
+    kept = [
+        _without(m, holds.get(m.get("id"), set()) | needed | (reopened & {m.get("id")}))
+        for m in opening
+    ]
     return _woven(kept, fold.messages, stand)
 
 
@@ -209,6 +216,12 @@ def _without(message: dict[str, Any], called: set[Any]) -> dict[str, Any]:
     if not calls or all(c.get("id") in called for c in calls):
         return message
     return {**message, "toolCalls": [c for c in calls if c.get("id") in called]}
+
+
+def _asker(messages: list[dict[str, Any]], at: int) -> dict[str, Any]:
+    """The message the client takes the result at ``at`` to answer: the last to speak before it."""
+    spoken = (m for m in reversed(messages[:at]) if m["role"] not in ("tool", "activity"))
+    return next(spoken, {})
 
 
 def _skipped(messages: list[dict[str, Any]], at: int) -> bool:
