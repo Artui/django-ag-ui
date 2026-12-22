@@ -141,8 +141,6 @@ def _placeholders(
     later = [e for e in log if e.seq > cut]
     thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
     draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
-    if _reused(log):
-        draws = []
     thought = thinks[0] if thinks and "reasoning" not in roles else cut
     upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
     fold, first = _Fold(prior, ids_only=True), {}
@@ -305,22 +303,11 @@ def _without(message: dict[str, Any], called: set[Any]) -> dict[str, Any]:
     return {**message, "toolCalls": [c for c in calls if c.get("id") in called]}
 
 
-def _reused(log: Sequence[RunLogEntry]) -> bool:
-    """A drawing over the id of another of the run's messages."""
-    events = [e.event for e in log]
-    named = {
-        str(e.get("messageId") or e.get("toolCallId")) for e in events if e.get("type") in _NAMES
-    }
-    return any(
-        e.get("type") == "ACTIVITY_SNAPSHOT" and str(e.get("messageId")) in named for e in events
-    )
-
-
 def _stand_in(
     message: dict[str, Any], first: dict[str, Any] | None, merged: bool, erased: Mapping[Any, Any]
 ) -> dict[str, Any]:
     """``message`` blank (a drawing as the calls it erased); a merged drawing kept whole."""
-    if first is not None:
+    if first is not None and not (first["role"] == "activity" and message["id"] in erased):
         return first if first["role"] == "activity" else _blank(first)
     if merged:
         return message
