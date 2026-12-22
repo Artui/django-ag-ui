@@ -13,7 +13,7 @@ carries the middleware's id and name. The turn's content is
 an optional `userMessage` lead that this package adds. It provides two things:
 
 - a **`render_a2ui` tool**, offered to the model only when the client has posted
-  its catalog, which validates a surface and paints it as an `a2ui-surface`
+  its catalog, or a [headless run](#surfaces-in-headless-runs) has the mount's, which validates a surface and paints it as an `a2ui-surface`
   activity;
 - an **action stage**, which turns a click on a painted surface into a user turn.
 
@@ -42,6 +42,9 @@ pip install "django-ag-ui[a2ui]"
 An endpoint that enables A2UI without the extra fails with an `ImportError`
 when it is mounted, not on its first run.
 
+This covers the runs a page starts. A routine or a child session draws only on an endpoint
+that also has [`a2ui_catalog`](#surfaces-in-headless-runs).
+
 ## The catalog comes from the client
 
 The renderer posts its catalog on every run as a `RunAgentInput.context` entry.
@@ -57,13 +60,57 @@ The tool exists for a run only when the endpoint is enabled **and** that entry i
 present with a string `catalogId` and an object of `components`, each of which is
 itself an object. Otherwise the model is not offered it. An entry too deeply
 nested for the JSON parser counts as no entry. The catalog id written into every
-surface is the one in that entry. The server has no default catalog, so a surface always names a
-catalog the client has registered.
+surface is the one in that entry. The server has no default catalog, so a surface a page's run
+draws always names a catalog that page has registered.
 
 The catalog's `protocolVersion` decides the wire version. `"1.0"` (or a semver
 spelling such as `1.0.0`) stamps `"1.0"` on the operations. Anything else,
 including no declaration, stamps `"v0.9"`. A surface stamped `"v0.9"` can be drawn but not
 [saved as a widget](widgets.md#saving), which holds A2UI 1.0 only.
+
+### Surfaces in headless runs
+
+No page posts a catalog to a [headless run](detached-runs.md): a routine's firing, a child
+session, or a run your code starts. Give the mount one to use instead:
+
+```python
+AGUIServer(
+    registry,
+    config=build_ag_ui_config(a2ui_enabled=True),
+    a2ui_catalog=json.loads(Path("a2ui_catalog.json").read_text()),
+    ...,
+)
+```
+
+`build_ag_ui_config(a2ui_catalog=...)` and `DJANGO_AG_UI["A2UI"]["CATALOG"]` set the same
+thing; the `AGUIServer` argument wins over both. It takes the document, or a callable that
+takes the request and returns it, or `None` when this run may not draw. The callable runs once
+per headless run, off the event loop, so it may read the database.
+
+| | Without `a2ui_catalog` | With it |
+| --- | --- | --- |
+| A headless run | Is not offered `render_a2ui`, and answers in text | Draws, and its surfaces carry the catalog's `catalogId`. They can be [saved as widgets](widgets.md#saving) when the catalog declares `1.0` |
+| A run a page starts | Uses the catalog the page posted | The same. A page that posts none is not offered the tool, since it has nothing to draw with |
+
+A child session is offered only the tools its parent's run had, so a child of a run that could
+not draw cannot either.
+
+**It must be the catalog the pages register**, with every component the host adds. A surface
+names its catalog by id, and a page that has not registered that id draws a missing-catalog
+notice in its place, in the chat and in a saved widget. The document is what the page posts as
+the entry's `value`, so it can be copied from a run request in the browser's network panel.
+Copy it again when the renderer or your components change.
+
+The catalog joins each headless run's context as if a page had posted it, which for the web
+component's basic catalog is 12,143 characters on every such run, under the same
+[`MAX_CHARS`](#how-the-model-learns-the-components). A mount with its own `render_a2ui` tool
+keeps that tool, and the catalog is left out.
+
+A document that would be ignored if a page posted it (no `catalogId`, or `components` that are
+not objects) is refused with `ImproperlyConfigured` when the endpoint is mounted. What a
+callable returns is checked when a run asks for it, and an unusable document fails that run.
+An endpoint with A2UI enabled and a `run_store=` but no `a2ui_catalog` logs one warning when it
+is mounted, on the `django_ag_ui.agent` logger, saying that its headless runs cannot draw.
 
 ### How the model learns the components
 

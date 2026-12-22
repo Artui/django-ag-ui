@@ -76,6 +76,7 @@ from django_ag_ui.agent.utils import claim_headless, give_back, kept_for_worker,
 from django_ag_ui.check_no_dotted_paths import check_no_dotted_paths
 from django_ag_ui.check_removed_settings import check_removed_settings
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.config.types.a2ui_catalog import A2UICatalog
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import (
     A2UI_RENDER_TOOL_NAME,
@@ -381,6 +382,11 @@ class AGUIServer:
     each viewer, shares them or takes them back, and takes their buttons' clicks, with no model
     in the loop. It needs ``step_store=``. See [Saved widgets](widgets.md).
 
+    **A2UI.** ``a2ui_catalog`` is the catalog the pages register, or a callable taking the
+    request, for the headless runs of a mount with ``A2UI`` enabled: a routine or a child
+    session has no page to post one. It wins over the ``a2ui_catalog`` of ``config``. See
+    [Surfaces in headless runs](a2ui.md#surfaces-in-headless-runs).
+
     **Mentions.** ``mentions`` takes [`MentionSource`][django_ag_ui.MentionSource]s: each
     says what one trigger character finds in the composer, served at ``mentions/``, and what
     the agent is told of what a person picked. A run resolves every reference again as its own
@@ -451,10 +457,12 @@ class AGUIServer:
         guide_budget: int | None = None,
         guide_client_tools: Collection[str] = (),
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
+        a2ui_catalog: A2UICatalog | None = None,
     ) -> None:
         check_removed_settings()
         # The same mistake in its constructor-shaped form: a name where an object belongs.
         check_no_dotted_paths(
+            a2ui_catalog=a2ui_catalog,
             agent_factory=agent_factory,
             attachment_store=attachment_store,
             audit_logger=audit_logger,
@@ -508,6 +516,8 @@ class AGUIServer:
         self._config: AGUIConfig = _with_registry_prompts(
             config if config is not None else build_ag_ui_config(), registry
         )
+        if a2ui_catalog is not None:
+            self._config = dataclasses.replace(self._config, a2ui_catalog=a2ui_catalog)
         self._mentions = checked_mentions(mentions, run_context=self._config.run_context)
         self._mentions_throttle = mentions_throttle
         self._policy: dict[str, Any] = {

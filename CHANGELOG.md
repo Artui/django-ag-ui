@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A routine or a child session can draw a surface.** `AGUIServer(a2ui_catalog=...)` is the A2UI
+  catalog the pages register, or a callable taking the request, for the headless runs no page posts
+  one to; `build_ag_ui_config(a2ui_catalog=...)` and `DJANGO_AG_UI["A2UI"]["CATALOG"]` set it too.
+  With it a headless run is offered `render_a2ui`, and what it draws names that catalog, so it can
+  be saved as a widget and refreshed. A run a page starts still uses only the catalog the page
+  posts. The catalog joins each headless run's context, 12,143 characters for the web component's
+  basic one. A document no run could use is refused when the endpoint is mounted.
+
+### Changed
+
+- **A mount with A2UI enabled and a `run_store=`, but no `a2ui_catalog`, logs a warning once at
+  startup**: its headless runs cannot draw. Nothing else changes for it.
+
 ### Fixed
 
 - **The documented model ID is one the Claude API serves.** The README, the docs and the

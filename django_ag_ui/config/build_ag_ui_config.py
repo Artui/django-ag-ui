@@ -9,6 +9,7 @@ from django_spec_agents.policy.failure.types.tool_failure_config import ToolFail
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 
 from django_ag_ui.conf import get_setting
+from django_ag_ui.config.types.a2ui_catalog import A2UICatalog
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.config.types.context_delivery import ContextDelivery
 from django_ag_ui.config.types.run_context_config import RunContextConfig
@@ -39,6 +40,7 @@ def build_ag_ui_config(
     tool_failure: ToolFailureConfig | None = None,
     run_context: RunContextConfig | None = None,
     a2ui_enabled: bool | None = None,
+    a2ui_catalog: A2UICatalog | None = None,
     live_reattach: bool | None = None,
     widget_compiler_model: Any = None,
     preserve_file_data: bool | None = None,
@@ -110,6 +112,9 @@ def build_ag_ui_config(
         a2ui_enabled=a2ui_enabled
         if a2ui_enabled is not None
         else bool((get_setting("A2UI") or {}).get("ENABLED", False)),
+        a2ui_catalog=a2ui_catalog
+        if a2ui_catalog is not None
+        else (get_setting("A2UI") or {}).get("CATALOG"),
         live_reattach=bool(pick(live_reattach, "LIVE_REATTACH", True)),
         widget_compiler_model=pick(widget_compiler_model, "WIDGET_COMPILER_MODEL", None),
         preserve_file_data=bool(pick(preserve_file_data, "PRESERVE_FILE_DATA", False)),

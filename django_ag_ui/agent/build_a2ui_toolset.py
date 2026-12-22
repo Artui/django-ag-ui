@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -8,12 +7,11 @@ from pydantic_ai import ModelRetry, RunContext, Tool, ToolReturn
 from pydantic_ai.toolsets.function import FunctionToolset
 
 from django_ag_ui.agent.a2ui_activity import a2ui_activity
-from django_ag_ui.agent.utils import a2ui_validator
+from django_ag_ui.agent.utils import a2ui_validator, posted_a2ui_catalog
 from django_ag_ui.constants import (
     A2UI_RENDER_GUIDE_1_0,
     A2UI_RENDER_GUIDE_V0_9,
     A2UI_RENDER_TOOL_NAME,
-    A2UI_SCHEMA_CONTEXT_DESCRIPTION,
     A2UI_SURFACE_ID_PREFIX,
     A2UI_VERSION_1_0,
 )
@@ -33,7 +31,7 @@ _V1_UNDER_V09 = (
 
 def build_a2ui_toolset(run_input: Any) -> FunctionToolset[Any] | None:
     """A ``render_a2ui`` tool for this run's posted catalog, or ``None`` without one."""
-    catalog = _posted_catalog(run_input)
+    catalog = posted_a2ui_catalog(run_input)
     if catalog is None:
         return None
     validate = a2ui_validator()
@@ -70,28 +68,6 @@ def build_a2ui_toolset(run_input: Any) -> FunctionToolset[Any] | None:
         takes_ctx=True,
     )
     return FunctionToolset([tool], id="django-ag-ui-a2ui", instructions=guide)
-
-
-def _posted_catalog(run_input: Any) -> dict[str, Any] | None:
-    """The first A2UI schema entry's catalog, when it has an id and object-valued components."""
-    entry = next(
-        (e for e in run_input.context if e.description == A2UI_SCHEMA_CONTEXT_DESCRIPTION), None
-    )
-    if entry is None:
-        return None
-    try:
-        catalog = json.loads(entry.value)
-    except (ValueError, RecursionError):
-        return None
-    if not isinstance(catalog, dict):
-        return None
-    catalog_id = catalog.get("catalogId")
-    if not isinstance(catalog_id, str) or not catalog_id:
-        return None
-    components = catalog.get("components")
-    if not isinstance(components, dict):
-        return None
-    return catalog if all(isinstance(entry, dict) for entry in components.values()) else None
 
 
 def _normalize_protocol_version(value: Any) -> str | None:

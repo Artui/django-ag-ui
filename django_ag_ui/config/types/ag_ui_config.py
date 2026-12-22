@@ -8,6 +8,7 @@ from django_spec_agents import AttachmentInlineConfig
 from django_spec_agents.policy.failure.types.tool_failure_config import ToolFailureConfig
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 
+from django_ag_ui.config.types.a2ui_catalog import A2UICatalog
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 
 
@@ -203,6 +204,12 @@ class AGUIConfig:
     ``forwardedProps.a2uiAction`` into a user turn. Off by default; needs the
     ``[a2ui]`` extra. Defaulted, like ``RunContextConfig.delivery``, so an existing
     direct construction of this record still builds."""
+
+    a2ui_catalog: A2UICatalog | None = None
+    """The catalog a headless run draws with, since no page posts one: the document the
+    pages register, or a callable taking the request that returns it, or ``None`` for a
+    run that may not draw. A catalog the run already carries wins. Without it, headless
+    runs are not offered ``render_a2ui`` (``A2UI["CATALOG"]``)."""
 
     live_reattach: bool = True
     """Whether a reattach (``threads/<id>/events/``) served by the process that owns
