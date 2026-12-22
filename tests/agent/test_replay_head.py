@@ -1217,3 +1217,103 @@ def test_an_earlier_drawing_a_saved_run_redrew_uncalled_opens_as_that_drawing() 
     head, _ = replay_head(_own_run(_drawn("c1"), *_said("m1"), echoed=[_PROMPT]), stored, after=0)
 
     assert head[1]["messages"][0] is stored[0]
+
+
+def _in_s1(*events: dict[str, Any]) -> list[dict[str, Any]]:
+    return [SUBAGENT_RUN[2], *events, SUBAGENT_RUN[19]]
+
+
+def _call(call_id: str, name: str = "ask", **start: Any) -> list[dict[str, Any]]:
+    return [
+        {"type": "TOOL_CALL_START", "toolCallId": call_id, "toolCallName": name, **start},
+        {"type": "TOOL_CALL_END", "toolCallId": call_id},
+    ]
+
+
+def _calling(message_id: str, *call_ids: str, **more: Any) -> dict[str, Any]:
+    function = {"name": "ask", "arguments": ""}
+    calls = [{"id": k, "type": "function", "function": function} for k in call_ids]
+    return {"id": message_id, "role": "assistant", "toolCalls": calls} | more
+
+
+def _result(call_id: str, message_id: str | None = None) -> dict[str, Any]:
+    result = {"id": message_id or f"{call_id}-result", "role": "tool"}
+    return result | {"toolCallId": call_id, "content": "ok"}
+
+
+_SPOKEN = {"id": "a1", "role": "assistant", "content": "earlier"}
+
+
+def test_a_message_a_coming_drawing_takes_opens_as_that_drawing_blank() -> None:
+    run = _in_s1(
+        _drawn("a1", replace=False) | {"activityType": "list"},
+        _drawn("a1", metadata={"y": 1}, **_S) | {"activityType": "table"},
+        _drawn("a1", **_S),
+        *_call("k1", parentMessageId="a1", **_S),
+    )
+
+    messages = _replayed(run, [_SPOKEN], after=0)
+
+    blank = {"id": "a1", "role": "activity", "activityType": "table", "content": {}, **_S}
+    assert messages == [blank]
+
+
+def test_a_message_drawn_over_under_an_open_call_opens_for_that_call() -> None:
+    start, end = _call("k1", parentMessageId="a1")
+    drawn = _drawn("a1", **_S)
+    later = _call("k2", parentMessageId="a1", **_S)
+    run = _in_s1(start, drawn, end, drawn, *later)
+
+    messages = _replayed(run, [_SPOKEN], after=4)
+
+    assert messages == [{"id": "a1", "role": "assistant", "content": ""}]
+
+
+def test_a_stand_in_keeps_its_own_call_as_first_made() -> None:
+    again = _call("a1", parentMessageId="a1")
+    run = [*_call("a1", "tell"), *again, _drawn("a1")]
+
+    [message] = _replayed(run, after=0)
+
+    assert message["toolCalls"][0]["function"] == {"name": "tell", "arguments": ""}
+
+
+def test_a_call_drawn_over_under_its_own_id_opens_blank_of_its_arguments() -> None:
+    start, end = _call("a1")
+    args = {"type": "TOOL_CALL_ARGS", "toolCallId": "a1", "delta": '{"a":1}'}
+
+    messages = _replayed([start, args, _drawn("a1"), end], after=4)
+
+    assert messages == [_calling("a1", "a1") | {"content": ""}]
+
+
+def test_a_call_added_back_keeps_its_messages_owner_and_sends_no_empty_arguments() -> None:
+    stored = [_result("k1"), _calling("a1", "k1", **_S)]
+
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *_said("m1")]), stored, after=0)
+
+    assert _types(head[2:]) == ["TOOL_CALL_START", "TOOL_CALL_END"]
+    assert head[2]["subagentRunId"] == "s1"
+
+
+def test_answers_standing_together_after_their_message_leave_its_calls_on_it() -> None:
+    again = _result("k0", "k0-again")
+    stored = [_calling("a1", "k0", "k1"), _result("k0"), again, _result("k1")]
+
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *_said("m1")]), stored, after=0)
+
+    assert head[1]["messages"] == stored
+    assert head[2:] == []
+
+
+def test_a_drawing_no_call_of_the_run_named_opens_as_the_row_holds_it() -> None:
+    uncalled = _activity("d1", metadata={"x": 2})
+    later = {"id": "u9", "role": "user", "content": "later"}
+    stored = [_activity("c0", **_S), uncalled, _calling("k2", "k2", **_S), later]
+    run = _in_s1(
+        *_call("k2", parentMessageId="c0", **_S),
+        _drawn("d1", metadata={"x": 2}),
+        _drawn("c0", **_S),
+    )
+
+    assert uncalled in _replayed(run, stored, after=0)
