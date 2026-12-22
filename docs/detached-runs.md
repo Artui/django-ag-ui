@@ -205,7 +205,9 @@ it answers. Three cases are not covered:
   it belongs**, for a client that holds a message after that call. This happens when the run is
   saved and did nothing but answer, when the stored conversation lacks the thought or prompt after
   the call, or when the run answers again under a result id the thread already holds. The answer
-  can then come after that message.
+  can then come after that message. In the last case, when the stored conversation also lacks an
+  activity that came after the first result, such as a pushed chart, the chart and the tool result
+  can swap places. Pydantic-AI gives each result an id of its own.
 
 #### Where the messages can differ
 
