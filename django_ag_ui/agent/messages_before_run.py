@@ -20,8 +20,8 @@ _MAKES = {**_BEGINS, "TOOL_CALL_RESULT": "messageId"}
 
 def messages_before_run(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], set[Any]]:
-    """The first reading of ``stored`` a run ends in it from, and those it ends with twice."""
+) -> tuple[list[dict[str, Any]], set[Any], set[Any]]:
+    """The first reading of ``stored`` a run ends in it from, its doubled ids, and any it made."""
     echoed = (log[0].event.get("input") or {}).get("messages") or []
     sent = {m.get("id"): m for m in echoed if m.get("role") != "activity"}
     before = [sent.get(m.get("id"), m) if m["role"] == "activity" else m for m in stored]
@@ -43,8 +43,8 @@ def messages_before_run(
         ids = {m.get("id") for m in stored}
         ended = [(m.get("id"), m["role"]) for m in end if m.get("id") in ids]
         if ended == [(m.get("id"), m["role"]) for m in stored]:
-            return readings[-1]
-    return readings[0]
+            return prior, doubled, made
+    return *readings[0], set()
 
 
 def _folded(log: Sequence[RunLogEntry], messages: Sequence[dict[str, Any]]) -> ClientFold:

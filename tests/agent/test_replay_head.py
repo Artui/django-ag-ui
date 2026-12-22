@@ -1147,8 +1147,43 @@ def test_an_answer_to_a_call_two_stored_messages_hold_goes_to_the_unanswered_one
 
     head, _ = replay_head(log_of(run), stored, after=after)
 
-    ids = [m["id"] for m in head[1]["messages"]]
+    client = ClientFold(head[1]["messages"])
+    for event in head[2:]:
+        client.add(event)
+    ids = [m["id"] for m in client.messages]
     assert ids == ["u0", "a0", "k0-later", "a1", "k0-result", "c1", "g1"]
+
+
+def test_a_late_answer_a_held_thought_follows_opens_as_its_event_ahead_of_what_is_open() -> None:
+    call = {"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}
+    asked = {"id": "a0", "role": "assistant", "toolCalls": [call]}
+    stored = [asked, {"id": "g0", "role": "reasoning", "content": "hm"}]
+    answer = {"type": "TOOL_CALL_RESULT", "messageId": "r0", "toolCallId": "k0", "content": "ok"}
+    answer |= {"role": "tool", "subagentRunId": "s1", "metadata": {"m": 1}}
+    sealed = {"type": "REASONING_ENCRYPTED_VALUE", "subtype": "message", "entityId": "r0"}
+    sealed |= {"encryptedValue": "sealed"}
+    run = [SUBAGENT_RUN[0], *_said("m1")[:1], answer, sealed, *_said("m1")[1:]]
+
+    head, _ = replay_head(log_of(run), stored, after=4)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["a0", "g0", "m1"]
+    assert head[2:] == [answer, sealed, run[1]]
+
+
+def test_a_late_answer_under_the_id_of_the_runs_own_text_still_opens_the_replay() -> None:
+    call = {"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}
+    asked = {"id": "a0", "role": "assistant", "toolCalls": [call]}
+    stored = [asked, {"id": "a1", "role": "assistant", "content": "hi"}]
+    answer = {"type": "TOOL_CALL_RESULT", "messageId": "m1", "toolCallId": "k0", "content": "ok"}
+    run = [SUBAGENT_RUN[0], *_said("m1"), answer]
+
+    head, cut = replay_head(log_of([*run, *_thought("g1")]), stored, after=len(run))
+
+    client = ClientFold(head[1]["messages"])
+    for event in head[2:]:
+        client.add(event)
+    assert cut == len(run)
+    assert {m["id"] for m in client.messages} == {"a0", "m1", "a1", "g1"}
 
 
 def _start_k1(**start: Any) -> dict[str, Any]:

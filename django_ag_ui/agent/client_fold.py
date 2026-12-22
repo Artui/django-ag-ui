@@ -108,6 +108,17 @@ class ClientFold:
             events.append({**sealed, "entityId": call_id, "encryptedValue": call["encryptedValue"]})
         return events
 
+    @staticmethod
+    def result_events(message: dict[str, Any]) -> list[dict[str, Any]]:
+        """The events that put the answer ``message`` where the client keeps one to its call."""
+        fields = {k: v for k, v in message.items() if k not in ("id", "encryptedValue")}
+        events = [{"type": "TOOL_CALL_RESULT", "messageId": message["id"], **fields}]
+        if "encryptedValue" in message:
+            sealed = {"type": "REASONING_ENCRYPTED_VALUE", "subtype": "message"}
+            value = {"entityId": message["id"], "encryptedValue": message["encryptedValue"]}
+            events.append({**sealed, **value})
+        return events
+
     def _redrawn(self) -> list[Any]:
         """Each message a drawing erased while a call in it was open."""
         out = {}

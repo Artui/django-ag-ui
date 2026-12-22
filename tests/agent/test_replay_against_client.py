@@ -2029,6 +2029,100 @@ def test_a_replay_from_every_seq_ends_as_the_stream_did(
     assert (seen["refused"], seen["wrong"]) == ({}, [])
 
 
+_CALL_THEN_THOUGHT = [_asking("a9", "k10"), {"id": "g11", "role": "reasoning", "content": "hm"}]
+_MORE_THOUGHTS = [
+    {"id": "g12", "role": "reasoning", "content": "so"},
+    {"id": "g13", "role": "reasoning", "content": "ah"},
+]
+
+
+@pytest.mark.parametrize(
+    ("run", "before", "ids"),
+    [
+        (
+            _plain(_opened("k13", parentMessageId="p14"), _reply("x", "k10"), _closed("k13")),
+            _CALL_THEN_THOUGHT,
+            ["a9", "x", "g11", "p14"],
+        ),
+        (
+            _plain(*_text("p14", "d"), _reply("x", "k10")),
+            [*_CALL_THEN_THOUGHT, *_MORE_THOUGHTS],
+            ["a9", "x", "g11", "g12", "g13", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            _CALL_THEN_THOUGHT,
+            ["a9", "x", "g11", "p14"],
+        ),
+        (
+            _plain(
+                *_text("p14", "d"),
+                _reply("x", "k10", metadata={"m": 1}),
+                {
+                    "type": "REASONING_ENCRYPTED_VALUE",
+                    "subtype": "message",
+                    "entityId": "x",
+                    "encryptedValue": "sealed",
+                },
+                _reply("y", "k10"),
+            ),
+            _CALL_THEN_THOUGHT,
+            ["a9", "x", "y", "g11", "p14"],
+        ),
+        (
+            _delegated(
+                _opened("k13", parentMessageId="p14", subagentRunId="s1"),
+                _reply("x", "k10", subagentRunId="s1"),
+                _closed("k13", subagentRunId="s1"),
+            ),
+            [_asking("a9", "k10", subagentRunId="s1"), _CALL_THEN_THOUGHT[1]],
+            ["a9", "x", "g11", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            [_result_row("h", "k10"), _CALL_THEN_THOUGHT[0], _USER],
+            ["h", "a9", "x", "u-r1", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            [_asking("a9", "k11", "k10"), _USER, _result_row("h", "k11"), _CALL_THEN_THOUGHT[1]],
+            ["a9", "x", "u-r1", "h", "g11", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            [
+                *[_CALL_THEN_THOUGHT[0], _result_row("h1", "k10"), _CALL_THEN_THOUGHT[1]],
+                *[_result_row("h2", "k10"), _MORE_THOUGHTS[0]],
+            ],
+            ["a9", "h1", "x", "g11", "h2", "g12", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), _reply("y", "k10"), *_text("p14", "d")),
+            [_CALL_THEN_THOUGHT[0], _asking("a12", "k10"), _USER],
+            ["a9", "y", "a12", "x", "u-r1", "p14"],
+        ),
+    ],
+    ids=[
+        "after a call opens",
+        "after a text, past several thoughts",
+        "before a text",
+        "twice, the first sealed",
+        "a subagent's, after its next call opens",
+        "with an answer ahead of the call",
+        "beside a call answered past a prompt",
+        "between answers held already",
+        "twice, to a call two messages hold",
+    ],
+)
+def test_a_late_answer_to_an_earlier_turns_call_replays_next_to_it_for_every_client(
+    tmp_path: Path, run: list[dict[str, Any]], before: list[dict[str, Any]], ids: list[str]
+) -> None:
+    seen = _from_everywhere(run, before, tmp_path)
+
+    assert (seen["refused"], seen["wrong"]) == ({}, [])
+    assert [m["id"] for m in seen["live"]] == ids
+
+
 @pytest.mark.parametrize("echoed", [None, []], ids=["no input", "nothing echoed"])
 def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_seq(
     tmp_path: Path, echoed: list[dict[str, Any]] | None
@@ -2248,6 +2342,60 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             None,
             "(unsaved-saw-4-after-2)$",
             id="results and merges sharing an id around an open call",
+        ),
+        pytest.param(
+            _plain(_reply("x", "k10"), _draw("x", 1)),
+            [_CALL_THEN_THOUGHT[0], _USER],
+            None,
+            "unsaved-(fresh-2|saw-[34]-after-2)$",
+            id="a late answer the run then draws over",
+        ),
+        pytest.param(
+            _plain(_reply("r", "k10"), *_text("p14", "d")),
+            [*_CALL_THEN_THOUGHT, _result_row("r", "k10"), _USER],
+            None,
+            "(unsaved|saved)-(fresh|row)-[2-6]$",
+            id="an answer the thread holds past a thought, given again",
+        ),
+        pytest.param(
+            _plain(_reply("x", "k10"), _reply("r", "k10")),
+            [_CALL_THEN_THOUGHT[0], _result_row("r", "k10"), _USER],
+            None,
+            "unsaved-saw-4-after-3$",
+            id="a late answer, then one the thread holds given again",
+        ),
+        pytest.param(
+            _plain(_reply("r", "k10")),
+            [*_CALL_THEN_THOUGHT, _result_row("r", "k10"), _USER],
+            [_CALL_THEN_THOUGHT[0], _result_row("r", "k10"), _USER],
+            "altered-fresh-[23]$",
+            id="an answer past a thought the row lacks, given again",
+        ),
+        pytest.param(
+            _plain(
+                _opened("g11", parentMessageId="p14"),
+                _closed("g11"),
+                _reply("x", "k10"),
+                _draw("g11", 1),
+            ),
+            [*_CALL_THEN_THOUGHT, _MORE_THOUGHTS[0]],
+            None,
+            "unsaved-saw-(5-after-4|6-after-[45])$",
+            id="a late answer before a thought the run then draws over",
+        ),
+        pytest.param(
+            _plain(_reply("x", "k10"), *_asked("k1"), _reply("y", "k1"), _draw("y", 1)),
+            _CALL_THEN_THOUGHT,
+            None,
+            "(unsaved|saved)-fresh",
+            id="a late answer, then one the run draws over",
+        ),
+        pytest.param(
+            _echoing(_plain(_reply("x", "k10"), _draw("c1", 1)), _CALL_THEN_THOUGHT[::-1]),
+            _CALL_THEN_THOUGHT[::-1],
+            [_CALL_THEN_THOUGHT[0], _result_row("x", "k10"), _chart_row("c1", 1)],
+            "altered-fresh-[234]$",
+            id="a late answer, the row without the thought before its call",
         ),
     ],
 )
