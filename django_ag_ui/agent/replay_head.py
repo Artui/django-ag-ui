@@ -75,7 +75,9 @@ def replay_head(
     roles = {m.get("role") for m in opening}
     if "reasoning" not in roles or "activity" not in roles:
         opening = _placeholders(log, cut, opening, roles, prior, prefix.open_calls())
-    opening, calls = _unanswered(opening)
+    opening, calls = _unanswered(
+        _disowned(log, cut, opening, {m.get("id") for m in prefix.messages})
+    )
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
     if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
@@ -134,6 +136,40 @@ def _placeholders(
         for m in opening
     ]
     return _woven(kept, fold.messages, stand)
+
+
+def _disowned(
+    log: Sequence[RunLogEntry], cut: int, opening: Sequence[dict[str, Any]], held: set[Any]
+) -> list[dict[str, Any]]:
+    """``opening`` less the owners a later call would be refused for: drawn already, or left out."""
+    owners = {m.get("id"): m.get("subagentRunId") for m in opening if m["role"] == "assistant"}
+    calls = {c.get("id"): m.get("subagentRunId") for m in opening for c in m.get("toolCalls") or ()}
+    drawn: dict[Any, dict[str, Any]] = {}
+    called, unsent = set(), set()
+    drawings: dict[Any, dict[str, Any]] = {}
+    for event in (e.event for e in log if e.seq > cut):
+        kind, parent = event.get("type"), event.get("parentMessageId")
+        if kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
+            drawn.setdefault(str(event.get("messageId")), event)
+        if kind != "TOOL_CALL_START" or parent not in owners:
+            continue
+        call, tag = event["toolCallId"], event.get("subagentRunId")
+        if parent not in drawn:
+            called.add(parent)
+        if (calls.get(call, owners[parent]) if tag is None else tag) == owners[parent]:
+            continue
+        if parent in called:
+            unsent.add(call if tag is None else parent)
+        else:
+            blank = {"id": parent, "role": "activity", "content": {}}
+            blank["activityType"] = drawn[parent]["activityType"]
+            drawings[parent] = _tag(blank, drawn[parent])
+    late = [i for i, m in enumerate(opening) if m.get("id") in unsent - held]
+    return [
+        drawings.get(m.get("id"), m)
+        for i, m in enumerate(opening)
+        if not late or i < late[0] or m.get("id") in held
+    ]
 
 
 def _unanswered(
