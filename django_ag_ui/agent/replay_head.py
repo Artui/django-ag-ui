@@ -92,7 +92,7 @@ def _prior(
     asked = {m.get("id") for m in echoed if m.get("role") == "assistant"} | _left(log, stored)
     readings = []
     for own in (_own(log, stored, echoed, _MAKES), _own(log, stored, echoed, _BEGINS)):
-        for fell_back in (True, False):
+        for fell_back in ("activity", "user", "assistant"):
             held = [*_undrawn(log, before, None if own else asked, fell_back), *echoed]
             whole = _folded(log, _unique([m for m in held if m.get("id") not in own]))
             readings.append(_unique([m for m in held if m.get("id") not in whole.made]))
@@ -172,6 +172,7 @@ def _placeholders(
         for m in msgs
     ]
     later_on: list[dict[str, Any]] = []
+    sent = {**stand, **{m.get("id"): m for m in opening}}
     for i in range(len(msgs) - 1, -1, -1):
         m = msgs[i]
         if m.get("id") in fold.askers and m.get("id") in stand:
@@ -179,12 +180,9 @@ def _placeholders(
             if lands == (i, fold.askers[m["id"]]):
                 stand.pop(m["id"])
                 continue
-        later_on.insert(0, stand.get(m.get("id"), m))
+        later_on.insert(0, sent.get(m.get("id"), m))
     needed = {e.event["toolCallId"] for e in later if e.event.get("type") == "TOOL_CALL_START"}
-    kept = [
-        _without(m, keeps.get(m.get("id"), set()) | needed | (reopened & {m.get("id")}))
-        for m in opening
-    ]
+    kept = [_without(m, keeps.get(m.get("id"), set()) | needed | reopened) for m in opening]
     return _woven(kept, fold.messages, stand)
 
 
@@ -637,24 +635,26 @@ def _undrawn(
     log: Sequence[RunLogEntry],
     stored: Sequence[dict[str, Any]],
     among: set[Any] | None,
-    fell_back: bool,
+    fell_back: str,
 ) -> list[dict[str, Any]]:
     """``stored`` with each drawing the run saved over a parent of its calls blank, as called."""
-    owners, called, drawn, over = {}, set(), set(), set()
-    ids = {m.get("id") for m in stored} if fell_back else set()
+    ids = {m.get("id") for m in stored}
+    called: dict[str, dict[str, Any]] = {}
+    drawn, over = set(), set()
     for event in (e.event for e in log):
-        kind = event.get("type")
-        if kind == "TOOL_CALL_START":
-            parent = str(event.get("parentMessageId"))
-            _tag(owners.setdefault(parent, {}), event)
-            called |= {parent} - drawn if event["toolCallId"] not in ids else set()
+        kind, parent = event.get("type"), str(event.get("parentMessageId"))
+        if kind == "TOOL_CALL_START" and parent not in drawn:
+            held = _tag(called.setdefault(parent, {"role": fell_back}), event)
+            if event["toolCallId"] not in ids:
+                held["role"] = "assistant"
         elif kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
             drawn.add(str(event.get("messageId")))
-            over |= called & {str(event.get("messageId"))}
+            over |= {*called} & {str(event.get("messageId"))}
     return [
-        _tag({"id": m["id"], "role": "assistant", "content": ""}, owners[str(m["id"])])
+        {"id": m["id"], "content": "", **called[str(m["id"])]}
         if m["role"] == "activity"
         and str(m.get("id")) in over
+        and called[str(m["id"])]["role"] != "activity"
         and (among is None or m["id"] in among)
         else m
         for m in stored
