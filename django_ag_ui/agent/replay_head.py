@@ -138,7 +138,7 @@ def _accepted(
 def _drawing(message_id: str, event: dict[str, Any]) -> dict[str, Any]:
     """The blank activity a client holds ``event`` from the start as."""
     blank = {"id": message_id, "role": "activity", "activityType": event["activityType"]}
-    owner = {k: v for k, v in event.items() if k == "subagentRunId" and v is not None}
+    owner = {k: v for k, v in event.items() if k == "subagentRunId"}
     return {**blank, "content": {}, **owner}
 
 
@@ -151,17 +151,48 @@ def _landed(
     """``opening`` less each result still to come that its own event puts where the run did."""
     place = {k: i for i, k in reversed(list(enumerate(order)))}
     due = {m["id"] for m in opening if m["role"] == "tool"} - {m.get("id") for m in now.messages}
+    events = [*now.reopened(), *later]
+    alone = _alone(opening, events)
     while due:
         fold = ClientFold([m for m in opening if m.get("id") not in due], ids_only=True)
-        for event in [*now.reopened(), *later]:
+        for event in events:
             fold.add(event)
         ids = [m.get("id") for m in fold.messages]
-        at = [-1, *(place.get(k, len(place)) for k in ids), len(place) + 1]
-        wrong = {k for i, k in enumerate(ids) if not at[i] < at[i + 1] < at[i + 2]} & due
-        if not wrong:
+        movable = alone if len(ids) == len({*ids}) else set()
+        while wrong := _misplaced(ids, place) & due:
+            due -= wrong
+            if not wrong <= movable:
+                break
+            _put_back(ids, wrong, opening, due)
+        else:
             break
-        due = due - wrong
     return [m for m in opening if m.get("id") not in due]
+
+
+def _alone(opening: Sequence[dict[str, Any]], events: Sequence[dict[str, Any]]) -> set[Any]:
+    """Ids of the answers whose call the run answers no other time."""
+    answers = Counter(e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_RESULT")
+    return {m.get("id") for m in opening if answers[m.get("toolCallId")] == 1}
+
+
+def _misplaced(ids: Sequence[Any], place: dict[Any, int]) -> set[Any]:
+    """Ids that do not stand between their neighbours in the order the run had them."""
+    at = [-1, *(place.get(k, len(place)) for k in ids), len(place) + 1]
+    return {k for i, k in enumerate(ids) if not at[i] < at[i + 1] < at[i + 2]}
+
+
+def _put_back(
+    ids: list[Any], held: set[Any], opening: Sequence[dict[str, Any]], due: set[Any]
+) -> None:
+    """Move each of ``held`` in ``ids`` to where a fold that started out with it has it."""
+    before: list[Any] = []
+    for message in opening:
+        message_id = message.get("id")
+        if message_id in held:
+            ids.remove(message_id)
+            ids.insert(ids.index(before[-1]) + 1 if before else 0, message_id)
+        if message_id not in due:
+            before = [message_id]
 
 
 def _unmoved(

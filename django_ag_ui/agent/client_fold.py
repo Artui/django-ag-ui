@@ -41,6 +41,9 @@ class ClientFold:
     def __init__(self, prior: Sequence[dict[str, Any]], *, ids_only: bool = False) -> None:
         self._ids_only = ids_only
         self.messages: list[dict[str, Any]] = list(prior)
+        # Every message and call id that may be held, so that a miss costs no scan.
+        self._ids = {m.get("id") for m in self.messages}
+        self._calls = {c.get("id") for m in self.messages for c in m.get("toolCalls") or ()}
         self.made: set[Any] = set()
         self._open: dict[tuple[Any, Any], tuple[int, dict[str, Any]]] = {}
         self._seen = 0
@@ -110,7 +113,7 @@ class ClientFold:
         out = {}
         for seen, event in self._open.values():
             holder = self._holders.get(event.get("toolCallId"))
-            if event["type"] == "TOOL_CALL_START" and self._erased.get(holder, (0, {}))[0] > seen:
+            if self._erased.get(holder, (0, {}))[0] > seen:
                 out[holder] = None
         return [*out]
 
@@ -159,6 +162,7 @@ class ClientFold:
 
     def _append(self, message: dict[str, Any]) -> None:
         self.made.add(message["id"])
+        self._ids.add(message["id"])
         self.messages.append(message)
 
     def _start_call(self, event: dict[str, Any]) -> None:
@@ -176,6 +180,7 @@ class ClientFold:
             self._append(_tag({"id": fallback, "role": "assistant", "toolCalls": []}, event))
             at = len(self.messages) - 1
         parent = self._editable(at)
+        self._calls.add(call_id)
         self._holders[call_id] = parent["id"]
         call = {"id": call_id, "type": "function"}
         call["function"] = {"name": event["toolCallName"], "arguments": ""}
@@ -194,7 +199,9 @@ class ClientFold:
             kept = {k: v for k, v in self.messages[at].items() if k != "subagentRunId"}
             self.messages[at] = _carry(_tag({**kept, **message}, event), event)
             return
-        at = _landing(self.messages, event["toolCallId"])
+        asked = event["toolCallId"] in self._calls
+        at = _landing(self.messages, event["toolCallId"]) if asked else len(self.messages)
+        self._ids.add(message["id"])
         self.messages.insert(at, _carry(_tag(message, event), event))
 
     def _encrypted(self, event: dict[str, Any]) -> None:
@@ -212,6 +219,8 @@ class ClientFold:
         return None if at is None else self.messages[at]
 
     def _at(self, message_id: str) -> int | None:
+        if message_id not in self._ids:
+            return None
         return next((i for i, m in enumerate(self.messages) if m.get("id") == message_id), None)
 
     def _put(self, message: dict[str, Any]) -> None:
@@ -269,6 +278,8 @@ class ClientFold:
         return next(c for c in self._editable(at)["toolCalls"] if c.get("id") == call_id)
 
     def _holder(self, call_id: str) -> int | None:
+        if call_id not in self._calls:
+            return None
         return next((i for i, m in enumerate(self.messages) if self.asks(m, call_id)), None)
 
     def _editable(self, at: int) -> dict[str, Any]:
@@ -284,9 +295,9 @@ def _landing(messages: Sequence[dict[str, Any]], call_id: str) -> int:
     asker, latest, answered = None, None, False
     for at in range(len(messages) - 1, -1, -1):
         message = messages[at]
-        if message["role"] == "tool" and message.get("toolCallId") == call_id:
+        if message.get("toolCallId") == call_id:
             answered = True
-        elif message["role"] == "assistant" and ClientFold.asks(message, call_id):
+        elif ClientFold.asks(message, call_id):
             latest = at if latest is None else latest
             if not answered:
                 asker = at
