@@ -1809,13 +1809,35 @@ def _asking(message_id: str, *call_ids: str, **more: Any) -> dict[str, Any]:
     return {"id": message_id, "role": "assistant", "toolCalls": calls} | more
 
 
-def _result_row(message_id: str, call_id: str) -> dict[str, Any]:
-    return {"id": message_id, "role": "tool", "toolCallId": call_id, "content": "ok"}
-
-
-def _chart_row(message_id: str, **more: Any) -> dict[str, Any]:
-    row = {"id": message_id, "role": "activity", "activityType": "chart", "content": {"p": [0]}}
+def _result_row(message_id: str, call_id: str, **more: Any) -> dict[str, Any]:
+    row = {"id": message_id, "role": "tool", "toolCallId": call_id, "content": "ok"}
     return row | more
+
+
+def _chart_row(message_id: str, points: int = 0, **more: Any) -> dict[str, Any]:
+    content = {"p": [points]}
+    row = {"id": message_id, "role": "activity", "activityType": "chart", "content": content}
+    return row | more
+
+
+def _opened(call_id: str, **start: Any) -> dict[str, Any]:
+    return _asked(call_id, **start)[0]
+
+
+def _closed(call_id: str, **more: Any) -> dict[str, Any]:
+    return _asked(call_id)[-1] | more
+
+
+def _reply(message_id: str, call_id: str, **more: Any) -> dict[str, Any]:
+    return _answered(call_id) | {"messageId": message_id} | more
+
+
+def _draw(message_id: str, points: int, **more: Any) -> dict[str, Any]:
+    return _chart(message_id, [points]) | {"content": {"p": [points]}} | more
+
+
+def _event(kind: str, message_id: str, **more: Any) -> dict[str, Any]:
+    return {"type": kind, "messageId": message_id} | more
 
 
 _THOUGHT_ROW = {"id": "g1", "role": "reasoning", "content": "hm"}
@@ -2018,3 +2040,225 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
     seen = _from_everywhere(run, [], tmp_path, stored=row)
 
     assert (seen["refused"], seen["wrong"]) == ({}, [])
+
+
+@pytest.mark.parametrize(
+    ("run", "before", "stored", "agreed"),
+    [
+        pytest.param(
+            _plain(
+                _opened("k0", parentMessageId="a1"),
+                _reply("a1", "a1"),
+                _closed("k0"),
+                _draw("u0", 2),
+            ),
+            [_THREAD[0]],
+            [],
+            "(altered-fresh-2|altered-saw-5-after-0)$",
+            id="a result under the id an open call names as its parent",
+        ),
+        pytest.param(
+            _plain(
+                _reply("m1", "k0"),
+                _reply("k0-r", "k0"),
+                _reply("m1", "k2"),
+                _draw("m1", 3, replace=False),
+            ),
+            [_asking("a3", "k0", subagentRunId="s1"), _asking("a1", "a1", subagentRunId="s2")],
+            None,
+            "(saved-fresh-2|saved-fresh-0)$",
+            id="two results under one id, then a merge onto it",
+        ),
+        pytest.param(
+            _plain(
+                _opened("k0"),
+                _draw("k0", 1),
+                _opened("a1", subagentRunId="s2", parentMessageId="k0"),
+                _closed("a1"),
+                _closed("k0"),
+            ),
+            [],
+            None,
+            "(saved-fresh-0)$",
+            id="a subagent's call onto an open call's drawn-over message",
+        ),
+        pytest.param(
+            _plain(
+                _draw("a1", 1),
+                _draw("k0", 1),
+                _opened("k2"),
+                _closed("k2"),
+                _opened("k0", parentMessageId="a1"),
+                _closed("k0"),
+                _draw("a1", 4, replace=False),
+            ),
+            [],
+            None,
+            "(saved-fresh-6|unsaved-fresh-0)$",
+            id="a call onto a drawn message beside a drawing under a call id",
+        ),
+        pytest.param(
+            _plain(
+                _reply("c0", "k2", metadata={"x": 3}),
+                _reply("c0", "c0", content="no"),
+                _reply("k0-r4", "k0", content="no"),
+                _draw("c0", 3, metadata={"x": 1}, activityType="table"),
+                _reply("k0-r6", "k0"),
+            ),
+            [],
+            None,
+            "(saved-fresh-2)$",
+            id="results under the id of the drawing over them",
+        ),
+        pytest.param(
+            _plain(
+                _draw("k2", 1),
+                _reply("k0-r", "k0", content="no"),
+                _reply("k2-r", "k2", metadata={"x": 3}),
+            ),
+            [_asking("a2", "k0"), _THOUGHT_ROW, _asking("k2", "k2"), _NEW],
+            [
+                _asking("a2", "k0"),
+                _result_row("k0-r", "k0", content="no"),
+                _THOUGHT_ROW,
+                _chart_row("k2", 1),
+                _NEW,
+            ],
+            "",
+            id="answers to two earlier calls, one message drawn over",
+        ),
+        pytest.param(
+            _echoing(
+                _plain(
+                    _draw("a1", 2),
+                    _draw("a1-r", 1, activityType="table"),
+                    _event("TEXT_MESSAGE_START", "a1", role="user"),
+                    _event("TEXT_MESSAGE_END", "a1"),
+                    _event("TEXT_MESSAGE_START", "a1-r", role="user"),
+                    _event("TEXT_MESSAGE_END", "a1-r", metadata={"x": 3}),
+                ),
+                [_result_row("a1-r", "a1", content="sent"), _chart_row("c0", 0)],
+            ),
+            [_chart_row("c0", 0), _asking("a1", "a1")],
+            [],
+            "",
+            id="texts under the ids of two drawings the run made",
+        ),
+        pytest.param(
+            _delegated(
+                _draw("a1", 1, replace=False, subagentRunId="s1"),
+                _opened("k4", parentMessageId="a1", subagentRunId="s2"),
+                _draw("a1", 1),
+                _closed("k4", subagentRunId="s2"),
+            ),
+            [_asking("a1", "k0", content="earlier", subagentRunId="s2")],
+            None,
+            "",
+            id="a merge ahead of a subagent's call on the same message",
+        ),
+        pytest.param(
+            _plain(
+                _reply("k2-r2", "k2"),
+                _opened("k2", parentMessageId="t2"),
+                _closed("k2"),
+                _draw("t2", 3, metadata={"x": 2}, activityType="table"),
+            ),
+            [_result_row("t2", "k1")],
+            [_chart_row("t2", 3, metadata={"x": 2}, activityType="table"), _asking("k2", "k2")],
+            "(altered-row-0)$",
+            id="a call naming a result's id the run then draws",
+        ),
+        pytest.param(
+            _plain(
+                _opened("k2", parentMessageId="a1"),
+                _closed("k2"),
+                _reply("k2-r", "k2"),
+                _draw("a1", 1),
+                _reply("k0-re5", "k0"),
+                _draw("c6", 6),
+            ),
+            [_asking("a1", "k0", content="earlier"), _result_row("k0-r", "k0"), _NEW],
+            None,
+            "(unsaved-fresh-4)$",
+            id="a late answer past a drawing over a called message",
+        ),
+        pytest.param(
+            _delegated(
+                _draw("m1", 1, subagentRunId="s2"),
+                _draw("u0", 1, metadata={"y": 3}),
+                _opened("k1", parentMessageId="u0"),
+                _closed("k1"),
+                _draw("u0", 2),
+                _opened("k1", parentMessageId="u0"),
+                _closed("k1"),
+            ),
+            [_THREAD[0]],
+            [_chart_row("u0", 2, metadata={"y": 3}), _asking("k1", "k1")],
+            "(altered-row-0)$",
+            id="a call started twice on a prompt drawn over",
+        ),
+        pytest.param(
+            _delegated(
+                _reply("k1-r0", "k1", content="no", metadata={"x": 2}),
+                _draw("k1", 1, replace=False),
+            ),
+            [
+                _result_row("k1-r0", "k1", content="no", metadata={"x": 2}),
+                _chart_row("k1", 1),
+                _NEW,
+            ],
+            [
+                _result_row("k1-r0", "k1", content="no", metadata={"x": 2}),
+                _chart_row("k1", 1),
+                _NEW,
+            ],
+            "(altered-fresh-0)$",
+            id="a merge under the id of an answered call",
+        ),
+        pytest.param(
+            _plain(_opened("k1", parentMessageId="a1"), _closed("k1"), _chart("a1", [1])),
+            [_asking("a1", "k0"), _asking("a2", "k0"), _THREAD[0], _result_row("k0-r", "k0")],
+            None,
+            "(unsaved-fresh-3)$",
+            id="a drawn-over call after two messages holding an earlier one",
+        ),
+        pytest.param(
+            _plain(
+                _reply("k0-re1", "k0"),
+                _draw("a1", 3),
+                _opened("k4", parentMessageId="a1"),
+                _closed("k4"),
+            ),
+            [_asking("a1", "k0", content="earlier", subagentRunId="s1"), _NEW],
+            None,
+            "(unsaved-fresh-0)$",
+            id="a subagent's earlier message drawn over, then called",
+        ),
+        pytest.param(
+            _plain(
+                _opened("k0", metadata={"x": 3}),
+                _closed("k0"),
+                _draw("c0", 1, replace=False),
+                _opened("k1", parentMessageId="a1"),
+                _reply("c0", "k1"),
+                _draw("c0", 1, replace=False, activityType="table"),
+                _closed("k1"),
+            ),
+            [{"id": "a1", "role": "assistant", "content": "e"}],
+            None,
+            "(unsaved-saw-4-after-2)$",
+            id="results and merges sharing an id around an open call",
+        ),
+    ],
+)
+def test_the_cases_the_client_accepts_of_a_run_reusing_ids_stay_accepted(
+    tmp_path: Path,
+    run: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    stored: list[dict[str, Any]] | None,
+    agreed: str,
+) -> None:
+    # A pattern names single cases where other replays of the same run still differ from it.
+    seen = _from_everywhere(run, before, tmp_path, stored=stored)
+
+    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(agreed, name)] == []

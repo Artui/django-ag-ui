@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import signal
 import sys
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -1317,3 +1318,32 @@ def test_a_drawing_no_call_of_the_run_named_opens_as_the_row_holds_it() -> None:
     )
 
     assert uncalled in _replayed(run, stored, after=0)
+
+
+def _expired(*_: object) -> None:
+    raise TimeoutError
+
+
+def test_a_result_and_a_call_started_over_drawings_open_a_replay_from_every_seq() -> None:
+    call = _calling("a1", "k0") | {"content": "earlier"}
+    held = {"id": "u0", "role": "user", "content": "p"}
+    run = [
+        {"type": "TOOL_CALL_RESULT", "messageId": "k0-r", "toolCallId": "k0", "content": "ok"},
+        _drawn("a1"),
+        _call("k0")[0],
+        _drawn("k0"),
+        _call("k0")[1],
+        *_call("k0", parentMessageId="a1"),
+        _drawn("a1", replace=False),
+    ]
+    log = _own_run(*run, echoed=[held, call])
+
+    previous = signal.signal(signal.SIGALRM, _expired)
+    signal.alarm(10)  # An opening that never settles fails here rather than hanging the run.
+    try:
+        heads = [replay_head(log, [call], after=after)[0] for after in range(len(log) + 1)]
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+    assert {head[0]["type"] for head in heads} == {"RUN_STARTED"}
