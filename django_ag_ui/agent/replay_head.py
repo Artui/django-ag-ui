@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from copy import deepcopy
+from itertools import product
 from typing import Any
 
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
@@ -97,10 +98,14 @@ def _prior(
     sent = {m.get("id"): m for m in echoed if m.get("role") != "activity"}
     before = [sent.get(m.get("id"), m) if m["role"] == "activity" else m for m in stored]
     asked = {m.get("id") for m in echoed if m.get("role") == "assistant"} | _left(log, stored)
+    starts = Counter(e.event["toolCallId"] for e in log if e.event.get("type") == "TOOL_CALL_START")
+    again = {k for k, n in starts.items() if n > 1}
     readings = []
     for own in (_own(log, stored, echoed, _MAKES), _own(log, stored, echoed, _BEGINS)):
-        for fell_back in ("activity", "user", "assistant"):
-            held = [*_undrawn(log, before, None if own else asked, fell_back), *echoed]
+        for role, unsure in product(("activity", "user", "assistant"), (again, set())):
+            if unsure is not again and not again:
+                continue
+            held = [*_undrawn(log, before, None if own else asked, role, unsure), *echoed]
             whole = _folded(log, _unique([m for m in held if m.get("id") not in own]))
             prior = _unique([m for m in held if m.get("id") not in whole.made])
             end = _folded(log, prior).messages
@@ -654,9 +659,10 @@ def _undrawn(
     stored: Sequence[dict[str, Any]],
     among: set[Any] | None,
     fell_back: str,
+    unsure: set[Any],
 ) -> list[dict[str, Any]]:
     """``stored`` with each drawing the run saved over a parent of its calls blank, as called."""
-    ids = {m.get("id") for m in stored}
+    ids = {m.get("id") for m in stored} - unsure
     called: dict[str, dict[str, Any]] = {}
     drawn, over = set(), set()
     for event in (e.event for e in log):
