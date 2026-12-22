@@ -57,22 +57,19 @@ def replay_head(
     echoed = (first.get("input") or {}).get("messages") or []
     held = [*stored, *echoed]
     own = _own(log, stored, echoed)
-    known: dict[Any, dict[str, Any]] = {}
-    for message in held:
-        if message.get("id") not in own:
-            known.setdefault(message.get("id"), message)
-    whole, prefix = _Fold(known, ids_only=True), _Fold(known)
+    if own:
+        held = _undrawn(log, held)
+    whole = _Fold([m for m in held if m.get("id") not in own], ids_only=True)
     for entry in log[1:]:
         whole.add(entry.event)
+    prior = _unique([m for m in held if m.get("id") not in whole.made])
+    prefix = _Fold(prior)
+    for entry in log[1:]:
         if entry.seq <= cut:
             prefix.add(entry.event)
-    made = whole.ids()
-    prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in made]
     redrawn = prefix.redrawn()
     erased = prefix.erased
-    opening = [
-        m if m.get("id") not in redrawn else _erased(m, erased) for m in [*prior, *prefix.messages]
-    ]
+    opening = [m if m.get("id") not in redrawn else _erased(m, erased) for m in prefix.messages]
     opening = _unique(opening)
     roles = {m.get("role") for m in opening}
     if "reasoning" not in roles or "activity" not in roles:
@@ -97,13 +94,11 @@ def _placeholders(
     later = [e for e in log if e.seq > cut]
     thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
     draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
-    reused = _reused(log)
-    if reused:
+    if _reused(log):
         draws = []
     thought = thinks[0] if thinks and "reasoning" not in roles else cut
     upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
-    fold, first = _Fold({}, ids_only=True), {}
-    fold.messages = [dict(m) for m in prior]
+    fold, first = _Fold(prior, ids_only=True), {}
     before_ids = {m.get("id") for m in prior}
     for entry in log[1:]:
         if entry.seq <= upto:
@@ -115,19 +110,20 @@ def _placeholders(
     merged = _merged(log)
     called = {c.get("id") for m in fold.messages for c in m.get("toolCalls") or ()}
     msgs = fold.messages
-    started = [
-        m
-        for i, m in enumerate(msgs)
-        if m.get("id") not in before_ids
-        and (
-            m["role"] != "tool" or m["toolCallId"] not in called or not reused and _skipped(msgs, i)
-        )
-    ]
+    before = max((i for i, m in enumerate(msgs) if m.get("id") in before_ids), default=-1)
     stand = {
-        m.get("id"): _stand_in(m, first.get(m.get("id")), str(m.get("id")) in merged, fold.erased)
-        for m in started
+        m["id"]: _stand_in(m, first.get(m["id"]), str(m["id"]) in merged, fold.erased)
+        for m in msgs
+        if m.get("id") not in before_ids
     }
-    kept = [_without(m, called | (reopened & {m.get("id")})) for m in opening]
+    sent = [stand.get(m.get("id"), m) for m in msgs]
+    for i, m in enumerate(msgs):
+        if m["role"] == "tool" and (
+            i <= before or m["toolCallId"] in called and not _skipped(sent, i)
+        ):
+            stand.pop(m.get("id"), None)
+    among = {m["toolCallId"] for m in msgs[: before + 1] if m["role"] == "tool"}
+    kept = [_without(m, called | among | (reopened & {m.get("id")})) for m in opening]
     return _woven(kept, fold.messages, stand)
 
 
@@ -200,21 +196,18 @@ def _blank(message: dict[str, Any]) -> dict[str, Any]:
 
 
 class _Fold:
-    """The client reducer's view of a run's events: its messages and what is still open."""
+    """The client reducer's view of a run's events over the messages held before it."""
 
-    def __init__(self, known: Mapping[Any, dict[str, Any]], *, ids_only: bool = False) -> None:
+    def __init__(self, prior: Sequence[dict[str, Any]], *, ids_only: bool = False) -> None:
         self._ids_only = ids_only
-        self.messages: list[dict[str, Any]] = []
-        self.revised: dict[Any, dict[str, Any]] = {}
-        self._known = known
+        self.messages: list[dict[str, Any]] = list(prior)
+        self.made: set[Any] = set()
         self._open: dict[tuple[Any, Any], tuple[int, dict[str, Any]]] = {}
         self._seen = 0
         self._holders: dict[Any, Any] = {}
+        self._restarted: set[Any] = set()
         self._erased_at: dict[Any, int] = {}
         self.erased: dict[Any, dict[str, Any]] = {}
-
-    def ids(self) -> set[str]:
-        return {m["id"] for m in self.messages}
 
     def add(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
@@ -249,7 +242,7 @@ class _Fold:
             out.append(event)
             if event["type"] == "TOOL_CALL_START":
                 args = self._call(event["toolCallId"])["function"]["arguments"]
-                if args:
+                if args and event["toolCallId"] not in self._restarted:
                     out.append(_args(event, args))
         return out
 
@@ -265,7 +258,11 @@ class _Fold:
         elif kind == "TOOL_CALL_START":
             self._start_call(event)
         elif kind == "TOOL_CALL_ARGS":
-            self._call(event["toolCallId"])["function"]["arguments"] += event["delta"]
+            call = self._call(event["toolCallId"])["function"]
+            if event["toolCallId"] in self._restarted:
+                self._restarted.remove(event["toolCallId"])
+                call["arguments"] = ""
+            call["arguments"] += event["delta"]
         elif kind == "TEXT_MESSAGE_END" or kind == "REASONING_MESSAGE_END":
             _carry(self._by_id(event["messageId"]), event)
         elif kind == "TOOL_CALL_RESULT":
@@ -282,20 +279,31 @@ class _Fold:
     def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
         named = {} if event.get("name") is None else {"name": event["name"]}
         message = _tag({"id": message_id, "role": role, "content": "", **named}, event)
-        self.messages.append(_carry(message, event))
+        self._append(_carry(message, event))
+
+    def _append(self, message: dict[str, Any]) -> None:
+        self.made.add(message["id"])
+        self.messages.append(message)
 
     def _start_call(self, event: dict[str, Any]) -> None:
-        call_id = event["toolCallId"]
-        parent_id = event.get("parentMessageId")
-        parent = next((m for m in self.messages if m["id"] == parent_id), None)
-        if parent is None or parent["role"] != "assistant":
-            fallback = call_id if parent is not None or parent_id is None else parent_id
-            parent = _tag({"id": fallback, "role": "assistant", "toolCalls": []}, event)
-            self.messages.append(parent)
+        call_id, parent_id = event["toolCallId"], event.get("parentMessageId")
+        at = self._holder(call_id)
+        if at is not None:
+            self._restarted.add(call_id)
+            self._holders[call_id] = self.messages[at].get("id")
+            call = _carry(self._call(call_id), event)
+            call["function"]["name"] = event["toolCallName"]
+            return
+        at = None if parent_id is None else self._at(parent_id)
+        if at is None or self.messages[at]["role"] != "assistant":
+            fallback = call_id if at is not None or parent_id is None else parent_id
+            self._append(_tag({"id": fallback, "role": "assistant", "toolCalls": []}, event))
+            at = len(self.messages) - 1
+        parent = self._editable(at)
         self._holders[call_id] = parent["id"]
         call = {"id": call_id, "type": "function"}
         call["function"] = {"name": event["toolCallName"], "arguments": ""}
-        parent.setdefault("toolCalls", []).append(_carry(call, event))
+        parent["toolCalls"] = [*(parent.get("toolCalls") or ()), _carry(call, event)]
 
     def _result(self, event: dict[str, Any]) -> None:
         message = {
@@ -304,6 +312,7 @@ class _Fold:
             "role": event.get("role") or "tool",
             "content": event["content"],
         }
+        self.made.add(message["id"])
         self.messages.insert(
             self._answers(event["toolCallId"]), _carry(_tag(message, event), event)
         )
@@ -337,28 +346,23 @@ class _Fold:
             return
         at = self._at(entity_id)
         if at is not None and self.messages[at]["role"] != "activity":
-            self.messages[at]["encryptedValue"] = event["encryptedValue"]
+            self._editable(at)["encryptedValue"] = event["encryptedValue"]
 
     def _held(self, message_id: str) -> dict[str, Any] | None:
-        """The message the client holds under ``message_id``: this run's, else a prior one."""
         at = self._at(message_id)
-        if at is not None:
-            return self.messages[at]
-        return self.revised.get(message_id, self._known.get(message_id))
+        return None if at is None else self.messages[at]
 
     def _at(self, message_id: str) -> int | None:
-        return next((i for i, m in enumerate(self.messages) if m["id"] == message_id), None)
+        return next((i for i, m in enumerate(self.messages) if m.get("id") == message_id), None)
 
     def _put(self, message: dict[str, Any]) -> None:
-        """Keep ``message`` where its id sits (this run, a prior, last) if encodable."""
+        """Keep ``message`` where its id sits, else last, if encodable."""
         json.dumps({"messages": [message]})
         at = self._at(message["id"])
         if at is not None:
             self.messages[at] = message
-        elif message["id"] in self._known:
-            self.revised[message["id"]] = message
         else:
-            self.messages.append(message)
+            self._append(message)
 
     def _snapshot(self, event: dict[str, Any]) -> None:
         held = self._held(event["messageId"])
@@ -396,13 +400,25 @@ class _Fold:
 
     def _by_id(self, message_id: str) -> dict[str, Any]:
         """The message text goes to: a throwaway for an activity, whose text the client ignores."""
-        message = next(m for m in self.messages if m["id"] == message_id)
+        message = next(m for m in self.messages if m.get("id") == message_id)
         return {"content": ""} if message["role"] == "activity" else message
 
     def _call(self, call_id: str) -> dict[str, Any]:
         """The call arguments go to: a throwaway once an activity has replaced its message."""
-        calls = (c for m in self.messages for c in m.get("toolCalls", ()))
-        return next((c for c in calls if c["id"] == call_id), {"function": {"arguments": ""}})
+        at = self._holder(call_id)
+        if at is None:
+            return {"function": {"arguments": ""}}
+        return next(c for c in self._editable(at)["toolCalls"] if c.get("id") == call_id)
+
+    def _holder(self, call_id: str) -> int | None:
+        return next((i for i, m in enumerate(self.messages) if _asks(m, call_id)), None)
+
+    def _editable(self, at: int) -> dict[str, Any]:
+        """The message at ``at``, copied first when it is a stored one."""
+        message = self.messages[at]
+        if message.get("id") not in self.made:
+            message = self.messages[at] = deepcopy(message)
+        return message
 
 
 def _erased(message: dict[str, Any], erased: Mapping[Any, Any]) -> dict[str, Any]:
@@ -465,6 +481,24 @@ def _own(
     )
     first_made = min((i for i, m in enumerate(stored) if m.get("id") in made), default=len(stored))
     return {m.get("id") for m in stored[min(after_turn, first_made) :]}
+
+
+def _undrawn(log: Sequence[RunLogEntry], held: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``held`` with each drawing a saved run made over a parent of its calls blank, as called."""
+    called, drawn, over = set(), set(), set()
+    for event in (e.event for e in log):
+        kind = event.get("type")
+        if kind == "TOOL_CALL_START" and str(event.get("parentMessageId")) not in drawn:
+            called.add(str(event.get("parentMessageId")))
+        elif kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
+            drawn.add(str(event.get("messageId")))
+            over |= called & {str(event.get("messageId"))}
+    return [
+        {"id": m["id"], "role": "assistant", "content": ""}
+        if m["role"] == "activity" and str(m.get("id")) in over
+        else m
+        for m in held
+    ]
 
 
 def _woven(
