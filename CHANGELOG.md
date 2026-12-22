@@ -42,6 +42,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `anthropic:claude-sonnet-4-5` names a retired model. The `MODEL_SETTINGS` and
   `FORWARD_REASONING` examples no longer pair the model with a `temperature` or a thinking
   budget, which it does not take.
+- **A reattached client sees a call on an earlier message where the live client put it.** When a
+  run drew an activity over a message of an earlier turn and a tool call then named that message
+  as its parent, most replays put the call back into the message and lost the activity's place.
+  Runs that start a call again, answer it before asking or more than once, or draw over the
+  message holding it also replay in the live order in many more cases. To keep an answer in its
+  place, a replay can now leave a call out of its `MESSAGES_SNAPSHOT` and send it as
+  `TOOL_CALL_START`, `TOOL_CALL_ARGS` and `TOOL_CALL_END` right after. A run that starts one call
+  id twice and draws an activity over the message holding it can still differ: see
+  [Where the messages can differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ).
+- **A replay is no longer refused when an activity was drawn over a subagent's message.** The
+  blank that stood in for the message lost its `subagentRunId`, so `@ag-ui/client` refused the
+  subagent's open call, or its later text or call, on that message.
 
 ## [0.114.0] — 2026-12-21
 
