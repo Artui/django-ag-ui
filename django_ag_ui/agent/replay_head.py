@@ -72,9 +72,15 @@ def replay_head(
     opening = [m if m.get("id") not in redrawn else _erased(m, erased) for m in prefix.messages]
     opening = _unique(opening)
     roles = {m.get("role") for m in opening}
-    if "reasoning" not in roles or "activity" not in roles:
-        opening = _placeholders(log, cut, opening, roles, prior, prefix.open_calls())
-    opening = _disowned(log, cut, opening, prefix, {k for k, n in Counter(ends).items() if n > 1})
+    doubled = {k for k, n in Counter(ends).items() if n > 1}
+    begun, early = opening, set()
+    for _ in range(2):
+        opening = begun
+        if "reasoning" not in roles or "activity" not in roles:
+            opening = _placeholders(log, cut, begun, roles, prior, prefix.open_calls(), early)
+        opening, early = _disowned(log, cut, opening, prefix, doubled)
+        if not early:
+            break
     opening, calls = _unanswered(opening)
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
@@ -139,6 +145,7 @@ def _placeholders(
     roles: set[Any],
     prior: Sequence[dict[str, Any]],
     reopened: set[Any],
+    early: set[Any],
 ) -> list[dict[str, Any]]:
     """The run's messages, blank, to its first thought or last drawing past ``cut``, if missing."""
     later = [e for e in log if e.seq > cut]
@@ -178,7 +185,7 @@ def _placeholders(
         m = msgs[i]
         if m.get("id") in fold.askers and m.get("id") in stand:
             lands = _landing([*asked[:i], *later_on], m["toolCallId"])
-            if lands == (i, fold.askers[m["id"]]):
+            if lands == (i, fold.askers[m["id"]]) and lands[1] not in early:
                 stand.pop(m["id"])
                 continue
         later_on.insert(0, sent.get(m.get("id"), m))
@@ -193,7 +200,7 @@ def _disowned(
     opening: Sequence[dict[str, Any]],
     prefix: _Fold,
     doubled: set[Any],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], set[Any]]:
     """``opening`` less the owners a later call would be refused for: drawn already, or left out."""
     owners = {m.get("id"): m.get("subagentRunId") for m in opening if m["role"] == "assistant"}
     calls = {c.get("id"): m.get("subagentRunId") for m in opening for c in m.get("toolCalls") or ()}
@@ -223,39 +230,54 @@ def _disowned(
             blank["activityType"] = drawn[parent]["activityType"]
             drawings[parent] = _tag(blank, drawn[parent])
     late = [i for i, m in enumerate(opening) if m.get("id") in unsent - held]
-    return [
+    sent = [
         drawings.get(m.get("id"), m)
         for i, m in enumerate(opening)
         if not late or i < late[0] or m.get("id") in held
     ]
+    return sent, {*drawings}
 
 
 def _unanswered(
     messages: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """``messages`` less each call the client would move an answer to, and the events adding it."""
-    open_at: dict[Any, list[int]] = {}
-    stray, anchor = set(), -1
-    for at, message in enumerate(messages):
-        if message["role"] == "tool":
-            asked = message.get("toolCallId")
-            if anchor in open_at.get(asked, ()):
-                open_at[asked].remove(anchor)
-            else:
-                stray.add(asked)
-        elif message["role"] not in ("activity", "reasoning"):
-            anchor = at
-            for call in message.get("toolCalls") or ():
-                open_at.setdefault(call.get("id"), []).append(at)
-    pulls = {(at, k) for k in stray for at in open_at.get(k, ())}
-    kept, events = [], []
-    for at, message in enumerate(messages):
-        calls = message.get("toolCalls") or ()
-        first = next((i for i, c in enumerate(calls) if (at, c.get("id")) in pulls), len(calls))
-        kept.append(message if first == len(calls) else {**message, "toolCalls": calls[:first]})
-        for call in calls[first:]:
+    kept, pulled = list(messages), _pulled(messages)
+    while pulled:
+        at, call_id = pulled.pop()
+        calls = kept[at]["toolCalls"]
+        first = next(i for i, c in enumerate(calls) if c.get("id") == call_id)
+        kept[at] = {**kept[at], "toolCalls": calls[:first]}
+        pulled = _pulled(kept)
+    events = []
+    for message, sent in zip(messages, kept, strict=True):
+        for call in (message.get("toolCalls") or ())[len(sent.get("toolCalls") or ()) :]:
             events += _call_events(message, call)
     return kept, events
+
+
+def _pulled(messages: Sequence[dict[str, Any]]) -> list[tuple[int, Any]]:
+    """The calls, by message, that the client's repair would move a drifted answer to."""
+    issued: dict[Any, list[int]] = {}
+    unanswered: dict[Any, list[int]] = {}
+    drifted, first = {}, set()
+    anchor = -1
+    for at, message in enumerate(messages):
+        call = message.get("toolCallId")
+        if message["role"] == "tool" and call not in issued:
+            first.add(call)
+        elif message["role"] == "tool" and anchor in unanswered[call]:
+            unanswered[call].remove(anchor)
+        elif message["role"] == "tool":
+            drifted.setdefault(call, set()).update(unanswered[call])
+        elif message["role"] not in ("activity", "reasoning"):
+            anchor = at
+            for k in (c.get("id") for c in message.get("toolCalls") or ()):
+                issued.setdefault(k, []).append(at)
+                unanswered.setdefault(k, []).append(at)
+    late = [(slots[0], k) for k, slots in issued.items() if k in first and len(slots) == 1]
+    late = [(at, k) for at, k in late if at in unanswered[k]]
+    return late + [(at, k) for k, slots in drifted.items() for at in slots if at in unanswered[k]]
 
 
 def _call_events(message: dict[str, Any], call: dict[str, Any]) -> list[dict[str, Any]]:
