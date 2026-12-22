@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from copy import deepcopy
@@ -61,7 +62,7 @@ def replay_head(
     cut = max(min(cut, log[-1].seq), log[0].seq)
     first = log[0].event
     echoed = (first.get("input") or {}).get("messages") or []
-    prior = _prior(log, stored, echoed)
+    prior, ends = _prior(log, stored, echoed)
     prefix = _Fold(prior)
     for entry in log[1:]:
         if entry.seq <= cut:
@@ -73,7 +74,7 @@ def replay_head(
     roles = {m.get("role") for m in opening}
     if "reasoning" not in roles or "activity" not in roles:
         opening = _placeholders(log, cut, opening, roles, prior, prefix.open_calls())
-    opening = _disowned(log, cut, opening, prefix)
+    opening = _disowned(log, cut, opening, prefix, {k for k, n in Counter(ends).items() if n > 1})
     opening, calls = _unanswered(opening)
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
@@ -85,8 +86,8 @@ def replay_head(
 
 def _prior(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], echoed: Sequence[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The messages before the run: the first reading of ``stored`` the run would end in."""
+) -> tuple[list[dict[str, Any]], list[Any]]:
+    """The messages before the run, the first reading the run would end in, and the ids it does."""
     sent = {m.get("id"): m for m in echoed if m.get("role") != "activity"}
     before = [sent.get(m.get("id"), m) if m["role"] == "activity" else m for m in stored]
     asked = {m.get("id") for m in echoed if m.get("role") == "assistant"} | _left(log, stored)
@@ -95,8 +96,10 @@ def _prior(
         for fell_back in ("activity", "user", "assistant"):
             held = [*_undrawn(log, before, None if own else asked, fell_back), *echoed]
             whole = _folded(log, _unique([m for m in held if m.get("id") not in own]))
-            readings.append(_unique([m for m in held if m.get("id") not in whole.made]))
-            if _shapes(stored) == _shapes(_folded(log, readings[-1]).messages, stored):
+            prior = _unique([m for m in held if m.get("id") not in whole.made])
+            end = _folded(log, prior).messages
+            readings.append((prior, [m.get("id") for m in end]))
+            if _shapes(stored) == _shapes(end, stored):
                 return readings[-1]
     return readings[0]
 
@@ -185,14 +188,20 @@ def _placeholders(
 
 
 def _disowned(
-    log: Sequence[RunLogEntry], cut: int, opening: Sequence[dict[str, Any]], prefix: _Fold
+    log: Sequence[RunLogEntry],
+    cut: int,
+    opening: Sequence[dict[str, Any]],
+    prefix: _Fold,
+    doubled: set[Any],
 ) -> list[dict[str, Any]]:
     """``opening`` less the owners a later call would be refused for: drawn already, or left out."""
     owners = {m.get("id"): m.get("subagentRunId") for m in opening if m["role"] == "assistant"}
     calls = {c.get("id"): m.get("subagentRunId") for m in opening for c in m.get("toolCalls") or ()}
     drawn: dict[Any, dict[str, Any]] = {}
-    held, unsent = {m.get("id") for m in prefix.messages}, set()
+    held, unsent = {m.get("id") for m in prefix.messages}, {*doubled}
     reopened = prefix.open_calls()
+    last = {m.get("id") for m in prefix.messages[-1:]} - {m.get("id") for m in prefix.messages[:-1]}
+    held -= last & doubled & reopened
     called = {m.get("id") for m in prefix.messages if any(_asks(m, k) for k in reopened)}
     called |= set(prefix.redrawn())
     drawings: dict[Any, dict[str, Any]] = {}
