@@ -224,6 +224,16 @@ the thread uses:
 Give each activity an id that nothing else in the thread uses, and have a subagent's tool calls
 name only the subagent's own messages. Then none of these can happen.
 
+Two more cases need no activity, only a message id used twice:
+
+- **A tool result under the id of the message that holds an open call.** A replay can put the
+  messages in a different order.
+- **A subagent's text under the id of a message that another agent's tool call opened.** A client
+  that watched the run accepts it. A client that replays it can refuse the whole replay, with an
+  error that the text's `subagentRunId` does not match the message's opener.
+
+Give each tool result and each agent's message an id of its own, and neither can happen.
+
 ### How a reader follows a run
 
 The stream follows a run that is still going in one of two ways:
