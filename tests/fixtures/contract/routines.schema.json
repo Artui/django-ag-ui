@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/routines.schema.json",
+  "title": "Routines surface",
+  "description": "The bodies of the routines surface (routines.md), one per $defs entry. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "schedule": {
+      "description": "When a routine fires: weekly at a wall time (weekday 0 is Monday), or every few hours.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "weekdays", "at"],
+          "properties": {
+            "kind": { "const": "weekly" },
+            "weekdays": { "type": "array", "items": { "type": "integer" } },
+            "at": { "type": "string" }
+          },
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "required": ["kind", "every_hours"],
+          "properties": {
+            "kind": { "const": "interval" },
+            "every_hours": { "type": "number" }
+          },
+          "additionalProperties": true
+        }
+      ]
+    },
+    "tool": {
+      "description": "A tool a routine may be granted; destructive is pinned when it is granted.",
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "destructive": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "routine": {
+      "description": "One routine. The component drops a routine missing id, name, prompt, timezone or a readable schedule.",
+      "type": "object",
+      "required": ["id", "name", "prompt", "schedule", "timezone"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "prompt": { "type": "string" },
+        "schedule": { "$ref": "#/$defs/schedule" },
+        "timezone": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "pausedReason": { "type": "string" },
+        "nextFireAt": { "type": ["string", "null"] },
+        "preapprovedTools": { "type": "array", "items": { "$ref": "#/$defs/tool" } },
+        "lastThreadId": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "list": {
+      "description": "GET <url>: the caller's routines, the tools a routine may be granted, and whether the server deletes one (canDelete, optional; absent reads as no).",
+      "type": "object",
+      "required": ["routines"],
+      "properties": {
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/routine" } },
+        "grantable": { "type": "array", "items": { "$ref": "#/$defs/tool" } },
+        "canDelete": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "draft": {
+      "description": "The body of a create (POST) or a full replace (PUT).",
+      "type": "object",
+      "required": ["name", "prompt", "schedule", "timezone", "enabled", "preapprovedTools", "confirmDestructive"],
+      "properties": {
+        "name": { "type": "string" },
+        "prompt": { "type": "string" },
+        "schedule": { "$ref": "#/$defs/schedule" },
+        "timezone": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "preapprovedTools": { "type": "array", "items": { "type": "string" } },
+        "confirmDestructive": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "ran": {
+      "description": "POST <url><id>/run/: the firing's run and the thread it runs in. The component reads threadId.",
+      "type": "object",
+      "required": ["threadId"],
+      "properties": {
+        "runId": { "type": "string" },
+        "threadId": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "runs": {
+      "description": "GET <url><id>/runs/: the firings, newest first; startedAt and finishedAt are optional, an ISO 8601 date or null.",
+      "type": "object",
+      "required": ["runs"],
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "runId": { "type": "string" },
+              "threadId": { "type": ["string", "null"] },
+              "state": { "enum": ["pending", "lapsed", "finished"] },
+              "startedAt": { "type": ["string", "null"] },
+              "finishedAt": { "type": ["string", "null"] }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "description": "A refusal of any routines route; a 409 for an unconfirmed destructive grant names the tools.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" },
+        "destructive": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    }
+  }
+}
