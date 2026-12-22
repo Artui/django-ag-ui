@@ -131,16 +131,20 @@ then follows it to its end:
 3. Any tool call the client would move an answer to if the snapshot held it: its
    `TOOL_CALL_START`, its arguments in one `TOOL_CALL_ARGS`, and its `TOOL_CALL_END`. Most
    replays have none.
-4. The start event of each item still open at `after`: a text message, a tool call with
+4. Any answer to a call of an earlier turn that the thread holds a later message after: its
+   `TOOL_CALL_RESULT`, and its opaque value if it has one. A client that holds the thread
+   would put it below that message if the snapshot held it. Most replays have none.
+5. The start event of each item still open at `after`: a text message, a tool call with
    its arguments so far in one `TOOL_CALL_ARGS`, a reasoning span or message, a step, or
    a subagent.
-5. Every logged event after `after`, each with an SSE `id:` holding its sequence number,
+6. Every logged event after `after`, each with an SSE `id:` holding its sequence number,
    until `RUN_FINISHED` or `RUN_ERROR`.
 
 The replay passes `@ag-ui/client`'s `verifyEvents` from any `after`, and leaves a fresh
 client with the messages a client that watched the whole run holds. The same is true of a
 client that loaded the stored conversation first, except for the place of an activity that
-conversation [does not hold](#a-client-that-already-holds-the-run). A client
+conversation does not hold and of some late answers: see
+[A client that already holds the run](#a-client-that-already-holds-the-run). A client
 that reconnects can send the last `id:` it received. The items are re-opened after the
 snapshot, not before, because the client's reducer would otherwise mark a tool call
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
@@ -197,8 +201,11 @@ it answers. Three cases are not covered:
 - **An activity of an earlier turn that the stored conversation leaves out**, for a client that
   holds it, when the replay opens after the run drew an activity of its own, or the stored
   conversation holds one of the same type. The client drops it.
-- **Several answers to one call of an earlier turn, two of them before `after`**, for a client
-  that holds a message after that call. The client moves only the last of them next to the call.
+- **A late answer to a call of an earlier turn, where the stored conversation does not show where
+  it belongs**, for a client that holds a message after that call. This happens when the run is
+  saved and did nothing but answer, when the stored conversation lacks the thought or prompt after
+  the call, or when the run answers again under a result id the thread already holds. The answer
+  can then come after that message.
 
 #### Where the messages can differ
 

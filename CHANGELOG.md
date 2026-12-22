@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TOOL_CALL_START`, `TOOL_CALL_ARGS` and `TOOL_CALL_END` right after. A run that starts one call
   id twice and draws an activity over the message holding it can still differ: see
   [Where the messages can differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ).
+- **A late answer replays next to its call for a client that holds the thread.** When a run
+  answered a call of an earlier turn and the thread held a thought after that call, the client put
+  the answer below the thought. Such an answer now follows the snapshot as its own
+  `TOOL_CALL_RESULT`. Where the stored conversation does not show where it belongs, it can still
+  come below: see
+  [A client that already holds the run](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
 - **A replay is no longer refused when an activity was drawn over a subagent's message.** The
   blank that stood in for the message lost its `subagentRunId`, so `@ag-ui/client` refused the
   subagent's open call, or its later text or call, on that message.
