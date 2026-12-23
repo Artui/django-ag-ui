@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable, Generator
+from collections.abc import AsyncIterable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal, cast
@@ -57,8 +57,8 @@ _DELEGATION: ContextVar[SubAgentDelegation | None] = ContextVar(
     "django_ag_ui_subagent_delegation", default=None
 )
 
-# The scopes of the plain delegations this call runs inside, whose stop a person may have called.
-_ENCLOSING: ContextVar[tuple[anyio.CancelScope, ...]] = ContextVar(
+# One check per delegation this call runs inside, true once a person has stopped that one.
+_ENCLOSING: ContextVar[tuple[Callable[[], bool], ...]] = ContextVar(
     "django_ag_ui_subagent_enclosing", default=()
 )
 
@@ -191,12 +191,12 @@ class SubAgentObserver(WrapperCapability[Any]):
                 )
             finally:
                 _DELEGATION.reset(token)
+        above = (*_ENCLOSING.get(), *_task_above())
         _emit(_lifecycle(delegation, phase="started"))
         result: Any = SUBAGENT_STOPPED_OUTPUT.format(agent=delegation.agent)
-        enclosing = _ENCLOSING.get()
         try:
             with _stoppable(delegation) as scope, scope:
-                inside = _ENCLOSING.set((*enclosing, scope))
+                inside = _ENCLOSING.set((*above, lambda: scope.cancel_called))
                 try:
                     result = await super().wrap_tool_execute(
                         ctx, call=call, tool_def=tool_def, args=args, handler=handler
@@ -205,7 +205,7 @@ class SubAgentObserver(WrapperCapability[Any]):
                     _ENCLOSING.reset(inside)
         except BaseException as error:
             stopped = isinstance(error, asyncio.CancelledError) and any(
-                outer.cancel_called for outer in enclosing
+                person_stopped() for person_stopped in above
             )
             _emit(_lifecycle(delegation, phase="cancelled" if stopped else "failed"))
             raise
@@ -371,6 +371,17 @@ def _report_task(event: CapabilityEvent) -> None:
             f"{agent}: retrying, attempt {event.attempt}",
             attempt=event.attempt,
         )
+
+
+def _task_above() -> tuple[Callable[[], bool], ...]:
+    """The check for the task this call runs in, if any: a plain run below it cannot see it."""
+    from pydantic_ai_harness.sub_agents import DelegationTasks  # noqa: PLC0415 - optional dependency
+
+    task_id = DelegationTasks.child_id()
+    if task_id is None:
+        return ()
+    record = cast("Any", DelegationTasks.current()).records[task_id]
+    return (lambda: record.user_stopped,)
 
 
 @contextmanager
