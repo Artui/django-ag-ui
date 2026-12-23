@@ -78,7 +78,6 @@ AGUIServer(
     registry,
     config=build_ag_ui_config(a2ui_enabled=True),
     a2ui_catalog=json.loads(Path("a2ui_catalog.json").read_text()),
-    ...,
 )
 ```
 

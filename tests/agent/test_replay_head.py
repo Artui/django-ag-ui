@@ -1447,3 +1447,63 @@ def test_an_id_the_run_leaves_on_two_messages_keeps_every_answer_in_the_opening(
     messages = _replayed([_drawn("m2"), *answers, thought], stored, after=2)
 
     assert [m["id"] for m in messages] == ["a0", "a1", "m2", "x2", "r1", "gz"]
+
+
+_PROMPT = {"id": "u1", "role": "user", "content": "hi"}
+
+
+@pytest.mark.parametrize(
+    ("run", "stored", "after", "ids"),
+    [
+        (
+            [_answered("x", "k0"), _drawn("x")],
+            [_calling("a0", "k0"), _PROMPT],
+            2,
+            ["a0", "x", "u1"],
+        ),
+        (
+            [_answered("x", "k0"), _answered("y", "k0"), *_said("m1")],
+            [_calling("a0", "k0"), _calling("a1", "k0"), _PROMPT],
+            3,
+            ["a0", "y", "a1", "x", "u1"],
+        ),
+    ],
+    ids=["the run then draws over", "its own event would put elsewhere"],
+)
+def test_a_late_answer_stays_in_the_snapshot_when(
+    run: list[dict[str, Any]], stored: list[dict[str, Any]], after: int, ids: list[str]
+) -> None:
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *run]), stored, after=after)
+
+    assert [m["id"] for m in head[1]["messages"]] == ids
+    assert head[2:] == []
+
+
+def test_a_call_answered_before_it_was_asked_is_sent_with_its_sealed_value() -> None:
+    sealed = _encrypted("tool-call", "k0")
+    run = [SUBAGENT_RUN[0], _answered("r0", "k0"), *_call("k0"), sealed]
+
+    head, _ = replay_head(log_of(run), [], after=len(run))
+
+    assert [m["id"] for m in head[1]["messages"]] == ["r0", "k0"]
+    assert _types(head[2:]) == ["TOOL_CALL_START", "TOOL_CALL_END", "REASONING_ENCRYPTED_VALUE"]
+    assert head[-1] == sealed
+
+
+def test_a_subagents_call_onto_an_open_calls_drawn_over_message_empties_the_opening() -> None:
+    start, end = _call("k0")
+    onto = _call("k1", parentMessageId="k0", **_S)
+
+    assert _replayed([start, _drawn("k0"), *onto, end], after=0) == []
+
+
+def test_a_call_two_messages_hold_leaves_the_one_the_run_drew_over_as_its_drawing() -> None:
+    stored = [_calling("a1", "k0"), _calling("a2", "k0"), _PROMPT, _result("k0")]
+    run = [SUBAGENT_RUN[0], *_call("k1", parentMessageId="a1"), _drawn("a1")]
+
+    head, _ = replay_head(log_of(run), stored, after=3)
+
+    blank = {**_activity("a1"), "content": {}}
+    assert head[1]["messages"] == [blank, {**stored[1], "toolCalls": []}, *stored[2:]]
+    assert _types(head[2:]) == ["TOOL_CALL_START", "TOOL_CALL_END"]
+    assert head[2]["parentMessageId"] == "a2"
