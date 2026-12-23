@@ -1,16 +1,27 @@
 from __future__ import annotations
 
+import json
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from asgiref.sync import sync_to_async
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
+from django.test import RequestFactory
 from django_service_specs import NotPermitted, adispatch
+from django_spec_agents import NullConversationStore, ToolGuardConfig
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.routines.run_agent_spec import run_agent_spec
+from pydantic_ai import RunContext
+from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
-from django_ag_ui import WorkItemThreadError
+from django_ag_ui import ToolRegistry, WorkItemThreadError, tool
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
+from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.team_mount import TeamMount
 from tests.agentapp.models import TeamAgent, TeamWork, UnruledAgent
 from tests.agentapp.team import named_agent
@@ -130,6 +141,148 @@ async def test_a_firings_deleted_thread_is_not_run_as_the_person(make: Any, ann:
         )
     assert "RUN_FINISHED" in await mount.turn(owner, "c1")
     assert len(mount.ran) == 2
+
+
+async def _model_that_wipes(messages: list[Any], info: Any) -> Any:
+    if any(isinstance(part, ToolReturnPart) for message in messages for part in message.parts):
+        yield "done"
+    else:
+        yield {0: DeltaToolCall(name="wipe", json_args="{}", tool_call_id="c1")}
+
+
+def _wiping_mount(did: list[Any], **options: Any) -> TeamMount:
+    registry = ToolRegistry()
+
+    @tool(registry, destructive=True)
+    def wipe(ctx: RunContext[Any]) -> str:
+        """Wipe."""
+        did.append(ctx.deps.chain)
+        return "ok"
+
+    config = build_ag_ui_config(heartbeat_seconds=0, tool_guard=ToolGuardConfig(enabled=True))
+    model = FunctionModel(stream_function=_model_that_wipes)
+    options = {"work_items": None, "routine_model": TeamRoutine, "model": model, **options}
+    return TeamMount(registry=registry, config=config, **options)
+
+
+_EMPTY_BODY: dict[str, Any] = {"state": {}, "tools": [], "context": [], "forwardedProps": {}}
+
+
+async def _approve(
+    mount: TeamMount, user: Any, thread_id: str, run_id: str, route: str = "resume"
+) -> Any:
+    """Approve the parked call through ``route``; the main one is posted the call it answers."""
+    view = next(p for p in mount.server.urls[0] if p.name == route).callback
+    at = {"resume_from": run_id} if route == "resume" else {}
+    call = {"id": "c1", "type": "function", "function": {"name": "wipe", "arguments": "{}"}}
+    said = [
+        {"id": "u1", "role": "user", "content": "go on"},
+        {"id": "a1", "role": "assistant", "toolCalls": [call]},
+    ]
+    messages = [] if at else said
+    answer = {"interruptId": "int-c1", "status": "resolved", "payload": {"approved": True}}
+    body = {"threadId": thread_id, "messages": messages, "resume": [answer], **_EMPTY_BODY}
+    body["runId"] = f"answer-{route}"
+    request = RequestFactory().post("/", json.dumps(body), content_type="application/json")
+    request.user = user
+    response = await view(request, **at)
+    if response.status_code == 200:
+        [chunk async for chunk in response.streaming_content]
+    return response.status_code
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
+@pytest.mark.parametrize("routine_kept", [True, False], ids=["", "routine deleted"])
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_an_earlier_firings_parked_call_never_runs_as_the_person(
+    route: str, routine_kept: bool, kept: bool
+) -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did)
+    ann = await sync_to_async(person)("ann")
+    await sync_to_async(named_agent)("triage", ann, charter_tools=["wipe"])
+    row = await sync_to_async(duty)("triage")
+    parked = await _fire(mount, row, ann)
+    await TeamRoutine.objects.filter(pk=row.pk).aupdate(last_thread_id="t2")
+    if not routine_kept:
+        await TeamRoutine.objects.filter(pk=row.pk).adelete()
+    if not kept:
+        await _forget(mount, ann)
+
+    status = await _approve(mount, ann, "t1", parked.run_id, route)
+
+    assert did == ([(("agent", "triage"),)] if kept else [])
+    assert status == (200 if kept else 409)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"conversation_store": NullConversationStore(), "inbound_queue": None}],
+    ids=["stored", "no conversations"],
+)
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_a_persons_own_parked_call_is_still_theirs_to_approve(
+    route: str, options: Any
+) -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did, **options)
+    ann = await sync_to_async(person)("ann")
+    await mount.turn(ann, "c1")
+    assert await _approve(mount, ann, "c1", "r1", route) == 200
+    assert did == [()]
+
+
+@pytest.mark.parametrize("known", [AnonymousUser, lambda: person("ann")], ids=["anonymous", "ann"])
+async def test_an_answer_on_a_thread_the_server_never_kept_runs_as_whoever_posted_it(
+    known: Any,
+) -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did, require_authenticated=False)
+    user = await sync_to_async(known)()
+    assert await _approve(mount, user, "c1", "r1", "endpoint") == 200
+    assert did == [()]
+
+
+async def test_a_queued_answer_is_refused_when_its_thread_went_as_it_waited_for_a_worker() -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did)
+    ann = await sync_to_async(person)("ann")
+    await mount.turn(ann, "t1")
+    await _forget(mount, ann)
+    request = mount.server.headless_request(ann)
+    minute = timedelta(minutes=1)
+    await DefaultRunStore().claim("t1", "r2", request=request, lease=minute, resumes="r1")
+
+    answer = {"interruptId": "int-c1", "status": "resolved", "payload": {"approved": True}}
+    body = {"threadId": "t1", "runId": "r2", "messages": [], "resume": [answer], **_EMPTY_BODY}
+    stored = StoredBrowserInput(body=body, resume_from="r1", resume_parked=True)
+    with pytest.raises(LookupError, match="resumes 'r1'"):
+        await mount.server.start_queued(request, stored, timeout=5)
+    assert did == []
+
+
+async def test_only_an_answer_to_a_call_still_parked_is_refused_on_a_deleted_thread() -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did)
+    ann = await sync_to_async(person)("ann")
+    await mount.turn(ann, "t1")
+    await _forget(mount, ann)
+    assert "RUN_STARTED" in await mount.turn(ann, "t1", run_id="r2")
+
+    assert await _approve(mount, ann, "t1", "r2") == 200
+    await _forget(mount, ann)
+    assert await _approve(mount, ann, "t1", "r2", "endpoint") == 200
+    assert did == [(), ()]
+
+
+async def test_a_mount_whose_routines_name_no_agents_answers_a_deleted_threads_call() -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did, routine_model=ShiftRoutine)
+    ann = await sync_to_async(person)("ann")
+    await mount.turn(ann, "t1")
+    await _forget(mount, ann)
+    assert await _approve(mount, ann, "t1", "r1") == 200
+    assert did == [()]
 
 
 async def test_a_thread_deleted_as_its_run_begins_is_not_run_as_the_person(ann: Any) -> None:

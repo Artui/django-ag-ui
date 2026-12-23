@@ -145,8 +145,9 @@ class DjangoAGUIView:
     runs named agents. A thread with a stored chain runs as that chain, every link looked up
     again, and a thread of a work item with no stored lineage is refused. ``acting_routines`` is
     the ``AbstractRoutine`` subclass whose rows may have an ``actor``: its named agents look the
-    links up on a mount without ``work_items``, and the thread of such a routine's last firing is
-    refused once it is deleted. ``AGUIServer`` sets it from ``routine_model=``.
+    links up on a mount without ``work_items``. Once it is deleted, the thread of such a routine's
+    last firing is refused, and so is an answer to a parked run of any deleted thread.
+    ``AGUIServer`` sets it from ``routine_model=``.
 
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
@@ -393,7 +394,9 @@ class DjangoAGUIView:
             return prepared
         message_history, source_messages = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
-        if await self._lost_its_chain(stored, run_input.thread_id):
+        if await self._lost_its_chain(stored, run_input.thread_id) or (
+            stored is None and await self._answers_a_lost_thread(request, run_input, parked)
+        ):
             body = {"error": "that thread cannot be run", "thread_id": run_input.thread_id}
             return JsonResponse(body, status=409)
         lineage = self.child_capabilities(stored, user_joined=True)
@@ -635,6 +638,19 @@ class DjangoAGUIView:
         return stored is None and await _written(
             self._acting_routines, ~Q(actor=""), last_thread_id=thread_id
         )
+
+    async def _answers_a_lost_thread(
+        self, request: HttpRequest, run_input: Any, parked: bool
+    ) -> bool:
+        """Whether a deleted thread's parked call is answered: any past firing may have made it."""
+        kept = not isinstance(self._conversation_store, NullConversationStore)
+        if self._acting_routines is None or not kept:
+            return False
+        runs = self._owning_store(request)
+        if parked or runs is None or not answered_calls(run_input):
+            return parked
+        state = await runs.get(run_input.thread_id, request=request)
+        return state is not None and state.status is ThreadRunStatus.WAITING
 
     def _persists_partial(self, request: HttpRequest) -> bool:
         """Whether a run that does not complete saves its partial exchange."""
