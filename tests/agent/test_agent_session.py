@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import warnings
 from collections.abc import Callable
 from hashlib import sha256
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from pydantic_ai.messages import (
     BinaryContent,
     ModelRequest,
     ModelResponse,
+    SystemPromptPart,
     TextPart,
     ToolCallPart,
     ToolReturn,
@@ -150,6 +152,53 @@ async def test_manage_system_prompt_client_honours_the_client_message() -> None:
     )
     await _events(session)
     assert "CLIENT-OWNED-PROMPT" in str(seen["messages"])
+
+
+async def _system_voice_warnings(messages: list[dict[str, Any]]) -> list[str]:
+    """The stripping warnings one run over ``messages`` raises."""
+    session = _session(_capturing_agent({}), _run_input(messages))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        await _events(session)
+    return [
+        str(w.message)
+        for w in caught
+        if issubclass(w.category, UserWarning) and "system voice" in str(w.message)
+    ]
+
+
+_TWO_SYSTEM_MESSAGES = [
+    {"id": "s1", "role": "system", "content": "EVIL-OVERRIDE"},
+    {"id": "m1", "role": "user", "content": "hi"},
+    {"id": "a1", "role": "assistant", "content": "hello"},
+    {"id": "s2", "role": "system", "content": "EVIL-AGAIN"},
+    {"id": "m2", "role": "user", "content": "again"},
+]
+
+
+async def test_dropping_a_clients_system_messages_warns_once() -> None:
+    (warned,) = await _system_voice_warnings(_TWO_SYSTEM_MESSAGES)
+    # pydantic-ai's own warning opens alike, so the setting's name is what marks this one.
+    assert warned.startswith("Parts carrying the system voice") and "MANAGE_SYSTEM_PROMPT" in warned
+
+
+async def test_no_system_message_no_stripping_warning() -> None:
+    assert await _system_voice_warnings([{"id": "m1", "role": "user", "content": "hi"}]) == []
+
+
+@override_settings(DJANGO_AG_UI={"MANAGE_SYSTEM_PROMPT": "client"})
+async def test_a_client_that_owns_the_system_prompt_is_not_warned() -> None:
+    assert await _system_voice_warnings(_TWO_SYSTEM_MESSAGES) == []
+
+
+async def test_a_request_that_held_only_a_system_prompt_is_left_out() -> None:
+    adapter = _session()._adapter
+    answer = ModelResponse(parts=[TextPart(content="hello")])
+    with pytest.warns(UserWarning, match="system voice"):
+        kept = adapter.sanitize_messages(
+            [ModelRequest(parts=[SystemPromptPart(content="EVIL")]), answer]
+        )
+    assert [type(message) for message in kept] == [ModelResponse]
 
 
 async def test_uploaded_files_are_refused_by_default() -> None:

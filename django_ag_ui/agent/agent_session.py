@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import time
+import warnings
 from base64 import b64decode
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -37,7 +38,6 @@ from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
     ModelMessage,
-    ModelRequest,
     ModelResponse,
     SystemPromptPart,
     UserPromptPart,
@@ -603,15 +603,20 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
 
 
 def _without_system_prompts(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
-    """``messages`` less their system prompts, and less a request that held nothing else."""
-    kept: list[ModelMessage] = []
-    for message in messages:
-        if isinstance(message, ModelRequest):
-            parts = [part for part in message.parts if not isinstance(part, SystemPromptPart)]
-            if message.parts and not parts:
-                continue
-            message = replace(message, parts=parts)
-        kept.append(message)
+    """``messages`` less their system prompts, warning once; a request left empty goes upstream."""
+    kept = [
+        replace(message, parts=[p for p in message.parts if not isinstance(p, SystemPromptPart)])
+        for message in messages
+    ]
+    if any(len(new.parts) < len(old.parts) for new, old in zip(kept, messages, strict=True)):
+        warnings.warn(
+            "Parts carrying the system voice were stripped from the client-submitted messages: "
+            "system prompts, which a client can forge as easily as a round-trip brings them back. "
+            "Set the MANAGE_SYSTEM_PROMPT setting to 'client' only when the client is trusted to "
+            "own the system prompt.",
+            UserWarning,
+            stacklevel=3,
+        )
     return kept
 
 

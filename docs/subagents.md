@@ -165,6 +165,9 @@ and closes with exactly one `SUBAGENT_FINISHED` carrying the same
 - **Exactly one open, exactly one close, on every path including cancellation.**
   `@ag-ui/client` verifies this: it refuses a reused `subagentRunId`, and
   refuses `RUN_FINISHED` while any delegation is still open.
+- **Inside a task, two crashes still show as `SUBAGENT_FINISHED`**: a background
+  sub-agent's that comes after its delegation returned, and one whose text another
+  capability rewrote.
 
 #### Each of the child's tool calls rides a `CUSTOM` event
 

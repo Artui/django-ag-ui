@@ -478,8 +478,8 @@ caller. [Per-user memory](memory.md) is the worked example.
 
 Who owns the system prompt on the AG-UI wire: `"server"` (the default — the
 agent's configured prompt is authoritative and a client-posted system message
-is stripped before it reaches the model) or `"client"` (the client-supplied
-system message is honoured). `instructions` are always injected server-side
+is stripped before it reaches the model, with a `UserWarning`) or `"client"` (the
+client-supplied system message is honoured). `instructions` are always injected server-side
 regardless. Client-submitted history is additionally passed through
 Pydantic-AI's `sanitize_messages` hardening on every run.
 
@@ -889,7 +889,7 @@ bytes removed from the thread cannot be restored.
 When the client posts the history, pydantic-ai 2.82 and later drop the provider's id
 from the files in it, so the snapshot of a later run may hold a cleaned file without
 its id. The record is then matched on the file's other details, such as its media type
-and provider. If more than one file in the snapshot may be the cleaned one, the model
+and provider. If more than one file that lost its id may be the cleaned one, the model
 is given none of them. A file the thread still holds is never left out.
 
 **Two other stores keep the bytes whichever way this is set.** A run store's log
