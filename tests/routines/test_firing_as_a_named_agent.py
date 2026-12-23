@@ -312,14 +312,22 @@ async def test_only_an_answer_to_a_call_still_parked_is_refused_on_a_deleted_thr
     assert did == [(), ()]
 
 
-async def test_a_mount_whose_routines_name_no_agents_answers_a_deleted_threads_call() -> None:
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+@pytest.mark.parametrize(
+    ("options", "refused"),
+    [({}, True), ({"inbound_queue": None}, False)],
+    ids=["may be a child session's", "no inbound queue"],
+)
+async def test_a_deleted_threads_call_is_refused_where_it_may_have_had_limits(
+    options: Any, refused: bool, route: str
+) -> None:
     did: list[Any] = []
-    mount = _wiping_mount(did, routine_model=ShiftRoutine)
+    mount = _wiping_mount(did, routine_model=ShiftRoutine, **options)
     ann = await sync_to_async(person)("ann")
     await mount.turn(ann, "t1")
     await _forget(mount, ann)
-    assert await _approve(mount, ann, "t1", "r1") == 200
-    assert did == [()]
+    assert await _approve(mount, ann, "t1", "r1", route) == (409 if refused else 200)
+    assert did == ([] if refused else [()])
 
 
 async def test_a_thread_deleted_as_its_run_begins_is_not_run_as_the_person(ann: Any) -> None:

@@ -118,8 +118,8 @@ mount needs no `work_items=` for that. One that has both must name the same mode
 
 The chain is kept on the thread, so a run of a deleted one would act as the person alone:
 
-- **An answer to a call a deleted thread parked is a `409`**, whichever firing it was. The mount can
-  no longer tell whose call it is, so this holds for a person's own deleted conversation too.
+- **An answer to a call a deleted thread parked is a `409`**, whichever firing it was, as on
+  [any mount with `inbound_queue=`](detached-runs.md#child-sessions).
 - **A turn on the deleted thread of the routine's last firing is a `409`.** The thread of an earlier
   firing is not known as one after it is deleted: a turn its owner then sends to that id starts an
   ordinary conversation of their own.

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A mount with `inbound_queue=` refuses an answer to a call that a deleted thread parked**, with a
+  `409`, through `resume/<run>/` and the main endpoint alike, and a queued answer whose thread is
+  deleted before a worker takes it runs nothing. This holds for a person's own deleted conversation
+  too: once a thread is gone, the mount cannot tell it from a child session's. 0.118.0 did this only
+  where the routine model names agents. A mount without `inbound_queue=` still runs the answer. See
+  [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+
+### Fixed
+
+- **An approved call of a deleted child session no longer runs without its parent's limits.** The
+  limits went with the thread, so the rest of the run had every tool of the mount and asked for
+  nothing the parent had gated.
+- **A run refused because a named agent's thread was deleted as it began saves nothing.** It saved
+  the posted message as a new thread with no lineage, whose every later turn was a `409`. The run
+  still ends with `RUN_ERROR` and is audited as failed.
+
 ## [0.118.0] — 2026-12-23
 
 ### Added

@@ -87,6 +87,7 @@ from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
+from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.mentions.posted_mentions import posted_mentions
 from django_ag_ui.mentions.resolve_from_source import resolve_from_source
@@ -308,7 +309,7 @@ class AgentSession:
         )
 
     async def _acting_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
-        """The run's events, once it knows whom it acts as and which agents it may ask."""
+        """The run's events once it knows whom it acts as; a deleted thread is not saved again."""
         known: dict[MentionRef, str] = {}
         loop = asyncio.get_running_loop()
         began = loop.time()
@@ -318,6 +319,9 @@ class AgentSession:
                     self._deps = await self._act(self._deps)
                 for source in self._agents:
                     known |= await resolve_from_source(source, refs, self._request)
+        except WorkItemThreadError:
+            self._persist_partial = False
+            raise
         except TimeoutError as error:
             if not limit.expired():
                 raise RuntimeError("a lookup before the agent started timed out") from error

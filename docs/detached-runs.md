@@ -536,6 +536,12 @@ part with no metadata, such as a line the tool enqueued itself, carries none.
 mount with no queue raises `ImproperlyConfigured` rather than run unbounded. `child_spend=`
 is optional; given, the run counts against the child-session budgets as well.
 
+A child's limits are kept on its thread, so they go when the thread is deleted. An answer to a call
+a deleted thread parked is therefore a `409` on a mount with `inbound_queue=`, for a person's own
+conversation too, since the two can no longer be told apart. A queued answer whose thread is
+deleted before a worker takes it runs nothing. A mount without `inbound_queue=` has no child
+sessions, and still runs such an answer.
+
 Every seam a run reaches takes a request: the stores, `deps_factory`, the MCP bridge and
 `step_store`. A headless run gets the mount's `headless_request(principal)`, an
 `HttpRequest` whose `user` is the principal, with no session. Override it in a subclass
@@ -576,8 +582,8 @@ agent = AGUIServer(
   same for any signed-in caller, so it tells someone who already has the thread id that the id is a
   work item's, and nothing about the owner or the agent. The thread of the last firing of a
   [routine with an `actor`](routines.md#a-routine-that-runs-as-a-named-agent) is refused the same
-  way once it is deleted, and so is an answer to a call any deleted thread parked on a mount with
-  such a routine model.
+  way once it is deleted. A thread deleted in the instant its run begins ends that run with
+  `RUN_ERROR`, and nothing of the turn is saved.
 - **A fork of such a thread is a thread of the person's own.** It runs as the person, without the
   chain or its limits.
 - Without `work_items=`, or a `routine_model=` whose
