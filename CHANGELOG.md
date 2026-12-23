@@ -33,6 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it (was 0.60.0): it has the `card_text=` of the routine tools and the `code` of an
   `InvalidWidgetError`.
 
+### Fixed
+
+- **A model's answer that a tool hands on with `ctx.enqueue` is stored as the delivery it streamed
+  as.** A reloaded thread showed loose messages instead, the answer as the assistant's own and the
+  request part as the user's, and the next message from a tab left open dropped the delivery from the
+  stored thread. The same happened to a delivery with citations, a failed tool result, or text around
+  a file that is not preserved, and one such delivery split every other delivery of its run. The
+  streamed activity's entries now carry the same metadata as ordinary messages. Threads already split
+  stay as they are. See
+  [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+
 ## [0.119.0] — 2026-12-23
 
 ### Changed
