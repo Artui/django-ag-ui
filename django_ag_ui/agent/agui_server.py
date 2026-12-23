@@ -653,7 +653,7 @@ class AGUIServer:
             routine_toolset=self._routine_toolset if routine_authoring else None,
             mentions=self._mentions,
             work_items=work_items,
-            routine_agents=_routine_agents(routine_model, work_items),
+            acting_routines=_acting_routines(routine_model, work_items),
             **self._policy,
         )
         self._refuse_routine_tool_names()
@@ -1399,11 +1399,13 @@ def _refuse_authoring_without_a_model(authoring: bool, model: Any) -> None:
         raise ImproperlyConfigured("AGUIServer(routine_authoring=True) needs routine_model=")
 
 
-def _routine_agents(routine_model: Any, work_items: Any) -> Any:
-    """The model a routine's ``actor`` names; one mount looks a chain's handles up in one model."""
+def _acting_routines(routine_model: Any, work_items: Any) -> Any:
+    """The routine model if its rows may have an actor; a mount looks handles up in one model."""
     agents = None if routine_model is None else routine_model.named_agent_model()
-    if None in (agents, work_items) or work_items.named_agent_model() is agents:
-        return agents
+    if agents is None:
+        return None
+    if work_items is None or work_items.named_agent_model() is agents:
+        return routine_model
     raise ImproperlyConfigured(
         "AGUIServer(routine_model=, work_items=) name two models in named_agent_model(): "
         "a handle would be looked up in the wrong one"

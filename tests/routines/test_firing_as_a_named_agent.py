@@ -9,6 +9,7 @@ from django_service_specs import NotPermitted, adispatch
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.routines.run_agent_spec import run_agent_spec
 
+from django_ag_ui import WorkItemThreadError
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from tests.agent.team_mount import TeamMount
 from tests.agentapp.models import TeamAgent, TeamWork, UnruledAgent
@@ -29,6 +30,7 @@ def ann() -> Any:
 
 async def _fire(mount: TeamMount, row: TeamRoutine, user: Any) -> Any:
     spec = run_agent_spec(TeamRoutine, AGUIHeadlessRunner(mount.server), timeout=5)
+    await TeamRoutine.objects.filter(pk=row.pk).aupdate(last_thread_id="t1")
     firing = {"routine_id": row.pk, "thread_id": "t1"}
     return (await adispatch(spec, principal=user, arguments=firing)).value
 
@@ -100,6 +102,68 @@ async def test_an_agent_disabled_since_runs_nothing(ann: Any) -> None:
     with pytest.raises(NotPermitted):
         await _fire(mount, row, ann)
     assert len(mount.ran) == 1
+
+
+async def _forget(mount: TeamMount, user: Any) -> None:
+    request = mount.server.headless_request(user)
+    await mount.server.delete_conversation("t1", request=request)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [duty, lambda handle: routine(person("bob"), actor=handle)],
+    ids=["duty", "with a requester"],
+)
+async def test_a_firings_deleted_thread_is_not_run_as_the_person(make: Any, ann: Any) -> None:
+    mount = TeamMount(work_items=None, routine_model=TeamRoutine)
+    row = await sync_to_async(make)("triage")
+    owner = await sync_to_async(row.thread_owner)()
+    await _fire(mount, row, owner)
+    await _forget(mount, owner)
+
+    turn = await mount.turn(owner, "t1")
+    assert len(mount.ran) == 1
+    assert turn.status_code == 409
+    with pytest.raises(WorkItemThreadError, match="a routine with an actor"):
+        await AGUIHeadlessRunner(mount.server).start(
+            "helper", "go", owner, timeout=5, thread_id="t1"
+        )
+    assert "RUN_FINISHED" in await mount.turn(owner, "c1")
+    assert len(mount.ran) == 2
+
+
+async def test_a_thread_deleted_as_its_run_begins_is_not_run_as_the_person(ann: Any) -> None:
+    mount = TeamMount(work_items=None, routine_model=TeamRoutine)
+    row = await sync_to_async(routine)(ann)
+    await TeamRoutine.objects.filter(pk=row.pk).aupdate(actor="triage", last_thread_id="t1")
+    act = mount.server._view._acting(mount.server.headless_request(ann), "t1", None)
+    assert act is not None
+    with pytest.raises(WorkItemThreadError):
+        await act(None)  # ty: ignore[invalid-argument-type]
+
+
+async def test_a_requesters_own_firing_stays_theirs_deleted_or_with_an_actor_since(
+    ann: Any,
+) -> None:
+    mount = TeamMount(work_items=None, routine_model=TeamRoutine)
+    row = await sync_to_async(routine)(ann)
+    await _fire(mount, row, ann)
+    await TeamRoutine.objects.filter(pk=row.pk).aupdate(actor="triage")
+    assert "RUN_FINISHED" in await mount.turn(ann, "t1", run_id="r2")
+
+    await TeamRoutine.objects.filter(pk=row.pk).aupdate(actor="")
+    await _forget(mount, ann)
+    assert "RUN_FINISHED" in await mount.turn(ann, "t1", run_id="r3")
+    assert mount.acted_as == [()] * 3
+
+
+async def test_a_mount_with_no_inbound_queue_goes_on_with_an_ordinary_conversation(
+    ann: Any,
+) -> None:
+    mount = TeamMount(work_items=None, routine_model=TeamRoutine, inbound_queue=None)
+    assert "RUN_FINISHED" in await mount.turn(ann, "c1")
+    assert "RUN_FINISHED" in await mount.turn(ann, "c1", run_id="r2")
+    assert mount.acted_as == [()] * 2
 
 
 async def test_a_routine_model_that_names_no_agents_cannot_run_a_chain(ann: Any) -> None:

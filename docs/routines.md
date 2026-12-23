@@ -116,6 +116,11 @@ up again each time; it is not offered the [routine tools](#let-the-agent-write-r
 mount needs no `work_items=` for that. One that has both must name the same model in both
 `named_agent_model()`s, or it is refused at construction.
 
+The chain is kept on the thread. Once the thread of a routine's last firing is deleted, a turn on it
+or an answer to a call it parked is a `409`, since it would run as the person alone. The thread of
+an earlier firing is not known as one after it is deleted: what its owner then sends to that id is
+an ordinary conversation of their own.
+
 - **Who sees a duty is django-spec-agents' rule, not the editor's**: the agent's sponsor, whatever
   `visible` and `can_write` answer, until your policy sets `decides_standing_duties = True` and
   answers for duties itself.
