@@ -25,8 +25,9 @@ lazy, only imported by the capability you wire in.
 
 ## Wire it in
 
-`capabilities=` takes capability instances, or zero-argument callables that
-return one. Add one that returns a `SubAgents` with your child agents:
+`capabilities=` takes capability instances, or functions that build one for each
+run. Such a function is given the run context (`def subagents(ctx): ...`). Nothing
+here depends on the run, so pass a `SubAgents` with your child agents:
 
 ```python
 # myproject/agent.py
@@ -44,15 +45,13 @@ writer = Agent(
     instructions="Draft prose from the findings you are given.",
 )
 
-
-def subagents():
-    return SubAgents(
-        agents=[
-            SubAgent(researcher, description="Gathers facts on a topic."),
-            SubAgent(writer, description="Turns findings into prose."),
-        ],
-        agent_folders=None,  # see the note below — disables on-disk auto-discovery
-    )
+subagents = SubAgents(
+    agents=[
+        SubAgent(researcher, description="Gathers facts on a topic."),
+        SubAgent(writer, description="Turns findings into prose."),
+    ],
+    agent_folders=None,  # see the note below — disables on-disk auto-discovery
+)
 ```
 
 ```python
@@ -121,14 +120,12 @@ it goes:
 from django_ag_ui import SubAgentObserver
 from pydantic_ai_harness.sub_agents import SubAgent, SubAgents
 
-
-def subagents():
-    return SubAgentObserver(
-        SubAgents(
-            agents=[SubAgent(researcher, description="Gathers facts on a topic.")],
-            agent_folders=None,
-        )
+subagents = SubAgentObserver(
+    SubAgents(
+        agents=[SubAgent(researcher, description="Gathers facts on a topic.")],
+        agent_folders=None,
     )
+)
 ```
 
 Opt-in by construction: passing `SubAgents` unwrapped emits nothing, and there is

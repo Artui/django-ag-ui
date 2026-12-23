@@ -67,9 +67,9 @@ urlpatterns = [path("agent/", agent.urls)]
 Every run now attaches a `StepPersistence` capability keyed on the AG-UI
 `run_id`, recording a run / event / snapshot / tool-effect ledger through the
 store. This is a dedicated argument rather than one of the
-[`capabilities`](configuration.md#capabilities) — unlike `CodeMode`, step
-persistence needs the request (to scope the owner) and the run id, so it can't
-ride a zero-argument capability callable.
+[`capabilities`](configuration.md#capabilities), because the endpoint needs the
+store outside a run too: to list a user's runs, and to load the one a request
+resumes or forks before the new run starts. A capability only exists inside a run.
 
 ## Owner scoping and anonymous runs
 

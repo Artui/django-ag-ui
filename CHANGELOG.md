@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- **The sub-agent and code-mode examples run.** They passed a function with no parameter in
+  `capabilities=`. pydantic-ai gives such a function the run context, so every run ended with
+  `RUN_ERROR`. The examples now pass the capability itself. If you copied one, do the same, or
+  give the function a `ctx` parameter.
 - **The tool catalog's nested argument keys are documented.** An `arguments` node can carry
   `properties` (an object's fields) and `items` (a list's elements), from django-spec-agents
   0.54.0. No floor changes.
