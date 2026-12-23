@@ -822,8 +822,11 @@ Each file is sent as one `ACTIVITY_SNAPSHOT` of type `pydantic_ai_file`, whose
 content holds the file as a base64 `data:` URL in `url`, with its `media_type`.
 The thread stores the same activity under the same id.
 
-**`agents-web-components` does not draw such a file yet.** Until it does, only a
-client that reads the activity itself shows the file.
+**The chat of `agents-web-components` 0.49.0 and later shows these files**, live
+and from the stored thread. It draws a PNG, JPEG, GIF, WebP or AVIF, and offers
+every other type as a download. A page with a Content-Security-Policy needs `data:`
+in its `img-src` to show the picture. Older versions of the component show nothing.
+See [Files the model makes](https://artui.github.io/agents-web-components/server-pushed-ui/#files-the-model-makes).
 
 **Keeping the files makes large rows and large thread loads.** Base64 adds a
 third to each file's size. The row holds every file the thread's answers made,
