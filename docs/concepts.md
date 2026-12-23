@@ -956,6 +956,25 @@ case — the bytes never travelled the event stream, so the client never had the
 to post back — and the extra call is server-side, owner-scoped, and cheaper than
 the upload it replaces.
 
+**The model is told when a file is gone.** The tool result that described the file stays in the
+history without it, so a later run would otherwise read that the contents "were attached". In
+its place the model reads "[chart.png] is no longer attached." and how to get the file back:
+`read_attachment` with the same id, or the spec tool that returned it, called again. A service
+is the exception, since calling it again repeats what it does: there the model is told to say
+that it no longer has the file. This holds for any run whose history has lost the file, whether
+the client posted that history or the server loaded the stored thread:
+
+| A run that starts from | The model gets |
+| --- | --- |
+| an approval, an answer to `ask_user` or a new message | the new note |
+| a [headless](detached-runs.md) follow-up turn or answer | the new note |
+| the snapshot of the run that read the file (`resume/<run_id>/`) | the file, and the note as it was written |
+
+Only what the model is sent changes. The stream, a replay, the stored thread and the snapshot
+keep the note the tool wrote. django-spec-agents'
+[`DetachedFileNotes`](https://artui.github.io/django-spec-agents/storage/#the-read_attachment-tool)
+does this, and an [`agent_factory=`](configuration.md#agent_factory) agent has to add it itself.
+
 ### The store
 
 [`AttachmentStore`][django_ag_ui.AttachmentStore] is the persistence seam, set
