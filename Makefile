@@ -15,7 +15,7 @@ help:
 	@echo "  docs-check       Check doc snippets against the installed packages"
 	@echo "  release-bump     Bump version files + CHANGELOG. Usage: make release-bump VERSION=X.Y.Z"
 	@echo "  release-publish  prepare → uv publish → finalize (workstation release)"
-	@echo "  release-publish-prepare   Run by release.yml on push to main (no-op unless bumped)"
+	@echo "  release-publish-prepare   Run by release.yml on push to main (no-op unless bumped, or a re-run on the tagged commit)"
 	@echo "  release-publish-finalize  Tag vX.Y.Z + create GitHub Release after PyPI publish"
 	@echo "  release-check-branch      Check a release PR's bump. Usage: RELEASE_BRANCH=release/X.Y.Z[-suffix] make release-check-branch"
 
