@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their agent's sponsor, or to whom a policy with `decides_standing_duties` admits. Each routine on
   the wire has three more keys: `actor`, `standingDuty`, and `canOpenThread`, false for someone who
   may run a duty and does not own its threads. A duty's threads name it in the thread list.
+- **The model is told when a file an earlier run read is no longer attached.** After an approval, an
+  answer, a new message or a headless follow-up turn, the history has the note a tool left beside a
+  file and not the file. The model now reads "[name] is no longer attached." and how to get the file
+  back. The stream, a replay, the stored thread and the snapshot keep the original note, and a
+  resume from the snapshot of the run that read the file still sends the file. This comes from
+  django-spec-agents 0.60.0's `DetachedFileNotes`: a mount with its own `agent_factory=` adds it to
+  its `Agent`. See
+  [Bytes reach the model, not the row](https://artui.github.io/django-ag-ui/concepts/#bytes-reach-the-model-not-the-row).
+- **The audit record of a run says whom it acted as.** The `agent.run` event of a run that was
+  cancelled, stopped, timed out or failed, and the `answers.shared_run` event, now carry
+  `impersonated`, the person whose access an impersonated run used, and `chain`, the named agent and
+  whom it worked for. Both are `None` for a run as its user. A sink that stores its own columns
+  needs one for each. See
+  [Whom a record names](https://artui.github.io/django-ag-ui/concepts/#whom-a-record-names).
 
 ### Changed
 
