@@ -11,8 +11,10 @@ from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.work_items.delegation_toolset import DelegationToolset
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from django_ag_ui import agent_mention_source
+from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from tests.agent.team_mount import TeamMount
@@ -130,6 +132,53 @@ async def test_on_the_tool_channel_agents_are_known_before_the_run_and_people_wh
 
     assert mount.offered == [["delegate_to", "get_client_context"]]
     assert people.asked == []
+
+
+async def test_the_context_tool_says_it_tells_of_mentions_with_only_an_agent_source(
+    ana: Any,
+) -> None:
+    described: list[str] = []
+
+    async def answer(messages: list[Any], info: AgentInfo) -> Any:
+        described.extend(t.description for t in info.function_tools if t.name == TOOL_NAME)
+        yield "done"
+
+    context = RunContextConfig(
+        client_context=True, attachment_manifest=True, max_chars=20000, delivery="tool"
+    )
+    mount = _mount(
+        model=FunctionModel(stream_function=answer),
+        config=build_ag_ui_config(heartbeat_seconds=0, run_context=context),
+    )
+
+    await mount.turn(ana, "t1", said("m1", _agent("triage")))
+
+    assert len(described) == 1
+    assert "what the user mentioned" in described[0]
+
+
+async def test_the_run_gets_only_the_time_the_lookup_left(ana: Any) -> None:
+    source = agent_mention_source(TeamAgent)
+
+    async def slow_lookup(request: HttpRequest, refs: Any) -> Any:
+        await asyncio.sleep(0.7)
+        return await sync_to_async(source.resolve)(request, refs)
+
+    async def slow_model(messages: list[Any], info: AgentInfo) -> Any:
+        await asyncio.sleep(0.7)
+        yield "done"
+
+    mount = _mount(
+        replace(source, resolve=slow_lookup),
+        model=FunctionModel(stream_function=slow_model),
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=1),
+    )
+
+    await mount.turn(ana, "t1", said("m1", _agent("triage")))
+
+    state = await DefaultRunStore().get("t1", request=mount.server.headless_request(ana))
+    assert len(mount.ran) == 1
+    assert state is not None and state.reason is RunEndReason.TIMED_OUT
 
 
 async def test_a_run_timeout_reaches_an_agent_source_that_hangs(ana: Any) -> None:

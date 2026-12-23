@@ -309,23 +309,28 @@ class AgentSession:
     async def _acting_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
         """The run's events, once it knows whom it acts as and which agents it may ask."""
         known: dict[MentionRef, str] = {}
+        loop = asyncio.get_running_loop()
+        began = loop.time()
         try:
-            async with asyncio.timeout(self._timeout or None):
+            async with asyncio.timeout(self._timeout or None) as limit:
                 if self._act is not None:
                     self._deps = await self._act(self._deps)
                 for source in self._agents:
                     known |= await resolve_from_source(source, refs, self._request)
         except TimeoutError as error:
+            if not limit.expired():
+                raise RuntimeError("a lookup before the agent started timed out") from error
             raise RunTimedOut("the run timed out before its agent started") from error
         if self._agents:
             named = tuple(ref.id for ref in known if ref.kind == AGENT_PRINCIPAL_KIND)
             self._deps = replace(self._deps, mentioned_agents=named)
         told = self._mentioned_context(refs, known) if refs else None
-        async with aclosing(cast("Any", self._native_events(told))) as events:
+        native = self._native_events(told, spent=loop.time() - began)
+        async with aclosing(cast("Any", native)) as events:
             async for event in events:
                 yield event
 
-    def _native_events(self, told: _Told | None = None) -> AsyncIterator[Any]:
+    def _native_events(self, told: _Told | None = None, *, spent: float = 0) -> AsyncIterator[Any]:
         block = self._client_context_block(None) if told is None else told
         native = self._adapter.run_stream_native(
             message_history=self._message_history,
@@ -336,7 +341,7 @@ class AgentSession:
             toolsets=self._run_toolsets(block),
             capabilities=self._capabilities,
             cancellation_token=self._token,
-            timeout=self._timeout,
+            timeout=self._timeout and max(self._timeout - spent, 0.001),
             run_id=self._run_input.run_id or None,
         )
         return raise_escaped_cancel(native)
