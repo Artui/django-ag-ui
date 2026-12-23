@@ -11,10 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A routine that runs as a named agent works on a mount without `work_items=`.** The mount looks
   an `actor` up in the routine model's `named_agent_model()`, for the firing and for every later
-  run of its thread. It needs `inbound_queue=`. On such a mount an answer to a call that a
-  deleted thread parked is refused with a `409`, and so is a turn on the deleted thread of the
-  routine's last firing (`WorkItemThreadError` from the server), since either would run as the
-  person alone. See
+  run of its thread. It needs `inbound_queue=`. On any mount whose routine model names
+  agents, an answer to a call that a deleted thread parked is refused with a `409`, and so is a turn
+  on the deleted thread of the routine's last firing (`WorkItemThreadError` from the server), since
+  either would run as the person alone. See
   [A routine that runs as a named agent](https://artui.github.io/django-ag-ui/routines/#a-routine-that-runs-as-a-named-agent).
 - **The routines editor serves standing duties**, routines with an `actor` and no `requester`, to
   their agent's sponsor, or to whom a policy with `decides_standing_duties` admits. Each routine on

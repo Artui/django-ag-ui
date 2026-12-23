@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -11,7 +11,6 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory
 from django_service_specs import NotPermitted, adispatch
 from django_spec_agents import NullConversationStore, ToolGuardConfig
-from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.routines.run_agent_spec import run_agent_spec
 from pydantic_ai import RunContext
@@ -20,9 +19,9 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from django_ag_ui import ToolRegistry, WorkItemThreadError, tool
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
-from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.team_mount import TeamMount
+from tests.agent.worker_queue import WorkerQueue
 from tests.agentapp.models import TeamAgent, TeamWork, UnruledAgent
 from tests.agentapp.team import named_agent
 from tests.routineapp.models import ShiftRoutine, TeamRoutine
@@ -159,7 +158,8 @@ def _wiping_mount(did: list[Any], **options: Any) -> TeamMount:
         did.append(ctx.deps.chain)
         return "ok"
 
-    config = build_ag_ui_config(heartbeat_seconds=0, tool_guard=ToolGuardConfig(enabled=True))
+    guard = ToolGuardConfig(enabled=True)
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=5, tool_guard=guard)
     model = FunctionModel(stream_function=_model_that_wipes)
     options = {"work_items": None, "routine_model": TeamRoutine, "model": model, **options}
     return TeamMount(registry=registry, config=config, **options)
@@ -169,7 +169,12 @@ _EMPTY_BODY: dict[str, Any] = {"state": {}, "tools": [], "context": [], "forward
 
 
 async def _approve(
-    mount: TeamMount, user: Any, thread_id: str, run_id: str, route: str = "resume"
+    mount: TeamMount,
+    user: Any,
+    thread_id: str,
+    run_id: str,
+    route: str = "resume",
+    detach: bool = False,
 ) -> Any:
     """Approve the parked call through ``route``; the main one is posted the call it answers."""
     view = next(p for p in mount.server.urls[0] if p.name == route).callback
@@ -182,11 +187,11 @@ async def _approve(
     messages = [] if at else said
     answer = {"interruptId": "int-c1", "status": "resolved", "payload": {"approved": True}}
     body = {"threadId": thread_id, "messages": messages, "resume": [answer], **_EMPTY_BODY}
-    body["runId"] = f"answer-{route}"
+    body |= {"runId": f"answer-{route}", "forwardedProps": {"detach": detach}}
     request = RequestFactory().post("/", json.dumps(body), content_type="application/json")
     request.user = user
     response = await view(request, **at)
-    if response.status_code == 200:
+    if response.streaming:
         [chunk async for chunk in response.streaming_content]
     return response.status_code
 
@@ -243,22 +248,54 @@ async def test_an_answer_on_a_thread_the_server_never_kept_runs_as_whoever_poste
     assert did == [()]
 
 
-async def test_a_queued_answer_is_refused_when_its_thread_went_as_it_waited_for_a_worker() -> None:
-    did: list[Any] = []
-    mount = _wiping_mount(did)
-    ann = await sync_to_async(person)("ann")
-    await mount.turn(ann, "t1")
-    await _forget(mount, ann)
-    request = mount.server.headless_request(ann)
-    minute = timedelta(minutes=1)
-    await DefaultRunStore().claim("t1", "r2", request=request, lease=minute, resumes="r1")
+def _queued_mount(did: list[Any], **options: Any) -> tuple[TeamMount, WorkerQueue]:
+    class _Late:
+        def enqueue(self, *args: Any, **options: Any) -> str:
+            return queue.enqueue(*args, **options)
 
-    answer = {"interruptId": "int-c1", "status": "resolved", "payload": {"approved": True}}
-    body = {"threadId": "t1", "runId": "r2", "messages": [], "resume": [answer], **_EMPTY_BODY}
-    stored = StoredBrowserInput(body=body, resume_from="r1", resume_parked=True)
-    with pytest.raises(LookupError, match="resumes 'r1'"):
-        await mount.server.start_queued(request, stored, timeout=5)
-    assert did == []
+    mount = _wiping_mount(did, firing_queue=_Late(), **options)
+    queue = WorkerQueue(AGUIHeadlessRunner(mount.server))
+    return mount, queue
+
+
+async def test_a_queued_resume_of_an_earlier_run_does_not_claim_as_the_parked_one() -> None:
+    async def model(messages: list[Any], info: Any) -> Any:
+        if len(messages) == 1:
+            yield "hello"
+        else:
+            yield {0: DeltaToolCall(name="wipe", json_args="{}", tool_call_id="c1")}
+
+    did: list[Any] = []
+    mount, queue = _queued_mount(did, model=FunctionModel(stream_function=model))
+    ann = await sync_to_async(person)("ann")
+    await mount.turn(ann, "c1")
+    said = [{"id": f"u{i}", "role": "user", "content": "go on"} for i in (1, 2)]
+    said.insert(1, {"id": "a1", "role": "assistant", "content": "hello"})
+    await mount.turn(ann, "c1", *said, run_id="r2")
+
+    assert await _approve(mount, ann, "c1", "r1", detach=True) == 200
+    assert len(queue.enqueued) == 1
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_a_queued_answer_is_refused_when_its_thread_went_as_it_waited_for_a_worker(
+    route: str, kept: bool
+) -> None:
+    did: list[Any] = []
+    mount, queue = _queued_mount(did)
+    ann = await sync_to_async(person)("ann")
+    await sync_to_async(named_agent)("triage", ann, charter_tools=["wipe"])
+    parked = await _fire(mount, await sync_to_async(duty)("triage"), ann)
+    await TeamRoutine.objects.aupdate(last_thread_id="t2")
+    assert await _approve(mount, ann, "t1", parked.run_id, route, detach=True) == 200
+    assert (len(queue.enqueued), did) == (1, [])
+    if not kept:
+        await _forget(mount, ann)
+
+    with nullcontext() if kept else pytest.raises(LookupError, match="resumes"):
+        await queue.work()
+    assert did == ([(("agent", "triage"),)] if kept else [])
 
 
 async def test_only_an_answer_to_a_call_still_parked_is_refused_on_a_deleted_thread() -> None:

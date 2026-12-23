@@ -315,7 +315,11 @@ class DjangoAGUIView:
         detached = not refuses and self._detaches(request, ready.run_input)
         if detached and self._queued is not None:
             body = json.loads(request.body)
-            stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=parked)
+            # Kept for the worker: by then the claim has made the thread running, not waiting.
+            answers = parked or (
+                resume_from is None and await self._answers_a_lost_thread(request, run_input, False)
+            )
+            stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=answers)
             return await self._enqueue(request, run_input, stored)
         hidden = await self._hidden_guides(request)
         session = self._session(
