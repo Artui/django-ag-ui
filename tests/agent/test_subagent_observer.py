@@ -419,7 +419,9 @@ class TestTaskControl:
     async def test_events_with_no_step_of_their_own_are_ignored(
         self, sink: asyncio.Queue[BaseEvent], tasks: dict[str, Any]
     ) -> None:
-        # The child's forwarded stream reaches the client through the handler, not this.
+        # pydantic-ai-harness 1.0 dropped this field, which earlier versions require.
+        fields = DelegationStartedEvent.__dataclass_fields__
+        inherits: Any = {"inherits_tools": False} if "inherits_tools" in fields else {}
         await self._report(
             self._assigned(),
             TaskProgressEvent(
@@ -432,8 +434,8 @@ class TestTaskControl:
                 task="Find them.",
                 truncated=False,
                 model=None,
-                inherits_tools=False,
                 task_id="t-1",
+                **inherits,
             ),
             PartStartEvent(index=0, part=TextPart(content="hi")),
         )

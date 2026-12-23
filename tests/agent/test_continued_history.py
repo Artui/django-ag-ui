@@ -334,12 +334,13 @@ async def _run(history: list[ModelMessage], posted: list[dict[str, Any]]) -> tup
 
 
 def _visible(messages: list[ModelMessage]) -> list[tuple[Any, ...]]:
-    """What a model is shown of ``messages``, part by part, without the message boundaries."""
+    """What a model is shown of ``messages``, less pydantic-ai 2.84's notice of a tool that left."""
     out: list[tuple[Any, ...]] = []
     for message in messages:
         for part in message.parts:
             if isinstance(part, UserPromptPart):
-                out.append(("user", part.content))
+                if "tool(s) are no longer available" not in str(part.content):
+                    out.append(("user", part.content))
             elif isinstance(part, TextPart):
                 out.append(("text", part.content))
             elif isinstance(part, ThinkingPart):

@@ -151,7 +151,10 @@ def _resumed_with(model: _Model, answer: str) -> None:
     returns = [p for p in last.parts if isinstance(p, ToolReturnPart)]
     assert [(p.tool_call_id, p.content) for p in returns] == [("c1", answer)]
     prompts = [p.content for m in sent if isinstance(m, ModelRequest) for p in m.parts]
-    assert "unsent" not in prompts and not isinstance(last.parts[-1], UserPromptPart)
+    # From 2.84 pydantic-ai adds a notice that the tool which asked has left the run.
+    added = [p.content for p in last.parts if isinstance(p, UserPromptPart)]
+    assert "unsent" not in prompts
+    assert all("no longer available: `ask`" in str(content) for content in added)
 
 
 @pytest.mark.django_db(transaction=True)

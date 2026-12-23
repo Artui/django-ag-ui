@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it to the model again. The record is now matched on the file's other details too. If more
   than one file in the snapshot may be the cleaned one, the model is given none of them; a
   file the thread still holds is never left out.
+- **A client's system message is still dropped on pydantic-ai 2.84 and later.** With
+  `MANAGE_SYSTEM_PROMPT` at its default of `"server"`, 2.84 stopped dropping it and gave its
+  text to the model as quoted user-level data. The text no longer reaches the model on any
+  version, as the setting documents.
 
 ### Documentation
 

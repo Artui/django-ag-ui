@@ -7,7 +7,7 @@ import time
 from base64 import b64decode
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Any, cast
 
@@ -34,7 +34,14 @@ from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
-from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, UserPromptPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    SystemPromptPart,
+    UserPromptPart,
+)
 from pydantic_ai.ui._utils import get_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
@@ -585,6 +592,27 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
             if digests or _CLIENT_FILES in metadata:
                 message.metadata = {**metadata, _CLIENT_FILES: digests}
         return loaded
+
+    def sanitize_messages(
+        self, messages: Sequence[ModelMessage], **kwargs: Any
+    ) -> list[ModelMessage]:
+        """Drop the client's system prompts too, which pydantic-ai 2.84 quotes to the model."""
+        if self.manage_system_prompt == "server":
+            messages = _without_system_prompts(messages)
+        return super().sanitize_messages(messages, **kwargs)
+
+
+def _without_system_prompts(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """``messages`` less their system prompts, and less a request that held nothing else."""
+    kept: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            parts = [part for part in message.parts if not isinstance(part, SystemPromptPart)]
+            if message.parts and not parts:
+                continue
+            message = replace(message, parts=parts)
+        kept.append(message)
+    return kept
 
 
 def _instruction(block: str | _Told) -> Any:
