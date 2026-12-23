@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.0] — 2026-12-23
+
 ### Changed
 
 - **A mount with `inbound_queue=` refuses an answer to a call that a deleted thread parked**, with a
@@ -41,8 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that arrived during it, as a headless run does, through that queue's `runner` and `timeout`:
   detached or not, a resume, or a run cut short by its client leaving or a person's stop. A run that
   failed does not wake, nor does mail that was already waiting when the run started, nor, after a
-  headless run either, a child session's thread deleted during the run. Under WSGI a page's run still wakes nothing.
-  See [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+  headless run either, a child session's thread deleted during the run. Under WSGI a page's run
+  still wakes nothing. See
+  [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
 
 ## [0.118.0] — 2026-12-23
 
@@ -6583,7 +6586,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...HEAD
+[0.119.0]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/Artui/django-ag-ui/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/Artui/django-ag-ui/compare/v0.115.0...v0.116.0
