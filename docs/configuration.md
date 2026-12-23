@@ -117,6 +117,7 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `routine_authoring=True` | Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs `routine_model=`, off by default (see [Let the agent write routines](routines.md#let-the-agent-write-routines)). |
 | `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
 | `mentions=[MentionSource(...)]` | What `@`, `#` and the like find in the composer, served at `mentions/`, and what the agent is told of what a person picked (see [Mentions](mentions.md)). |
+| `work_items=...` | django-spec-agents `AbstractWorkItem` subclass, for a mount whose threads run as named agents; needs `id=` and `inbound_queue=` (see [Work a named agent does](detached-runs.md#work-a-named-agent-does)). |
 | `mcp_server=...` | django-spec-mcp server whose tools the agent gets (`[mcp]` extra). |
 | `service_specs={...}` | django-service-specs specs exposed as tools, no MCP hop — a mapping, a `SpecRegistry`, or a pre-built `SpecToolset` / `SpecCapability` (`[specs]` extra). |
 
@@ -822,8 +823,11 @@ Each file is sent as one `ACTIVITY_SNAPSHOT` of type `pydantic_ai_file`, whose
 content holds the file as a base64 `data:` URL in `url`, with its `media_type`.
 The thread stores the same activity under the same id.
 
-**`agents-web-components` does not draw such a file yet.** Until it does, only a
-client that reads the activity itself shows the file.
+**The chat of `agents-web-components` 0.49.0 and later shows these files**, live
+and from the stored thread. It draws a PNG, JPEG, GIF, WebP or AVIF, and offers
+every other type as a download. A page with a Content-Security-Policy needs `data:`
+in its `img-src` to show the picture. Older versions of the component show nothing.
+See [Files the model makes](https://artui.github.io/agents-web-components/server-pushed-ui/#files-the-model-makes).
 
 **Keeping the files makes large rows and large thread loads.** Base64 adds a
 third to each file's size. The row holds every file the thread's answers made,
@@ -1432,7 +1436,7 @@ broken integration cost the whole turn.
 
 With the policy on, the failing call comes back to the model marked failed and
 naming the tool, and the run carries on. A `CancelledError` the tool lets escape is the
-exception: it still ends the run, with `RUN_ERROR`.
+exception: it still ends the run, with `RUN_ERROR`, after the call gets a failed result.
 
 ```python
 DJANGO_AG_UI = {

@@ -7,6 +7,7 @@ from typing import Any
 
 import anyio
 import pytest
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
@@ -48,6 +49,8 @@ async def _awaits_it_shielded_in_a_task_group() -> str:
     return "never"
 
 
+_FAILED = "Tool execution was interrupted by an error."
+_INTERRUPTED = "The tool call was interrupted before a result was produced."
 _ESCAPES = [_raises, _awaits_a_cancelled_task, _awaits_it_shielded_in_a_task_group]
 
 
@@ -100,6 +103,11 @@ async def _ended(body: asyncio.Future[str]) -> list[dict[str, Any]]:
     return _events(body.result())
 
 
+def _results(events: list[dict[str, Any]]) -> list[tuple[str, str | None, str]]:
+    results = [e for e in events if e["type"] == "TOOL_CALL_RESULT"]
+    return [(e["toolCallId"], e.get("outcome"), e["content"]) for e in results]
+
+
 async def _freed(run_store: DefaultRunStore) -> tuple[ThreadRunStatus, RunEndReason | None]:
     state = await run_store.get("t1", request=_factory().get("/"))
     assert state is not None
@@ -131,6 +139,86 @@ async def test_a_cancel_a_tool_lets_escape_ends_the_run_as_an_error(
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("tool", _ESCAPES)
+async def test_the_interrupted_call_gets_a_failed_result_before_the_run_error(tool: _Tool) -> None:
+    events = await _ended(await _post(_calling(tool, None)))
+
+    assert _results(events) == [("c1", "failed", _FAILED)]
+    ends = ("TOOL_CALL_END", "TOOL_CALL_RESULT", "RUN_ERROR")
+    assert [e["type"] for e in events if e["type"] in ends] == list(ends)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_only_the_calls_an_escaped_cancel_interrupts_get_a_failed_result() -> None:
+    answered = asyncio.Event()
+
+    async def quick() -> str:
+        answered.set()
+        return "found"
+
+    async def escapes() -> str:
+        await answered.wait()
+        await asyncio.sleep(0.05)
+        raise asyncio.CancelledError
+
+    toolset = FunctionToolset([quick, escapes])
+    calls = {0: _call("quick", {}, "c1")[0], 1: _call("escapes", {}, "c2")[0]}
+    model = _model(_said(calls), _said("done"))
+
+    events = await _ended(await _post(_server(model, toolsets=[toolset])))
+
+    assert _results(events) == [("c1", None, "found"), ("c2", "failed", _FAILED)]
+    assert events[-1]["type"] == "RUN_ERROR"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_cancel_the_save_lets_escape_still_ends_the_run_as_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    save, saves = DefaultConversationStore.save, []
+
+    async def cancelled_once(*args: Any, **kwargs: Any) -> None:
+        saves.append(args)
+        if len(saves) == 1:
+            raise asyncio.CancelledError
+        await save(*args, **kwargs)
+
+    monkeypatch.setattr(DefaultConversationStore, "save", cancelled_once)
+
+    events = await _ended(await _post(_server(_model(_said("done")))))
+
+    assert [e["type"] for e in events if e["type"].startswith("RUN_")] == [
+        "RUN_STARTED",
+        "RUN_ERROR",
+    ]
+
+
+class _CancellingLog(DefaultRunStore):
+    """A run store whose log write awaits something that was cancelled."""
+
+    async def append(self, run_id: str, events: Any, *, request: Any) -> int | None:
+        if any(event["type"] == "TOOL_CALL_START" for event in events):
+            raise asyncio.CancelledError
+        return await super().append(run_id, events, request=request)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("heartbeat", [0, 0.02])
+async def test_a_cancel_the_run_store_lets_escape_fails_the_run_and_its_stream(
+    heartbeat: float,
+) -> None:
+    tool, run_store = _Blocked(), _CancellingLog()
+    config = build_ag_ui_config(heartbeat_seconds=heartbeat)
+    body = await _post(_calling(tool.wait, run_store, config=config))
+
+    done, _ = await asyncio.wait({body}, timeout=4)
+
+    assert done, "the stream was left open"
+    assert await _freed(run_store) == (ThreadRunStatus.FAILED, RunEndReason.ERROR)
+    assert isinstance(body.exception(), RuntimeError)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_the_thread_takes_a_next_run_after_an_escaped_cancel() -> None:
     server = _calling(_raises, DefaultRunStore())
     await _ended(await _post(server))
@@ -152,6 +240,7 @@ async def test_a_cancel_a_delegates_tool_lets_escape_closes_the_delegation_first
 
     lifecycle = [e["type"] for e in events if e["type"].startswith(("SUBAGENT_", "RUN_"))]
     assert lifecycle == ["RUN_STARTED", "SUBAGENT_STARTED", "SUBAGENT_ERROR", "RUN_ERROR"]
+    assert _results(events) == [("c1", "failed", _FAILED)]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -167,7 +256,9 @@ async def test_a_persons_cancel_still_ends_the_run_cancelled(
     cancel = _route(server, "thread_cancel")(_factory().post("/x/"), thread_id="t1")
     assert (await cancel).status_code == 202
 
-    assert (await _ended(body))[-1]["type"] == "RUN_FINISHED"
+    events = await _ended(body)
+    assert events[-1]["type"] == "RUN_FINISHED"
+    assert _results(events) == [("c1", "interrupted", _INTERRUPTED)]
     assert tool.cancelled.is_set()
     assert audit.errors == ["cancelled: run stopped"]
     assert await _freed(run_store) == (ThreadRunStatus.IDLE, None)
@@ -196,6 +287,7 @@ async def test_the_run_timeout_still_ends_the_run_timed_out() -> None:
     events = await _ended(await _post(server))
 
     assert events[-1]["type"] == "RUN_FINISHED"
+    assert _results(events) == [("c1", "interrupted", _INTERRUPTED)]
     assert audit.errors == ["cancelled: run timed out"]
     assert await _freed(run_store) == (ThreadRunStatus.IDLE, RunEndReason.TIMED_OUT)
 

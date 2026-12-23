@@ -8,8 +8,10 @@ import warnings
 from base64 import b64decode
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from hashlib import sha256
+from types import MappingProxyType
 from typing import Any, cast
 
 from ag_ui.core import (
@@ -33,6 +35,7 @@ from django_spec_agents.persistence.types.run_waiting import RunWaiting
 from django_spec_agents.persistence.utils import owner_id_for, resolve_owner_id
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
+from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
 from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
@@ -72,7 +75,12 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
-from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
+from django_ag_ui.agent.utils import (
+    ERROR_CODE,
+    IDENTIFIER_TOO_LONG_CODE,
+    raise_escaped_cancel,
+    without_answered_by,
+)
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
@@ -80,7 +88,9 @@ from django_ag_ui.agent.without_subagent_messages import without_subagent_messag
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.mentions.posted_mentions import posted_mentions
+from django_ag_ui.mentions.resolve_from_source import resolve_from_source
 from django_ag_ui.mentions.resolve_mentions import resolve_mentions
+from django_ag_ui.mentions.types.agent_mention_source import AgentMentionSource
 from django_ag_ui.mentions.types.mention_ref import MentionRef
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
@@ -126,7 +136,12 @@ class AgentSession:
     ``mentions`` are the mount's [`MentionSource`][django_ag_ui.MentionSource]s: what the
     user messages mention is resolved once, as the run's user, inside the run, so a cancel and
     the run timeout reach it, and leads the run's client context. On the ``tool`` channel that
-    happens when the model first calls ``get_client_context``.
+    happens when the model first calls ``get_client_context``. The agents an
+    [`AgentMentionSource`][django_ag_ui.AgentMentionSource] resolves become the run's
+    ``deps.mentioned_agents``, so those are asked for before the run on either channel.
+
+    ``act`` is awaited once the run has started its stream, before the agent does: it takes
+    ``deps`` and returns the ones the run goes on with, and if it raises the run ends there.
     """
 
     def __init__(
@@ -159,6 +174,7 @@ class AgentSession:
         offered_before: Sequence[str] = (),
         persist_partial: bool = True,
         mentions: Sequence[MentionSource] = (),
+        act: Callable[[AgentDeps], Awaitable[AgentDeps]] | None = None,
     ) -> None:
         run_input = without_subagent_messages(run_input)
         self._posted = run_input.messages
@@ -188,7 +204,9 @@ class AgentSession:
         self._config = config
         self._conversation_store = conversation_store
         self._persist_partial = persist_partial
-        self._mentions = tuple(mentions)
+        self._mentions = tuple(m for m in mentions if not isinstance(m, AgentMentionSource))
+        self._agents = tuple(m for m in mentions if isinstance(m, AgentMentionSource))
+        self._act = act
         self._message_history = message_history
         self._source_messages = source_messages
         self._stored_messages = stored_messages or []
@@ -242,8 +260,12 @@ class AgentSession:
         transcript = RunTranscript()
         if self._refusal is not None:
             return self._refused_owner(transcript, run_store)
-        refs = posted_mentions(self._told_messages()) if self._mentions else ()
-        native = self._native_events(self._mentioned_context(refs) if refs else None)
+        sources = self._mentions or self._agents
+        refs = posted_mentions(self._told_messages()) if sources else ()
+        if self._act is None and not self._agents:
+            native = self._native_events(self._mentioned_context(refs) if refs else None)
+        else:
+            native = self._acting_events(refs)
         marker = ToolMessageMarker()
         events = self._adapter.transform_stream(
             marker.watch(native),
@@ -284,9 +306,33 @@ class AgentSession:
             preserve_file_data=self._config.preserve_file_data,
         )
 
-    def _native_events(self, told: _Told | None = None) -> AsyncIterator[Any]:
+    async def _acting_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
+        """The run's events, once it knows whom it acts as and which agents it may ask."""
+        known: dict[MentionRef, str] = {}
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        try:
+            async with asyncio.timeout(self._timeout or None) as limit:
+                if self._act is not None:
+                    self._deps = await self._act(self._deps)
+                for source in self._agents:
+                    known |= await resolve_from_source(source, refs, self._request)
+        except TimeoutError as error:
+            if not limit.expired():
+                raise RuntimeError("a lookup before the agent started timed out") from error
+            raise RunTimedOut("the run timed out before its agent started") from error
+        if self._agents:
+            named = tuple(ref.id for ref in known if ref.kind == AGENT_PRINCIPAL_KIND)
+            self._deps = replace(self._deps, mentioned_agents=named)
+        told = self._mentioned_context(refs, known) if refs else None
+        native = self._native_events(told, spent=loop.time() - began)
+        async with aclosing(cast("Any", native)) as events:
+            async for event in events:
+                yield event
+
+    def _native_events(self, told: _Told | None = None, *, spent: float = 0) -> AsyncIterator[Any]:
         block = self._client_context_block(None) if told is None else told
-        return self._adapter.run_stream_native(
+        native = self._adapter.run_stream_native(
             message_history=self._message_history,
             deferred_tool_results=self._deferred_tool_results,
             deps=self._deps,
@@ -295,11 +341,14 @@ class AgentSession:
             toolsets=self._run_toolsets(block),
             capabilities=self._capabilities,
             cancellation_token=self._token,
-            timeout=self._timeout,
+            timeout=self._timeout and max(self._timeout - spent, 0.001),
             run_id=self._run_input.run_id or None,
         )
+        return raise_escaped_cancel(native)
 
-    def _mentioned_context(self, refs: Sequence[MentionRef]) -> _Told:
+    def _mentioned_context(
+        self, refs: Sequence[MentionRef], known: Mapping[MentionRef, str] = MappingProxyType({})
+    ) -> _Told:
         """The run's client context, resolving ``refs`` on the first ask, inside the run."""
         lock = asyncio.Lock()
         held: list[str | None] = []
@@ -307,7 +356,7 @@ class AgentSession:
         async def told() -> str | None:
             async with lock:
                 if not held:
-                    item = await resolve_mentions(refs, self._mentions, self._request)
+                    item = await resolve_mentions(refs, self._mentions, self._request, known=known)
                     held.append(self._client_context_block(item))
                 return held[0]
 
@@ -358,7 +407,9 @@ class AgentSession:
         """The session's toolsets, plus the client-context tool when this run has one."""
         added: list[Any] = []
         if self._config.run_context.delivery == "tool" and block is not None:
-            added.append(build_client_context_toolset(block, mentions=bool(self._mentions)))
+            added.append(
+                build_client_context_toolset(block, mentions=bool(self._mentions or self._agents))
+            )
         return [*(self._toolsets or []), *added] if added else self._toolsets
 
     async def _persist_on_error(

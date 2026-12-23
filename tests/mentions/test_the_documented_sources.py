@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -11,8 +13,10 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.persistence.types.conversation import Conversation
 
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
-from django_ag_ui.mentions import MentionRef, MentionSource
+from django_ag_ui.mentions import AgentMentionSource, MentionRef, MentionSource
 from django_ag_ui.mentions.checked_mentions import checked_mentions
+from tests.agentapp import models
+from tests.agentapp.team import named_agent, person
 from tests.authed_request_factory import AuthedAsyncRequestFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -20,10 +24,11 @@ pytestmark = pytest.mark.django_db(transaction=True)
 _PAGE = (Path(__file__).parents[2] / "docs/mentions.md").read_text()
 
 
-def _documented() -> dict[str, Any]:
-    """What the page's ``myproject/mentions.py`` blocks define."""
+def _documented(module: str = "mentions") -> dict[str, Any]:
+    """What the page's ``myproject/<module>.py`` blocks define."""
     defined: dict[str, Any] = {}
-    for block in re.findall(r'```python title="myproject/mentions.py"\n(.*?)```', _PAGE, re.S):
+    title = f'```python title="myproject/{module}.py"\n'
+    for block in re.findall(rf"{title}(.*?)```", _PAGE, re.S):
         exec(block, defined)
     return defined
 
@@ -64,6 +69,33 @@ async def test_the_conversations_source_resolves_to_the_title_of_the_callers_own
 
     assert (match.id, match.label) == ("t-ana", "Quarterly numbers")
     assert resolved == {("conversation", "t-ana"): "Quarterly numbers"}
+
+
+def test_the_agents_source_and_people_and_agents_under_one_trigger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, contents in (("models", vars(models)), ("mentions", _documented())):
+        module = ModuleType(f"myproject.{name}")
+        vars(module).update({k: v for k, v in contents.items() if not k.startswith("__")})
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setitem(sys.modules, "myproject", ModuleType("myproject"))
+    ana, team = person("ana"), Group.objects.create(name="sales")
+    ana.groups.add(team)
+    named_agent("triage", ana)
+    defined = _documented("agent_mentions")
+    refs = [_ref("person", str(ana.pk)), _ref("agent", "triage"), _ref("agent", "nobody")]
+
+    assert [m.id for m in defined["agents"].search(_request(ana), "")] == ["triage"]
+    everyone = defined["everyone"]
+    assert isinstance(everyone, AgentMentionSource)
+    assert [(m.kind, m.label) for m in everyone.search(_request(ana), "a")] == [
+        ("agent", "triage"),
+        ("person", "ana"),
+    ]
+    assert set(everyone.resolve(_request(ana), refs)) == {
+        ("person", str(ana.pk)),
+        ("agent", "triage"),
+    }
 
 
 def test_the_documented_sources_may_be_mounted_together() -> None:

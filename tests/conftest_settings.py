@@ -14,6 +14,7 @@ INSTALLED_APPS = [
     "tests.routineapp",
     "tests.connectorapp",
     "tests.widgetapp",
+    "tests.agentapp",
 ]
 
 DATABASES = {

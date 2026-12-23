@@ -543,6 +543,49 @@ when one of your hooks reads state that your middleware sets.
 The request has no posted input: `body` and `read()` give `b""`, and `POST` and `FILES` are
 empty. An empty body still fails `json.loads`, so a hook that parses it checks first.
 
+### Work a named agent does
+
+django-spec-agents runs a work item, a task for a [named agent](mentions.md#agents-under), in a
+thread of its own. The thread's stored lineage has a **chain**: the agent first, and the person it
+works for last. A mount that serves such threads takes your `AbstractWorkItem` model:
+
+```python
+agent = AGUIServer(
+    registry,
+    id="helper",
+    run_store=DefaultRunStore(),
+    step_store=DefaultStepStore,
+    conversation_store=DefaultConversationStore(),
+    inbound_queue=DefaultInboundQueue(),
+    work_items=TeamWork,
+)
+```
+
+- **Every run of the thread acts as the chain**, the first included: a worker's, a browser turn
+  into it, a resume, a wake. It does so with a parent thread or without one. Once a run holds the
+  thread, and before the agent starts, the mount looks every link up again with
+  `act_as_stored_chain` and `work_items.principal_resolvers()`.
+- **A link that may no longer act ends the run with `RUN_ERROR`** before any model request, and the
+  parent thread, when there is one, is told.
+- **`ctx.deps.user` may be `None`.** That is a standing duty, work no person asked for:
+  `ctx.deps.principal` is then the agent, within `ctx.deps.charter`. A tool that reads
+  `ctx.deps.user` has to allow for it.
+- **A work item's thread with no stored lineage is refused**, since it would run as the person
+  alone: a browser gets a `409`, and a headless or queued start raises
+  [`WorkItemThreadError`][django_ag_ui.WorkItemThreadError]. Nothing is claimed. The `409` is the
+  same for any signed-in caller, so it tells someone who already has the thread id that the id is a
+  work item's, and nothing about the owner or the agent.
+- **A fork of such a thread is a thread of the person's own.** It runs as the person, without the
+  chain or its limits.
+- Without `work_items=`, a run of a thread with a chain raises `ImproperlyConfigured`. With it, the
+  mount needs `id=` and `inbound_queue=`.
+- [Routine tools](routines.md) are not offered there: they would write the person's routines.
+
+What is built from the request still acts as the person the request is for: the caller's
+[connectors](connectors.md), stored [skills](user-skills.md) and attachments, and any hook of
+yours that reads `request.user`. For [memory](memory.md#the-wiring), take the namespace from
+`memory_namespace_for_run(ctx.deps)`, which is the agent's own in such a run.
+
 ### Delete a parent
 
 A mount deletes a thread through its own conversation store, which knows nothing of the

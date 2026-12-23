@@ -2,7 +2,8 @@
 
 A person types `@` and picks a colleague, or `#` and picks one of their conversations, and the
 agent is told what they picked. **Your project says what each character finds**, and what the
-agent is told of it: this package knows neither people nor conversations.
+agent is told of it: this package knows neither people nor conversations. They can also pick
+[a named agent](#agents-under), which the run may then hand work to.
 
 Hand `AGUIServer` one [`MentionSource`][django_ag_ui.MentionSource] per character:
 
@@ -101,6 +102,92 @@ conversation the person means, with its id. To read it, the agent needs a tool, 
 to give: a [`@tool`][django_ag_ui.tool] that takes the thread id, loads the conversation through
 the store as the acting user, and returns as much of it as you want the model to pay for.
 
+## Agents under `@` { #agents-under }
+
+A named agent is a row of your django-spec-agents `AbstractNamedAgent` model: it has a handle, an
+identity of its own and a sponsor. [`agent_mention_source`][django_ag_ui.agent_mention_source]
+finds them through the model's own `agent_policy()`:
+
+```python title="myproject/agent_mentions.py"
+from django_ag_ui import agent_mention_source
+from myproject.models import TeamAgent
+
+agents = agent_mention_source(TeamAgent)
+```
+
+An agent is offered, and resolves, when `visible(request)` returns it, it is enabled, and
+`can_mention(request, agent)` allows it. Anything else reads as not found, whichever it was.
+
+**A mentioned agent is one the run may ask.** The handles that resolved become
+`ctx.deps.mentioned_agents`, and django-spec-agents' `DelegationToolset` offers its tool
+`delegate_to` for those handles only; a run that mentions no agent is not offered it. Give the
+mount the toolset, and the work item model whose runs the agents do:
+
+```python title="urls.py"
+from django_ag_ui import AGUIServer
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
+from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.work_items.delegation_toolset import DelegationToolset
+from myproject.agent_mentions import agents
+from myproject.models import TeamWork
+
+agent = AGUIServer(
+    registry,
+    id="helper",
+    csrf_exempt=False,
+    conversation_store=DefaultConversationStore(),
+    run_store=DefaultRunStore(),
+    step_store=DefaultStepStore,
+    inbound_queue=DefaultInboundQueue(),
+    mentions=[agents],
+    toolsets=[DelegationToolset("helper", work_items=TeamWork)],
+    work_items=TeamWork,
+)
+```
+
+The message still goes to this mount's agent, which decides whether to hand the work on. The work
+runs in a thread of its own, as the named agent on behalf of the person, and reports back here:
+see [Work a named agent does](detached-runs.md#work-a-named-agent-does).
+
+The agents are asked for **before the run begins**, on both [channels](#the-two-channels), because
+the tools a run is offered depend on them. The run timeout reaches that lookup; a cancel takes
+effect once it returns.
+
+### People and agents under one `@`
+
+Two sources cannot share a trigger, so one source answers for both. Start from the agents' and
+replace what it searches and resolves; it has to stay an
+[`AgentMentionSource`][django_ag_ui.AgentMentionSource], since what a plain `MentionSource`
+resolves is only ever a text:
+
+```python title="myproject/agent_mentions.py"
+from dataclasses import replace
+
+from myproject.mentions import resolve_people, search_people
+
+
+def search_everyone(request, query):
+    return [*agents.search(request, query), *search_people(request, query)]
+
+
+def resolve_everyone(request, refs):
+    return {**agents.resolve(request, refs), **resolve_people(request, refs)}
+
+
+everyone = replace(
+    agents,
+    name="everyone",
+    label="People and agents",
+    kinds=("agent", "person"),
+    search=search_everyone,
+    resolve=resolve_everyone,
+)
+```
+
+Pass `mentions=[everyone]` in place of the two.
+
 ## A source
 
 | Field | Meaning |
@@ -185,7 +272,7 @@ travels, and mentions work on both.
 - `"tool"`: the block is what the `get_client_context` tool returns. The model has to call it,
   and on a mount with sources the tool says it holds what the user mentioned. **`resolve` is asked
   only when the model calls the tool**, once, even if it calls it twice in one response; a run that
-  never calls it asks no source. The result is streamed to the browser and stored in the thread like any tool's. A later run still
+  never calls it asks no source but the [agents'](#agents-under). The result is streamed to the browser and stored in the thread like any tool's. A later run still
   reads that stored result, so **the text of a mention resolved in an earlier turn stays in the
   conversation after access is taken away**, although the new block refuses it. Choose
   `"instructions"` when that matters.

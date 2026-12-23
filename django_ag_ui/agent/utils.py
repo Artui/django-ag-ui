@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
+from contextlib import aclosing
 from datetime import timedelta
 from typing import Any, cast
 
@@ -45,6 +46,28 @@ class EscapedCancelError(RuntimeError):
     """A ``CancelledError`` ended a stream, though nobody cancelled the task reading it."""
 
 
+def escaped_cancel(cancelled: asyncio.CancelledError) -> EscapedCancelError | None:
+    """The error ``cancelled`` stands for, or ``None`` when the current task was cancelled."""
+    if cast("asyncio.Task[Any]", asyncio.current_task()).cancelling():
+        return None
+    escaped = EscapedCancelError("a CancelledError escaped, and nobody had cancelled the run")
+    escaped.__cause__ = cancelled
+    return escaped
+
+
+async def raise_escaped_cancel(stream: AsyncIterator[Any]) -> AsyncIterator[Any]:
+    """Pass ``stream`` through, raising an escaped cancel as an error its reader can handle."""
+    async with aclosing(cast("Any", stream)) as opened:
+        try:
+            async for item in opened:
+                yield item
+        except asyncio.CancelledError as cancelled:
+            escaped = escaped_cancel(cancelled)
+            if escaped is None:
+                raise
+            raise escaped from cancelled
+
+
 async def pump_in_lockstep(stream: AsyncIterator[Any], out: asyncio.Queue[Any]) -> None:
     """Move ``stream`` into ``out`` one item at a time, then say how it ended."""
     try:
@@ -53,10 +76,9 @@ async def pump_in_lockstep(stream: AsyncIterator[Any], out: asyncio.Queue[Any]) 
             await out.join()
         await out.put(STREAM_END)
     except asyncio.CancelledError as cancelled:
-        if cast("asyncio.Task[Any]", asyncio.current_task()).cancelling():
+        escaped = escaped_cancel(cancelled)
+        if escaped is None:
             raise
-        escaped = EscapedCancelError("a CancelledError escaped, and nobody had cancelled the run")
-        escaped.__cause__ = cancelled
         await out.put(escaped)
     except Exception as error:
         await out.put(error)

@@ -76,6 +76,7 @@ from django_ag_ui.agent.types.chart_kind import ChartKind
 from django_ag_ui.agent.types.chart_series import ChartSeries
 from django_ag_ui.agent.types.chart_spec import ChartSpec
 from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.answers.answers_server import AnswersServer
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.answer_subject import AnswerSubject
@@ -91,6 +92,8 @@ from django_ag_ui.constants import (
     MAX_MAGNITUDE,
     MAX_POINTS,
 )
+from django_ag_ui.mentions.agent_mention_source import agent_mention_source
+from django_ag_ui.mentions.types.agent_mention_source import AgentMentionSource
 from django_ag_ui.mentions.types.mention_match import MentionMatch
 from django_ag_ui.mentions.types.mention_ref import MentionRef
 from django_ag_ui.mentions.types.mention_source import MentionSource
@@ -137,6 +140,7 @@ __all__ = [
     "ChartSeries",
     "ChartSpec",
     "a2ui_activity",
+    "agent_mention_source",
     "chart_activity",
     "suggestions_activity",
     "publish_invalidation",
@@ -157,6 +161,7 @@ __all__ = [
     "start_from_sync",
     "AgentConfig",
     "AgentFactoryFn",
+    "AgentMentionSource",
     "AgentSession",
     "ParkRun",
     "AttachmentRef",
@@ -210,6 +215,7 @@ __all__ = [
     "ToolsView",
     "TranscribeView",
     "TranscriptionBackend",
+    "WorkItemThreadError",
     "X_CATEGORY_KEY",
     "X_CONFIRM_KEY",
     "X_DESTRUCTIVE_KEY",
