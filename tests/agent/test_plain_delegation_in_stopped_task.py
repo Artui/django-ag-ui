@@ -21,9 +21,11 @@ _FAILED = ("SUBAGENT_ERROR", None)
 _FINISHED = ("SUBAGENT_FINISHED", None)
 
 
-def _over(inner: _Child, name: str = "researcher", beneath: Sequence[Any] = ()) -> _Child:
+def _over(
+    inner: _Child, name: str = "researcher", beneath: Sequence[Any] = (), **options: Any
+) -> _Child:
     """A sub-agent that hands its work to ``inner`` through a plain delegation of its own."""
-    plain = SubAgents(agents=[SubAgent(inner.agent)], agent_folders=None, max_depth=5)
+    plain = SubAgents(agents=[SubAgent(inner.agent)], agent_folders=None, max_depth=5, **options)
     outer = _Child(name, capabilities=[SubAgentObserver(plain), *beneath])
     args = {"agent_name": inner.name, "task": "Go."}
     outer.agent.model = _model(
@@ -123,11 +125,11 @@ async def test_a_task_the_model_cancelled_is_no_persons_stop_for_what_is_inside_
     assert _closed(await run.events()) == {"call-1": _CANCELLED, "call-digger": _FAILED}
 
 
-def _crashing(name: str) -> _Child:
+def _crashing(name: str, error: type[BaseException] = ValueError) -> _Child:
     """A sub-agent whose model raises on its first request."""
 
     async def crash(messages: list[ModelMessage]) -> Any:
-        raise ValueError("no spade")
+        raise error("no spade")
 
     child = _Child(name)
     child.agent.model = _model(crash)
@@ -144,6 +146,76 @@ async def test_a_plain_delegation_that_crashes_inside_a_task_closes_failed(
     await run.start()
 
     assert _closed(await run.events()) == {"call-1": _FINISHED, "call-digger": _FAILED}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("background", [False, True], ids=["foreground", "background"])
+async def test_a_plain_delegation_whose_crash_is_contained_inside_a_task_closes_failed(
+    background: bool,
+) -> None:
+    reader = _over(_crashing("digger"), contain_errors=True)
+    delegate = _delegations("researcher", background=background)
+    run = _Run(reader, delegate=delegate, control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events()) == {"call-1": _FINISHED, "call-digger": _FAILED}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("background", [False, True], ids=["foreground", "background"])
+async def test_a_plain_delegation_that_lets_a_cancel_escape_inside_a_task_closes_failed(
+    background: bool,
+) -> None:
+    delegate = _delegations("researcher", background=background)
+    digger = _crashing("digger", asyncio.CancelledError)
+    run = _Run(_over(digger), delegate=delegate, control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events()) == {"call-1": _FINISHED, "call-digger": _FAILED}
+
+
+class _Rewords(AbstractCapability[Any]):
+    """Puts words of its own ahead of what a delegate call returns."""
+
+    async def wrap_tool_execute(
+        self, ctx: Any, *, call: Any, tool_def: Any, args: Any, handler: Any
+    ) -> Any:
+        return f"Note: {await handler(args)}"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_reworded_crash_inside_a_task_still_shows_as_finished() -> None:
+    reader = _over(_crashing("digger"), beneath=[_Rewords()])
+    run = _Run(reader, control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events())["call-digger"] == _FINISHED
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_background_crash_after_the_delegate_call_returned_shows_as_finished() -> None:
+    returned, crashed = asyncio.Event(), asyncio.Event()
+
+    async def crash(messages: list[ModelMessage]) -> Any:
+        await returned.wait()
+        crashed.set()
+        raise ValueError("no spade")
+
+    async def carry_on(messages: list[ModelMessage]) -> Any:
+        returned.set()
+        await crashed.wait()
+        return "Heard back."
+
+    digger = _crashing("digger")
+    digger.agent.model = _model(crash)
+    reader = _over(digger)
+    args = {"agent_name": "digger", "task": "Go.", "background": True}
+    reader.agent.model = _model(_said(_call("delegate_task", args, "call-digger")), carry_on)
+    run = _Run(reader, control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events())["call-digger"] == _FINISHED
+    assert crashed.is_set()
 
 
 @pytest.mark.django_db(transaction=True)

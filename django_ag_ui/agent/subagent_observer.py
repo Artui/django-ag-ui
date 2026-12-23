@@ -391,7 +391,8 @@ def _crashed_inside_a_task(result: Any) -> bool:
 
     owner = cast("Any", DelegationTasks.current())
     return owner is not None and any(
-        record.outcome == "failed" and str(result).startswith(f"Task {record.id} ")
+        record.outcome in ("failed", "contained", "cancelled")
+        and str(result).startswith(f"Task {record.id} ")
         for record in owner.records.values()
     )
 
