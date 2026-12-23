@@ -236,7 +236,7 @@ name only the subagent's own messages. Then none of these can happen.
 Two more cases need no activity, only a message id used twice:
 
 - **A tool result under the id of the message that holds an open call.** A replay can put the
-  messages in a different order.
+  messages in a different order, leave out the open call, or show the call or the result twice.
 - **A subagent's text under the id of a message that another agent's tool call opened.** A client
   that watched the run accepts it. A client that replays it can refuse the whole replay, with an
   error that the text's `subagentRunId` does not match the message's opener.
