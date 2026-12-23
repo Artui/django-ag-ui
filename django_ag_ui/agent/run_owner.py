@@ -33,7 +33,7 @@ from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
-from django_ag_ui.agent.utils import STREAM_END, claim_thread, discard_tasks
+from django_ag_ui.agent.utils import STREAM_END, claim_thread, discard_tasks, escaped_cancel
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.constants import RUN_LEASE
 
@@ -173,9 +173,12 @@ class RunOwner:
             outcome = self._ended() or outcome
             if outcome is RunOutcome.WAITING:
                 self._parked = self._waiting()
-        except asyncio.CancelledError:
-            outcome = RunOutcome.CANCELLED
-            raise
+        except asyncio.CancelledError as cancelled:
+            escaped = escaped_cancel(cancelled)
+            if escaped is None:
+                outcome = RunOutcome.CANCELLED
+                raise
+            outcome, end = RunOutcome.ERROR, escaped
         except Exception as error:
             outcome, end = RunOutcome.ERROR, error
         finally:

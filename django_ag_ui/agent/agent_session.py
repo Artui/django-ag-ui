@@ -72,7 +72,12 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
-from django_ag_ui.agent.utils import ERROR_CODE, IDENTIFIER_TOO_LONG_CODE, without_answered_by
+from django_ag_ui.agent.utils import (
+    ERROR_CODE,
+    IDENTIFIER_TOO_LONG_CODE,
+    raise_escaped_cancel,
+    without_answered_by,
+)
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
@@ -286,7 +291,7 @@ class AgentSession:
 
     def _native_events(self, told: _Told | None = None) -> AsyncIterator[Any]:
         block = self._client_context_block(None) if told is None else told
-        return self._adapter.run_stream_native(
+        native = self._adapter.run_stream_native(
             message_history=self._message_history,
             deferred_tool_results=self._deferred_tool_results,
             deps=self._deps,
@@ -298,6 +303,7 @@ class AgentSession:
             timeout=self._timeout,
             run_id=self._run_input.run_id or None,
         )
+        return raise_escaped_cancel(native)
 
     def _mentioned_context(self, refs: Sequence[MentionRef]) -> _Told:
         """The run's client context, resolving ``refs`` on the first ask, inside the run."""
