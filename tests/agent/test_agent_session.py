@@ -33,7 +33,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.toolsets import FunctionToolset
-from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui._utils import set_ui_message_id
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_ai.usage import RequestUsage
