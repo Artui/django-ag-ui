@@ -675,6 +675,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#agents-under" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agents under @
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Agents under @">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#people-and-agents-under-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        People and agents under one @
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-source" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1159,6 +1187,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#agents-under" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agents under @
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Agents under @">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#people-and-agents-under-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        People and agents under one @
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-source" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1236,7 +1292,8 @@
 <h1 id="mentions">Mentions<a class="headerlink" href="#mentions" title="Permanent link">&para;</a></h1>
 <p>A person types <code>@</code> and picks a colleague, or <code>#</code> and picks one of their conversations, and the
 agent is told what they picked. <strong>Your project says what each character finds</strong>, and what the
-agent is told of it: this package knows neither people nor conversations.</p>
+agent is told of it: this package knows neither people nor conversations. They can also pick
+<a href="#agents-under">a named agent</a>, which the run may then hand work to.</p>
 <p>Hand <code>AGUIServer</code> one <a class="autorefs autorefs-internal" title="MentionSource
 
 
@@ -1326,6 +1383,82 @@ lists only the caller's threads:</p>
 conversation the person means, with its id. To read it, the agent needs a tool, and that is yours
 to give: a <a class="autorefs autorefs-internal" title="tool" href="../api/#django_ag_ui.tool"><code>@tool</code></a> that takes the thread id, loads the conversation through
 the store as the acting user, and returns as much of it as you want the model to pay for.</p>
+<h2 id="agents-under">Agents under <code>@</code><a class="headerlink" href="#agents-under" title="Permanent link">&para;</a></h2>
+<p>A named agent is a row of your django-spec-agents <code>AbstractNamedAgent</code> model: it has a handle, an
+identity of its own and a sponsor. <a class="autorefs autorefs-internal" title="agent_mention_source" href="../api/#django_ag_ui.agent_mention_source"><code>agent_mention_source</code></a>
+finds them through the model's own <code>agent_policy()</code>:</p>
+<div class="language-python highlight"><span class="filename">myproject/agent_mentions.py</span><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">agent_mention_source</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">TeamAgent</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">agents</span> <span class="o">=</span> <span class="n">agent_mention_source</span><span class="p">(</span><span class="n">TeamAgent</span><span class="p">)</span>
+</span></code></pre></div>
+<p>An agent is offered, and resolves, when <code>visible(request)</code> returns it, it is enabled, and
+<code>can_mention(request, agent)</code> allows it. Anything else reads as not found, whichever it was.</p>
+<p><strong>A mentioned agent is one the run may ask.</strong> The handles that resolved become
+<code>ctx.deps.mentioned_agents</code>, and django-spec-agents' <code>DelegationToolset</code> offers its tool
+<code>delegate_to</code> for those handles only; a run that mentions no agent is not offered it. Give the
+mount the toolset, and the work item model whose runs the agents do:</p>
+<div class="language-python highlight"><span class="filename">urls.py</span><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultConversationStore</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_inbound_queue</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultInboundQueue</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_run_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultRunStore</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_step_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultStepStore</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.work_items.delegation_toolset</span><span class="w"> </span><span class="kn">import</span> <span class="n">DelegationToolset</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.agent_mentions</span><span class="w"> </span><span class="kn">import</span> <span class="n">agents</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">TeamWork</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>    <span class="n">csrf_exempt</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
+</span><span id="__span-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a>    <span class="n">mentions</span><span class="o">=</span><span class="p">[</span><span class="n">agents</span><span class="p">],</span>
+</span><span id="__span-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>    <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span><span class="n">DelegationToolset</span><span class="p">(</span><span class="s2">"helper"</span><span class="p">,</span> <span class="n">work_items</span><span class="o">=</span><span class="n">TeamWork</span><span class="p">)],</span>
+</span><span id="__span-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>    <span class="n">work_items</span><span class="o">=</span><span class="n">TeamWork</span><span class="p">,</span>
+</span><span id="__span-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>The message still goes to this mount's agent, which decides whether to hand the work on. The work
+runs in a thread of its own, as the named agent on behalf of the person, and reports back here:
+see <a href="../detached-runs/#work-a-named-agent-does">Work a named agent does</a>.</p>
+<p>The agents are asked for <strong>before the run begins</strong>, on both <a href="#the-two-channels">channels</a>, because
+the tools a run is offered depend on them. The run timeout reaches that lookup; a cancel takes
+effect once it returns.</p>
+<h3 id="people-and-agents-under-one">People and agents under one <code>@</code><a class="headerlink" href="#people-and-agents-under-one" title="Permanent link">&para;</a></h3>
+<p>Two sources cannot share a trigger, so one source answers for both. Start from the agents' and
+replace what it searches and resolves; it has to stay an
+<a class="autorefs autorefs-internal" title="AgentMentionSource
+
+
+  
+      dataclass
+  " href="../api/#django_ag_ui.AgentMentionSource"><code>AgentMentionSource</code></a>, since what a plain <code>MentionSource</code>
+resolves is only ever a text:</p>
+<div class="language-python highlight"><span class="filename">myproject/agent_mentions.py</span><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">replace</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">myproject.mentions</span><span class="w"> </span><span class="kn">import</span> <span class="n">resolve_people</span><span class="p">,</span> <span class="n">search_people</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="k">def</span><span class="w"> </span><span class="nf">search_everyone</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">query</span><span class="p">):</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="k">return</span> <span class="p">[</span><span class="o">*</span><span class="n">agents</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">query</span><span class="p">),</span> <span class="o">*</span><span class="n">search_people</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">query</span><span class="p">)]</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="k">def</span><span class="w"> </span><span class="nf">resolve_everyone</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">refs</span><span class="p">):</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="n">agents</span><span class="o">.</span><span class="n">resolve</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">refs</span><span class="p">),</span> <span class="o">**</span><span class="n">resolve_people</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">refs</span><span class="p">)}</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>
+</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>
+</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="n">everyone</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
+</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>    <span class="n">agents</span><span class="p">,</span>
+</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"everyone"</span><span class="p">,</span>
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a>    <span class="n">label</span><span class="o">=</span><span class="s2">"People and agents"</span><span class="p">,</span>
+</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a>    <span class="n">kinds</span><span class="o">=</span><span class="p">(</span><span class="s2">"agent"</span><span class="p">,</span> <span class="s2">"person"</span><span class="p">),</span>
+</span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a>    <span class="n">search</span><span class="o">=</span><span class="n">search_everyone</span><span class="p">,</span>
+</span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a>    <span class="n">resolve</span><span class="o">=</span><span class="n">resolve_everyone</span><span class="p">,</span>
+</span><span id="__span-5-21"><a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>Pass <code>mentions=[everyone]</code> in place of the two.</p>
 <h2 id="a-source">A source<a class="headerlink" href="#a-source" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1405,10 +1538,10 @@ timeout reach an <code>async</code> <code>resolve</code> that is still waiting, 
 <code>sync</code> and blocks cannot be interrupted: give a lookup its own timeout. On a queued or headless run
 the request carries the run's user and no session.</p>
 <p>The answers go inside the <a href="../configuration/#run_context">fenced client context</a>, one line each:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>description: What the user mentioned in this conversation
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>value:
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>- @ana (kind: person, id: 42): ana, ana@example.com
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>- not found or not permitted: @bob
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>description: What the user mentioned in this conversation
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>value:
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>- @ana (kind: person, id: 42): ana, ana@example.com
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>- not found or not permitted: @bob
 </span></code></pre></div>
 <ul>
 <li><strong>An id from the browser is a claim.</strong> Each run resolves every reference again, so access that
@@ -1439,7 +1572,7 @@ travels, and mentions work on both.</p>
 <li><code>"tool"</code>: the block is what the <code>get_client_context</code> tool returns. The model has to call it,
   and on a mount with sources the tool says it holds what the user mentioned. <strong><code>resolve</code> is asked
   only when the model calls the tool</strong>, once, even if it calls it twice in one response; a run that
-  never calls it asks no source. The result is streamed to the browser and stored in the thread like any tool's. A later run still
+  never calls it asks no source but the <a href="#agents-under">agents'</a>. The result is streamed to the browser and stored in the thread like any tool's. A later run still
   reads that stored result, so <strong>the text of a mention resolved in an earlier turn stays in the
   conversation after access is taken away</strong>, although the new block refuses it. Choose
   <code>"instructions"</code> when that matters.</li>

@@ -1387,7 +1387,7 @@ every server-side tool runs the moment the model calls it.</p>
 unattended destructive calls. Each setting is defensible alone; they are only
 wrong together.</p>
 <h2 id="the-wiring">The wiring<a class="headerlink" href="#the-wiring" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">memory_namespace_for_user</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">memory_namespace_for_run</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_memory_store</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    <span class="n">DefaultMemoryStore</span><span class="p">,</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="p">)</span>
@@ -1400,11 +1400,14 @@ wrong together.</p>
 </span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>    <span class="n">capabilities</span><span class="o">=</span><span class="p">[</span>
 </span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>        <span class="n">Memory</span><span class="p">(</span>
 </span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>            <span class="n">DefaultMemoryStore</span><span class="p">(),</span>
-</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>            <span class="n">namespace</span><span class="o">=</span><span class="k">lambda</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">memory_namespace_for_user</span><span class="p">(</span><span class="n">ctx</span><span class="o">.</span><span class="n">deps</span><span class="o">.</span><span class="n">user</span><span class="p">),</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>            <span class="n">namespace</span><span class="o">=</span><span class="k">lambda</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">memory_namespace_for_run</span><span class="p">(</span><span class="n">ctx</span><span class="o">.</span><span class="n">deps</span><span class="p">),</span>
 </span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>        <span class="p">)</span>
 </span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>    <span class="p">],</span>
 </span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="p">)</span>
 </span></code></pre></div>
+<p>The namespace is the user's own. In a run as a
+<a href="../detached-runs/#work-a-named-agent-does">named agent</a> it is the agent's, which
+<code>memory_namespace_for_user(ctx.deps.user)</code> would get wrong.</p>
 <p>That is the whole integration. The capability contributes four tools —
 <code>write_memory</code>, <code>read_memory</code>, <code>delete_memory</code>, <code>search_memory</code> — its own
 guidance through <code>get_instructions</code>, and a bounded block of the stored content
@@ -1440,7 +1443,7 @@ the namespace the resolver just produced.</p>
 (<a href="../configuration/#authentication-anonymous-scoping"><code>require_authenticated</code></a>),
 which is the right setting for memory: an anonymous visitor has no durable
 identity worth remembering under. If you serve anonymous runs deliberately, note
-that <code>memory_namespace_for_user</code> returns one shared <code>anon</code> namespace — with no
+that <code>memory_namespace_for_run</code> returns one shared <code>anon</code> namespace — with no
 request there is no session to key a per-visitor bucket on.</p>
 <h2 id="which-store">Which store<a class="headerlink" href="#which-store" title="Permanent link">&para;</a></h2>
 <p>Any object satisfying the harness's <code>MemoryStore</code> protocol. The harness bundles

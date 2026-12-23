@@ -2495,6 +2495,10 @@ believes it configured, and a warning would scroll past in a deploy log.</p>
 <td>What <code>@</code>, <code>#</code> and the like find in the composer, served at <code>mentions/</code>, and what the agent is told of what a person picked (see <a href="../mentions/">Mentions</a>).</td>
 </tr>
 <tr>
+<td><code>work_items=...</code></td>
+<td>django-spec-agents <code>AbstractWorkItem</code> subclass, for a mount whose threads run as named agents; needs <code>id=</code> and <code>inbound_queue=</code> (see <a href="../detached-runs/#work-a-named-agent-does">Work a named agent does</a>).</td>
+</tr>
+<tr>
 <td><code>mcp_server=...</code></td>
 <td>django-spec-mcp server whose tools the agent gets (<code>[mcp]</code> extra).</td>
 </tr>
@@ -3104,8 +3108,11 @@ It turns on Pydantic-AI's <code>AGUIAdapter.preserve_file_data</code>.</p>
 <p>Each file is sent as one <code>ACTIVITY_SNAPSHOT</code> of type <code>pydantic_ai_file</code>, whose
 content holds the file as a base64 <code>data:</code> URL in <code>url</code>, with its <code>media_type</code>.
 The thread stores the same activity under the same id.</p>
-<p><strong><code>agents-web-components</code> does not draw such a file yet.</strong> Until it does, only a
-client that reads the activity itself shows the file.</p>
+<p><strong>The chat of <code>agents-web-components</code> 0.49.0 and later shows these files</strong>, live
+and from the stored thread. It draws a PNG, JPEG, GIF, WebP or AVIF, and offers
+every other type as a download. A page with a Content-Security-Policy needs <code>data:</code>
+in its <code>img-src</code> to show the picture. Older versions of the component show nothing.
+See <a href="https://artui.github.io/agents-web-components/server-pushed-ui/#files-the-model-makes">Files the model makes</a>.</p>
 <p><strong>Keeping the files makes large rows and large thread loads.</strong> Base64 adds a
 third to each file's size. The row holds every file the thread's answers made,
 the row is written again after each run, and a thread load sends all of them to
@@ -3605,7 +3612,7 @@ went with it, along with the results of every other tool in the same round. One
 broken integration cost the whole turn.</p>
 <p>With the policy on, the failing call comes back to the model marked failed and
 naming the tool, and the run carries on. A <code>CancelledError</code> the tool lets escape is the
-exception: it still ends the run, with <code>RUN_ERROR</code>.</p>
+exception: it still ends the run, with <code>RUN_ERROR</code>, after the call gets a failed result.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-43-1"><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
 </span><span id="__span-43-2"><a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>    <span class="c1"># ...</span>
 </span><span id="__span-43-3"><a id="__codelineno-43-3" name="__codelineno-43-3" href="#__codelineno-43-3"></a>    <span class="s2">"TOOL_FAILURE"</span><span class="p">:</span> <span class="p">{</span>

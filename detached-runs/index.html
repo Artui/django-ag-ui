@@ -935,6 +935,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#work-a-named-agent-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Work a named agent does
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#delete-a-parent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1476,6 +1487,17 @@
     <span class="md-ellipsis">
       
         A message no user wrote says where it came from
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#work-a-named-agent-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Work a named agent does
       
     </span>
   </a>
@@ -2042,28 +2064,67 @@ is optional; given, the run counts against the child-session budgets as well.</p
 when one of your hooks reads state that your middleware sets.
 The request has no posted input: <code>body</code> and <code>read()</code> give <code>b""</code>, and <code>POST</code> and <code>FILES</code> are
 empty. An empty body still fails <code>json.loads</code>, so a hook that parses it checks first.</p>
+<h3 id="work-a-named-agent-does">Work a named agent does<a class="headerlink" href="#work-a-named-agent-does" title="Permanent link">&para;</a></h3>
+<p>django-spec-agents runs a work item, a task for a <a href="../mentions/#agents-under">named agent</a>, in a
+thread of its own. The thread's stored lineage has a <strong>chain</strong>: the agent first, and the person it
+works for last. A mount that serves such threads takes your <code>AbstractWorkItem</code> model:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">work_items</span><span class="o">=</span><span class="n">TeamWork</span><span class="p">,</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="p">)</span>
+</span></code></pre></div>
+<ul>
+<li><strong>Every run of the thread acts as the chain</strong>, the first included: a worker's, a browser turn
+  into it, a resume, a wake. It does so with a parent thread or without one. Once a run holds the
+  thread, and before the agent starts, the mount looks every link up again with
+  <code>act_as_stored_chain</code> and <code>work_items.principal_resolvers()</code>.</li>
+<li><strong>A link that may no longer act ends the run with <code>RUN_ERROR</code></strong> before any model request, and the
+  parent thread, when there is one, is told.</li>
+<li><strong><code>ctx.deps.user</code> may be <code>None</code>.</strong> That is a standing duty, work no person asked for:
+  <code>ctx.deps.principal</code> is then the agent, within <code>ctx.deps.charter</code>. A tool that reads
+  <code>ctx.deps.user</code> has to allow for it.</li>
+<li><strong>A work item's thread with no stored lineage is refused</strong>, since it would run as the person
+  alone: a browser gets a <code>409</code>, and a headless or queued start raises
+  <a class="autorefs autorefs-internal" title="WorkItemThreadError" href="../api/#django_ag_ui.WorkItemThreadError"><code>WorkItemThreadError</code></a>. Nothing is claimed. The <code>409</code> is the
+  same for any signed-in caller, so it tells someone who already has the thread id that the id is a
+  work item's, and nothing about the owner or the agent.</li>
+<li><strong>A fork of such a thread is a thread of the person's own.</strong> It runs as the person, without the
+  chain or its limits.</li>
+<li>Without <code>work_items=</code>, a run of a thread with a chain raises <code>ImproperlyConfigured</code>. With it, the
+  mount needs <code>id=</code> and <code>inbound_queue=</code>.</li>
+<li><a href="../routines/">Routine tools</a> are not offered there: they would write the person's routines.</li>
+</ul>
+<p>What is built from the request still acts as the person the request is for: the caller's
+<a href="../connectors/">connectors</a>, stored <a href="../user-skills/">skills</a> and attachments, and any hook of
+yours that reads <code>request.user</code>. For <a href="../memory/#the-wiring">memory</a>, take the namespace from
+<code>memory_namespace_for_run(ctx.deps)</code>, which is the agent's own in such a run.</p>
 <h3 id="delete-a-parent">Delete a parent<a class="headerlink" href="#delete-a-parent" title="Permanent link">&para;</a></h3>
 <p>A mount deletes a thread through its own conversation store, which knows nothing of the
 thread's children in other mounts. Give it <code>child_threads=</code>, a callable returning the
 <code>AGUIHeadlessRunner</code> that holds every mount, and give the runner the <code>index=</code> it walks:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">store</span><span class="p">,</span> <span class="n">run_store</span> <span class="o">=</span> <span class="n">DefaultConversationStore</span><span class="p">(),</span> <span class="n">DefaultRunStore</span><span class="p">()</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">runner</span><span class="p">:</span> <span class="n">AGUIHeadlessRunner</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">planner</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">,</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">),</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="n">child_threads</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">runner</span><span class="p">,</span>
-</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="p">)</span>
-</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="n">helper</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
-</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">),</span>
-</span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="p">)</span>
-</span><span id="__span-7-18"><a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">AGUIHeadlessRunner</span><span class="p">(</span><span class="n">planner</span><span class="p">,</span> <span class="n">helper</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">DefaultChildSessionIndex</span><span class="p">(</span><span class="n">run_store</span><span class="p">))</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">store</span><span class="p">,</span> <span class="n">run_store</span> <span class="o">=</span> <span class="n">DefaultConversationStore</span><span class="p">(),</span> <span class="n">DefaultRunStore</span><span class="p">()</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">runner</span><span class="p">:</span> <span class="n">AGUIHeadlessRunner</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">planner</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">,</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">),</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>    <span class="n">child_threads</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">runner</span><span class="p">,</span>
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="p">)</span>
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="n">helper</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
+</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">),</span>
+</span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="p">)</span>
+</span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">AGUIHeadlessRunner</span><span class="p">(</span><span class="n">planner</span><span class="p">,</span> <span class="n">helper</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">DefaultChildSessionIndex</span><span class="p">(</span><span class="n">run_store</span><span class="p">))</span>
 </span></code></pre></div>
 <p>It is a callable because the runner is built from the mounts. <code>DELETE &lt;mount&gt;threads/&lt;id&gt;/</code>
 then keeps the thread's children: it records a cancel on every descendant whose run holds
@@ -2084,9 +2145,9 @@ Without <code>child_threads=</code>, <code>DELETE</code> deletes the one thread,
 <p><code>GET &lt;mount&gt;threads/&lt;id&gt;/children/</code>, mounted with <code>child_threads=</code>, lists the thread's
 children in every scope, oldest first; the shape is the
 <a href="https://artui.github.io/agents-web-components/contract/threads/">threads contract</a>'s, and this is django-ag-ui's example:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="p">{</span><span class="nt">"children"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agent_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">}</span>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="p">]}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">{</span><span class="nt">"children"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agent_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">}</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="p">]}</span>
 </span></code></pre></div>
 <p><code>agent_id</code> is the child's scope (<code>null</code> in an unscoped store), and the status keys are a
 thread row's, without <code>last_read_at</code> and <code>run_id</code>: <code>reason</code> when failed and <code>interrupts</code> when
