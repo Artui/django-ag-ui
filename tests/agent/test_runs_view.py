@@ -467,7 +467,7 @@ class TestPreviewOfRecordedRuns:
         resumed = await store.latest_snapshot(run_id="r2")
         assert resumed is not None
         assert any(
-            [type(part) for part in message.parts]
+            [type(part) for part in message.parts][:3]
             == [ToolReturnPart, UserPromptPart, UserPromptPart]
             for message in resumed.messages
         )

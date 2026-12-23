@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import pytest
+from asgiref.sync import sync_to_async
 from django.test import RequestFactory
 from django_spec_agents.connectors import ConnectorLimits, ConnectorToolset, snapshot_tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
@@ -12,6 +13,7 @@ from pydantic_ai.toolsets.function import FunctionToolset
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.connectors import CONNECTOR_FIELD, ConnectorMount
+from django_ag_ui.connectors.run_connectors import RunConnectors, _Listed
 from tests.agent.test_agui_view import _drain
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore, connector
@@ -87,8 +89,6 @@ async def _run(
 
 
 async def test_a_connector_tool_call_names_its_connector(monkeypatch: pytest.MonkeyPatch) -> None:
-    from asgiref.sync import sync_to_async
-
     offered: list[list[str]] = []
     monkeypatch.setattr(
         "django_ag_ui.connectors.run_connectors.connector_toolsets", _resolver(offered)
@@ -118,8 +118,6 @@ async def test_a_connector_tool_call_names_its_connector(monkeypatch: pytest.Mon
 async def test_a_members_approval_for_a_team_connector_is_not_editable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from asgiref.sync import sync_to_async
-
     monkeypatch.setattr("django_ag_ui.connectors.run_connectors.connector_toolsets", _resolver([]))
     acme = await sync_to_async(Tenant.objects.create)(name="acme")
     ann = await sync_to_async(member)("ann", acme)
@@ -139,8 +137,6 @@ async def test_a_members_approval_for_a_team_connector_is_not_editable(
 async def test_a_mount_without_connectors_never_enters_the_stamp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from asgiref.sync import sync_to_async
-
     def refuse(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("the connector stamp ran without connectors")
 
@@ -156,8 +152,6 @@ async def test_a_mount_without_connectors_never_enters_the_stamp(
 
 
 def test_the_real_resolver_reads_the_rows_once_and_asks_the_policy() -> None:
-    from django_ag_ui.connectors.run_connectors import RunConnectors
-
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann, always_allowed_tools=["search"])
@@ -179,8 +173,6 @@ def test_the_real_resolver_reads_the_rows_once_and_asks_the_policy() -> None:
 
 
 def test_the_listed_policy_delegates_the_writes() -> None:
-    from django_ag_ui.connectors.run_connectors import _Listed
-
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     request = RequestFactory().get("/")

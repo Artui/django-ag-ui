@@ -6,9 +6,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from asgiref.sync import sync_to_async
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpRequest
 from django.test import RequestFactory, override_settings
+from django_spec_agents.contrib.store.default_attachment_store import DefaultAttachmentStore
 from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
 from django_spec_agents.persistence.null_attachment_store import NullAttachmentStore
 from django_spec_agents.persistence.types.attachment_ref import AttachmentRef
@@ -229,9 +231,6 @@ async def test_get_user_hook_opens_the_endpoint() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_download_and_delete_are_cross_owner_scoped() -> None:
-    from asgiref.sync import sync_to_async
-    from django_spec_agents.contrib.store.default_attachment_store import DefaultAttachmentStore
-
     store = DefaultAttachmentStore()
     ref = await sync_to_async(store._save)(
         SimpleUploadedFile("secret.txt", b"top secret", content_type="text/plain"), "A"

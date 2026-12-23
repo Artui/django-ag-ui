@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.116.0] — 2026-12-23
+
+### Changed
+
+- **Some modules are now named for what they export.** Every old path still imports, but a test
+  that patches a name a module looks up patches the new module: `agent.django_agui_view` (was
+  `agent.agui_view`), `agent.agui_headless_runner` (`agent.headless_runner`),
+  `agent.start_from_sync` (`agent.queued_start`), `agent.drop_reasoning_events`
+  (`agent.reasoning_filter`), `agent.validate_point` (`agent.chart_limits`) and `answers.utils`
+  (`answers.shared_run`). `agent.message_model_id`, `agent.prompt_metadata` and
+  `agent.message_citations` are split into one module per function.
+
+### Fixed
+
+- **A run whose tool lets a `CancelledError` escape ends, instead of leaving its stream open.** A
+  tool that awaited a task something else had cancelled raised `CancelledError`, which nothing
+  passed on: the chat waited for ever, Cancel did not end it, and the thread stayed taken. Such a
+  run now ends with `RUN_ERROR` (code `error`), is audited as a failed run, and frees its thread,
+  with and without a run store. A disconnect, a person's Cancel, the run timeout and a sub-agent
+  stop end a run as they did.
+- **Stopping a task-controlled sub-agent no longer shows the sub-agents under it as failed.** A
+  plain delegation running inside a task a person stops, at any depth, now closes with
+  `SUBAGENT_ERROR` and `code: "cancelled"`, as one inside a stopped plain delegation already did.
+- **A sub-agent that crashes inside a task-controlled one shows as failed.** pydantic-ai-harness
+  hands such a crash to the model as text, so the delegation closed with `SUBAGENT_FINISHED`. It
+  now closes with `SUBAGENT_ERROR`, as one that crashes outside a task already did. So does one
+  whose failure, other than a timeout or a spent budget, `on_failure` answers, as a
+  task-controlled sub-agent's already did.
+- **A cleaned file stays away from the model on pydantic-ai 2.82 and later.** From 2.82 a
+  file in a history the client posts loses its provider id, so the snapshot of a later run
+  held it without one. Resuming or forking that run after `agent_store_strip_inline_bytes
+  --include-preserved` no longer matched the file with the thread's cleaned record, and gave
+  it to the model again. The record is now matched on the file's other details too. If more
+  than one file that lost its id may be the cleaned one, the model is given none of them; a
+  file the thread still holds is never left out.
+- **A client's system message is still dropped on pydantic-ai 2.84 and later.** With
+  `MANAGE_SYSTEM_PROMPT` at its default of `"server"`, 2.84 stopped dropping it and gave its
+  text to the model as quoted user-level data. The text no longer reaches the model on any
+  version, as the setting documents, and dropping it still raises a `UserWarning`.
+
+### Documentation
+
+- **The sub-agent and code-mode examples run.** They passed a function with no parameter in
+  `capabilities=`. pydantic-ai gives such a function the run context, so every run ended with
+  `RUN_ERROR`. The examples now pass the capability itself. If you copied one, do the same, or
+  give the function a `ctx` parameter.
+- **The tool catalog's nested argument keys are documented.** An `arguments` node can carry
+  `properties` (an object's fields) and `items` (a list's elements), from django-spec-agents
+  0.54.0. No floor changes.
+- **The CSRF default is stated for every view that has it.** The connector and widget views check
+  CSRF unless `csrf_exempt=True`, as the skill and routine editors do. The docs named only those
+  two.
+
 ## [0.115.0] — 2026-12-23
 
 ### Added
@@ -6398,7 +6451,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.115.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.116.0...HEAD
+[0.116.0]: https://github.com/Artui/django-ag-ui/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/Artui/django-ag-ui/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/Artui/django-ag-ui/compare/v0.113.1...v0.114.0
 [0.113.1]: https://github.com/Artui/django-ag-ui/compare/v0.113.0...v0.113.1

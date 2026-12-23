@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from datetime import timedelta
 from typing import Any, cast
 
@@ -16,6 +16,7 @@ from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
+from pydantic_ai.messages import ModelMessage, ModelRequest, TextContent, UserPromptPart
 
 from django_ag_ui.agent.partial_answer_error import PartialAnswerError
 from django_ag_ui.agent.stamp_answered_by import ANSWERED_BY_FIELD
@@ -40,6 +41,10 @@ and asyncio turns it into a bare ``RuntimeError`` on the way through.
 """
 
 
+class EscapedCancelError(RuntimeError):
+    """A ``CancelledError`` ended a stream, though nobody cancelled the task reading it."""
+
+
 async def pump_in_lockstep(stream: AsyncIterator[Any], out: asyncio.Queue[Any]) -> None:
     """Move ``stream`` into ``out`` one item at a time, then say how it ended."""
     try:
@@ -47,6 +52,12 @@ async def pump_in_lockstep(stream: AsyncIterator[Any], out: asyncio.Queue[Any]) 
             await out.put(item)
             await out.join()
         await out.put(STREAM_END)
+    except asyncio.CancelledError as cancelled:
+        if cast("asyncio.Task[Any]", asyncio.current_task()).cancelling():
+            raise
+        escaped = EscapedCancelError("a CancelledError escaped, and nobody had cancelled the run")
+        escaped.__cause__ = cancelled
+        await out.put(escaped)
     except Exception as error:
         await out.put(error)
     finally:
@@ -67,7 +78,7 @@ def run_error_code(error: Exception) -> str:
 def run_error_message(error: Exception, message: str) -> str:
     """``message``, or the loop a ``DetectLoops`` stop names when ``error`` is or groups one."""
     try:
-        from pydantic_ai_harness.detect_loops import LoopDetectedError
+        from pydantic_ai_harness.detect_loops import LoopDetectedError  # noqa: PLC0415 - optional dependency
     except ImportError:
         return message
     found = error.subgroup(LoopDetectedError) if isinstance(error, BaseExceptionGroup) else error
@@ -89,7 +100,7 @@ async def discard_tasks(*tasks: asyncio.Future[Any] | None) -> None:
 def a2ui_validator() -> Callable[..., dict[str, Any]]:
     """The toolkit's component validator, or an error naming the ``[a2ui]`` extra."""
     try:
-        from ag_ui_a2ui_toolkit.validate import validate_a2ui_components
+        from ag_ui_a2ui_toolkit.validate import validate_a2ui_components  # noqa: PLC0415 - optional dependency
     except ImportError as error:
         raise ImportError(
             "DJANGO_AG_UI['A2UI'] requires ag-ui-a2ui-toolkit: install django-ag-ui[a2ui]"
@@ -146,7 +157,7 @@ def is_permission_refusal(error: BaseException) -> bool:
     if isinstance(error, PermissionDenied):
         return True
     try:
-        from django_service_specs.authorization.not_permitted import NotPermitted
+        from django_service_specs.authorization.not_permitted import NotPermitted  # noqa: PLC0415 - optional dependency
     except ImportError:
         return False
     return isinstance(error, NotPermitted)
@@ -262,6 +273,30 @@ async def give_back(store: RunStore, thread_id: str, run_id: str, *, request: Ht
     await store.finish(thread_id, run_id, RunOutcome.ERROR, request=request)
 
 
+def _part_metadata(part: UserPromptPart) -> dict[str, Any] | None:
+    """The metadata of the part's first ``TextContent`` that carries one."""
+    content = [part.content] if isinstance(part.content, str) else part.content
+    return next(
+        (
+            dict(item.metadata)
+            for item in content
+            if isinstance(item, TextContent) and item.metadata
+        ),
+        None,
+    )
+
+
+def prompt_marks(messages: Sequence[ModelMessage]) -> list[dict[str, Any] | None]:
+    """Each user prompt part's metadata, in the order a dump writes their messages."""
+    return [
+        _part_metadata(part)
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, UserPromptPart)
+    ]
+
+
 __all__ = [
     "answered_calls",
     "claim_headless",
@@ -274,6 +309,7 @@ __all__ = [
     "kept_for_worker",
     "queued_record",
     "ERROR_CODE",
+    "EscapedCancelError",
     "IDENTIFIER_TOO_LONG_CODE",
     "INTERRUPTED_CODE",
     "RUN_ERROR_CODES",
@@ -287,4 +323,5 @@ __all__ = [
     "pump_in_lockstep",
     "run_error_code",
     "without_answered_by",
+    "prompt_marks",
 ]

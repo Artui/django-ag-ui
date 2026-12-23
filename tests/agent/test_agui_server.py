@@ -6,7 +6,13 @@ from typing import Any
 import pytest
 from django.test import Client, override_settings
 from django.urls import resolve, reverse
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.persistence.django_session_conversation_store import (
+    DjangoSessionConversationStore,
+)
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
+from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.test import TestModel
 
@@ -76,8 +82,6 @@ def test_tools_view_reuses_the_registry() -> None:
 
 def test_a_tools_own_confirm_becomes_its_approval_prompt() -> None:
     """One question, whichever end gates the call."""
-    from django_spec_agents.registry.decorator import tool
-
     registry = ToolRegistry()
 
     @tool(registry, destructive=True, confirm="Delete the Basalt room?")
@@ -91,8 +95,6 @@ def test_a_tools_own_confirm_becomes_its_approval_prompt() -> None:
 
 
 def test_an_explicit_prompt_overrides_the_tools_own() -> None:
-    from django_spec_agents.registry.decorator import tool
-
     registry = ToolRegistry()
 
     @tool(registry, destructive=True, confirm="Delete the Basalt room?")
@@ -121,8 +123,6 @@ def test_endpoint_view_is_the_built_agent_view() -> None:
 
 
 def test_step_store_factory_forwards_to_the_agent_view() -> None:
-    from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-
     server = _server(step_store=DefaultStepStore)
     assert server._view._step_store is DefaultStepStore
 
@@ -132,8 +132,6 @@ def test_step_store_defaults_to_none() -> None:
 
 
 def test_resume_and_fork_endpoints_mount_with_a_step_store() -> None:
-    from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-
     patterns, _, _ = _server(step_store=DefaultStepStore).urls
     names = {p.name for p in patterns}
     assert {"resume", "fork"} <= names
@@ -196,10 +194,6 @@ def test_transcribe_endpoint_omitted_by_default() -> None:
 
 
 def test_passing_a_store_mounts_the_thread_endpoints() -> None:
-    from django_spec_agents.persistence.django_session_conversation_store import (
-        DjangoSessionConversationStore,
-    )
-
     server = AGUIServer(
         ToolRegistry(), model=TestModel(), conversation_store=DjangoSessionConversationStore()
     )
@@ -211,7 +205,7 @@ def test_thread_activity_source_reaches_the_thread_view() -> None:
 
     class _Source:
         async def activities_for(self, thread_id: str, **kwargs: Any) -> list[Any]:
-            return []  # pragma: no cover - wiring is what this asserts
+            return []
 
     source = _Source()
     patterns, _, _ = _server(conversation_store=_DummyStore(), thread_activity_source=source).urls
@@ -258,9 +252,6 @@ def test_every_view_requires_authentication_by_default() -> None:
 @pytest.mark.parametrize("stated", [True, False], ids=["exempt", "enforced"])
 def test_csrf_reaches_every_view_in_the_mount(stated: bool) -> None:
     """One CSRF answer covers the whole mount, not the run endpoint alone."""
-    from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
-    from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-
     server = _server(
         csrf_exempt=stated,
         skills=SkillRegistry(),
@@ -352,8 +343,6 @@ class _DummyTranscriptionBackend:
 
 
 def test_runs_endpoint_mounts_with_a_step_store() -> None:
-    from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-
     assert "runs" in _names(_server(step_store=DefaultStepStore))
 
 
@@ -363,8 +352,6 @@ def test_runs_endpoint_absent_without_a_step_store() -> None:
 
 
 def test_runs_endpoint_carries_the_shared_auth_seam() -> None:
-    from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-
     server = _server(step_store=DefaultStepStore, require_authenticated=True)
     patterns, _, _ = server.urls
     runs = next(p for p in patterns if p.name == "runs")
@@ -443,8 +430,6 @@ def test_the_agent_throttle_does_not_reach_transcribe() -> None:
 
 def test_the_runs_view_gets_the_endpoints_own_config() -> None:
     """Its list ceiling is per-endpoint, like every other limit on this mount."""
-    from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-
     config = build_ag_ui_config(run_list_limit=3)
     server = AGUIServer(
         ToolRegistry(), model=TestModel(), step_store=DefaultStepStore, config=config

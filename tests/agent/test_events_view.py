@@ -19,6 +19,7 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui.agent import events_view as events_view_module
+from django_ag_ui.agent import run_owner as run_owner_module
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.subagent_progress import SUBAGENT_EVENT_NAME
@@ -185,8 +186,6 @@ async def test_a_finished_runs_replay_leaves_out_what_its_row_dropped() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_cancel_posted_mid_run_ends_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    from django_ag_ui.agent import run_owner as run_owner_module
-
     monkeypatch.setattr(run_owner_module, "_WATCH_SECONDS", 0.01)
     gate, run_store = _Gate(), DefaultRunStore()
     server = _server(gate.model(), run_store)

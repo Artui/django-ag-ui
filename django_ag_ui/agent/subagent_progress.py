@@ -5,6 +5,7 @@ from typing import Any, Literal
 from ag_ui.core import CustomEvent
 
 from django_ag_ui.agent.event_timestamp import event_timestamp
+from django_ag_ui.agent.task_text import TASK_TEXT_LIMIT, task_text
 
 SUBAGENT_EVENT_NAME = "ag_ui.subagent"
 """``name`` a client matches on to render one step a delegated sub-agent took.
@@ -125,16 +126,6 @@ _StepPhase = Literal[
     "stop_requested",
 ]
 """The ``phase`` values a step event carries: tool, then task-control, then stop phases."""
-
-
-TASK_TEXT_LIMIT = 8000
-
-
-def task_text(key: str, text: str) -> dict[str, Any]:
-    """``{key: text}`` for a task step, cut to ``TASK_TEXT_LIMIT`` with ``truncated`` if it was."""
-    if len(text) <= TASK_TEXT_LIMIT:
-        return {key: text}
-    return {key: text[:TASK_TEXT_LIMIT], "truncated": True}
 
 
 def subagent_progress(

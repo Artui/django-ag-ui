@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from typing import Any
 
 import pytest
@@ -45,6 +46,7 @@ from django_ag_ui.agent.outcome_agui_adapter import (
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.authed_request_factory import AuthedRequestFactory
+from tests.integrations.spec_mcp_server import server as spec_mcp_server
 
 # --- driving the event stream directly ---------------------------------------
 #
@@ -312,8 +314,6 @@ async def test_a_failed_call_reaches_the_browser_with_the_outcome_on_both_carrie
 
 async def test_a_refused_mcp_tool_reaches_the_browser_marked_failed() -> None:
     """The same marking for a tool bridged from ``mcp_server=``."""
-    from tests.integrations.spec_mcp_server import server as spec_mcp_server
-
     view = DjangoAGUIView(ToolRegistry(), model=TestModel(), mcp_server=spec_mcp_server)
     request = AuthedRequestFactory().post("/agent/")
     (bridge,) = view._run_toolsets(request)
@@ -528,8 +528,6 @@ async def test_an_error_stream_stamps_a_code_on_a_run_error_only() -> None:
 
 
 def test_building_the_stream_raises_no_warning() -> None:
-    import warnings
-
     run_input = AGUIAdapter.build_run_input(
         json.dumps(
             {

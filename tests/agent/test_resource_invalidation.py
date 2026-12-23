@@ -135,7 +135,6 @@ class TestQueueingOntoTheStream:
 
     async def test_two_concurrent_runs_do_not_see_each_other(self) -> None:
         # A ContextVar, since one process serves many runs and invalidations must not cross them.
-        import asyncio
 
         async def run(key: str) -> list[Any]:
             async def source() -> AsyncIterator[BaseEvent]:

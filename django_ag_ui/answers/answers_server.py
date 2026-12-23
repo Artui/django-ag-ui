@@ -25,8 +25,8 @@ from pydantic_ai.tools import RunContext, ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
-from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME as CLIENT_CONTEXT_TOOL
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.answers.answer_conversations import AnswerConversations
@@ -34,11 +34,11 @@ from django_ag_ui.answers.answers_view import AnswersView
 from django_ag_ui.answers.failed_tool_calls import FailedToolCalls
 from django_ag_ui.answers.read_only_tools import ReadOnlyTools
 from django_ag_ui.answers.shared_answer_tools import SharedAnswerTools
-from django_ag_ui.answers.shared_run import sentinel, shared_deps, tool_request_for
 from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
+from django_ag_ui.answers.utils import sentinel, shared_deps, tool_request_for
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
 DEFAULT_NAMESPACE = "answers"

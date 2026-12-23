@@ -33,18 +33,18 @@ from pydantic_ai.messages import (
 from pydantic_ai.ui import UIEventStream
 from pydantic_ai.ui.ag_ui import AGUIAdapter, AGUIEventStream
 
-from django_ag_ui.agent.message_citations import (
-    message_citations,
-    stamp_citations,
-    with_dumped_citations,
-)
-from django_ag_ui.agent.message_model_id import stamp_model_id, with_dumped_model_id
-from django_ag_ui.agent.prompt_metadata import stamp_enqueued_content, with_prompt_metadata
+from django_ag_ui.agent.message_citations.message_citations import message_citations
+from django_ag_ui.agent.message_citations.stamp_citations import stamp_citations
+from django_ag_ui.agent.message_citations.with_dumped_citations import with_dumped_citations
 from django_ag_ui.agent.serving_model_id import ServingModelId
 from django_ag_ui.agent.split_joined_texts import split_joined_texts
 from django_ag_ui.agent.stamp_answered_by import ANSWERED_BY_FIELD, stamp_answered_by
+from django_ag_ui.agent.stamp_enqueued_content import stamp_enqueued_content
+from django_ag_ui.agent.stamp_model_id import stamp_model_id
 from django_ag_ui.agent.stamp_outcome import stamp_outcome
 from django_ag_ui.agent.utils import run_error_code, run_error_message
+from django_ag_ui.agent.with_dumped_model_id import with_dumped_model_id
+from django_ag_ui.agent.with_prompt_metadata import with_prompt_metadata
 
 # The run input carries these; passing them beside it makes upstream warn.
 _RUN_IDENTITY = frozenset({"thread_id", "run_id"})

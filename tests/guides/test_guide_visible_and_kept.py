@@ -21,7 +21,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
-from django_ag_ui.agent.agui_view import DjangoAGUIView, _log_selection
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView, _log_selection
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from tests.agent.test_queued_browser_start import _body as queued_body
 from tests.agent.test_queued_browser_start import _Model as queued_model

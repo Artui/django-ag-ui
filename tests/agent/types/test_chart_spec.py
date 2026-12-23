@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from django.utils.translation import gettext_lazy as _
 
 from django_ag_ui import ChartSeries, ChartSpec
 
@@ -133,8 +134,6 @@ def test_a_spec_at_the_label_ceiling_is_accepted() -> None:
 
 def test_a_lazy_translation_as_a_series_label_is_refused() -> None:
     """The failure this prevents happens at the worst possible moment."""
-    from django.utils.translation import gettext_lazy as _
-
     with pytest.raises(ValueError, match="is not a string"):
         _spec(series=(ChartSeries(_("Signups"), (1.0, 2.0)),))
 

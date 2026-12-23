@@ -32,6 +32,23 @@ jobs:
       - name: ty
         run: uv run ty check django_ag_ui
 
+  pre-commit:
+    name: pre-commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv sync --all-groups
+      # `lint` runs ruff and ty, and `secret scan` reads the whole history, where
+      # the gitleaks hook reads only what is staged, which here is nothing.
+      - name: Every other hook, on every file
+        env:
+          SKIP: ruff-check,ruff-format,backend-type-check,gitleaks
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
   docs:
     name: docs build
     runs-on: ubuntu-latest
@@ -397,7 +414,7 @@ jobs:
     # always(), never !cancelled(): a skipped job reports a skipped check, and
     # branch protection counts a skipped required check as passing.
     if: always()
-    needs: [lint, docs, floor, release-branch, replay, test]
+    needs: [lint, pre-commit, docs, floor, release-branch, replay, test]
     runs-on: ubuntu-latest
     steps:
       # Pass on an exact `success` from every job above, rather than failing on

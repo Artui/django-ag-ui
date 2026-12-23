@@ -2,7 +2,7 @@ name: release
 
 # Main-triggered: every merge to `main` runs `release-publish-prepare`, which
 # short-circuits to a no-op unless the version in source has been bumped past
-# the most recent `vX.Y.Z` tag.
+# the most recent `vX.Y.Z` tag, or this is a re-run on the tagged commit.
 on:
   push:
     branches: [main]
@@ -44,9 +44,9 @@ jobs:
         if: steps.prepare.outputs.released == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          # Idempotent on purpose. What gates a release is the git tag, not the
-          # index (see `prepare`), so re-running this job after a failure in a
-          # later step arrives here having already uploaded these files. Without
+          # Idempotent on purpose. What gates the upload is the git tag, not the
+          # index (see `prepare`), so re-running this job after a failed tag push
+          # arrives here having already uploaded these files. Without
           # this the upload is the step that makes that re-run impossible, and
           # every recovery becomes manual — which is how one release lost its tag,
           # its GitHub Release and its docs deploy to a single transient push
@@ -56,7 +56,7 @@ jobs:
           skip-existing: true
 
       - name: Tag + GitHub Release
-        if: steps.prepare.outputs.released == 'true'
+        if: steps.prepare.outputs.finalize == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make release-publish-finalize
@@ -66,7 +66,7 @@ jobs:
       # badge reads it. `release-publish-prepare`'s pytest run wrote .coverage
       # to the workspace root.
       - name: Render coverage badge for the docs site
-        if: steps.prepare.outputs.released == 'true' && hashFiles('mkdocs.yml') != ''
+        if: steps.prepare.outputs.docs == 'true' && hashFiles('mkdocs.yml') != ''
         run: |
           set -euo pipefail
           uv run coverage xml -o coverage.xml
@@ -89,7 +89,7 @@ jobs:
           PY
 
       - name: Deploy docs + coverage badge to gh-pages
-        if: steps.prepare.outputs.released == 'true' && hashFiles('mkdocs.yml') != ''
+        if: steps.prepare.outputs.docs == 'true' && hashFiles('mkdocs.yml') != ''
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

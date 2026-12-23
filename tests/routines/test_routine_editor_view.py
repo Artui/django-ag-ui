@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
 from django.test import RequestFactory
@@ -527,8 +528,6 @@ def test_a_write_that_is_not_json_is_a_415() -> None:
 
 
 def test_an_anonymous_caller_is_refused() -> None:
-    from django.contrib.auth.models import AnonymousUser
-
     assert _call("routines", AnonymousUser()).status_code == 401
 
 

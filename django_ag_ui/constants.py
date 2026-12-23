@@ -206,6 +206,33 @@ SURFACE_ROUTES = (
     ("mentions", "mentions"),
 )
 
+MAX_MAGNITUDE = 1e15
+"""Largest absolute value a point may carry.
+
+Finite is not sufficient. Two finite extremes still give an infinite *range*,
+and the client divides by that range to scale -- yielding ``NaN`` in every
+coordinate. It bounds magnitude to keep the range finite; so must this side.
+"""
+
+MAX_POINTS = 20_000
+"""Most points a spec may carry, counting every series.
+
+The client refuses more, because building the SVG for a spec that large blocks
+the browser's main thread and, in a stored transcript, does so again on every
+reload.
+"""
+
+MAX_LABELS = 2_000
+"""Most labels a spec may carry, regardless of how many series read them.
+
+A separate bound from ``MAX_POINTS`` because it answers a different question:
+that one bounds the *data*, this one bounds the *DOM*. Every label emits an axis
+text node whatever the series count, so a single-series spec well inside the
+point budget can still ask the browser for tens of thousands of nodes -- and,
+being in the transcript, ask again on every reload. One number cannot cover
+both, which is why the client carries two and so does this side.
+"""
+
 __all__ = [
     "A2UI_ACTIVITY_TYPE",
     "A2UI_RENDER_GUIDE_1_0",
@@ -230,4 +257,7 @@ __all__ = [
     "RUN_LEASE",
     "SENT_BY_TOOL_FIELD",
     "A2UI_SCHEMA_CONTEXT_DESCRIPTION",
+    "MAX_LABELS",
+    "MAX_MAGNITUDE",
+    "MAX_POINTS",
 ]

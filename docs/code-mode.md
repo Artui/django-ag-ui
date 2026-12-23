@@ -28,16 +28,15 @@ in.
 
 ## Wire it in
 
-`capabilities=` takes capability instances, or zero-argument callables that
-return one. Add one that returns a `CodeMode`:
+`capabilities=` takes capability instances, or functions that build one for each
+run. Such a function is given the run context (`def code_mode(ctx): ...`). Nothing
+here depends on the run, so pass a `CodeMode`:
 
 ```python
 # myproject/agent.py
 from pydantic_ai_harness import CodeMode
 
-
-def code_mode():
-    return CodeMode()  # wraps every tool the agent has into `run_code`
+code_mode = CodeMode()  # wraps every tool the agent has into `run_code`
 ```
 
 ```python
@@ -65,9 +64,8 @@ to keep, say, a destructive tool a [`ToolGuard`](tool-approval.md) gates as a
 read-only ones:
 
 ```python
-def code_mode():
-    # Batch everything except the approval-gated delete.
-    return CodeMode(tools=lambda ctx, td: td.name != "projects.delete")
+# Batch everything except the approval-gated delete.
+code_mode = CodeMode(tools=lambda ctx, td: td.name != "projects.delete")
 ```
 
 ## Typed stubs — keep the MCP server's output schema on

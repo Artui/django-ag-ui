@@ -5,12 +5,23 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
+from ag_ui.core import ActivityMessage
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
-from pydantic_ai.messages import FilePart, ModelMessage, ModelResponseStreamEvent
+from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
+    STRIPPED_FILE_ACTIVITY_TYPE,
+)
+from pydantic_ai import BinaryImage
+from pydantic_ai.messages import (
+    FilePart,
+    ModelMessage,
+    ModelResponse,
+    ModelResponseStreamEvent,
+)
 from pydantic_ai.models import StreamedResponse
 from pydantic_ai.models.function import DeltaThinkingPart, FunctionModel, FunctionStreamedResponse
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE
 
+from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from tests.agent.test_a_cleaned_thread_goes_on import _clean
 from tests.agent.test_agui_view import _ThreadStore
 from tests.agent.test_files_a_model_makes import (
@@ -165,6 +176,119 @@ async def test_a_fork_of_a_cleaned_thread_goes_on_when_the_client_posts_a_tagged
 
     assert _made(model.seen[-1]) == []
     assert _prompts(model.seen[-1]) == ["one", "go", "fork"]
+    # The one file is the fork's own.
+    assert len(_files(_row(store, "t2"))) == 1
+
+
+@pytest.mark.parametrize("thread", ["t1", "t2"], ids=["resume", "fork"])
+@pytest.mark.parametrize("resumes", [False, True], ids=["client-history", "server-history"])
+async def test_a_cleaned_file_of_an_earlier_turn_stays_gone_when_the_client_posts_the_original(
+    resumes: bool, thread: str
+) -> None:
+    store, model = _ThreadStore(), _DrawingModel("drawn")
+    view = await _view(model, store, preserve_file_data=True)
+    assert [len(files) for files in await _turns(view, model, 3, resumes=resumes)] == [0, 1, 2]
+    original = list(_row(store))
+    _clean(store)
+
+    await _turn(view, "r9", *original, _user("u9", "go on"), thread=thread, resume_from="r2")
+
+    assert _made(model.seen[-1]) == []
+    assert _prompts(model.seen[-1]) == ["one", "go", "go", "go on"]
+    assert len(_files(_row(store, thread))) == 1
+
+
+@pytest.mark.parametrize("cleaned", [False, True], ids=["kept", "cleaned"])
+async def test_a_fork_after_turns_the_client_posted_gives_the_model_the_files_still_stored(
+    cleaned: bool,
+) -> None:
+    store, model = _ThreadStore(), _DrawingModel("drawn")
+    view = await _view(model, store, preserve_file_data=True)
+    await _turns(view, model, 2)
+    if cleaned:
+        _clean(store)
+
+    await _turn(view, "r9", _user("u9", "fork"), thread="t2", resume_from="r1")
+
+    assert len(_made(model.seen[-1])) == (0 if cleaned else 2)
+    assert len(_files(_row(store, "t2"))) == (1 if cleaned else 3)
+
+
+@pytest.mark.parametrize("kind", [FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE])
+@pytest.mark.parametrize("cleaned", [False, True], ids=["kept", "cleaned"])
+@pytest.mark.parametrize("at", [0, 1, -1], ids=["first", "earlier", "new-turn"])
+async def test_a_client_cannot_plant_a_file_in_a_fork(kind: str, cleaned: bool, at: int) -> None:
+    store, model = _ThreadStore(), _DrawingModel("drawn")
+    view = await _view(
+        model, store, DefaultRunStore(), preserve_file_data=True, allow_uploaded_files=True
+    )
+    await _turns(view, model, 2)
+    posted = [*(_clean(store) if cleaned else _row(store)), _user("u9", "fork")]
+    posted.insert(at, _forged(kind))
+
+    await _turn(view, "r9", *posted, thread="t2", resume_from="r1")
+
+    assert not _holds_planted(model.seen[-1])
+    assert not _holds_planted(_row(store, "t2"))
+    assert len(_made(model.seen[-1])) == (0 if cleaned else 2)
+    assert len(_files(_row(store, "t2"))) == (1 if cleaned else 3)
+
+
+def _drawn(data: bytes, **fields: Any) -> ModelResponse:
+    content = BinaryImage(data=data, media_type="image/png")
+    return ModelResponse(parts=[FilePart(content=content, provider_name="function", **fields)])
+
+
+def _cleaned(**fields: Any) -> ActivityMessage:
+    content = {"media_type": "image/png", "provider_name": "function", **fields}
+    kind = STRIPPED_FILE_ACTIVITY_TYPE
+    return ActivityMessage(id="a1", role="activity", activity_type=kind, content=content)
+
+
+_SIGNED = {"thought_signature": "s"}
+
+
+@pytest.mark.parametrize(
+    ("history", "record", "left"),
+    [
+        ([_drawn(b"one")], _cleaned(id="i1"), []),
+        ([_drawn(b"one", id="i2")], _cleaned(id="i1"), [b"one"]),
+        ([_drawn(b"one")], _cleaned(id="i1", media_type="image/webp"), [b"one"]),
+        ([_drawn(b"one"), _drawn(b"two", id="i1")], _cleaned(id="i1"), [b"one"]),
+        ([_drawn(b"one"), _drawn(b"two")], _cleaned(id="i1"), []),
+        ([_drawn(b"one")], _cleaned(provider_details={"n": 1}), []),
+        (
+            [_drawn(b"one", provider_details=_SIGNED)],
+            _cleaned(id="i1", provider_details={**_SIGNED, "n": 1}),
+            [],
+        ),
+        (
+            [_drawn(b"one", provider_details=_SIGNED)],
+            _cleaned(id="i1", provider_details={"thought_signature": "t"}),
+            [b"one"],
+        ),
+        (
+            [_drawn(b"one", provider_details=_SIGNED)],
+            _cleaned(id="i1", provider_details="odd"),
+            [b"one"],
+        ),
+    ],
+    ids=[
+        "lost-its-id",
+        "another-id",
+        "another-kind",
+        "the-one-with-the-id",
+        "either-may-be-it",
+        "lost-its-details",
+        "lost-some-details",
+        "other-details",
+        "malformed-details",
+    ],
+)
+def test_a_cleaned_file_is_found_without_the_id_a_posted_history_loses(
+    history: list[ModelMessage], record: ActivityMessage, left: list[bytes]
+) -> None:
+    assert _made(without_cleaned_files(history, [record])) == left
 
 
 @pytest.mark.parametrize("kind", [FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE])

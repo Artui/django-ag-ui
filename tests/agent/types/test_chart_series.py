@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import dataclasses
+
+import pytest
+
 from django_ag_ui import ChartSeries
 
 
@@ -10,10 +14,6 @@ def test_it_carries_a_label_and_its_points() -> None:
 
 
 def test_it_is_frozen() -> None:
-    import dataclasses
-
-    import pytest
-
     with pytest.raises(dataclasses.FrozenInstanceError):
         ChartSeries("new", (1.0,)).label = "other"  # type: ignore[misc]
 

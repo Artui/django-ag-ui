@@ -35,46 +35,37 @@ repos:
         language: system
         stages: [pre-commit]
 
-      - id: forbid-local-paths
-        name: "forbid local filesystem paths / personal handles"
-        entry: "/Users/|arturveres"
-        language: pygrep
-        types: [text]
-        exclude: '^\.pre-commit-config\.yaml$'
-
-      - id: forbid-plan-labels
-        name: "forbid internal plan-step labels"
-        entry: '(?<![A-Za-z0-9])(SPEC|SURF|DISP|KEY|FILT|BULK|NEST|NAME|THINK|VOICE|THEME|WELL|PAGE|CARD|REST|I18N|CUST|TOOL|PAI|AUTHZ|CONF|AGH|OAS|WCH|HYG|ADOPT|ANNO|ASYNC|ERR|DUP|PROTO|SEC|VER|GATE|STATE|SESS|CTX|AUDIT|HITL|CODE|STEP|SHARE|SKILL|CAP|MOUNT|SAN|PF|PROV|SCH|LIFE|SUB|CI|DOC|EX|HOST|WIN|REL|CONV|COMM|LINT|PURGE|MCPX|A2A|ATT|ADMIN|MULTI|OFFK|QP|DEPS|CORE|NAV|TSET|MRTR|BOUND|CHAT|NICE|PRE|PIPE|EMIT|SEED|POOL)-\d|(?<![A-Za-z0-9])(Phase|Wave)\s\d'
-        language: pygrep
-        types: [text]
-        exclude: '^\.pre-commit-config\.yaml$'
-
-      # Scoped to the package, because that is exactly what ty checks. Under
-      # tests/ no checker reads either pragma, while an editor running mypy or
-      # pyright does honour the mypy one -- rewriting those would turn something
-      # that still works into a no-op everywhere. The lookbehind spares prose
-      # that names the mypy pragma inside backticks.
-      - id: forbid-mypy-type-ignore
-        name: "forbid mypy-style '# type: ignore' (the package type-checks with ty)"
-        entry: '(?<!`)# type:\s*ignore'
+      # The names an ``__init__.py`` or an old module path re-exports are for consumers.
+      # At column zero, because a docstring shows a consumer's import, indented; ruff's
+      # PLC0415 holds an import inside a function.
+      - id: import-from-the-defining-module
+        name: "inside the package, import a name from the module that defines it"
+        entry: '^(from\s+django_ag_ui(\.(agent|answers|config|connectors|contrib|integrations|mentions|persistence|routines|skills|widgets)|(\.\w+)*\.types|\.agent\.(agui_view|chart_limits|headless_runner|message_citations|message_model_id|prompt_metadata|queued_start|reasoning_filter)|\.answers\.shared_run)?\s+import|import\s+django_ag_ui\b)'
         language: pygrep
         files: '^django_ag_ui/.*\.py$'
 
-      - id: forbid-marker-glyphs
-        name: "forbid emoji / marker glyphs in code, docs and changelogs"
-        entry: '⚠|⭐|⛔|✅|❌|❗|❓|⭕|⚡|☑|✔|✖|✨|❤|⏸|⏰|⌛|⁉|‼|️|\xf0\x9f[\x80-\xbf][\x80-\xbf]'
+      - id: forbid-no-cover
+        name: "no '# pragma: no cover': restructure the branch that cannot be reached"
+        entry: '(?i)#\s*pragma[:\s]?\s*no\s*(cover|branch)'
         language: pygrep
-        types: [text]
-        exclude: '^\.pre-commit-config\.yaml$'
+        types: [python]
 
-      # Structural rather than a pattern, so it is a script where the guards
-      # above are pygrep. A merge or a rebase can rearrange this file without
-      # conflicting: a released heading and an unreleased entry insert after the
-      # same line, git resolves them silently, and shipped work ends up filed
-      # under a version already published. It has happened four times across two
-      # repositories and every catch was a habit rather than a gate.
+      - id: import-contracts
+        name: "import layers (import-linter, contracts in pyproject.toml)"
+        entry: uv run lint-imports
+        pass_filenames: false
+        language: system
+        types: [python]
+
+  - repo: https://github.com/Artui/convention-checks
+    rev: v0.3.0
+    hooks:
+      - id: comment-budget
+      - id: one-export
+      - id: no-django-signals
+      - id: pinned-actions
       - id: check-changelog
-        name: "check CHANGELOG structure (merge and rebase leave it silently wrong)"
-        entry: scripts/check-changelog
-        language: script
-        files: '^CHANGELOG\.md$'
+      - id: forbid-local-paths
+      - id: forbid-plan-labels
+      - id: forbid-marker-glyphs
+      - id: forbid-mypy-type-ignore

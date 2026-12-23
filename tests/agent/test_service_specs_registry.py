@@ -16,6 +16,8 @@ from django_service_specs import (
     SpecRegistry,
     Unrestricted,
 )
+from django_spec_agents import build_tool_catalog
+from django_spec_agents.integrations import build_spec_capability as builder_module
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.spec_tools import SpecCapability, SpecToolset
@@ -24,6 +26,7 @@ from pydantic_ai.models.test import TestModel
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.types.spec_capability_source import SpecCapabilitySource
 from django_ag_ui.agent.types.spec_toolset_source import SpecToolsetSource
+from tests.integrations.spec_mcp_server import server as mcp_server
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -167,8 +170,6 @@ class TestTheSourceSurvivesNormalisation:
 
     def test_a_prebuilt_capability_is_not_a_source(self) -> None:
         """It is attached as itself, so nothing is built from a source for it."""
-        from django_spec_agents.spec_tools import SpecCapability
-
         server = _server(service_specs=SpecCapability({"list_widgets": _selector()}))
 
         assert server._spec_source is None
@@ -178,8 +179,6 @@ class TestTheSourceSurvivesNormalisation:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The whole point of keeping it: the builder must see the entries."""
-        from django_spec_agents.integrations import build_spec_capability as builder_module
-
         captured: list[Any] = []
 
         real = builder_module.build_spec_capability
@@ -199,8 +198,6 @@ class TestTheSourceSurvivesNormalisation:
     def test_a_mapping_still_reaches_the_builder_as_a_mapping(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from django_spec_agents.integrations import build_spec_capability as builder_module
-
         captured: list[Any] = []
 
         real = builder_module.build_spec_capability
@@ -249,8 +246,6 @@ class TestReachesTheViews:
         assert tools.callback._service_specs == server._service_specs
 
     def test_the_catalog_renders_every_spec(self) -> None:
-        from django_spec_agents import build_tool_catalog
-
         server = _server(service_specs=_registry())
         catalog = build_tool_catalog(ToolRegistry(), service_specs=server._service_specs)
 
@@ -399,8 +394,6 @@ class TestPreBuiltToolset:
 
     def test_a_name_the_bridged_mcp_server_owns_is_refused_too(self) -> None:
         """The other claiming source, and the one that fails latest of all."""
-        from tests.integrations.spec_mcp_server import server as mcp_server
-
         with pytest.raises(ImproperlyConfigured) as excinfo:
             AGUIServer(
                 ToolRegistry(),
@@ -414,8 +407,6 @@ class TestPreBuiltToolset:
         assert "the bridged MCP server" in message
 
     def test_a_name_no_source_owns_still_constructs(self) -> None:
-        from tests.integrations.spec_mcp_server import server as mcp_server
-
         AGUIServer(
             ToolRegistry(),
             model=TestModel(),
@@ -425,8 +416,6 @@ class TestPreBuiltToolset:
 
     def test_the_registry_wins_the_naming_when_both_sources_claim_it(self) -> None:
         """Precedence is the view's own: registry first, then the bridge."""
-        from tests.integrations.spec_mcp_server import server as mcp_server
-
         registry = ToolRegistry()
 
         @tool(registry)

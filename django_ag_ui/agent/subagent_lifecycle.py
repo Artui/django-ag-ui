@@ -9,6 +9,7 @@ from ag_ui.core import (
 )
 
 from django_ag_ui.agent.event_timestamp import event_timestamp
+from django_ag_ui.agent.subagent_run_id import subagent_run_id
 
 SubAgentLifecycleEvent = SubagentStartedEvent | SubagentFinishedEvent | SubagentErrorEvent
 """What a delegation's three lifecycle moments are carried on.
@@ -34,11 +35,6 @@ them adoptable: ``@ag-ui/client`` dispatches them to subscriber callbacks and
 never pushes them into ``agent.messages``, so they are as ephemeral as the
 ``CUSTOM`` events they replace.
 """
-
-
-def subagent_run_id(delegation_id: str) -> str:
-    """The ``subagentRunId`` naming the child run that ``delegation_id`` spawned."""
-    return f"subagent-{delegation_id}"
 
 
 def subagent_lifecycle(

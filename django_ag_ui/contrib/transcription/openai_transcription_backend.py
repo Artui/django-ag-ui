@@ -58,7 +58,7 @@ class OpenAITranscriptionBackend:
 
     async def transcribe(self, audio: UploadedFile, *, request: HttpRequest) -> str:
         try:
-            from openai import AsyncOpenAI
+            from openai import AsyncOpenAI  # noqa: PLC0415 - optional dependency
         except ImportError as error:
             raise ImportError(
                 "OpenAITranscriptionBackend requires the 'openai' package: "

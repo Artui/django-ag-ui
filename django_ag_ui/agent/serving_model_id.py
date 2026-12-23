@@ -8,7 +8,7 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import ModelRequestContext
 
-from django_ag_ui.agent.message_model_id import MODEL_FALLBACK_FIELD
+from django_ag_ui.agent.stamp_model_id import MODEL_FALLBACK_FIELD
 
 
 @dataclass

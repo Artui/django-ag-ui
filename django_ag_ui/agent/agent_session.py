@@ -4,10 +4,11 @@ import asyncio
 import contextlib
 import json
 import time
+import warnings
 from base64 import b64decode
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Any, cast
 
@@ -34,7 +35,13 @@ from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
-from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, UserPromptPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    ModelMessage,
+    ModelResponse,
+    SystemPromptPart,
+    UserPromptPart,
+)
 from pydantic_ai.ui._utils import get_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
@@ -43,6 +50,7 @@ from django_ag_ui.agent.build_client_context_toolset import build_client_context
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.guarded_stream import guarded_stream
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
@@ -55,7 +63,6 @@ from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
-from django_ag_ui.agent.reasoning_filter import drop_reasoning_events
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.serving_model_id import ServingModelId
@@ -445,7 +452,7 @@ class AgentSession:
     async def _snapshot_park(self, messages: list[ModelMessage]) -> None:
         """Save the parked history as an interrupted snapshot, which ``StepPersistence`` skips."""
         try:
-            from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence
+            from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence  # noqa: PLC0415 - optional dependency
         except ImportError:
             return
         persistence = next(
@@ -585,6 +592,32 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
             if digests or _CLIENT_FILES in metadata:
                 message.metadata = {**metadata, _CLIENT_FILES: digests}
         return loaded
+
+    def sanitize_messages(
+        self, messages: Sequence[ModelMessage], **kwargs: Any
+    ) -> list[ModelMessage]:
+        """Drop the client's system prompts too, which pydantic-ai 2.84 quotes to the model."""
+        if self.manage_system_prompt == "server":
+            messages = _without_system_prompts(messages)
+        return super().sanitize_messages(messages, **kwargs)
+
+
+def _without_system_prompts(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """``messages`` less their system prompts, warning once; a request left empty goes upstream."""
+    kept = [
+        replace(message, parts=[p for p in message.parts if not isinstance(p, SystemPromptPart)])
+        for message in messages
+    ]
+    if any(len(new.parts) < len(old.parts) for new, old in zip(kept, messages, strict=True)):
+        warnings.warn(
+            "Parts carrying the system voice were stripped from the client-submitted messages: "
+            "system prompts, which a client can forge as easily as a round-trip brings them back. "
+            "Set the MANAGE_SYSTEM_PROMPT setting to 'client' only when the client is trusted to "
+            "own the system prompt.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return kept
 
 
 def _instruction(block: str | _Told) -> Any:

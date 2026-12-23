@@ -73,8 +73,7 @@ class SkillsView:
         catalog = self._registry.payload()
         if self._skill_policy is None:
             return catalog
-        # Imported late: django_spec_agents.skills defines a model, so needs the app registry.
-        from django_spec_agents.skills import list_visible_skills
+        from django_spec_agents.skills import list_visible_skills  # noqa: PLC0415 - needs the app registry
 
         taken = {entry["name"] for entry in catalog}
         for skill in list_visible_skills(self._skill_policy, request):

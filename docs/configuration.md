@@ -478,8 +478,8 @@ caller. [Per-user memory](memory.md) is the worked example.
 
 Who owns the system prompt on the AG-UI wire: `"server"` (the default — the
 agent's configured prompt is authoritative and a client-posted system message
-is stripped before it reaches the model) or `"client"` (the client-supplied
-system message is honoured). `instructions` are always injected server-side
+is stripped before it reaches the model, with a `UserWarning`) or `"client"` (the
+client-supplied system message is honoured). `instructions` are always injected server-side
 regardless. Client-submitted history is additionally passed through
 Pydantic-AI's `sanitize_messages` hardening on every run.
 
@@ -885,6 +885,12 @@ either, and a client that still holds the original cannot put it back. If the tu
 is later edited out of the thread, the record goes with it, and resuming or forking
 the run that made the file brings the file back from the step store's snapshot. The
 bytes removed from the thread cannot be restored.
+
+When the client posts the history, pydantic-ai 2.82 and later drop the provider's id
+from the files in it, so the snapshot of a later run may hold a cleaned file without
+its id. The record is then matched on the file's other details, such as its media type
+and provider. If more than one file that lost its id may be the cleaned one, the model
+is given none of them. A file the thread still holds is never left out.
 
 **Two other stores keep the bytes whichever way this is set.** A run store's log
 holds the activity as it streamed until the log is pruned, so a client that joins
@@ -1355,7 +1361,7 @@ default `SameSite=Lax` cookie.
 `AGUIServer` forwards the answer to **every** view it mounts, so the run
 endpoint and the write routes beside it — `POST`/`DELETE` on `attachments/`,
 `PATCH`/`DELETE` on `threads/<id>/`, `POST` on `transcribe/` — are always
-governed together. The skill and routines editors alone treat an unstated `csrf_exempt` as `False`;
+governed together. The skill, routine, connector and widget views treat an unstated `csrf_exempt` as `False`;
 only an explicit `csrf_exempt=True` exempts them (see [User skills](user-skills.md) and
 [Routines](routines.md)).
 
@@ -1425,7 +1431,8 @@ went with it, along with the results of every other tool in the same round. One
 broken integration cost the whole turn.
 
 With the policy on, the failing call comes back to the model marked failed and
-naming the tool, and the run carries on.
+naming the tool, and the run carries on. A `CancelledError` the tool lets escape is the
+exception: it still ends the run, with `RUN_ERROR`.
 
 ```python
 DJANGO_AG_UI = {

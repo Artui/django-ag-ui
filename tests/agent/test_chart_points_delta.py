@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -46,7 +47,6 @@ def test_a_negative_series_index_is_refused() -> None:
 
 def test_points_are_checked_the_way_a_snapshot_checks_them() -> None:
     # A Decimal serialises to a JSON string the client refuses, leaving a stale chart silently.
-    from decimal import Decimal
 
     with pytest.raises(ValueError, match="reads only JSON numbers"):
         chart_points_delta("c1", points=(Decimal("1.5"),))

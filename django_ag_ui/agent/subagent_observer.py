@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable, Generator
+from collections.abc import AsyncIterable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal, cast
@@ -15,8 +15,9 @@ from pydantic_ai.messages import FunctionToolCallEvent, FunctionToolResultEvent
 
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.subagent_lifecycle import subagent_lifecycle
-from django_ag_ui.agent.subagent_progress import subagent_progress, task_text
+from django_ag_ui.agent.subagent_progress import subagent_progress
 from django_ag_ui.agent.subagent_tool_calls import subagent_tool_calls
+from django_ag_ui.agent.task_text import task_text
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
 from django_ag_ui.constants import SUBAGENT_STOPPED_OUTPUT
 
@@ -56,8 +57,8 @@ _DELEGATION: ContextVar[SubAgentDelegation | None] = ContextVar(
     "django_ag_ui_subagent_delegation", default=None
 )
 
-# The scopes of the plain delegations this call runs inside, whose stop a person may have called.
-_ENCLOSING: ContextVar[tuple[anyio.CancelScope, ...]] = ContextVar(
+# One check per delegation this call runs inside, true once a person has stopped that one.
+_ENCLOSING: ContextVar[tuple[Callable[[], bool], ...]] = ContextVar(
     "django_ag_ui_subagent_enclosing", default=()
 )
 
@@ -190,12 +191,12 @@ class SubAgentObserver(WrapperCapability[Any]):
                 )
             finally:
                 _DELEGATION.reset(token)
+        above = (*_ENCLOSING.get(), *_task_above())
         _emit(_lifecycle(delegation, phase="started"))
         result: Any = SUBAGENT_STOPPED_OUTPUT.format(agent=delegation.agent)
-        enclosing = _ENCLOSING.get()
         try:
             with _stoppable(delegation) as scope, scope:
-                inside = _ENCLOSING.set((*enclosing, scope))
+                inside = _ENCLOSING.set((*above, lambda: scope.cancel_called))
                 try:
                     result = await super().wrap_tool_execute(
                         ctx, call=call, tool_def=tool_def, args=args, handler=handler
@@ -204,12 +205,13 @@ class SubAgentObserver(WrapperCapability[Any]):
                     _ENCLOSING.reset(inside)
         except BaseException as error:
             stopped = isinstance(error, asyncio.CancelledError) and any(
-                outer.cancel_called for outer in enclosing
+                person_stopped() for person_stopped in above
             )
             _emit(_lifecycle(delegation, phase="cancelled" if stopped else "failed"))
             raise
         else:
-            closed = "cancelled" if scope.cancelled_caught else "finished"
+            settled = "failed" if _crashed_inside_a_task(result) else "finished"
+            closed = "cancelled" if scope.cancelled_caught else settled
             _emit(_lifecycle(delegation, phase=closed))
             return result
         finally:
@@ -221,7 +223,7 @@ class SubAgentObserver(WrapperCapability[Any]):
         if live is None or sink is None:
             return
         assert tasks is not None
-        from pydantic_ai_harness.sub_agents import DelegationTasks
+        from pydantic_ai_harness.sub_agents import DelegationTasks  # noqa: PLC0415 - optional dependency
 
         control = cast("Any", self.wrapped).task_control
         remote = [agent.name for agent in control.remote_agents]
@@ -272,7 +274,7 @@ def _report_task(event: CapabilityEvent) -> None:
     """Announce what one task-control event says about the delegation it belongs to."""
     if not event.kind.startswith(_TASK_KINDS):
         return
-    from pydantic_ai_harness.sub_agents import (
+    from pydantic_ai_harness.sub_agents import (  # noqa: PLC0415 - optional dependency
         TaskAnsweredEvent,
         TaskBackgroundedEvent,
         TaskCancelledEvent,
@@ -370,6 +372,29 @@ def _report_task(event: CapabilityEvent) -> None:
             f"{agent}: retrying, attempt {event.attempt}",
             attempt=event.attempt,
         )
+
+
+def _task_above() -> tuple[Callable[[], bool], ...]:
+    """The check for the task this call runs in, if any: a plain run below it cannot see it."""
+    from pydantic_ai_harness.sub_agents import DelegationTasks  # noqa: PLC0415 - optional dependency
+
+    task_id = DelegationTasks.child_id()
+    if task_id is None:
+        return ()
+    record = cast("Any", DelegationTasks.current()).records[task_id]
+    return (lambda: record.user_stopped,)
+
+
+def _crashed_inside_a_task(result: Any) -> bool:
+    """Whether ``result`` names a failed task: there the harness returns a crash as text."""
+    from pydantic_ai_harness.sub_agents import DelegationTasks  # noqa: PLC0415 - optional dependency
+
+    owner = cast("Any", DelegationTasks.current())
+    return owner is not None and any(
+        record.outcome in ("failed", "contained", "cancelled")
+        and str(result).startswith(f"Task {record.id} ")
+        for record in owner.records.values()
+    )
 
 
 @contextmanager

@@ -193,8 +193,7 @@ class _CheckedPattern(URLPattern):
 def _unscoped_default(store: object) -> bool:
     if not apps.is_installed("django_spec_agents.contrib.store"):
         return False
-    # Imported late: the store's module defines models, which need the app installed.
-    from django_spec_agents.contrib.store.default_conversation_store import (
+    from django_spec_agents.contrib.store.default_conversation_store import (  # noqa: PLC0415 - needs the app registry
         DefaultConversationStore,
     )
 

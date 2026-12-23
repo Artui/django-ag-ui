@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from django.test import RequestFactory
@@ -47,8 +48,6 @@ def test_anonymous_is_served_when_authentication_is_waived() -> None:
 
 
 def test_async_get_user_hook_opens_the_catalog() -> None:
-    from types import SimpleNamespace
-
     async def get_user(request):  # noqa: ANN001, ANN202
         return SimpleNamespace(is_authenticated=True)
 

@@ -4,7 +4,7 @@ help:
 	@echo "Available targets:"
 	@echo "  init             Sync deps (all groups) and install pre-commit hooks"
 	@echo "  test             Run pytest with coverage (100% required)"
-	@echo "  lint             Run ruff check + ty check"
+	@echo "  lint             Run ruff check + ty check + import layers"
 	@echo "  lint-fix         Auto-fix lint issues with ruff"
 	@echo "  format           Format with ruff"
 	@echo "  format-check     Verify formatting"
@@ -15,7 +15,7 @@ help:
 	@echo "  docs-check       Check doc snippets against the installed packages"
 	@echo "  release-bump     Bump version files + CHANGELOG. Usage: make release-bump VERSION=X.Y.Z"
 	@echo "  release-publish  prepare → uv publish → finalize (workstation release)"
-	@echo "  release-publish-prepare   Run by release.yml on push to main (no-op unless bumped)"
+	@echo "  release-publish-prepare   Run by release.yml on push to main (no-op unless bumped, or a re-run on the tagged commit)"
 	@echo "  release-publish-finalize  Tag vX.Y.Z + create GitHub Release after PyPI publish"
 	@echo "  release-check-branch      Check a release PR's bump. Usage: RELEASE_BRANCH=release/X.Y.Z[-suffix] make release-check-branch"
 
@@ -29,6 +29,7 @@ test:
 lint:
 	uv run ruff check .
 	uv run ty check django_ag_ui
+	uv run lint-imports
 
 docs-check:
 	uv run python scripts/check_docs_snippets.py

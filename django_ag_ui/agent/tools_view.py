@@ -82,8 +82,7 @@ class ToolsView:
 
 
 def _caller(request: HttpRequest) -> Any:
-    # Imported late: django.contrib.auth.models defines models, so needs the app registry.
-    from django.contrib.auth.models import AnonymousUser
+    from django.contrib.auth.models import AnonymousUser  # noqa: PLC0415 - needs the app registry
 
     user = getattr(request, "user", None)
     return AnonymousUser() if user is None else user

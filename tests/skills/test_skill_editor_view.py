@@ -8,6 +8,7 @@ import pytest
 from django.test import RequestFactory
 from django_spec_agents.skills import InvalidSkillError
 
+import django_ag_ui
 from django_ag_ui.skills.skill_editor_view import SkillEditorView
 from django_ag_ui.skills.utils import ReservingPolicy
 from tests.skillapp.models import ReservingTenantSkillPolicy, Tenant, TenantSkill, TenantSkillPolicy
@@ -266,8 +267,6 @@ def test_a_write_that_is_not_json_is_a_415_and_writes_nothing(
 
 
 def test_the_editor_is_exported_from_the_package() -> None:
-    import django_ag_ui
-
     assert django_ag_ui.SkillEditorView is SkillEditorView
     assert "SkillEditorView" in django_ag_ui.__all__
     with pytest.raises(AttributeError, match="no attribute 'Missing'"):

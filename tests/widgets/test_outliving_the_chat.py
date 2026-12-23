@@ -49,9 +49,8 @@ def _empty_cache() -> None:
 
 
 async def _forget_the_chat() -> None:
-    for model in apps.get_models():
-        if model.__module__ == "django_spec_agents.contrib.store.models":
-            await model.objects.all().adelete()
+    for model in apps.get_app_config("django_spec_agents_store").get_models():
+        await model.objects.all().adelete()
     cache.clear()
 
 

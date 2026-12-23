@@ -25,8 +25,9 @@ lazy, only imported by the capability you wire in.
 
 ## Wire it in
 
-`capabilities=` takes capability instances, or zero-argument callables that
-return one. Add one that returns a `SubAgents` with your child agents:
+`capabilities=` takes capability instances, or functions that build one for each
+run. Such a function is given the run context (`def subagents(ctx): ...`). Nothing
+here depends on the run, so pass a `SubAgents` with your child agents:
 
 ```python
 # myproject/agent.py
@@ -44,15 +45,13 @@ writer = Agent(
     instructions="Draft prose from the findings you are given.",
 )
 
-
-def subagents():
-    return SubAgents(
-        agents=[
-            SubAgent(researcher, description="Gathers facts on a topic."),
-            SubAgent(writer, description="Turns findings into prose."),
-        ],
-        agent_folders=None,  # see the note below — disables on-disk auto-discovery
-    )
+subagents = SubAgents(
+    agents=[
+        SubAgent(researcher, description="Gathers facts on a topic."),
+        SubAgent(writer, description="Turns findings into prose."),
+    ],
+    agent_folders=None,  # see the note below — disables on-disk auto-discovery
+)
 ```
 
 ```python
@@ -121,14 +120,12 @@ it goes:
 from django_ag_ui import SubAgentObserver
 from pydantic_ai_harness.sub_agents import SubAgent, SubAgents
 
-
-def subagents():
-    return SubAgentObserver(
-        SubAgents(
-            agents=[SubAgent(researcher, description="Gathers facts on a topic.")],
-            agent_folders=None,
-        )
+subagents = SubAgentObserver(
+    SubAgents(
+        agents=[SubAgent(researcher, description="Gathers facts on a topic.")],
+        agent_folders=None,
     )
+)
 ```
 
 Opt-in by construction: passing `SubAgents` unwrapped emits nothing, and there is
@@ -165,6 +162,9 @@ and closes with exactly one `SUBAGENT_FINISHED` carrying the same
 - **Exactly one open, exactly one close, on every path including cancellation.**
   `@ag-ui/client` verifies this: it refuses a reused `subagentRunId`, and
   refuses `RUN_FINISHED` while any delegation is still open.
+- **Inside a task, two crashes still show as `SUBAGENT_FINISHED`**: a background
+  sub-agent's that comes after its delegation returned, and one whose text another
+  capability rewrote.
 
 #### Each of the child's tool calls rides a `CUSTOM` event
 
@@ -355,8 +355,8 @@ page of [`threads/<id>/events/`](detached-runs.md) read through any other proces
 event ids unchanged. A run in a queue worker process is followed only through other
 processes: Stop is not offered there.
 
-A stopped delegation closes with `SUBAGENT_ERROR` and `code: "cancelled"`. A delegation running
-beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
+A stopped delegation closes with `SUBAGENT_ERROR` and `code: "cancelled"`, and so does a plain
+one running inside it or inside a stopped task. A delegation running beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
 delegation closes with `SUBAGENT_FINISHED` and the parent gets its result.
 
 **The parent's model is told, not left to guess.** In place of the result it receives:

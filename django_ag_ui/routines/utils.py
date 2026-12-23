@@ -71,7 +71,7 @@ def _mcp_tool_defs(server: Any, request: HttpRequest) -> list[ToolDefinition]:
 
 def _spec_tool_defs(specs: Mapping[str, Any]) -> list[ToolDefinition]:
     """One definition per spec, a selector read-only and a service not, as the spec toolset says."""
-    from django_service_specs import SelectorSpec, kernel_spec
+    from django_service_specs import SelectorSpec, kernel_spec  # noqa: PLC0415 - optional dependency
 
     return [
         ToolDefinition(

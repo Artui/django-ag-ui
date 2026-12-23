@@ -8,7 +8,7 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.persistence.types.run_claim import RunClaim
 from pydantic_ai import Agent
 
-from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.refuse_stored import refuse_stored
 from django_ag_ui.agent.run_owner import RunOwner
