@@ -98,8 +98,7 @@ Style, layering, comment length and the like are checks, in `pyproject.toml` and
 ## Dependencies and releasing
 
 - A floor is stated in `pyproject.toml` (for `django-spec-agents` in the dependencies, three extras
-  and the dev group). `docs/installation.md` states two again, `django-spec-agents`' and
-  `pydantic-ai-slim`'s. Raise them together.
+  and the dev group), and `docs/installation.md` states each core one again. Raise them together.
 - A merge to `main` publishes only when the version in `version.py` has no tag yet. A release is
   a PR from `release/X.Y.Z` that includes `make release-bump VERSION=X.Y.Z`.
 - If a release job fails, re-run it, whichever step failed. Never push the tag by hand: it stands

@@ -31,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A sub-agent that crashes inside a task-controlled one shows as failed.** pydantic-ai-harness
   hands such a crash to the model as text, so the delegation closed with `SUBAGENT_FINISHED`. It
   now closes with `SUBAGENT_ERROR`, as one that crashes outside a task already did. So does one
-  whose failure `on_failure` answers, as a task-controlled sub-agent's already did.
+  whose failure, other than a timeout or a spent budget, `on_failure` answers, as a
+  task-controlled sub-agent's already did.
 - **A cleaned file stays away from the model on pydantic-ai 2.82 and later.** From 2.82 a
   file in a history the client posts loses its provider id, so the snapshot of a later run
   held it without one. Resuming or forking that run after `agent_store_strip_inline_bytes
