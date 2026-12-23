@@ -133,7 +133,7 @@ class AGUIHeadlessRunner:
             parent_run_id=parent_run_id,
             routine_id=routine_id,
             after_finish=await server.waker(
-                request, run_input.thread_id, runner=self, timeout=timeout
+                request, run_input.thread_id, runner=self, timeout=timeout, lineage=lineage
             ),
             outlives_caller=True,
         )
@@ -173,7 +173,9 @@ class AGUIHeadlessRunner:
         try:
             kept = None if run_id is None else await server.queued_mark(request, run)
             waking = cast("HeadlessRunner", _RunsToFirstStop(self))
-            waker = await server.waker(request, thread, runner=waking, timeout=timeout, kept=kept)
+            waker = await server.waker(
+                request, thread, runner=waking, timeout=timeout, kept=kept, lineage=lineage
+            )
             stored = None if run_id is None else await server.queued_input(request, run)
             if stored is not None:
                 owner = await server.start_queued(

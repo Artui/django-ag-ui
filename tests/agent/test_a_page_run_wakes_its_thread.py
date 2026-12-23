@@ -413,3 +413,35 @@ async def test_a_child_deleted_during_its_page_run_is_not_woken_without_its_limi
 
     assert len(mount.sent) == (1 if deleted else 2)
     assert await mount.pending() == (1 if deleted else 0)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("deleted", [False, True])
+@pytest.mark.parametrize("entry", ["start", "run_to_first_stop"])
+async def test_a_new_child_deleted_during_its_first_run_is_not_woken_without_its_limits(
+    entry: str, deleted: bool
+) -> None:
+    mount, request = _Mount(), _post()
+    mount.hold = asyncio.Event()
+    lineage = ChildLineageRecord(root=_CHILD, depth=1, tools=[])
+    run = getattr(mount.runner, entry)(
+        "planner",
+        "go",
+        request.user,
+        timeout=5,
+        thread_id="t-page",
+        parent=_CHILD,
+        lineage=lineage,
+    )
+    running = asyncio.ensure_future(run)
+    while not mount.sent:
+        await asyncio.sleep(0.01)
+
+    if deleted:
+        await mount.server.delete_conversation("t-page", request=request)
+    mount.hold.set()
+    await running
+    await _quiet()
+
+    assert len(mount.sent) == (1 if deleted else 2)
+    assert await mount.pending() == (1 if deleted else 0)

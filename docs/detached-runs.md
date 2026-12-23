@@ -512,8 +512,9 @@ result, as a queued worker or `start_from_sync` does, runs the woken run to its 
 stop before it returns, since its event loop may end with it. Mail that was already
 pending when the run started does not wake it again, since a mount that does not read
 its queue would otherwise wake forever, and a run that failed does not wake. Nor does a
-child session's thread deleted while its run was going, since the limits its parent set
-went with it.
+child session's thread that was deleted, or unlinked from its deleted parent, while its run
+was going, since the limits its parent set went with it: its mail waits for the thread's
+next run.
 
 A run a page started wakes its thread the same way when the mount's `inbound_queue=` is
 django-spec-agents' `WakingInboundQueue`, through that queue's `runner` and `timeout`:

@@ -1006,13 +1006,14 @@ class AGUIServer:
         runner: HeadlessRunner,
         timeout: float,
         kept: int | None = None,
+        lineage: ChildLineageRecord | None = None,
     ) -> Callable[[RunOutcome], Awaitable[None]] | None:
         """Wake for mail past ``kept``, the enqueue's mark, unless a delete took its limits."""
         mark = await self.inbox_mark(request, thread_id)
         if mark is None:
             return None
         after = mark if kept is None else kept
-        bounded = await self._is_bounded(request, thread_id)
+        bounded = lineage is not None or await self._is_bounded(request, thread_id)
 
         async def wake(outcome: RunOutcome) -> None:
             if outcome is RunOutcome.ERROR:
