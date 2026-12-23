@@ -1633,6 +1633,12 @@ then follows it to its end:</p>
    way, before the conversation row is saved. When the run reasons after <code>after</code>, the
    snapshot can also hold <a href="#a-client-that-already-holds-the-run">blank messages</a> for the
    events to fill.</li>
+<li>Any tool call the client would move an answer to if the snapshot held it: its
+   <code>TOOL_CALL_START</code>, its arguments in one <code>TOOL_CALL_ARGS</code>, and its <code>TOOL_CALL_END</code>. Most
+   replays have none.</li>
+<li>Any answer to a call of an earlier turn that the thread holds a later message after: its
+   <code>TOOL_CALL_RESULT</code>, and its opaque value if it has one. A client that holds the thread
+   would put it below that message if the snapshot held it. Most replays have none.</li>
 <li>The start event of each item still open at <code>after</code>: a text message, a tool call with
    its arguments so far in one <code>TOOL_CALL_ARGS</code>, a reasoning span or message, a step, or
    a subagent.</li>
@@ -1642,7 +1648,8 @@ then follows it to its end:</p>
 <p>The replay passes <code>@ag-ui/client</code>'s <code>verifyEvents</code> from any <code>after</code>, and leaves a fresh
 client with the messages a client that watched the whole run holds. The same is true of a
 client that loaded the stored conversation first, except for the place of an activity that
-conversation <a href="#a-client-that-already-holds-the-run">does not hold</a>. A client
+conversation does not hold and of some late answers: see
+<a href="#a-client-that-already-holds-the-run">A client that already holds the run</a>. A client
 that reconnects can send the last <code>id:</code> it received. The items are re-opened after the
 snapshot, not before, because the client's reducer would otherwise mark a tool call
 it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
@@ -1665,15 +1672,15 @@ into it again. Two additions to the snapshot prevent that:</p>
   activities on the same terms, whether or not the conversation row is saved. So a replay from
   <code>after=0</code> of a first turn that reasons or draws opens with blank messages, for a client that
   held nothing too. A text or reasoning message has an empty <code>content</code>, an assistant message has
-  no tool calls yet, and an activity is an empty assistant message under its id. Two are not
-  blank: a call that shares its message's id is there with empty arguments, also when an
-  activity is later drawn over that message, and an activity whose id the run first names with a
-  <code>replace: false</code> drawing is there with the content it was first drawn with. A message
-  past the reasoning stands in as it first was, so one the run later draws over stays text. A
-  tool result is there only where its own event would put it elsewhere: when nothing holds the
-  call it answers, or when an activity or a result to another call follows it. Each blank sits
-  where a client that stayed connected has that message, a result to a call of an earlier turn
-  after that call. A call whose message the run later draws over is left out of that message.
+  no tool calls yet, and a blank keeps the <code>subagentRunId</code> of its message. An activity is an
+  empty assistant message under its id when the blanks end at the reasoning message, and is
+  there with the content it was first drawn with when they run on to the last activity, or when
+  the run first names its id with a <code>replace: false</code> drawing. A call that shares its message's
+  id is there with empty arguments. A message the run later draws over stands in as it first
+  was, or as an empty activity where the client would otherwise refuse a later call or move an
+  answer. A tool result is there only where its own event would put it elsewhere. Each blank
+  sits where a client that stayed connected has that message. The blanks stop early at a message
+  that would make the client refuse a later call, or whose id the run ends with twice.
   A message drawn over while a call in it is still open is a blank too, and the replay reopens
   the call in it and then draws the activity again, as a client that stayed connected saw it.
   No event is skipped: each blank is filled by the run's own events, which
@@ -1696,16 +1703,45 @@ it answers. Three cases are not covered:</p>
 <li><strong>An activity of an earlier turn that the stored conversation leaves out</strong>, for a client that
   holds it, when the replay opens after the run drew an activity of its own, or the stored
   conversation holds one of the same type. The client drops it.</li>
-<li><strong>Several answers to one call of an earlier turn, two of them before <code>after</code></strong>, for a client
-  that holds a message after that call. The client moves only the last of them next to the call.</li>
+<li><strong>A late answer to a call of an earlier turn, where the stored conversation does not show where
+  it belongs</strong>, for a client that holds a message after that call. This happens when the run is
+  saved and did nothing but answer, when the stored conversation lacks the thought or prompt after
+  the call, or when the run answers again under a result id the thread already holds. The answer
+  can then come after that message. In the last case, when the stored conversation also lacks an
+  activity that came after the first result, such as a pushed chart, the chart and the tool result
+  can swap places. Pydantic-AI gives each result an id of its own.</li>
 </ul>
 <h4 id="where-the-messages-can-differ">Where the messages can differ<a class="headerlink" href="#where-the-messages-can-differ" title="Permanent link">&para;</a></h4>
-<p>The messages can differ in one more case, which needs a host tool to stream AG-UI events of
-its own through <code>ToolReturn.metadata</code>: <strong>a tool call whose own id is also an activity's id.</strong> A
-client that watched the run holds both under that id. A replay can drop the call or show the
-activity twice.</p>
-<p>Give each activity an id that nothing else in the thread uses, and it cannot happen. A run that
-draws an activity under another message's id has blanks only up to its next reasoning message.</p>
+<p>The messages can also differ when a run draws an activity under an id that something else in
+the thread uses:</p>
+<ul>
+<li><strong>A tool call whose own id is also the activity's id.</strong> A host tool can stream such an activity
+  through <code>ToolReturn.metadata</code>. A client that watched the run holds both under that id. A
+  replay can drop the call, show the activity twice, or put messages in a different order.</li>
+<li><strong>A tool call id the run starts twice, with an activity drawn under the id of the message that
+  holds the call.</strong> A replay can show an answer out of place, the call twice, or the arguments of
+  the first start. At some points in such a run 0.112.0 replayed the messages correctly and later
+  versions do not. Pydantic-AI gives each response a message id of its own, so its runs do not
+  do this; a host that rewrites the event stream can.</li>
+<li><strong>An activity drawn over a message of an earlier turn.</strong> Once the run is saved, the stored
+  conversation holds the activity and not the message it replaced, so the replay works out what
+  was there from the run's events, and cannot always tell. Before that too, a tool's answer can
+  come after the messages that followed its call, instead of right after the call.</li>
+<li><strong>An activity drawn twice over a message of the main agent, with a subagent's tool call naming
+  that message afterwards.</strong> The client can refuse the whole replay, with an error that the
+  call's <code>subagentRunId</code> does not match its parent message, and show none of it.</li>
+</ul>
+<p>Give each activity an id that nothing else in the thread uses, and have a subagent's tool calls
+name only the subagent's own messages. Then none of these can happen.</p>
+<p>Two more cases need no activity, only a message id used twice:</p>
+<ul>
+<li><strong>A tool result under the id of the message that holds an open call.</strong> A replay can put the
+  messages in a different order, leave out the open call, or show the call or the result twice.</li>
+<li><strong>A subagent's text under the id of a message that another agent's tool call opened.</strong> A client
+  that watched the run accepts it. A client that replays it can refuse the whole replay, with an
+  error that the text's <code>subagentRunId</code> does not match the message's opener.</li>
+</ul>
+<p>Give each tool result and each agent's message an id of its own, and neither can happen.</p>
 <h3 id="how-a-reader-follows-a-run">How a reader follows a run<a class="headerlink" href="#how-a-reader-follows-a-run" title="Permanent link">&para;</a></h3>
 <p>The stream follows a run that is still going in one of two ways:</p>
 <ul>

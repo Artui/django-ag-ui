@@ -2211,7 +2211,7 @@ agent factory, an MCP server — you build them and hand them to <code>AGUIServe
 </span></code></pre></div>
 <p><strong>Scalars live in a <code>DJANGO_AG_UI</code> dict</strong>, read <strong>once, when the server is
 built</strong> — never per request. Every key is optional.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-4.6"</span><span class="p">,</span> <span class="s2">"RETRIES"</span><span class="p">:</span> <span class="mi">2</span><span class="p">}</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">,</span> <span class="s2">"RETRIES"</span><span class="p">:</span> <span class="mi">2</span><span class="p">}</span>
 </span></code></pre></div>
 <p>Override a scalar for one endpoint with
 <a class="autorefs autorefs-internal" title="build_ag_ui_config" href="../api/#django_ag_ui.build_ag_ui_config"><code>build_ag_ui_config</code></a>, which layers your
@@ -2384,11 +2384,11 @@ agent bridges to <em>which</em> MCP server. See
 <td><code>A2UI</code></td>
 <td><code>dict</code></td>
 <td><code>{}</code></td>
-<td><code>{"ENABLED": True}</code> offers the <code>render_a2ui</code> tool and turns surface actions into user turns. Off by default; needs the <code>[a2ui]</code> extra. See <a href="../a2ui/">A2UI surfaces</a>.</td>
+<td><code>{"ENABLED": True}</code> offers the <code>render_a2ui</code> tool and turns surface actions into user turns. Off by default; needs the <code>[a2ui]</code> extra. <code>"CATALOG"</code> is the catalog <a href="../a2ui/#surfaces-in-headless-runs">headless runs draw with</a>. See <a href="../a2ui/">A2UI surfaces</a>.</td>
 </tr>
 </tbody>
 </table>
-<p>Every one of these is also a <code>build_ag_ui_config(...)</code> keyword; <code>A2UI</code> is <code>a2ui_enabled=</code>.</p>
+<p>Every one of these is also a <code>build_ag_ui_config(...)</code> keyword; <code>A2UI</code> is <code>a2ui_enabled=</code> and <code>a2ui_catalog=</code>.</p>
 <h3 id="unknown-keys">Unknown keys<a class="headerlink" href="#unknown-keys" title="Permanent link">&para;</a></h3>
 <p><strong>Any <code>DJANGO_AG_UI</code> key not in the table above is refused when the URL conf is
 imported</strong>, with an <code>ImproperlyConfigured</code> naming every offender at once. A key
@@ -2542,7 +2542,7 @@ continuing that transcript under the public agent's model, tools and guard
 policy. Owner scoping cannot catch it — it is the same user on both mounts. It
 wraps the <em>factory</em>, not a store, because that is what <code>step_store=</code> takes.</p>
 <h2 id="model"><code>MODEL</code><a class="headerlink" href="#model" title="Permanent link">&para;</a></h2>
-<p>A Pydantic-AI model string, e.g. <code>"anthropic:claude-sonnet-4.6"</code>, <strong>or</strong> a
+<p>A Pydantic-AI model string, e.g. <code>"anthropic:claude-sonnet-5-6"</code>, <strong>or</strong> a
 pre-built Pydantic-AI <code>Model</code> instance (which passes through untouched).
 Optional in settings, but an agent cannot be built without a model: if <code>MODEL</code>
 is unset and no <code>model=</code> is passed to
@@ -2563,7 +2563,7 @@ credential, so it is the half that can move.</p>
 <p>A missing provider package and a missing API key therefore still surface on
 the first run, and that is not an oversight.</p>
 </div>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-4.6"</span><span class="p">}</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">}</span>
 </span></code></pre></div>
 <p>When <a href="#api_key"><code>API_KEY</code></a> or <a href="#provider"><code>provider=</code></a> is set, the <code>MODEL</code> string
 is routed through <a href="../api/#django_spec_agents.agent.build_model.build_model"><code>build_model</code></a>,
@@ -2639,7 +2639,7 @@ infer the key from environment variables. Requires the matching provider extra
 installed (e.g. <code>django-ag-ui[anthropic]</code>). <a href="#provider"><code>provider=</code></a>, if also
 set, takes precedence over <code>API_KEY</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-4.6"</span><span class="p">,</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">,</span>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>    <span class="s2">"API_KEY"</span><span class="p">:</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"ANTHROPIC_API_KEY"</span><span class="p">],</span>
 </span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="p">}</span>
 </span></code></pre></div>
@@ -2672,11 +2672,13 @@ all.</p>
   " href="../api/#django_ag_ui.DEFAULT_SYSTEM_PROMPT"><code>DEFAULT_SYSTEM_PROMPT</code></a>. An <code>instructions=</code>
 argument to the view takes precedence over both.</p>
 <h2 id="model_settings"><code>MODEL_SETTINGS</code><a class="headerlink" href="#model_settings" title="Permanent link">&para;</a></h2>
-<p>A Pydantic-AI <code>ModelSettings</code> dict (e.g. <code>{"temperature": 0.2, "max_tokens":
-1024}</code>) passed straight to the <code>Agent</code>. <code>None</code> leaves model defaults untouched.</p>
+<p>A Pydantic-AI <code>ModelSettings</code> dict (e.g. <code>{"anthropic_effort": "high",
+"max_tokens": 8192}</code>) passed straight to the <code>Agent</code>. <code>None</code> leaves model defaults
+untouched. Which settings apply depends on the model: Claude Sonnet 5.6 takes no
+<code>temperature</code>, for one, and Pydantic-AI drops it with a warning.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-4.6"</span><span class="p">,</span>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="s2">"MODEL_SETTINGS"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"temperature"</span><span class="p">:</span> <span class="mf">0.2</span><span class="p">,</span> <span class="s2">"max_tokens"</span><span class="p">:</span> <span class="mi">1024</span><span class="p">},</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">,</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="s2">"MODEL_SETTINGS"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"anthropic_effort"</span><span class="p">:</span> <span class="s2">"high"</span><span class="p">,</span> <span class="s2">"max_tokens"</span><span class="p">:</span> <span class="mi">8192</span><span class="p">},</span>
 </span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="p">}</span>
 </span></code></pre></div>
 <h2 id="retries"><code>RETRIES</code><a class="headerlink" href="#retries" title="Permanent link">&para;</a></h2>
@@ -2768,7 +2770,7 @@ takes no request and never did.</p>
 </span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>
 </span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>
 </span><span id="__span-14-5"><a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">build_my_agent</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">config</span><span class="p">):</span>
-</span><span id="__span-14-6"><a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>    <span class="k">return</span> <span class="n">Agent</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"anthropic:claude-sonnet-4.6"</span><span class="p">)</span>  <span class="c1"># …plus your own wiring</span>
+</span><span id="__span-14-6"><a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>    <span class="k">return</span> <span class="n">Agent</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">)</span>  <span class="c1"># …plus your own wiring</span>
 </span><span id="__span-14-7"><a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>
 </span><span id="__span-14-8"><a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>
 </span><span id="__span-14-9"><a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a><span class="c1"># urls.py</span>
@@ -3032,10 +3034,11 @@ privately — the events are stripped from the stream before encoding, so the
 chain-of-thought never leaves the server.</p>
 <p>Whether the model emits reasoning at all is the model's concern, not this
 package's — but do not read that as "nothing reaches the browser until I opt in".
-For an Anthropic model it is indeed a <code>MODEL_SETTINGS</code> matter:</p>
+For an Anthropic model it is indeed a <code>MODEL_SETTINGS</code> matter. Claude Sonnet 5.6
+always thinks, but returns the text only when <code>display</code> asks for it:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>    <span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-4.6"</span><span class="p">,</span>
-</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>    <span class="s2">"MODEL_SETTINGS"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"anthropic_thinking"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"enabled"</span><span class="p">,</span> <span class="s2">"budget_tokens"</span><span class="p">:</span> <span class="mi">2048</span><span class="p">}},</span>
+</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>    <span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">,</span>
+</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>    <span class="s2">"MODEL_SETTINGS"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"anthropic_thinking"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"adaptive"</span><span class="p">,</span> <span class="s2">"display"</span><span class="p">:</span> <span class="s2">"summarized"</span><span class="p">}},</span>
 </span><span id="__span-23-4"><a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>    <span class="c1"># "FORWARD_REASONING": False,  # think privately; don't stream the thoughts</span>
 </span><span id="__span-23-5"><a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a><span class="p">}</span>
 </span></code></pre></div>

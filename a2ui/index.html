@@ -946,6 +946,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#surfaces-in-headless-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Surfaces in headless runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#how-the-model-learns-the-components" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1194,6 +1205,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#surfaces-in-headless-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Surfaces in headless runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#how-the-model-learns-the-components" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1314,7 +1336,7 @@ carries the middleware's id and name. The turn's content is
 an optional <code>userMessage</code> lead that this package adds. It provides two things:</p>
 <ul>
 <li>a <strong><code>render_a2ui</code> tool</strong>, offered to the model only when the client has posted
-  its catalog, which validates a surface and paints it as an <code>a2ui-surface</code>
+  its catalog, or a <a href="#surfaces-in-headless-runs">headless run</a> has the mount's, which validates a surface and paints it as an <code>a2ui-surface</code>
   activity;</li>
 <li>an <strong>action stage</strong>, which turns a click on a painted surface into a user turn.</li>
 </ul>
@@ -1333,6 +1355,8 @@ port of the validator the middleware calls:</p>
 </span></code></pre></div>
 <p>An endpoint that enables A2UI without the extra fails with an <code>ImportError</code>
 when it is mounted, not on its first run.</p>
+<p>This covers the runs a page starts. A routine or a child session draws only on an endpoint
+that also has <a href="#surfaces-in-headless-runs"><code>a2ui_catalog</code></a>.</p>
 <h2 id="the-catalog-comes-from-the-client">The catalog comes from the client<a class="headerlink" href="#the-catalog-comes-from-the-client" title="Permanent link">&para;</a></h2>
 <p>The renderer posts its catalog on every run as a <code>RunAgentInput.context</code> entry.
 The entry's <code>description</code> is exactly
@@ -1349,12 +1373,62 @@ and its <code>value</code> is the catalog as JSON:</p>
 present with a string <code>catalogId</code> and an object of <code>components</code>, each of which is
 itself an object. Otherwise the model is not offered it. An entry too deeply
 nested for the JSON parser counts as no entry. The catalog id written into every
-surface is the one in that entry. The server has no default catalog, so a surface always names a
-catalog the client has registered.</p>
+surface is the one in that entry. The server has no default catalog, so a surface a page's run
+draws always names a catalog that page has registered.</p>
 <p>The catalog's <code>protocolVersion</code> decides the wire version. <code>"1.0"</code> (or a semver
 spelling such as <code>1.0.0</code>) stamps <code>"1.0"</code> on the operations. Anything else,
 including no declaration, stamps <code>"v0.9"</code>. A surface stamped <code>"v0.9"</code> can be drawn but not
 <a href="../widgets/#saving">saved as a widget</a>, which holds A2UI 1.0 only.</p>
+<h3 id="surfaces-in-headless-runs">Surfaces in headless runs<a class="headerlink" href="#surfaces-in-headless-runs" title="Permanent link">&para;</a></h3>
+<p>No page posts a catalog to a <a href="../detached-runs/">headless run</a>: a routine's firing, a child
+session, or a run your code starts. Give the mount one to use instead:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="n">config</span><span class="o">=</span><span class="n">build_ag_ui_config</span><span class="p">(</span><span class="n">a2ui_enabled</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">a2ui_catalog</span><span class="o">=</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"a2ui_catalog.json"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">()),</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="p">)</span>
+</span></code></pre></div>
+<p><code>build_ag_ui_config(a2ui_catalog=...)</code> and <code>DJANGO_AG_UI["A2UI"]["CATALOG"]</code> set the same
+thing; the <code>AGUIServer</code> argument wins over both. It takes the document, or a callable that
+takes the request and returns it, or <code>None</code> when this run may not draw. The callable runs once
+per headless run, off the event loop, so it may read the database.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Without <code>a2ui_catalog</code></th>
+<th>With it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A headless run</td>
+<td>Is not offered <code>render_a2ui</code>, and answers in text</td>
+<td>Draws, and its surfaces carry the catalog's <code>catalogId</code>. They can be <a href="../widgets/#saving">saved as widgets</a> when the catalog declares <code>1.0</code></td>
+</tr>
+<tr>
+<td>A run a page starts</td>
+<td>Uses the catalog the page posted</td>
+<td>The same. A page that posts none is not offered the tool, since it has nothing to draw with</td>
+</tr>
+</tbody>
+</table>
+<p>A child session is offered only the tools its parent's run had, so a child of a run that could
+not draw cannot either.</p>
+<p><strong>It must be the catalog the pages register</strong>, with every component the host adds. A surface
+names its catalog by id, and a page that has not registered that id draws a missing-catalog
+notice in its place, in the chat and in a saved widget. The document is what the page posts as
+the entry's <code>value</code>, so it can be copied from a run request in the browser's network panel.
+Copy it again when the renderer or your components change.</p>
+<p>The catalog joins each headless run's context as if a page had posted it, which for the web
+component's basic catalog is 12,143 characters on every such run, under the same
+<a href="#how-the-model-learns-the-components"><code>MAX_CHARS</code></a>. A mount with its own <code>render_a2ui</code> tool
+keeps that tool, and the catalog is left out.</p>
+<p>A document that would be ignored if a page posted it (no <code>catalogId</code>, or <code>components</code> that are
+not objects) is refused with <code>ImproperlyConfigured</code> when the endpoint is mounted. What a
+callable returns is checked when a run asks for it, and an unusable document fails that run.
+An endpoint with A2UI enabled and a <code>run_store=</code> but no <code>a2ui_catalog</code> logs one warning when it
+is mounted, on the <code>django_ag_ui.agent</code> logger, saying that its headless runs cannot draw.</p>
 <h3 id="how-the-model-learns-the-components">How the model learns the components<a class="headerlink" href="#how-the-model-learns-the-components" title="Permanent link">&para;</a></h3>
 <p>This package does not add the catalog to the prompt itself. It reaches the model
 the way every client context entry does, through <a href="../configuration/#run_context"><code>RUN_CONTEXT</code></a>,
@@ -1431,7 +1505,7 @@ no such path. The middleware has the same gap, and the surface is painted.</p>
 <h2 id="actions">Actions<a class="headerlink" href="#actions" title="Permanent link">&para;</a></h2>
 <p>When a user clicks a button on a surface, the renderer starts a new run whose
 <code>forwardedProps</code> carries the action:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"a2uiAction"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"userAction"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"book"</span><span class="p">,</span><span class="w"> </span><span class="nt">"surfaceId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"s1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"context"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="err">...</span><span class="p">}}}}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"a2uiAction"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"userAction"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"book"</span><span class="p">,</span><span class="w"> </span><span class="nt">"surfaceId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"s1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"context"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="err">...</span><span class="p">}}}}</span>
 </span></code></pre></div>
 <p>On an enabled endpoint, the server appends that action to the run's messages
 <strong>as a user message</strong>, before the run starts. The run needs no other new user

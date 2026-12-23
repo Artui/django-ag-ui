@@ -3278,6 +3278,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#django_ag_ui.AGUIConfig.a2ui_catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        a2ui_catalog
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#django_ag_ui.AGUIConfig.live_reattach" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7032,6 +7043,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#django_ag_ui.AGUIConfig.a2ui_catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        a2ui_catalog
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#django_ag_ui.AGUIConfig.live_reattach" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9846,10 +9868,12 @@ must also be <code>application/json</code> (else <code>415</code>).</p>
 django-spec-agents' own functions, so the name, size, count, schedule and policy rules are
 the authoring tools' rules:</p>
 <ul>
-<li><code>GET    routines/</code>            → <code>{"routines": [...], "grantable": [...]}</code>;</li>
+<li><code>GET    routines/</code>            → <code>{"routines": [...], "grantable": [...],
+  "canDelete": true}</code>;</li>
 <li><code>POST   routines/</code>            → create from a whole routine (<code>201</code>);</li>
 <li><code>PUT    routines/&lt;id&gt;/</code>       → replace it, <code>enabled</code> included;</li>
 <li><code>PATCH  routines/&lt;id&gt;/</code>       → <code>{"enabled": false}</code> pauses it, <code>true</code> resumes it;</li>
+<li><code>DELETE routines/&lt;id&gt;/</code>       → delete it, keeping its conversations (<code>204</code>);</li>
 <li><code>POST   routines/&lt;id&gt;/run/</code>   → fire it now on its sweep's queue (<code>202</code>);</li>
 <li><code>GET    routines/&lt;id&gt;/runs/</code>  → <code>{"runs": [...]}</code>, its firings, newest first.</li>
 </ul>
@@ -9858,14 +9882,19 @@ the authoring tools' rules:</p>
 <code>{"name", "destructive"}</code> for each server tool a routine may be granted. A grant that
 holds a destructive tool is refused with a <code>409</code> naming it under <code>"destructive"</code> unless
 <code>confirmDestructive</code> names it too: the editor's form of the routine's approval card.</p>
-<p>An <code>&lt;id&gt;</code> outside that set is a <code>404</code>, whichever rule left it out. A broken rule is a
-<code>400</code>, a refused write a <code>403</code>, a firing that cannot start now a <code>409</code>, each
-<code>{"error": "..."}</code>.</p>
-<p><code>runs/</code> lists <code>{"runId", "threadId", "state"}</code> for each firing, newest first: the one
-the routine records, with its id and its queue's <code>state</code>, then each earlier thread among
-the caller's newest <code>thread_list_limit</code> in <code>conversation_store</code> whose <code>routine_id</code>
-names this routine, both <code>null</code>. CSRF and authentication are the skill editor's: an unstated
-<code>csrf_exempt</code> is <code>False</code>, and a write must be <code>application/json</code> (else <code>415</code>).</p>
+<p>An <code>&lt;id&gt;</code> outside that set is a <code>404</code>, whichever rule left it out, except that a
+<code>DELETE</code> of the caller's own routine <code>can_write</code> refuses is a <code>403</code>. A broken rule is
+a <code>400</code>, a refused write a <code>403</code>, and a firing that cannot start now, or a delete while
+the last firing is pending or waits on a person, a <code>409</code>, each <code>{"error": "..."}</code>.</p>
+<p><code>runs/</code> lists <code>{"runId", "threadId", "state", "startedAt", "finishedAt"}</code> for each
+firing, newest first: the one the routine records, with its id and its queue's <code>state</code>
+(left out when the queue cannot say), then each earlier thread among the caller's newest
+<code>thread_list_limit</code> in <code>conversation_store</code> whose <code>routine_id</code> names this routine,
+without either. <code>startedAt</code> is when the first run <code>step_store</code> holds in the thread
+started, and <code>finishedAt</code> when that run ended, for the newest firing only; a time the
+store does not hold, and every time without a <code>step_store</code>, is <code>null</code>.</p>
+<p>CSRF and authentication are the skill editor's: an unstated <code>csrf_exempt</code> is <code>False</code>,
+and a write with a body must be <code>application/json</code> (else <code>415</code>).</p>
 
 
 
@@ -11799,6 +11828,10 @@ mounts the editor, CSRF-checked unless <code>csrf_exempt=True</code>. See
 <code>widgets/</code> saves the surfaces the agent drew, then lists, refreshes and pins them for
 each viewer, shares them or takes them back, and takes their buttons' clicks, with no model
 in the loop. It needs <code>step_store=</code>. See <a href="../widgets/">Saved widgets</a>.</p>
+<p><strong>A2UI.</strong> <code>a2ui_catalog</code> is the catalog the pages register, or a callable taking the
+request, for the headless runs of a mount with <code>A2UI</code> enabled: a routine or a child
+session has no page to post one. It wins over the <code>a2ui_catalog</code> of <code>config</code>. See
+<a href="../a2ui/#surfaces-in-headless-runs">Surfaces in headless runs</a>.</p>
 <p><strong>Mentions.</strong> <code>mentions</code> takes <a class="autorefs autorefs-internal" title="MentionSource
 
 
@@ -14391,7 +14424,7 @@ overrides over the settings.</p>
     <div class="doc doc-contents ">
 
         <p>The Pydantic-AI model: a <code>"provider:name"</code> string (e.g.
-<code>"anthropic:claude-sonnet-4.6"</code>) or a pre-built <code>Model</code> instance. May be
+<code>"anthropic:claude-sonnet-5-6"</code>) or a pre-built <code>Model</code> instance. May be
 <code>None</code> here; the agent factory raises a clear error if it is still unset
 when an agent is actually built.</p>
 
@@ -15025,6 +15058,34 @@ direct construction of this record still builds.</p>
 
 
 
+<h3 id="django_ag_ui.AGUIConfig.a2ui_catalog" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">a2ui_catalog</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.AGUIConfig.a2ui_catalog" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">a2ui_catalog</span><span class="p">:</span> <span class="n">A2UICatalog</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The catalog a headless run draws with, since no page posts one: the document the
+pages register, or a callable taking the request that returns it, or <code>None</code> for a
+run that may not draw. A catalog the run already carries wins. Without it, headless
+runs are not offered <code>render_a2ui</code> (<code>A2UI["CATALOG"]</code>).</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="django_ag_ui.AGUIConfig.live_reattach" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">live_reattach</span>
 
@@ -15412,11 +15473,12 @@ matters more than the authority boundary.</p>
 </span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    <span class="n">tool_failure</span><span class="p">:</span> <span class="n">ToolFailureConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    <span class="n">run_context</span><span class="p">:</span> <span class="n">RunContextConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>    <span class="n">a2ui_enabled</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    <span class="n">live_reattach</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    <span class="n">widget_compiler_model</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>    <span class="n">preserve_file_data</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>    <span class="n">store_file_data</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-30"><a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AGUIConfig</span>
+</span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    <span class="n">a2ui_catalog</span><span class="p">:</span> <span class="n">A2UICatalog</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    <span class="n">live_reattach</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>    <span class="n">widget_compiler_model</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>    <span class="n">preserve_file_data</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-30"><a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>    <span class="n">store_file_data</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-31"><a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AGUIConfig</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
