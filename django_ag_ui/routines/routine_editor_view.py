@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from asgiref.sync import async_to_sync
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_service_specs import NotPermitted
 from django_spec_agents import ToolGuard
@@ -33,6 +34,7 @@ from pydantic_ai.tools import ToolDefinition
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FIRED_FIELDS = ["last_run_id", "last_thread_id"]
+_RUN_ENDS = frozenset({"run_completed", "run_failed"})
 
 
 class _Refused(Exception):
@@ -53,10 +55,12 @@ class RoutineEditorView:
     django-spec-agents' own functions, so the name, size, count, schedule and policy rules are
     the authoring tools' rules:
 
-    - ``GET    routines/``            → ``{"routines": [...], "grantable": [...]}``;
+    - ``GET    routines/``            → ``{"routines": [...], "grantable": [...],
+      "canDelete": true}``;
     - ``POST   routines/``            → create from a whole routine (``201``);
     - ``PUT    routines/<id>/``       → replace it, ``enabled`` included;
     - ``PATCH  routines/<id>/``       → ``{"enabled": false}`` pauses it, ``true`` resumes it;
+    - ``DELETE routines/<id>/``       → delete it, keeping its conversations (``204``);
     - ``POST   routines/<id>/run/``   → fire it now on its sweep's queue (``202``);
     - ``GET    routines/<id>/runs/``  → ``{"runs": [...]}``, its firings, newest first.
 
@@ -66,15 +70,21 @@ class RoutineEditorView:
     holds a destructive tool is refused with a ``409`` naming it under ``"destructive"`` unless
     ``confirmDestructive`` names it too: the editor's form of the routine's approval card.
 
-    An ``<id>`` outside that set is a ``404``, whichever rule left it out. A broken rule is a
-    ``400``, a refused write a ``403``, a firing that cannot start now a ``409``, each
-    ``{"error": "..."}``.
+    An ``<id>`` outside that set is a ``404``, whichever rule left it out, except that a
+    ``DELETE`` of the caller's own routine ``can_write`` refuses is a ``403``. A broken rule is
+    a ``400``, a refused write a ``403``, and a firing that cannot start now, or a delete while
+    the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``.
 
-    ``runs/`` lists ``{"runId", "threadId", "state"}`` for each firing, newest first: the one
-    the routine records, with its id and its queue's ``state``, then each earlier thread among
-    the caller's newest ``thread_list_limit`` in ``conversation_store`` whose ``routine_id``
-    names this routine, both ``null``. CSRF and authentication are the skill editor's: an unstated
-    ``csrf_exempt`` is ``False``, and a write must be ``application/json`` (else ``415``).
+    ``runs/`` lists ``{"runId", "threadId", "state", "startedAt", "finishedAt"}`` for each
+    firing, newest first: the one the routine records, with its id and its queue's ``state``
+    (left out when the queue cannot say), then each earlier thread among the caller's newest
+    ``thread_list_limit`` in ``conversation_store`` whose ``routine_id`` names this routine,
+    without either. ``startedAt`` is when the first run ``step_store`` holds in the thread
+    started, and ``finishedAt`` when that run ended, for the newest firing only; a time the
+    store does not hold, and every time without a ``step_store``, is ``null``.
+
+    CSRF and authentication are the skill editor's: an unstated ``csrf_exempt`` is ``False``,
+    and a write with a body must be ``application/json`` (else ``415``).
     """
 
     def __init__(
@@ -90,6 +100,7 @@ class RoutineEditorView:
         csrf_exempt: bool | None = None,
         conversation_store: ConversationStore | None = None,
         thread_list_limit: int | None = None,
+        step_store: Callable[[HttpRequest], Any] | None = None,
     ) -> None:
         policy = model.routine_policy()
         assert policy is not None
@@ -104,6 +115,7 @@ class RoutineEditorView:
         self.csrf_exempt = csrf_exempt is True
         self._conversations = conversation_store or NullConversationStore()
         self._thread_list_limit = thread_list_limit
+        self._step_store = step_store
 
     def __call__(
         self, request: HttpRequest, routine_id: str | None = None, action: str | None = None
@@ -131,12 +143,12 @@ class RoutineEditorView:
 
     def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":
-            routines = [_routine_entry(routine) for routine in self._writable(request)]
+            routines = [_routine_entry(row) for row, writable in self._own(request) if writable]
             grantable = [
                 {"name": tool_def.name, "destructive": self._guard.requires_approval(tool_def)}
                 for tool_def in self._tool_defs(request)
             ]
-            return JsonResponse({"routines": routines, "grantable": grantable})
+            return JsonResponse({"routines": routines, "grantable": grantable, "canDelete": True})
         if request.method == "POST":
             body = _body(request)
             draft = self._draft(body)
@@ -150,9 +162,13 @@ class RoutineEditorView:
         return HttpResponseNotAllowed(["GET", "POST"])
 
     def _item(self, request: HttpRequest, routine_id: str, action: str | None) -> HttpResponseBase:
-        routine = next((r for r in self._writable(request) if str(r.pk) == routine_id), None)
-        if routine is None:
+        own = self._own(request)
+        routine, writable = next((o for o in own if str(o[0].pk) == routine_id), (None, False))
+        deleting = action is None and request.method == "DELETE"
+        if routine is None or not (writable or deleting):
             return JsonResponse({"error": "not found"}, status=404)
+        if deleting:
+            return self._delete(routine, writable)
         if action == "run":
             return self._run_now(request, routine)
         if action == "runs":
@@ -161,7 +177,22 @@ class RoutineEditorView:
             return JsonResponse(_routine_entry(self._replace(request, routine)))
         if request.method == "PATCH":
             return JsonResponse(_routine_entry(self._toggle(request, routine)))
-        return HttpResponseNotAllowed(["PUT", "PATCH"])
+        return HttpResponseNotAllowed(["PUT", "PATCH", "DELETE"])
+
+    def _delete(self, routine: AbstractRoutine, writable: bool) -> HttpResponseBase:
+        if not writable:
+            raise _Refused(403, {"error": f"You may not delete the routine {routine.name!r}."})
+        with transaction.atomic():
+            locked = self._locked(routine)
+            if locked is None:
+                return JsonResponse({"error": "not found"}, status=404)
+            self._require_idle(self._model.routine_sweep(), locked)
+            locked.delete()
+        return HttpResponse(status=204)
+
+    def _locked(self, routine: AbstractRoutine) -> AbstractRoutine | None:
+        """The row as stored now, locked against the sweep and a second click."""
+        return self._model._default_manager.select_for_update().filter(pk=routine.pk).first()
 
     def _replace(self, request: HttpRequest, routine: AbstractRoutine) -> AbstractRoutine:
         body = _body(request)
@@ -206,26 +237,30 @@ class RoutineEditorView:
             raise _Refused(409, {"error": "This routine model has no sweep to fire it on."})
         thread_id = uuid.uuid4().hex
         with transaction.atomic():
-            locked = self._model._default_manager.select_for_update().filter(pk=routine.pk).first()
+            locked = self._locked(routine)
             if locked is None:
                 return JsonResponse({"error": "not found"}, status=404)
             self._require_idle(sweep, locked)
+            if not self._policy.can_run(locked.principal, locked):
+                raise _Refused(409, {"error": "Its principal may not run it now."})
             params = {"routine_id": locked.pk, "thread_id": thread_id}
             run_id = sweep.queue.enqueue(sweep.spec_name, params, actor=locked.principal)
             locked.last_run_id, locked.last_thread_id = run_id, thread_id
             locked.save(update_fields=_FIRED_FIELDS)
         return JsonResponse({"runId": run_id, "threadId": thread_id}, status=202)
 
-    def _require_idle(self, sweep: RoutineSweep, routine: AbstractRoutine) -> None:
-        """Refuse a firing while the last one runs or waits on a person, or ``can_run`` says no."""
-        last = routine.last_run_id
-        if (last is not None and sweep.queue.state(last) is FiringState.PENDING) or (
-            routine.last_thread_id is not None
-            and self._model.thread_waits(routine.last_thread_id, routine.principal)
+    def _require_idle(self, sweep: RoutineSweep | None, routine: AbstractRoutine) -> None:
+        """Refuse while a firing is unfinished: test_a_delete_waits_*, ..._no_sweep_is_deleted."""
+        last, thread_id = routine.last_run_id, routine.last_thread_id
+        pending = (
+            sweep is not None
+            and last is not None
+            and sweep.queue.state(last) is FiringState.PENDING
+        )
+        if pending or (
+            thread_id is not None and self._model.thread_waits(thread_id, routine.principal)
         ):
             raise _Refused(409, {"error": "Its last firing has not finished yet."})
-        if not self._policy.can_run(routine.principal, routine):
-            raise _Refused(409, {"error": "Its principal may not run it now."})
 
     def _runs(self, request: HttpRequest, routine: AbstractRoutine) -> HttpResponseBase:
         if request.method != "GET":
@@ -237,31 +272,53 @@ class RoutineEditorView:
         )
         # Each conjunct: test_runs_list_each_firing_of_the_routine_newest_first.
         earlier = [
-            {"runId": None, "threadId": meta.thread_id, "state": None}
+            {"threadId": meta.thread_id}
             for meta in listed
             if meta.routine_id == str(routine.pk) and meta.thread_id not in shown
         ]
-        return JsonResponse({"runs": [*last, *earlier]})
+        started, finished = async_to_sync(self._run_times)(request, routine.last_thread_id)
+        runs = [
+            {
+                **run,
+                "startedAt": _iso(started.get(run["threadId"])),
+                "finishedAt": _iso(finished) if run in last else None,
+            }
+            for run in [*last, *earlier]
+        ]
+        return JsonResponse({"runs": runs})
 
     def _last_firing(self, routine: AbstractRoutine) -> list[dict[str, Any]]:
         """The firing the routine records, with its queue state; it may have no thread yet."""
         if routine.last_run_id is None:
             return []
+        run = {"runId": routine.last_run_id, "threadId": routine.last_thread_id}
         sweep = self._model.routine_sweep()
         state = None if sweep is None else sweep.queue.state(routine.last_run_id)
-        run = {
-            "runId": routine.last_run_id,
-            "threadId": routine.last_thread_id,
-            "state": None if state is None else str(state),
-        }
-        return [run]
+        return [run if state is None else {**run, "state": str(state)}]
 
-    def _writable(self, request: HttpRequest) -> list[AbstractRoutine]:
-        """The caller's own routines on this mount that ``can_write`` admits: all it may touch."""
+    async def _run_times(
+        self, request: HttpRequest, latest: str | None
+    ) -> tuple[dict[str, datetime], datetime | None]:
+        """When each thread's first run, its firing, started, and when ``latest``'s ended."""
+        if self._step_store is None:
+            return {}, None
+        store = self._step_store(request)
+        firings: dict[str, Any] = {}
+        for record in await store.list_runs():
+            if record.conversation_id is not None:
+                firings.setdefault(record.conversation_id, record)
+        started = {thread_id: record.started_at for thread_id, record in firings.items()}
+        if latest not in firings:
+            return started, None
+        events = await store.list_events(run_id=firings[latest].run_id)
+        return started, next((e.timestamp for e in events if e.kind in _RUN_ENDS), None)
+
+    def _own(self, request: HttpRequest) -> list[tuple[AbstractRoutine, bool]]:
+        """The caller's own routines on this mount, each with whether ``can_write`` admits it."""
         return [
-            routine
+            (routine, self._policy.can_write(request, routine))
             for routine in list_routines(self._policy, request)
-            if routine.agent_id == self._agent_id and self._policy.can_write(request, routine)
+            if routine.agent_id == self._agent_id
         ]
 
     def _draft(self, body: dict[str, Any]) -> RoutineDraft:
@@ -317,7 +374,7 @@ def _routine_entry(routine: AbstractRoutine) -> dict[str, Any]:
         "timezone": routine.timezone,
         "enabled": routine.enabled,
         "pausedReason": routine.paused_reason,
-        "nextFireAt": routine.next_fire_at.isoformat() if routine.next_fire_at else None,
+        "nextFireAt": _iso(routine.next_fire_at),
         "preapprovedTools": [
             {"name": tool.name, "destructive": tool.destructive}
             for tool in routine.get_preapproved_tools()
@@ -325,6 +382,10 @@ def _routine_entry(routine: AbstractRoutine) -> dict[str, Any]:
         "lastRunId": routine.last_run_id,
         "lastThreadId": routine.last_thread_id,
     }
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return None if moment is None else moment.isoformat()
 
 
 def _names(body: dict[str, Any], key: str) -> tuple[str, ...]:

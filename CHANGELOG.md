@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.115.0] — 2026-12-23
+
+### Added
+
+- **A routine or a child session can draw a surface.** `AGUIServer(a2ui_catalog=...)` is the A2UI
+  catalog the pages register, or a callable taking the request, for the headless runs no page posts
+  one to; `build_ag_ui_config(a2ui_catalog=...)` and `DJANGO_AG_UI["A2UI"]["CATALOG"]` set it too.
+  With it a headless run is offered `render_a2ui`, and what it draws names that catalog, so it can
+  be saved as a widget and refreshed. A run a page starts still uses only the catalog the page
+  posts. The catalog joins each headless run's context, 12,143 characters for the web component's
+  basic one. A document no run could use is refused when the endpoint is mounted.
+- **A routine can be deleted from the editor.** `DELETE routines/<id>/` removes the caller's own
+  routine and answers `204`; the conversations its firings started are kept and name no routine
+  from then on. It is a `409` while the last firing is pending or its thread waits on a person, a
+  `403` when the policy's `can_write` refuses, and a `404` for any other id. The list now says
+  `"canDelete": true`, which makes the web component (0.47.0 and later) offer Delete. See
+  [Routines](https://artui.github.io/django-ag-ui/routines/#deleting-a-routine).
+- **A routine's runs say when they started.** Each run in `routines/<id>/runs/` carries
+  `startedAt`, and the newest `finishedAt`, read from the mount's `step_store`. A time the store
+  does not hold is `null`.
+
+### Changed
+
+- **A mount with A2UI enabled and a `run_store=`, but no `a2ui_catalog`, logs a warning once at
+  startup**: its headless runs cannot draw. Nothing else changes for it.
+- **A run in `routines/<id>/runs/` leaves out what is not known.** An earlier firing has no `runId`
+  or `state`, and the newest no `state` when the queue cannot say, where each was `null`: the
+  routines contract's schema takes a missing key, not a `null`.
+
 ### Fixed
 
 - **The documented model ID is one the Claude API serves.** The README, the docs and the
@@ -15,6 +44,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `anthropic:claude-sonnet-4-5` names a retired model. The `MODEL_SETTINGS` and
   `FORWARD_REASONING` examples no longer pair the model with a `temperature` or a thinking
   budget, which it does not take.
+- **A reattached client sees a call on an earlier message where the live client put it.** When a
+  run drew an activity over a message of an earlier turn and a tool call then named that message
+  as its parent, most replays put the call back into the message and lost the activity's place.
+  Runs that start a call again, answer it before asking or more than once, or draw over the
+  message holding it also replay in the live order in many more cases. To keep an answer in its
+  place, a replay can now leave a call out of its `MESSAGES_SNAPSHOT` and send it as
+  `TOOL_CALL_START`, `TOOL_CALL_ARGS` and `TOOL_CALL_END` right after. A run that starts one call
+  id twice and draws an activity over the message holding it can still differ: see
+  [Where the messages can differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ).
+- **A late answer replays next to its call for a client that holds the thread.** When a run
+  answered a call of an earlier turn and the thread held a thought after that call, the client put
+  the answer below the thought. Such an answer now follows the snapshot as its own
+  `TOOL_CALL_RESULT`. Where the stored conversation does not show where it belongs, it can still
+  come below: see
+  [A client that already holds the run](https://artui.github.io/django-ag-ui/detached-runs/#a-client-that-already-holds-the-run).
+- **A replay is no longer refused when an activity was drawn over a subagent's message.** The
+  blank that stood in for the message lost its `subagentRunId`, so `@ag-ui/client` refused the
+  subagent's open call, or its later text or call, on that message.
+- **A replay no longer fails with `KeyError: 'content'`** when a tool call opened a message and
+  text then arrived under that message's id.
 
 ## [0.114.0] — 2026-12-21
 
@@ -6349,7 +6398,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.114.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.115.0...HEAD
+[0.115.0]: https://github.com/Artui/django-ag-ui/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/Artui/django-ag-ui/compare/v0.113.1...v0.114.0
 [0.113.1]: https://github.com/Artui/django-ag-ui/compare/v0.113.0...v0.113.1
 [0.113.0]: https://github.com/Artui/django-ag-ui/compare/v0.112.0...v0.113.0

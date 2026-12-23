@@ -61,6 +61,7 @@ from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
+from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
@@ -82,9 +83,11 @@ from django_ag_ui.agent.utils import (
     give_back,
     is_permission_refusal,
     left_open,
+    posted_a2ui_catalog,
     without_answered_by,
 )
 from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
+from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -247,6 +250,7 @@ class DjangoAGUIView:
         self._require_a_model()
         if self._config.a2ui_enabled:
             a2ui_validator()
+        self._check_a2ui_catalog()
         warn_if_csrf_unstated(csrf_exempt, get_user)
         self.csrf_exempt = resolve_csrf_exempt(csrf_exempt)
         markcoroutinefunction(cast("Any", self))
@@ -460,6 +464,7 @@ class DjangoAGUIView:
             )
         try:
             run_input, prepared = await prepare(run_input)
+            run_input, a2ui = await self._headless_a2ui(request, run_input)
             capabilities = [*prepared, *capabilities]
             hidden = await self._hidden_guides(request)
             stored = await self._stored_conversation(request, thread_id)
@@ -467,6 +472,7 @@ class DjangoAGUIView:
             session = self._session(
                 request,
                 run_input,
+                a2ui=a2ui,
                 timeout=timeout,
                 capabilities=capabilities,
                 deferred_tool_results=deferred,
@@ -779,13 +785,38 @@ class DjangoAGUIView:
 
     def _a2ui_run(self, run_input: Any) -> tuple[Any, list[Any]]:
         """The run's ``render_a2ui`` toolset, and the input without a client tool it replaces."""
-        if not self._config.a2ui_enabled or A2UI_RENDER_TOOL_NAME in self._host_tool_names():
+        if not self._offers_a2ui():
             return run_input, []
         toolset = build_a2ui_toolset(run_input)
         if toolset is None:
             return run_input, []
         kept = [tool for tool in run_input.tools if tool.name != A2UI_RENDER_TOOL_NAME]
         return run_input.model_copy(update={"tools": kept}), [toolset]
+
+    def _offers_a2ui(self) -> bool:
+        return self._config.a2ui_enabled and A2UI_RENDER_TOOL_NAME not in self._host_tool_names()
+
+    async def _headless_a2ui(self, request: HttpRequest, run_input: Any) -> tuple[Any, list[Any]]:
+        """``_a2ui_run`` for a run no page posted, on the mount's catalog unless it brings one."""
+        catalog = self._config.a2ui_catalog
+        if self._offers_a2ui() and posted_a2ui_catalog(run_input) is None:
+            if callable(catalog):
+                catalog = await sync_to_async(catalog, thread_sensitive=True)(request)
+            if catalog is not None:
+                run_input = with_a2ui_catalog(run_input, catalog)
+        return self._a2ui_run(run_input)
+
+    def _check_a2ui_catalog(self) -> None:
+        """Refuse a catalog no run could use, and say once when headless runs have none."""
+        catalog = self._config.a2ui_catalog
+        if catalog is not None and not callable(catalog):
+            dump_a2ui_catalog(catalog)
+        if self._config.a2ui_enabled and catalog is None and self._run_store is not None:
+            _logger.warning(
+                "A2UI is enabled on mount %r without a2ui_catalog=, so its headless runs "
+                "(routines, child sessions) cannot draw a surface",
+                self._agent_id,
+            )
 
     def _run_toolsets(self, request: HttpRequest) -> list[Any]:
         """The request-bound toolsets this run adds to the agent's own."""

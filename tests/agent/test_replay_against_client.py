@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -1237,3 +1238,1175 @@ def test_an_open_call_whose_message_a_drawing_erases_keeps_its_result_before_a_l
     held = _every_cut(run, [*_THREAD, earlier], tmp_path)
 
     assert [m["id"] for m in held][-4:] == ["m2", "c3", "k1-result", "g1"]
+
+
+_EARLIER = [
+    {"id": "u0", "role": "user", "content": "first"},
+    {"id": "a0", "role": "assistant", "content": "earlier"},
+    _USER,
+]
+
+
+@pytest.mark.parametrize(
+    ("run", "ids"),
+    [
+        (_called("k1", ["{}"], parentMessageId="a0"), ["k1", "k1-result"]),
+        (
+            [*_called("k1", ["{}"], parentMessageId="a0"), *_reasoning("g1", "hm")],
+            ["k1", "k1-result", "g1"],
+        ),
+        (
+            [*_text("m1", "so"), *_called("k1", ["{}"], parentMessageId="a0"), _chart("c1", [2])],
+            ["m1", "k1", "k1-result", "c1"],
+        ),
+        (
+            [e for k in ("k1", "k2") for e in _called(k, ["{}"], parentMessageId="a0")],
+            ["k1", "k1-result", "k2", "k2-result"],
+        ),
+    ],
+    ids=["alone", "then a thought", "after text", "twice"],
+)
+def test_a_call_whose_earlier_parent_a_drawing_erased_replays_from_every_seq(
+    tmp_path: Path, run: list[dict[str, Any]], ids: list[str]
+) -> None:
+    held = _every_cut([*_begin(), _chart("a0", [1]), *run, *_finish()], _EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "u-r1", *ids]
+    assert held[1]["role"] == "activity"
+
+
+def test_a_call_whose_parent_is_an_earlier_message_replays_in_it_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    run = [*_begin(), *_called("k1", ["{", "}"], parentMessageId="a0"), *_text("m1", "ok")]
+
+    held = _every_cut([*run, *_finish()], _EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k1-result", "u-r1", "m1"]
+    assert held[1]["toolCalls"][0]["function"]["arguments"] == "{}"
+
+
+def test_an_open_call_in_an_earlier_message_a_drawing_erases_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    start, *rest = _called("k1", ["{}"], parentMessageId="a0")
+    run = [*_begin(), start, _chart("a0", [1]), *rest]
+    again = _called("k2", ["{}"], parentMessageId="a0")
+
+    held = _every_cut([*run, *again, *_finish()], _EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "u-r1", "k1-result", "k2", "k2-result"]
+
+
+@pytest.mark.parametrize("parent", [{"parentMessageId": "a0"}, {}], ids=["its own", "none"])
+def test_a_resumed_call_started_again_replays_in_its_message_from_every_seq(
+    tmp_path: Path, parent: dict[str, Any]
+) -> None:
+    again = _called("k0", ["{", "}"], **parent)
+    run = [*_begin(), *again, *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k0-result", "m1"]
+    assert held[1]["toolCalls"][0]["function"]["arguments"] == "{}"
+
+
+def test_values_a_run_puts_on_an_earlier_message_and_call_replay_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    value = {"type": "REASONING_ENCRYPTED_VALUE", "encryptedValue": "sig"}
+    on_call = value | {"subtype": "tool-call", "entityId": "k0"}
+    on_message = value | {"subtype": "message", "entityId": "a0"}
+    run = [*_begin(), _answered("k0"), on_call, on_message, *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+    assert (held[1]["encryptedValue"], held[1]["toolCalls"][0]["encryptedValue"]) == ("sig", "sig")
+
+
+def test_an_earlier_calls_answer_between_two_drawings_stays_there_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    calls = [*_ASKED_BEFORE["toolCalls"], {**_ASKED_BEFORE["toolCalls"][0], "id": "k00"}]
+    other = {"id": "k00-result", "role": "tool", "toolCallId": "k00", "content": "ok"}
+    stored = [_THREAD[0], {**_ASKED_BEFORE, "toolCalls": calls}, other]
+    drawn = [_chart("c1", [1]), _answered("k0"), _chart("c2", [2]), _chart("c3", [3])]
+
+    held = _every_cut([*_begin(), *drawn, *_reasoning("g1", "hm"), *_finish()], stored, tmp_path)
+
+    assert [m["id"] for m in held][2:] == ["k00-result", "c1", "k0-result", "c2", "c3", "g1"]
+
+
+@pytest.mark.parametrize("drawn_first", [False, True], ids=["called then drawn", "drawn first"])
+def test_a_saved_run_that_drew_over_the_earlier_parent_of_its_call_replays_from_every_seq(
+    tmp_path: Path, drawn_first: bool
+) -> None:
+    drawn = [_chart("a0", [1])]
+    asked = _called("k1", ["{}"], parentMessageId="a0")
+    run = [*_begin(), *(drawn if drawn_first else []), *asked, *drawn, *_finish()]
+    before = _EARLIER if drawn_first else _EARLIER[:2]
+
+    held = _after_the_run(run, before, before, tmp_path)
+
+    own = ["u-r1", "k1", "k1-result"] if drawn_first else ["k1-result"]
+    assert [m["id"] for m in held] == ["u0", "a0", *own]
+
+
+def test_a_drawing_over_a_run_message_leaves_an_earlier_answer_before_a_merged_drawing(
+    tmp_path: Path,
+) -> None:
+    earlier = {**_THREAD[1], "id": "c0"}
+    drawn = [_answered("k0"), _chart("c1", [1], replace=False), *_reasoning("g1", "hm")]
+    run = [*_begin(), *drawn, *_text("m1", "ok"), _chart("m1", [2]), *_finish()]
+
+    held = _every_cut(run, [_THREAD[0], _ASKED_BEFORE, earlier], tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "c0", "k0-result", "c1", "g1", "m1"]
+
+
+@pytest.mark.parametrize("echoed", [[], _THREAD], ids=["alone", "echoed"])
+def test_a_call_naming_an_earlier_drawing_the_run_then_redraws_replays_from_every_seq(
+    echoed: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    asked = _called("k1", ["{}"], parentMessageId="e1")
+    messages = [*echoed, _USER]
+    sent = {"threadId": "t1", "runId": "r1", "messages": messages, "tools": [], "context": []}
+    begun = {**_begin()[0], "input": sent}
+    run = [begun, *asked, _chart("e1", [1]), *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, [*_THREAD, _USER], tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "e1", "u-r1", "k1", "k1-result", "m1"]
+
+
+def test_a_saved_run_that_asked_again_after_drawing_over_the_call_replays_from_the_start(
+    tmp_path: Path,
+) -> None:
+    again = _called("k0", ["{}"], parentMessageId="a0")
+    again[-1] = again[-1] | {"messageId": "k0-again"}
+    run = [*_begin(), _answered("k0"), _chart("a0", [1]), *again, _chart("a0", [2]), *_finish()]
+    before = [_THREAD[0], _ASKED_BEFORE]
+    live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, tmp_path)
+    stored = live["results"]["live"]["messages"]
+    head, cut = replay_head(log_of(run), stored, after=0)
+    replay = {"streams": [_sse([*head, *run[cut:]])], "messages": before}
+
+    held = _verify({"fresh": replay}, tmp_path)["results"]["fresh"]["messages"]
+
+    assert held == stored
+    assert [m["id"] for m in held] == ["u0", "a0", "k0-result", "k0", "k0-again"]
+
+
+def test_a_saved_run_that_merged_into_the_earlier_drawing_its_call_named_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    asked = _called("k1", ["{}"], parentMessageId="e1")
+    merged = _chart("e1", [1], replace=False, metadata={"k": 1})
+    before = [*_THREAD, _USER]
+
+    held = _after_the_run([*_begin(), *asked, merged, *_finish()], before, before, tmp_path)
+
+    assert (held[1]["content"], held[1]["metadata"]) == ({"series": []}, {"k": 1})
+
+
+def test_a_resumed_call_drawn_over_while_open_again_replays_from_every_seq(tmp_path: Path) -> None:
+    start, *rest = _called("k0", ["{}"], parentMessageId="a0")
+    run = [*_begin(), start, _chart("a0", [1]), *rest, *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+    assert [(m["id"], m["role"]) for m in held][:2] == [("u0", "user"), ("a0", "activity")]
+
+
+def test_a_resumed_call_started_again_with_metadata_replays_it_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    again = _called("k0", ["{}"], parentMessageId="a0", **_STAMP)
+
+    held = _every_cut([*_begin(), *again, *_finish()], [_THREAD[0], _ASKED_BEFORE], tmp_path)
+
+    assert held[1]["toolCalls"][0]["metadata"] == _STAMP["metadata"]
+
+
+def test_a_call_on_an_earlier_message_the_run_echoed_too_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    sent = {"threadId": "t1", "runId": "r1", "messages": _EARLIER, "tools": [], "context": []}
+    asked = _called("k1", ["{}"], parentMessageId="a0")
+    run = [{**_begin()[0], "input": sent}, *asked, *_text("m1", "ok"), *_finish()]
+
+    held = _every_cut(run, _EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k1-result", "u-r1", "m1"]
+
+
+def test_a_saved_run_that_echoed_the_parent_it_drew_over_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    before = [*_THREAD, _USER, {"id": "a9", "role": "assistant", "content": "hi"}]
+    sent = {"threadId": "t1", "runId": "r1", "messages": before, "tools": [], "context": []}
+    asked = _called("k1", ["{}"], parentMessageId="a9")[:-1]
+    run = [{**_begin()[0], "input": sent}, *asked, _chart("a9", [1]), *_finish()]
+
+    held = _after_the_run(run, before, before, tmp_path)
+
+    assert [(m["id"], m["role"]) for m in held][-1] == ("a9", "activity")
+
+
+def test_an_echoed_call_answered_then_started_again_replays_from_every_seq(tmp_path: Path) -> None:
+    before = [_THREAD[0], _ASKED_BEFORE]
+    sent = {"threadId": "t1", "runId": "r1", "messages": before, "tools": [], "context": []}
+    again = _called("k0", ["{}"])
+    again[-1] = again[-1] | {"messageId": "k0-again"}
+
+    run = [{**_begin()[0], "input": sent}, _answered("k0"), *again, *_finish()]
+    held = _every_cut(run, before, tmp_path)
+
+    assert [m["id"] for m in held][:2] == ["u0", "a0"]
+
+
+def _owned(events: list[dict[str, Any]], run_id: str = "s1") -> list[dict[str, Any]]:
+    return [event | {"subagentRunId": run_id} for event in events]
+
+
+def _delegated(*events: dict[str, Any]) -> list[dict[str, Any]]:
+    helpers = ("s1", "s2")
+    started = [{"type": "SUBAGENT_STARTED", "subagentRunId": s, "name": "helper"} for s in helpers]
+    finished = [{"type": "SUBAGENT_FINISHED", "subagentRunId": s} for s in helpers]
+    return [*_begin(), *started, *events, *finished, *_finish()]
+
+
+def _redrawn_while_open(shape: str) -> list[dict[str, Any]]:
+    parent = {} if shape == "own id" else {"parentMessageId": "m1"}
+    start, args, end = _owned(_asked("k1", **parent))
+    drawn = _owned([_chart("k1" if shape == "own id" else "m1", [1])])
+    if shape == "replaced":
+        made = _owned(_text("m1", "Plotting"))
+        return [*made, start, args, *drawn, *_owned([_chart("m1", [2])], "s2"), end]
+    if shape == "patched":
+        points = _op("replace", "/series/0/points", value=[2])
+        later = _owned([*_reasoning("g1", "hm"), _patch("m1", points)])
+        return [start, args, *drawn, _patch("m1", points, subagentRunId="s1"), *later, end]
+    return [start, *drawn, args, end]
+
+
+@pytest.mark.parametrize("shape", ["replaced", "patched", "own id"])
+def test_a_subagents_open_call_in_a_message_drawn_over_replays_from_every_seq(
+    tmp_path: Path, shape: str
+) -> None:
+    held = _every_cut(_delegated(*_redrawn_while_open(shape)), [], tmp_path)
+
+    assert held[0]["role"] == "activity"
+
+
+_DELEGATED_EARLIER = [_EARLIER[0], *_owned([_EARLIER[1]]), _USER]
+
+
+def test_a_subagents_open_call_in_an_earlier_message_drawn_over_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    start, args, end, result = _owned(_called("k1", ["{}"], parentMessageId="a0"))
+    run = _delegated(start, *_owned([_chart("a0", [1])]), args, end, result)
+
+    held = _every_cut(run, _DELEGATED_EARLIER, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "u-r1", "k1-result"]
+
+
+def test_a_subagents_message_drawn_over_and_not_yet_replayed_keeps_its_owner_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    events = [*_text("m1", "Plotting"), _chart("m1", [1]), *_reasoning("g1", "hm")]
+
+    held = _every_cut(_delegated(*_owned(events)), [], tmp_path)
+
+    assert [m["id"] for m in held] == ["m1", "g1"]
+
+
+def test_a_saved_run_that_drew_over_a_subagents_earlier_parent_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    asked = _owned(_called("k1", ["{}"], parentMessageId="a0"))
+    run = _delegated(*asked, *_owned([_chart("a0", [1])]))
+    before = _DELEGATED_EARLIER[:2]
+
+    held = _after_the_run(run, before, before, tmp_path)
+
+    assert [m["id"] for m in held] == ["u0", "a0", "k1-result"]
+
+
+def _from_everywhere(
+    run: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    tmp_path: Path,
+    stored: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """``run`` replayed from every seq to each client, over ``stored`` or the row saved or not."""
+    live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, tmp_path)
+    held, log, cases = live["results"]["live"]["messages"], log_of(run), {}
+    rows = [("unsaved", before), ("saved", held)] if stored is None else [("altered", stored)]
+    for name, row in rows:
+        replays = []
+        for after in range(len(log) + 1):
+            head, cut = replay_head(log, row, after=after)
+            replays.append(_sse([*head, *(e.event for e in log[cut:])]))
+        for client, holds in (("fresh", before), ("empty", []), ("row", row)):
+            if name != "unsaved" or client != "row":
+                found = {f"{client}-{i}": [r] for i, r in enumerate(replays)}
+                cases |= {
+                    f"{name}-{k}": {"streams": s, "messages": holds} for k, s in found.items()
+                }
+        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replays, before).items()}
+    results = _verify(cases, tmp_path)["results"]
+    refused = {name: r["error"] for name, r in results.items() if not r["ok"]}
+    return {
+        "live": held,
+        "refused": refused,
+        "wrong": [name for name, r in results.items() if r.get("messages", held) != held],
+    }
+
+
+_HELD_CALL = {**_ASKED_BEFORE, "id": "a1"}
+_HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
+
+
+@pytest.mark.parametrize(
+    ("run", "before", "ids", "cuts"),
+    [
+        ([_answered("k0"), *_asked("k0")], [], ["k0-result", "k0"], ""),
+        (
+            [_answered("k0"), _chart("a1", [1]), *_asked("k0", parentMessageId="a1")],
+            [_HELD_CALL],
+            ["a1", "k0-result", "k0"],
+            "",
+        ),
+        ([*_asked("k0"), _chart("a1", [1])], [_HELD_CALL], ["a1"], "unsaved"),
+        (
+            [*_asked("k1", parentMessageId="u-r1"), *_called("k3", ["{}"], parentMessageId="a1")],
+            [_HELD_TEXT, _USER],
+            ["a1", "k3-result", "u-r1", "k1"],
+            "",
+        ),
+        ([_asked("k3")[0], _chart("k3", [1]), *_asked("k3")[1:]], [], ["k3"], ""),
+        (
+            [
+                *[_chart("a1", [1]), _asked("k0")[0], _chart("k0", [2]), *_asked("k0")[1:]],
+                *[_chart("c2", [3]), *_asked("k0", parentMessageId="a1")],
+            ],
+            [],
+            ["a1", "k0", "c2", "k0"],
+            "unsaved-saw-.*-after-3$",
+        ),
+        (
+            [
+                *[_answered("k0"), {**_answered("k0"), "messageId": "k0-again"}, _chart("a1", [1])],
+                *[_asked("k0")[0], _chart("k0", [2]), *_asked("k0")[1:]],
+            ],
+            [_HELD_CALL],
+            ["a1", "k0-result", "k0-again", "k0"],
+            "",
+        ),
+        (
+            [
+                *[*_called("k2", ["{}"], parentMessageId="a1"), _chart("a1", [1])],
+                *[_asked("k5", parentMessageId="u-r1")[0], _chart("u-r1", [2]), *_asked("k5")[1:]],
+            ],
+            [_HELD_TEXT, _USER],
+            ["a1", "k2-result", "u-r1", "k5"],
+            "saved-(saw|row|empty)",
+        ),
+        (
+            [
+                *[_answered("k0"), _asked("k0", parentMessageId="a1")[0], _chart("a1", [1])],
+                *[*_asked("k0")[1:], _asked("k3", parentMessageId="u-r1")[0], _chart("u-r1", [2])],
+                *[*_asked("k3")[1:], *_asked("k0")],
+            ],
+            [_USER, _HELD_CALL],
+            ["u-r1", "a1", "k0-result", "k3", "k0"],
+            "",
+        ),
+        (
+            [
+                *[_answered("k0"), _chart("a1", [1]), *_asked("k0", parentMessageId="a1")],
+                *[_chart("c2", [1]), _asked("k3", parentMessageId="c2")[0], _chart("c2", [2])],
+                *[_asked("k0")[0], _chart("k0", [1]), *_asked("k0")[1:]],
+                *[{**_answered("k0"), "messageId": "k0-again"}, _chart("a1", [2])],
+                *[*_asked("k3")[1:], _answered("k3")],
+            ],
+            [_HELD_CALL],
+            ["a1", "k0-result", "k0", "c2", "k3", "k0-again", "k3-result"],
+            "",
+        ),
+        (
+            [
+                *[*_reasoning("g1", "hm"), *_called("k2", ["{}"], parentMessageId="a1")],
+                *[_chart("a1", [1]), _asked("k5", parentMessageId="u-r1")[0]],
+                *[_chart("u-r1", [2]), *_asked("k5")[1:], _answered("k5")],
+            ],
+            [_HELD_TEXT, _USER],
+            ["a1", "k2-result", "u-r1", "g1", "k5", "k5-result"],
+            "(?!.*fresh-1[1-7]$)",
+        ),
+        (
+            [
+                *[_answered("k0"), *_asked("k0")],
+                {
+                    **{"type": "REASONING_ENCRYPTED_VALUE", "subtype": "tool-call"},
+                    **{"entityId": "k0", "encryptedValue": "sealed"},
+                },
+            ],
+            [],
+            ["k0-result", "k0"],
+            "",
+        ),
+        (
+            [
+                *[_chart("a1", [1]), *_asked("k0", parentMessageId="a1")],
+                *[*_asked("k3", parentMessageId="a1"), _asked("k0")[0], _chart("k0", [2])],
+                *[*_asked("k0")[1:], _answered("k0"), *_reasoning("g5", "hm")],
+            ],
+            [_HELD_CALL],
+            ["a1", "k0", "k3", "k0-result", "g5"],
+            "",
+        ),
+    ],
+    ids=[
+        "answered before it is asked",
+        "asked again once its message is drawn over",
+        "asked again and its message drawn over",
+        "a call falls back beside one that does not",
+        "an only call drawn over while open",
+        "an id given twice",
+        "answered twice then asked again and drawn over",
+        "a prompt drawn over once a call falls back from it",
+        "a call started twice beside one that falls back",
+        "answered again with its call held twice",
+        "a prompt drawn over after a thought",
+        "answered before it is asked and sealed",
+        "asked again under its own id once its message is drawn over",
+    ],
+)
+def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
+    tmp_path: Path,
+    run: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    ids: list[str],
+    cuts: str,
+) -> None:
+    seen = _from_everywhere([*_begin(), *run, *_finish()], before, tmp_path)
+
+    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(cuts, name)] == []
+    assert [m["id"] for m in seen["live"]] == ids
+
+
+@pytest.mark.parametrize(
+    ("run", "before", "ids", "cuts"),
+    [
+        (
+            [_chart("a1", [1]), *_asked("k4", parentMessageId="a1"), _chart("a1", [2])],
+            [_HELD_TEXT],
+            ["a1", "k4"],
+            "",
+        ),
+        (
+            [
+                *[_chart("c2", [1]), *_owned(_reasoning("g4", "hm"), "s2")],
+                *_owned(_asked("k5", parentMessageId="c2"), "s2"),
+            ],
+            [],
+            ["c2", "g4", "k5"],
+            "",
+        ),
+        (
+            [
+                *[_answered("k0"), _chart("a1", [1])],
+                *[*_asked("k4", parentMessageId="a1"), _chart("a1", [2])],
+            ],
+            [_HELD_CALL],
+            ["a1", "k0-result", "k4"],
+            "",
+        ),
+        (
+            [
+                *[*_owned(_asked("k0", parentMessageId="a1"))[:1], _chart("a1", [1])],
+                *[
+                    *_asked("k4", parentMessageId="a1"),
+                    _chart("a1", [2]),
+                    *_owned(_asked("k0"))[1:],
+                ],
+            ],
+            [_HELD_TEXT],
+            ["a1", "k4"],
+            ".*-([0-5]|[89]|1.)$",
+        ),
+        (
+            [
+                *[_chart("a1", [1]), *_owned(_called("k1", ["{}"], parentMessageId="a1"))],
+                *[_chart("c2", [1]), *_owned(_reasoning("g4", "hm"), "s2")],
+                *_owned(_asked("k5", parentMessageId="c2"), "s2")[:1],
+                *_owned([_chart("c2", [3])]),
+                *_owned(_asked("k5"), "s2")[1:],
+            ],
+            [_HELD_TEXT],
+            ["a1", "k1", "k1-result", "c2", "g4", "k5"],
+            "",
+        ),
+        (
+            [
+                *[*_asked("k4", parentMessageId="a1"), _chart("a1", [1])],
+                *_owned(_asked("k7", parentMessageId="a1")),
+            ],
+            [_HELD_TEXT],
+            ["a1", "k7"],
+            "",
+        ),
+    ],
+    ids=[
+        "an earlier message",
+        "the run's own drawing",
+        "an earlier message already answered",
+        "an earlier message whose call is open",
+        "the run's own drawing after an answer",
+        "an earlier message another call named first",
+    ],
+)
+def test_a_call_naming_a_message_of_another_owner_once_drawn_over_is_not_refused(
+    tmp_path: Path,
+    run: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    ids: list[str],
+    cuts: str,
+) -> None:
+    seen = _from_everywhere(_delegated(*run), _owned(before), tmp_path)
+
+    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(cuts, name)] == []
+    assert [m["id"] for m in seen["live"]] == ids
+
+
+def test_a_saved_run_that_asked_an_echoed_call_again_and_drew_over_it_replays_from_every_seq(
+    tmp_path: Path,
+) -> None:
+    sent = {"threadId": "t1", "runId": "r1", "messages": [_HELD_CALL], "tools": [], "context": []}
+    run = [{**_begin()[0], "input": sent}, *_asked("k0"), _chart("a1", [1]), *_finish()]
+
+    seen = _from_everywhere(run, [_HELD_CALL], tmp_path)
+
+    assert (seen["refused"], seen["wrong"]) == ({}, [])
+    assert [m["id"] for m in seen["live"]] == ["a1"]
+
+
+def _echoing(run: list[dict[str, Any]], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sent = {"threadId": "t1", "runId": "r1", "messages": messages, "tools": [], "context": []}
+    return [{**run[0], "input": sent}, *run[1:]]
+
+
+def _plain(*events: dict[str, Any]) -> list[dict[str, Any]]:
+    return [*_begin(), *events, *_finish()]
+
+
+def _asking(message_id: str, *call_ids: str, **more: Any) -> dict[str, Any]:
+    calls = [{**_CALL["toolCalls"][0], "id": call_id} for call_id in call_ids]
+    return {"id": message_id, "role": "assistant", "toolCalls": calls} | more
+
+
+def _result_row(message_id: str, call_id: str, **more: Any) -> dict[str, Any]:
+    row = {"id": message_id, "role": "tool", "toolCallId": call_id, "content": "ok"}
+    return row | more
+
+
+def _chart_row(message_id: str, points: int = 0, **more: Any) -> dict[str, Any]:
+    content = {"p": [points]}
+    row = {"id": message_id, "role": "activity", "activityType": "chart", "content": content}
+    return row | more
+
+
+def _opened(call_id: str, **start: Any) -> dict[str, Any]:
+    return _asked(call_id, **start)[0]
+
+
+def _closed(call_id: str, **more: Any) -> dict[str, Any]:
+    return _asked(call_id)[-1] | more
+
+
+def _reply(message_id: str, call_id: str, **more: Any) -> dict[str, Any]:
+    return _answered(call_id) | {"messageId": message_id} | more
+
+
+def _draw(message_id: str, points: int, **more: Any) -> dict[str, Any]:
+    return _chart(message_id, [points]) | {"content": {"p": [points]}} | more
+
+
+def _event(kind: str, message_id: str, **more: Any) -> dict[str, Any]:
+    return {"type": kind, "messageId": message_id} | more
+
+
+_THOUGHT_ROW = {"id": "g1", "role": "reasoning", "content": "hm"}
+_HELD_TWICE = [
+    _asking("a1", "k0"),
+    _asking("a2", "k0"),
+    _THREAD[0],
+    _result_row("k0-r", "k0"),
+]
+_OWNED_CHART_ROW = _chart_row("c0", subagentRunId="s1")
+
+
+@pytest.mark.parametrize(
+    ("run", "before"),
+    [
+        (
+            _echoing(_plain(*_asked("c0", parentMessageId="a1"), _chart("a1", [1])), [_NEW]),
+            [_HELD_TEXT, _chart_row("c0")],
+        ),
+        (
+            _echoing(
+                _delegated(
+                    *_called("k4", ["{}"], parentMessageId="a1"),
+                    _asked("k6", parentMessageId="c0")[0],
+                    _chart("c0", [1]),
+                    _asked("k6")[-1],
+                ),
+                [_THREAD[0], _HELD_TEXT, _OWNED_CHART_ROW, _NEW],
+            ),
+            [_HELD_TEXT, _OWNED_CHART_ROW],
+        ),
+        (_plain(*_asked("k1", parentMessageId="a1"), _chart("a1", [1])), []),
+        (
+            _echoing(
+                _plain(
+                    *_asked("k1", parentMessageId="c0"),
+                    _chart("c0", [1]),
+                    _answered("k1"),
+                    *_asked("k1"),
+                ),
+                [_chart_row("c0"), _NEW],
+            ),
+            [_chart_row("c0")],
+        ),
+        (_echoing(_plain(), [{**_HELD_TEXT, "content": "as sent"}, _NEW]), [_HELD_TEXT]),
+        (_plain(_answered("k1"), *_asked("k1", metadata={"y": 1})), []),
+        (
+            _echoing(
+                _plain(
+                    _chart("u0", [1]),
+                    *(event | {"metadata": {"x": 2}} for event in _text("u0", "d")),
+                ),
+                [],
+            ),
+            [],
+        ),
+        (
+            _plain(
+                *_asked("k1", parentMessageId="m1"),
+                _text("m1", "d")[0] | {"metadata": {"x": 1}},
+                _text("m1", "d")[-1],
+            ),
+            [],
+        ),
+        (_plain(*_asked("k1", parentMessageId="m1"), *_text("m1", "d")), []),
+        (_plain(_answered("k1") | {"metadata": {"y": 1}}, _answered("k1")), []),
+        (_delegated(*_owned([_answered("k1")]), _answered("k1")), []),
+        (
+            _delegated(
+                *_owned([_chart("a1", [1])]),
+                _asked("k1", parentMessageId="a1")[0],
+                *_reasoning("g1", "hm"),
+                _asked("k1")[-1],
+            ),
+            [],
+        ),
+        (
+            _delegated(
+                *_owned(_text("m1", "d")),
+                *_reasoning("g1", "hm"),
+                *_owned(_asked("k1", parentMessageId="m1")),
+            ),
+            [],
+        ),
+        (
+            _plain(
+                *_called("k1", ["{}"], parentMessageId="a1"),
+                _chart("u1", [1], replace=False),
+            ),
+            [_HELD_TEXT, _NEW],
+        ),
+        (
+            _echoing(
+                _plain(
+                    _asked("k1")[0],
+                    _chart("k1", [1]),
+                    _asked("k1")[-1],
+                    _answered("k1"),
+                    *_reasoning("g1", "hm"),
+                ),
+                [_NEW],
+            ),
+            [],
+        ),
+        (
+            _echoing(_plain(_answered("k0") | {"messageId": "k0-late"}), [_NEW]),
+            [_asking("a0", "k0"), _chart_row("c0"), _NEW],
+        ),
+        (
+            _plain(
+                _answered("k1") | {"messageId": "first"},
+                *_asked("k1"),
+                _answered("k1") | {"messageId": "second"},
+            ),
+            [],
+        ),
+        (
+            _plain(
+                *_asked("k2"),
+                _chart("k2", [1]),
+                _answered("k0") | {"messageId": "k0-late"},
+                _chart("c9", [2]),
+            ),
+            [_asking("a0", "k0", "k00", subagentRunId="s1")],
+        ),
+        (
+            _echoing(
+                _plain(
+                    *_asked("k1", parentMessageId="a1"),
+                    _chart("a1", [1]),
+                    *_asked("k1")[::2],
+                ),
+                [],
+            ),
+            [],
+        ),
+        (
+            _plain(),
+            [
+                _asking("a1", "k1"),
+                _THOUGHT_ROW,
+                _result_row("k1-r", "k1"),
+                _asking("a2", "k1"),
+            ],
+        ),
+        (
+            _echoing(
+                _plain(
+                    *_asked("k2", parentMessageId="k1-r"),
+                    _chart("k1-r", [1]),
+                    *_text("k2", "d"),
+                ),
+                [_asking("a2", "k0"), _asking("a3", "a3", "k1")],
+            ),
+            [_result_row("k1-r", "k1")],
+        ),
+        (_plain(*_asked("k1", parentMessageId="a2"), _chart("a2", [1])), _HELD_TWICE),
+    ],
+    ids=[
+        "a call under an earlier chart's id, in a message then drawn over",
+        "a call drawn over while open, in a subagent's earlier chart",
+        "a run's own message drawn over",
+        "a call asked again, first in an echoed chart",
+        "an earlier message echoed reworded",
+        "answered before it starts with metadata",
+        "a text with metadata under a drawing's id",
+        "metadata on a message a call opened, with no text",
+        "a text under the id of a message a call opened",
+        "answered twice, the first time with metadata",
+        "a subagent's answer, then the run's to the same call",
+        "a call naming a subagent's drawing",
+        "a subagent's call in its own text, past a thought",
+        "a drawing added onto a user message",
+        "drawn over while open, then answered before a thought",
+        "a late answer to an earlier call before a chart and a prompt",
+        "answered before it is asked and again after",
+        "a late answer, between drawings, to a subagent's earlier call",
+        "started again once its message is drawn over",
+        "an earlier call held twice around a thought",
+        "echoed messages ahead of an earlier answer",
+        "drawn over, a second message holding an earlier call",
+    ],
+)
+def test_a_replay_from_every_seq_ends_as_the_stream_did(
+    tmp_path: Path, run: list[dict[str, Any]], before: list[dict[str, Any]]
+) -> None:
+    seen = _from_everywhere(run, before, tmp_path)
+
+    assert (seen["refused"], seen["wrong"]) == ({}, [])
+
+
+_CALL_THEN_THOUGHT = [_asking("a9", "k10"), {"id": "g11", "role": "reasoning", "content": "hm"}]
+_MORE_THOUGHTS = [
+    {"id": "g12", "role": "reasoning", "content": "so"},
+    {"id": "g13", "role": "reasoning", "content": "ah"},
+]
+
+
+@pytest.mark.parametrize(
+    ("run", "before", "ids"),
+    [
+        (
+            _plain(_opened("k13", parentMessageId="p14"), _reply("x", "k10"), _closed("k13")),
+            _CALL_THEN_THOUGHT,
+            ["a9", "x", "g11", "p14"],
+        ),
+        (
+            _plain(*_text("p14", "d"), _reply("x", "k10")),
+            [*_CALL_THEN_THOUGHT, *_MORE_THOUGHTS],
+            ["a9", "x", "g11", "g12", "g13", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            _CALL_THEN_THOUGHT,
+            ["a9", "x", "g11", "p14"],
+        ),
+        (
+            _plain(
+                *_text("p14", "d"),
+                _reply("x", "k10", metadata={"m": 1}),
+                {
+                    "type": "REASONING_ENCRYPTED_VALUE",
+                    "subtype": "message",
+                    "entityId": "x",
+                    "encryptedValue": "sealed",
+                },
+                _reply("y", "k10"),
+            ),
+            _CALL_THEN_THOUGHT,
+            ["a9", "x", "y", "g11", "p14"],
+        ),
+        (
+            _delegated(
+                _opened("k13", parentMessageId="p14", subagentRunId="s1"),
+                _reply("x", "k10", subagentRunId="s1"),
+                _closed("k13", subagentRunId="s1"),
+            ),
+            [_asking("a9", "k10", subagentRunId="s1"), _CALL_THEN_THOUGHT[1]],
+            ["a9", "x", "g11", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            [_result_row("h", "k10"), _CALL_THEN_THOUGHT[0], _USER],
+            ["h", "a9", "x", "u-r1", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            [_asking("a9", "k11", "k10"), _USER, _result_row("h", "k11"), _CALL_THEN_THOUGHT[1]],
+            ["a9", "x", "u-r1", "h", "g11", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), *_text("p14", "d")),
+            [
+                *[_CALL_THEN_THOUGHT[0], _result_row("h1", "k10"), _CALL_THEN_THOUGHT[1]],
+                *[_result_row("h2", "k10"), _MORE_THOUGHTS[0]],
+            ],
+            ["a9", "h1", "x", "g11", "h2", "g12", "p14"],
+        ),
+        (
+            _plain(_reply("x", "k10"), _reply("y", "k10"), *_text("p14", "d")),
+            [_CALL_THEN_THOUGHT[0], _asking("a12", "k10"), _USER],
+            ["a9", "y", "a12", "x", "u-r1", "p14"],
+        ),
+    ],
+    ids=[
+        "after a call opens",
+        "after a text, past several thoughts",
+        "before a text",
+        "twice, the first sealed",
+        "a subagent's, after its next call opens",
+        "with an answer ahead of the call",
+        "beside a call answered past a prompt",
+        "between answers held already",
+        "twice, to a call two messages hold",
+    ],
+)
+def test_a_late_answer_to_an_earlier_turns_call_replays_next_to_it_for_every_client(
+    tmp_path: Path, run: list[dict[str, Any]], before: list[dict[str, Any]], ids: list[str]
+) -> None:
+    seen = _from_everywhere(run, before, tmp_path)
+
+    assert (seen["refused"], seen["wrong"]) == ({}, [])
+    assert [m["id"] for m in seen["live"]] == ids
+
+
+@pytest.mark.parametrize("echoed", [None, []], ids=["no input", "nothing echoed"])
+def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_seq(
+    tmp_path: Path, echoed: list[dict[str, Any]] | None
+) -> None:
+    run = _plain(*_called("k1", ["{}"], parentMessageId="a1"), _chart("a1", [1]))
+    run = run if echoed is None else _echoing(run, echoed)
+    row = [_chart_row("a1"), _result_row("k1-result", "k1")]
+
+    seen = _from_everywhere(run, [], tmp_path, stored=row)
+
+    assert (seen["refused"], seen["wrong"]) == ({}, [])
+
+
+@pytest.mark.parametrize(
+    ("run", "before", "stored", "agreed"),
+    [
+        pytest.param(
+            _plain(
+                _opened("k0", parentMessageId="a1"),
+                _reply("a1", "a1"),
+                _closed("k0"),
+                _draw("u0", 2),
+            ),
+            [_THREAD[0]],
+            [],
+            "(altered-fresh-2|altered-saw-5-after-0)$",
+            id="a result under the id an open call names as its parent",
+        ),
+        pytest.param(
+            _plain(
+                _reply("m1", "k0"),
+                _reply("k0-r", "k0"),
+                _reply("m1", "k2"),
+                _draw("m1", 3, replace=False),
+            ),
+            [_asking("a3", "k0", subagentRunId="s1"), _asking("a1", "a1", subagentRunId="s2")],
+            None,
+            "(saved-fresh-2|saved-fresh-0)$",
+            id="two results under one id, then a merge onto it",
+        ),
+        pytest.param(
+            _plain(
+                _opened("k0"),
+                _draw("k0", 1),
+                _opened("a1", subagentRunId="s2", parentMessageId="k0"),
+                _closed("a1"),
+                _closed("k0"),
+            ),
+            [],
+            None,
+            "(saved-fresh-0)$",
+            id="a subagent's call onto an open call's drawn-over message",
+        ),
+        pytest.param(
+            _plain(
+                _draw("a1", 1),
+                _draw("k0", 1),
+                _opened("k2"),
+                _closed("k2"),
+                _opened("k0", parentMessageId="a1"),
+                _closed("k0"),
+                _draw("a1", 4, replace=False),
+            ),
+            [],
+            None,
+            "(saved-fresh-6|unsaved-fresh-0)$",
+            id="a call onto a drawn message beside a drawing under a call id",
+        ),
+        pytest.param(
+            _plain(
+                _reply("c0", "k2", metadata={"x": 3}),
+                _reply("c0", "c0", content="no"),
+                _reply("k0-r4", "k0", content="no"),
+                _draw("c0", 3, metadata={"x": 1}, activityType="table"),
+                _reply("k0-r6", "k0"),
+            ),
+            [],
+            None,
+            "(saved-fresh-2)$",
+            id="results under the id of the drawing over them",
+        ),
+        pytest.param(
+            _plain(
+                _draw("k2", 1),
+                _reply("k0-r", "k0", content="no"),
+                _reply("k2-r", "k2", metadata={"x": 3}),
+            ),
+            [_asking("a2", "k0"), _THOUGHT_ROW, _asking("k2", "k2"), _NEW],
+            [
+                _asking("a2", "k0"),
+                _result_row("k0-r", "k0", content="no"),
+                _THOUGHT_ROW,
+                _chart_row("k2", 1),
+                _NEW,
+            ],
+            "",
+            id="answers to two earlier calls, one message drawn over",
+        ),
+        pytest.param(
+            _echoing(
+                _plain(
+                    _draw("a1", 2),
+                    _draw("a1-r", 1, activityType="table"),
+                    _event("TEXT_MESSAGE_START", "a1", role="user"),
+                    _event("TEXT_MESSAGE_END", "a1"),
+                    _event("TEXT_MESSAGE_START", "a1-r", role="user"),
+                    _event("TEXT_MESSAGE_END", "a1-r", metadata={"x": 3}),
+                ),
+                [_result_row("a1-r", "a1", content="sent"), _chart_row("c0", 0)],
+            ),
+            [_chart_row("c0", 0), _asking("a1", "a1")],
+            [],
+            "",
+            id="texts under the ids of two drawings the run made",
+        ),
+        pytest.param(
+            _delegated(
+                _draw("a1", 1, replace=False, subagentRunId="s1"),
+                _opened("k4", parentMessageId="a1", subagentRunId="s2"),
+                _draw("a1", 1),
+                _closed("k4", subagentRunId="s2"),
+            ),
+            [_asking("a1", "k0", content="earlier", subagentRunId="s2")],
+            None,
+            "",
+            id="a merge ahead of a subagent's call on the same message",
+        ),
+        pytest.param(
+            _plain(
+                _reply("k2-r2", "k2"),
+                _opened("k2", parentMessageId="t2"),
+                _closed("k2"),
+                _draw("t2", 3, metadata={"x": 2}, activityType="table"),
+            ),
+            [_result_row("t2", "k1")],
+            [_chart_row("t2", 3, metadata={"x": 2}, activityType="table"), _asking("k2", "k2")],
+            "(altered-row-0)$",
+            id="a call naming a result's id the run then draws",
+        ),
+        pytest.param(
+            _plain(
+                _opened("k2", parentMessageId="a1"),
+                _closed("k2"),
+                _reply("k2-r", "k2"),
+                _draw("a1", 1),
+                _reply("k0-re5", "k0"),
+                _draw("c6", 6),
+            ),
+            [_asking("a1", "k0", content="earlier"), _result_row("k0-r", "k0"), _NEW],
+            None,
+            "(unsaved-fresh-4)$",
+            id="a late answer past a drawing over a called message",
+        ),
+        pytest.param(
+            _delegated(
+                _draw("m1", 1, subagentRunId="s2"),
+                _draw("u0", 1, metadata={"y": 3}),
+                _opened("k1", parentMessageId="u0"),
+                _closed("k1"),
+                _draw("u0", 2),
+                _opened("k1", parentMessageId="u0"),
+                _closed("k1"),
+            ),
+            [_THREAD[0]],
+            [_chart_row("u0", 2, metadata={"y": 3}), _asking("k1", "k1")],
+            "(altered-row-0)$",
+            id="a call started twice on a prompt drawn over",
+        ),
+        pytest.param(
+            _delegated(
+                _reply("k1-r0", "k1", content="no", metadata={"x": 2}),
+                _draw("k1", 1, replace=False),
+            ),
+            [
+                _result_row("k1-r0", "k1", content="no", metadata={"x": 2}),
+                _chart_row("k1", 1),
+                _NEW,
+            ],
+            [
+                _result_row("k1-r0", "k1", content="no", metadata={"x": 2}),
+                _chart_row("k1", 1),
+                _NEW,
+            ],
+            "(altered-fresh-0)$",
+            id="a merge under the id of an answered call",
+        ),
+        pytest.param(
+            _plain(_opened("k1", parentMessageId="a1"), _closed("k1"), _chart("a1", [1])),
+            [_asking("a1", "k0"), _asking("a2", "k0"), _THREAD[0], _result_row("k0-r", "k0")],
+            None,
+            "(unsaved-fresh-3)$",
+            id="a drawn-over call after two messages holding an earlier one",
+        ),
+        pytest.param(
+            _plain(
+                _reply("k0-re1", "k0"),
+                _draw("a1", 3),
+                _opened("k4", parentMessageId="a1"),
+                _closed("k4"),
+            ),
+            [_asking("a1", "k0", content="earlier", subagentRunId="s1"), _NEW],
+            None,
+            "(unsaved-fresh-0)$",
+            id="a subagent's earlier message drawn over, then called",
+        ),
+        pytest.param(
+            _plain(
+                _opened("k0", metadata={"x": 3}),
+                _closed("k0"),
+                _draw("c0", 1, replace=False),
+                _opened("k1", parentMessageId="a1"),
+                _reply("c0", "k1"),
+                _draw("c0", 1, replace=False, activityType="table"),
+                _closed("k1"),
+            ),
+            [{"id": "a1", "role": "assistant", "content": "e"}],
+            None,
+            "(unsaved-saw-4-after-2)$",
+            id="results and merges sharing an id around an open call",
+        ),
+        pytest.param(
+            _plain(_reply("x", "k10"), _draw("x", 1)),
+            [_CALL_THEN_THOUGHT[0], _USER],
+            None,
+            "unsaved-(fresh-2|saw-[34]-after-2)$",
+            id="a late answer the run then draws over",
+        ),
+        pytest.param(
+            _plain(_reply("r", "k10"), *_text("p14", "d")),
+            [*_CALL_THEN_THOUGHT, _result_row("r", "k10"), _USER],
+            None,
+            "(unsaved|saved)-(fresh|row)-[2-6]$",
+            id="an answer the thread holds past a thought, given again",
+        ),
+        pytest.param(
+            _plain(_reply("x", "k10"), _reply("r", "k10")),
+            [_CALL_THEN_THOUGHT[0], _result_row("r", "k10"), _USER],
+            None,
+            "unsaved-saw-4-after-3$",
+            id="a late answer, then one the thread holds given again",
+        ),
+        pytest.param(
+            _plain(_reply("r", "k10")),
+            [*_CALL_THEN_THOUGHT, _result_row("r", "k10"), _USER],
+            [_CALL_THEN_THOUGHT[0], _result_row("r", "k10"), _USER],
+            "altered-fresh-[23]$",
+            id="an answer past a thought the row lacks, given again",
+        ),
+        pytest.param(
+            _plain(
+                _opened("g11", parentMessageId="p14"),
+                _closed("g11"),
+                _reply("x", "k10"),
+                _draw("g11", 1),
+            ),
+            [*_CALL_THEN_THOUGHT, _MORE_THOUGHTS[0]],
+            None,
+            "unsaved-saw-(5-after-4|6-after-[45])$",
+            id="a late answer before a thought the run then draws over",
+        ),
+        pytest.param(
+            _plain(_reply("x", "k10"), *_asked("k1"), _reply("y", "k1"), _draw("y", 1)),
+            _CALL_THEN_THOUGHT,
+            None,
+            "(unsaved|saved)-fresh",
+            id="a late answer, then one the run draws over",
+        ),
+        pytest.param(
+            _echoing(_plain(_reply("x", "k10"), _draw("c1", 1)), _CALL_THEN_THOUGHT[::-1]),
+            _CALL_THEN_THOUGHT[::-1],
+            [_CALL_THEN_THOUGHT[0], _result_row("x", "k10"), _chart_row("c1", 1)],
+            "altered-fresh-[234]$",
+            id="a late answer, the row without the thought before its call",
+        ),
+    ],
+)
+def test_the_cases_the_client_accepts_of_a_run_reusing_ids_stay_accepted(
+    tmp_path: Path,
+    run: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    stored: list[dict[str, Any]] | None,
+    agreed: str,
+) -> None:
+    # A pattern names single cases where other replays of the same run still differ from it.
+    seen = _from_everywhere(run, before, tmp_path, stored=stored)
+
+    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(agreed, name)] == []

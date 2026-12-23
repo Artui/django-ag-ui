@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from collections.abc import AsyncIterator, Callable, Collection
 from datetime import timedelta
 from typing import Any, cast
@@ -19,7 +20,7 @@ from django_spec_agents.persistence.types.thread_run_status import ThreadRunStat
 from django_ag_ui.agent.partial_answer_error import PartialAnswerError
 from django_ag_ui.agent.stamp_answered_by import ANSWERED_BY_FIELD
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
-from django_ag_ui.constants import QUEUED_INPUT_EVENT
+from django_ag_ui.constants import A2UI_SCHEMA_CONTEXT_DESCRIPTION, QUEUED_INPUT_EVENT
 
 ERROR_CODE = "error"
 TIMED_OUT_CODE = "timed_out"
@@ -94,6 +95,31 @@ def a2ui_validator() -> Callable[..., dict[str, Any]]:
             "DJANGO_AG_UI['A2UI'] requires ag-ui-a2ui-toolkit: install django-ag-ui[a2ui]"
         ) from error
     return validate_a2ui_components
+
+
+def usable_a2ui_catalog(value: str) -> dict[str, Any] | None:
+    """The catalog ``value`` holds as JSON, when it has an id and object-valued components."""
+    try:
+        catalog = json.loads(value)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(catalog, dict):
+        return None
+    catalog_id = catalog.get("catalogId")
+    if not isinstance(catalog_id, str) or not catalog_id:
+        return None
+    components = catalog.get("components")
+    if not isinstance(components, dict):
+        return None
+    return catalog if all(isinstance(entry, dict) for entry in components.values()) else None
+
+
+def posted_a2ui_catalog(run_input: Any) -> dict[str, Any] | None:
+    """The catalog of the run's first A2UI schema entry, or ``None`` without a usable one."""
+    entry = next(
+        (e for e in run_input.context if e.description == A2UI_SCHEMA_CONTEXT_DESCRIPTION), None
+    )
+    return None if entry is None else usable_a2ui_catalog(entry.value)
 
 
 def without_answered_by(message: Message) -> Message:
@@ -255,6 +281,8 @@ __all__ = [
     "STREAM_END",
     "TIMED_OUT_CODE",
     "a2ui_validator",
+    "posted_a2ui_catalog",
+    "usable_a2ui_catalog",
     "discard_tasks",
     "pump_in_lockstep",
     "run_error_code",

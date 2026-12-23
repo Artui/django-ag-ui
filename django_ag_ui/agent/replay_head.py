@@ -1,47 +1,18 @@
 from __future__ import annotations
 
-import json
-from collections.abc import Mapping, Sequence
-from contextlib import suppress
+from collections import Counter
+from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any
 
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
-from django_ag_ui.agent.apply_json_patch import apply_json_patch
+from django_ag_ui.agent.client_fold import ClientFold
+from django_ag_ui.agent.messages_before_run import messages_before_run
 
-_NAMES = frozenset(
-    {"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_START", "TOOL_CALL_RESULT"}
-)
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
-_MAKES = frozenset({"TEXT_MESSAGE_START", "REASONING_MESSAGE_START", "TOOL_CALL_RESULT"})
-# Events that change what a message holds, never an id or a role.
-_ID_FREE = frozenset(
-    {
-        "TEXT_MESSAGE_CONTENT",
-        "REASONING_MESSAGE_CONTENT",
-        "TOOL_CALL_ARGS",
-        "TEXT_MESSAGE_END",
-        "REASONING_MESSAGE_END",
-        "ACTIVITY_DELTA",
-        "REASONING_ENCRYPTED_VALUE",
-    }
-)
 # The client keeps the copies it holds of a role a snapshot lacks, less activity types named here.
 _GONE = "authoritativeActivityTypes"
-# What an activity event may raise on input the client would shrug off.
-_REFUSED = (RecursionError, KeyError, TypeError, ValueError)
-
-# Each opener the verifier tracks, the field naming its entity, and what closes it.
-_OPENERS = {
-    "TEXT_MESSAGE_START": ("messageId", ("TEXT_MESSAGE_END",)),
-    "TOOL_CALL_START": ("toolCallId", ("TOOL_CALL_END",)),
-    "REASONING_START": ("messageId", ("REASONING_END",)),
-    "REASONING_MESSAGE_START": ("messageId", ("REASONING_MESSAGE_END",)),
-    "SUBAGENT_STARTED": ("subagentRunId", ("SUBAGENT_FINISHED", "SUBAGENT_ERROR")),
-    "STEP_STARTED": ("stepName", ("STEP_FINISHED",)),
-}
-_CLOSERS = {closer: opener for opener, (_, closers) in _OPENERS.items() for closer in closers}
 
 
 def replay_head(
@@ -53,441 +24,251 @@ def replay_head(
     terminal = next((e.seq for e in log if e.event.get("type") in _TERMINAL), None)
     cut = after if terminal is None else min(after, terminal - 1)
     cut = max(min(cut, log[-1].seq), log[0].seq)
-    first = log[0].event
-    echoed = (first.get("input") or {}).get("messages") or []
-    held = [*stored, *echoed]
-    own = _own(log, stored, echoed)
-    known: dict[Any, dict[str, Any]] = {}
-    for message in held:
-        if message.get("id") not in own:
-            known.setdefault(message.get("id"), message)
-    whole, prefix = _Fold(known, ids_only=True), _Fold(known)
-    for entry in log[1:]:
-        whole.add(entry.event)
-        if entry.seq <= cut:
-            prefix.add(entry.event)
-    made = whole.ids()
-    prior = [prefix.revised.get(m.get("id"), m) for m in held if m.get("id") not in made]
-    redrawn = prefix.redrawn()
-    erased = prefix.erased
-    opening = [
-        m if m.get("id") not in redrawn else _erased(m, erased) for m in [*prior, *prefix.messages]
-    ]
-    opening = _unique(opening)
-    roles = {m.get("role") for m in opening}
-    if "reasoning" not in roles or "activity" not in roles:
-        opening = _placeholders(log, cut, opening, roles, prior, prefix.open_calls())
+    prior, doubled, made = messages_before_run(log, stored)
+    now = ClientFold(prior)
+    for event in (e.event for e in log[1:] if e.seq <= cut):
+        now.add(event)
+    opening = now.unerased()
+    roles = {m["role"] for m in opening}
+    upto, order, stand = _stand_ins(log, cut, prior, roles)
+    opening = _woven(opening, order, stand)
+    opening, over = _accepted(opening, [e.event for e in log if e.seq > cut], now, doubled)
+    opening = _landed(opening, [e.event for e in log if cut < e.seq <= upto], now, order)
+    opening, calls = _unmoved(opening, over)
+    opening, answers = _sent(opening, calls, prior, stored, made, log) if made else (opening, [])
     snapshot: dict[str, Any] = {"type": "MESSAGES_SNAPSHOT", "messages": opening}
     drawn = [m.get("activityType") for m in stored if m.get("role") == "activity"]
     if "activity" not in roles and (drawn or any(m["role"] == "activity" for m in opening)):
         snapshot["metadata"] = {"@ag-ui/client": {_GONE: drawn}}
-    started = {k: v for k, v in first.items() if k != "input"}
-    return [started, snapshot, *prefix.reopen()], cut
+    started = {k: v for k, v in log[0].event.items() if k != "input"}
+    return [started, snapshot, *calls, *answers, *now.reopened()], cut
 
 
-def _placeholders(
-    log: Sequence[RunLogEntry],
-    cut: int,
-    opening: Sequence[dict[str, Any]],
-    roles: set[Any],
-    prior: Sequence[dict[str, Any]],
-    reopened: set[Any],
-) -> list[dict[str, Any]]:
-    """The run's messages, blank, to its first thought or last drawing past ``cut``, if missing."""
-    later = [e for e in log if e.seq > cut]
-    thinks = [e.seq for e in later if e.event.get("type") == "REASONING_MESSAGE_START"]
-    draws = [e.seq for e in later if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
-    reused = _reused(log)
-    if reused:
-        draws = []
+def _stand_ins(
+    log: Sequence[RunLogEntry], cut: int, prior: Sequence[dict[str, Any]], roles: set[Any]
+) -> tuple[int, list[Any], dict[Any, dict[str, Any]]]:
+    """The seq the run's messages stand in to, the ids held there, and each stand-in, blank."""
+    later = [(e.seq, e.event.get("type")) for e in log if e.seq > cut]
+    thinks = [seq for seq, kind in later if kind == "REASONING_MESSAGE_START"]
+    draws = [seq for seq, kind in later if kind == "ACTIVITY_SNAPSHOT"]
     thought = thinks[0] if thinks and "reasoning" not in roles else cut
     upto = max(thought, draws[-1] if draws and "activity" not in roles else cut)
-    fold, first = _Fold({}, ids_only=True), {}
-    fold.messages = [dict(m) for m in prior]
-    before_ids = {m.get("id") for m in prior}
-    for entry in log[1:]:
-        if entry.seq <= upto:
-            fold.add(entry.event)
-        if entry.seq <= thought or entry.seq > upto:
-            continue
-        for message in fold.messages:
-            first.setdefault(message.get("id"), deepcopy(message))
-    merged = _merged(log)
-    called = {c.get("id") for m in fold.messages for c in m.get("toolCalls") or ()}
-    msgs = fold.messages
-    started = [
-        m
-        for i, m in enumerate(msgs)
-        if m.get("id") not in before_ids
-        and (
-            m["role"] != "tool" or m["toolCallId"] not in called or not reused and _skipped(msgs, i)
-        )
-    ]
-    stand = {
-        m.get("id"): _stand_in(m, first.get(m.get("id")), str(m.get("id")) in merged, fold.erased)
-        for m in started
-    }
-    kept = [_without(m, called | (reopened & {m.get("id")})) for m in opening]
-    return _woven(kept, fold.messages, stand)
-
-
-def _merged(log: Sequence[RunLogEntry]) -> set[str]:
-    """Ids a merging drawing names first, which the client draws only where nothing else stands."""
-    first: dict[str, dict[str, Any]] = {}
-    for event in (e.event for e in log):
-        kind = event.get("type")
-        if kind in _NAMES or kind == "ACTIVITY_SNAPSHOT":
-            named = event.get("messageId") if kind != "TOOL_CALL_START" else None
-            first.setdefault(
-                str(named or event.get("parentMessageId") or event.get("toolCallId")), event
-            )
-    return {
-        k
-        for k, e in first.items()
-        if e["type"] == "ACTIVITY_SNAPSHOT" and e.get("replace") is False
-    }
-
-
-def _without(message: dict[str, Any], called: set[Any]) -> dict[str, Any]:
-    """``message`` less the calls a later drawing over it erases, which the client regroups by."""
-    calls = message.get("toolCalls")
-    if not calls or all(c.get("id") in called for c in calls):
-        return message
-    return {**message, "toolCalls": [c for c in calls if c.get("id") in called]}
-
-
-def _skipped(messages: list[dict[str, Any]], at: int) -> bool:
-    """Whether the client's insert of the result at ``at`` would pass a message it came before."""
-    for message in messages[at + 1 :]:
-        if message["role"] not in ("tool", "activity"):
-            return False
-        if message["role"] == "activity" or message["toolCallId"] != messages[at]["toolCallId"]:
-            return True
-    return False
-
-
-def _reused(log: Sequence[RunLogEntry]) -> bool:
-    """A drawing over the id of another of the run's messages."""
-    events = [e.event for e in log]
-    named = {
-        str(e.get("messageId") or e.get("toolCallId")) for e in events if e.get("type") in _NAMES
-    }
-    return any(
-        e.get("type") == "ACTIVITY_SNAPSHOT" and str(e.get("messageId")) in named for e in events
-    )
-
-
-def _stand_in(
-    message: dict[str, Any], first: dict[str, Any] | None, merged: bool, erased: Mapping[Any, Any]
-) -> dict[str, Any]:
-    """``message`` blank (a drawing as the calls it erased); a merged drawing kept whole."""
-    if first is not None:
-        return first if first["role"] == "activity" else _blank(first)
-    if merged:
-        return message
-    under = erased.get(message["id"])
-    return _blank(under if under is not None and "toolCalls" in under else message)
+    fold, made = ClientFold(prior, ids_only=True), {}
+    for event in (e.event for e in log[1:] if e.seq <= upto):
+        fold.add(event)
+        for new in fold.made - {*made}:
+            whole = upto > thought or event.get("replace") is False
+            made[new] = (_blank(fold.held(new) or {}), whole)
+    stand = {}
+    for message_id, (first, whole) in made.items():
+        last = fold.held(message_id) or {}
+        if last["role"] != "activity":
+            stand[message_id] = _blank(last)
+        elif first["role"] != "activity" or whole:
+            stand[message_id] = first
+        else:
+            stand[message_id] = {"id": message_id, "role": "assistant", "content": ""}
+    return upto, [m.get("id") for m in fold.messages], stand
 
 
 def _blank(message: dict[str, Any]) -> dict[str, Any]:
     """``message`` for its events to fill; a call under its own id stays, for want of a parent."""
-    if message["role"] == "activity":
-        return {"id": message["id"], "role": "assistant", "content": ""}
     if "toolCalls" in message:
         calls = [c for c in message["toolCalls"] if c["id"] == message["id"]]
-        return {**message, "toolCalls": calls}
-    return message
-
-
-class _Fold:
-    """The client reducer's view of a run's events: its messages and what is still open."""
-
-    def __init__(self, known: Mapping[Any, dict[str, Any]], *, ids_only: bool = False) -> None:
-        self._ids_only = ids_only
-        self.messages: list[dict[str, Any]] = []
-        self.revised: dict[Any, dict[str, Any]] = {}
-        self._known = known
-        self._open: dict[tuple[Any, Any], tuple[int, dict[str, Any]]] = {}
-        self._seen = 0
-        self._holders: dict[Any, Any] = {}
-        self._erased_at: dict[Any, int] = {}
-        self.erased: dict[Any, dict[str, Any]] = {}
-
-    def ids(self) -> set[str]:
-        return {m["id"] for m in self.messages}
-
-    def add(self, event: dict[str, Any]) -> None:
-        kind = event.get("type")
-        self._seen += 1
-        if kind in _OPENERS:
-            self._open[(kind, _key(kind, event))] = (self._seen, event)
-        elif kind in _CLOSERS:
-            opener = _CLOSERS[kind]
-            self._open.pop((opener, _key(opener, event)), None)
-        self._reduce(kind, event)
-
-    def open_calls(self) -> set[Any]:
-        return {e["toolCallId"] for _, e in self._open.values() if e["type"] == "TOOL_CALL_START"}
-
-    def redrawn(self) -> dict[Any, int]:
-        """Each message a drawing erased while a call in it was open, with when it was drawn."""
-        out = {}
-        for seen, event in self._open.values():
-            holder = self._holders.get(event.get("toolCallId"))
-            if event["type"] == "TOOL_CALL_START" and self._erased_at.get(holder, 0) > seen:
-                out[holder] = self._erased_at[holder]
-        return out
-
-    def reopen(self) -> list[dict[str, Any]]:
-        """Each open entity's opener in log order, a call's with its arguments, erasures redrawn."""
-        out: list[dict[str, Any]] = []
-        redraws = [(seen, {"type": "", "messageId": m}) for m, seen in self.redrawn().items()]
-        for _, event in sorted([*self._open.values(), *redraws], key=lambda opened: opened[0]):
-            if not event["type"]:
-                out.append(_redraw(self._held(event["messageId"]) or {}))
-                continue
-            out.append(event)
-            if event["type"] == "TOOL_CALL_START":
-                args = self._call(event["toolCallId"])["function"]["arguments"]
-                if args:
-                    out.append(_args(event, args))
-        return out
-
-    def _reduce(self, kind: Any, event: dict[str, Any]) -> None:
-        if self._ids_only and kind in _ID_FREE:
-            return
-        if kind == "TEXT_MESSAGE_START":
-            self._message(event["messageId"], event.get("role") or "assistant", event)
-        elif kind == "TEXT_MESSAGE_CONTENT" or kind == "REASONING_MESSAGE_CONTENT":
-            self._by_id(event["messageId"])["content"] += event["delta"]
-        elif kind == "REASONING_MESSAGE_START":
-            self._message(event["messageId"], "reasoning", event)
-        elif kind == "TOOL_CALL_START":
-            self._start_call(event)
-        elif kind == "TOOL_CALL_ARGS":
-            self._call(event["toolCallId"])["function"]["arguments"] += event["delta"]
-        elif kind == "TEXT_MESSAGE_END" or kind == "REASONING_MESSAGE_END":
-            _carry(self._by_id(event["messageId"]), event)
-        elif kind == "TOOL_CALL_RESULT":
-            self._result(event)
-        elif kind == "REASONING_ENCRYPTED_VALUE":
-            self._encrypted(event)
-        elif kind == "ACTIVITY_SNAPSHOT":
-            with suppress(*_REFUSED):
-                self._snapshot(event)
-        elif kind == "ACTIVITY_DELTA":
-            with suppress(*_REFUSED):
-                self._delta(event)
-
-    def _message(self, message_id: str, role: str, event: dict[str, Any]) -> None:
-        named = {} if event.get("name") is None else {"name": event["name"]}
-        message = _tag({"id": message_id, "role": role, "content": "", **named}, event)
-        self.messages.append(_carry(message, event))
-
-    def _start_call(self, event: dict[str, Any]) -> None:
-        call_id = event["toolCallId"]
-        parent_id = event.get("parentMessageId")
-        parent = next((m for m in self.messages if m["id"] == parent_id), None)
-        if parent is None or parent["role"] != "assistant":
-            fallback = call_id if parent is not None or parent_id is None else parent_id
-            parent = _tag({"id": fallback, "role": "assistant", "toolCalls": []}, event)
-            self.messages.append(parent)
-        self._holders[call_id] = parent["id"]
-        call = {"id": call_id, "type": "function"}
-        call["function"] = {"name": event["toolCallName"], "arguments": ""}
-        parent.setdefault("toolCalls", []).append(_carry(call, event))
-
-    def _result(self, event: dict[str, Any]) -> None:
-        message = {
-            "id": event["messageId"],
-            "toolCallId": event["toolCallId"],
-            "role": event.get("role") or "tool",
-            "content": event["content"],
-        }
-        self.messages.insert(
-            self._answers(event["toolCallId"]), _carry(_tag(message, event), event)
-        )
-
-    def _answers(self, call_id: str) -> int:
-        """Where the client puts a result: after its call, past any results and activities."""
-        asker, latest, answered = None, None, False
-        for at in range(len(self.messages) - 1, -1, -1):
-            message = self.messages[at]
-            if message["role"] == "tool" and message.get("toolCallId") == call_id:
-                answered = True
-            elif message["role"] == "assistant" and _asks(message, call_id):
-                latest = at if latest is None else latest
-                if not answered:
-                    asker = at
-                    break
-                answered = False
-        asker = latest if asker is None else asker
-        if asker is None:
-            return len(self.messages)
-        at = asker + 1
-        while at < len(self.messages) and self.messages[at]["role"] in ("tool", "activity"):
-            at += 1
-        return at
-
-    def _encrypted(self, event: dict[str, Any]) -> None:
-        """Keep an opaque value on the call or message it names, as the client's reducer does."""
-        entity_id = event["entityId"]
-        if event["subtype"] == "tool-call":
-            self._call(entity_id)["encryptedValue"] = event["encryptedValue"]
-            return
-        at = self._at(entity_id)
-        if at is not None and self.messages[at]["role"] != "activity":
-            self.messages[at]["encryptedValue"] = event["encryptedValue"]
-
-    def _held(self, message_id: str) -> dict[str, Any] | None:
-        """The message the client holds under ``message_id``: this run's, else a prior one."""
-        at = self._at(message_id)
-        if at is not None:
-            return self.messages[at]
-        return self.revised.get(message_id, self._known.get(message_id))
-
-    def _at(self, message_id: str) -> int | None:
-        return next((i for i, m in enumerate(self.messages) if m["id"] == message_id), None)
-
-    def _put(self, message: dict[str, Any]) -> None:
-        """Keep ``message`` where its id sits (this run, a prior, last) if encodable."""
-        json.dumps({"messages": [message]})
-        at = self._at(message["id"])
-        if at is not None:
-            self.messages[at] = message
-        elif message["id"] in self._known:
-            self.revised[message["id"]] = message
-        else:
-            self.messages.append(message)
-
-    def _snapshot(self, event: dict[str, Any]) -> None:
-        held = self._held(event["messageId"])
-        replace = event.get("replace") is not False
-        existing = held if held is not None and held.get("role") == "activity" else None
-        if existing is not None and not replace:
-            message = {**existing}
-        elif held is None or replace:
-            kept = {} if existing is None else existing
-            base = {k: v for k, v in kept.items() if k != "subagentRunId"}
-            new = {
-                "id": event["messageId"],
-                "role": "activity",
-                "activityType": event["activityType"],
-            }
-            message = _tag({**base, **new, "content": event["content"]}, event)
-        else:
-            return
-        if held is not None and existing is None:
-            self._erased_at.setdefault(event["messageId"], self._seen)
-            self.erased.setdefault(event["messageId"], held)
-        self._put(_carry(message, event))
-
-    def _delta(self, event: dict[str, Any]) -> None:
-        held = self._held(event["messageId"])
-        if held is None or held.get("role") != "activity":
-            return
-        message = _carry({**held}, event)
-        content = {} if held.get("content") is None else held["content"]
-        patch = [] if event.get("patch") is None else event["patch"]
-        with suppress(*_REFUSED):
-            patched, activity_type = apply_json_patch(content, patch), event["activityType"]
-            message["content"], message["activityType"] = patched, activity_type
-        self._put(message)
-
-    def _by_id(self, message_id: str) -> dict[str, Any]:
-        """The message text goes to: a throwaway for an activity, whose text the client ignores."""
-        message = next(m for m in self.messages if m["id"] == message_id)
-        return {"content": ""} if message["role"] == "activity" else message
-
-    def _call(self, call_id: str) -> dict[str, Any]:
-        """The call arguments go to: a throwaway once an activity has replaced its message."""
-        calls = (c for m in self.messages for c in m.get("toolCalls", ()))
-        return next((c for c in calls if c["id"] == call_id), {"function": {"arguments": ""}})
-
-
-def _erased(message: dict[str, Any], erased: Mapping[Any, Any]) -> dict[str, Any]:
-    """A drawing as the message it erased, its own calls blank, for reopened calls to land in."""
-    calls = (erased.get(message["id"]) or {}).get("toolCalls") or ()
-    own = [
-        {**c, "function": {**c["function"], "arguments": ""}}
-        for c in calls
-        if c["id"] == message["id"]
-    ]
-    blank = {"id": message["id"], "role": "assistant", "content": ""}
-    return {**blank, "toolCalls": own} if own else blank
-
-
-def _redraw(message: dict[str, Any]) -> dict[str, Any]:
-    """The event that draws ``message`` again, whole, over what the client holds under its id."""
-    keys = ("messageId", "activityType", "content", "metadata", "subagentRunId")
-    values = (message.get("id"), message.get("activityType"), message.get("content"))
-    values += (message.get("metadata"), message.get("subagentRunId"))
-    event = {k: v for k, v in zip(keys, values, strict=True) if v is not None}
-    return {"type": "ACTIVITY_SNAPSHOT", **event}
-
-
-def _asks(message: dict[str, Any], call_id: str) -> bool:
-    return any(c.get("id") == call_id for c in message.get("toolCalls") or ())
-
-
-def _key(opener: str, event: dict[str, Any]) -> Any:
-    """What the verifier keys an entity by; a step is per owner, so its owner joins the name."""
-    name = event[_OPENERS[opener][0]]
-    return (event.get("subagentRunId"), name) if opener == "STEP_STARTED" else name
-
-
-def _args(start: dict[str, Any], args: str) -> dict[str, Any]:
-    return _tag({"type": "TOOL_CALL_ARGS", "toolCallId": start["toolCallId"], "delta": args}, start)
-
-
-def _tag(target: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
-    """``target`` carrying ``event``'s subagent, as the client's reducer attributes it."""
-    if event.get("subagentRunId") is not None:
-        target["subagentRunId"] = event["subagentRunId"]
-    return target
-
-
-def _carry(target: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
-    """``target`` with ``event``'s metadata merged in key by key, as the client's reducer does."""
-    if event.get("metadata") is not None:
-        target["metadata"] = {**(target.get("metadata") or {}), **event["metadata"]}
-    return target
-
-
-def _own(
-    log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]], echoed: Sequence[dict[str, Any]]
-) -> set[Any]:
-    """Ids of the stored messages this run wrote: those after its new turn or from its first."""
-    turn = {m.get("id") for m in echoed} - {None}
-    made = {e.event.get("messageId") for e in log if e.event.get("type") in _MAKES}
-    after_turn = max(
-        (i + 1 for i, m in enumerate(stored) if m.get("id") in turn), default=len(stored)
-    )
-    first_made = min((i for i, m in enumerate(stored) if m.get("id") in made), default=len(stored))
-    return {m.get("id") for m in stored[min(after_turn, first_made) :]}
+        return {**message, "toolCalls": deepcopy(calls)}
+    return {**message}
 
 
 def _woven(
-    opening: Sequence[dict[str, Any]], order: list[dict[str, Any]], stand: dict[Any, dict[str, Any]]
+    opening: Sequence[dict[str, Any]], order: Sequence[Any], stand: dict[Any, dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """``opening`` with each stand-in placed after the message before it in ``order``."""
-    woven = list(opening)
-    place = len(woven)
-    for message in order:
-        ids = [m.get("id") for m in woven]
-        if message.get("id") in ids:
-            place = ids.index(message.get("id")) + 1
-        elif message.get("id") in stand:
-            woven.insert(place, stand[message.get("id")])
-            place += 1
-    return woven
-
-
-def _unique(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``opening``, one of each id, with each stand-in after the message before it in ``order``."""
     first: dict[Any, dict[str, Any]] = {}
-    for message in messages:
+    for message in opening:
         first.setdefault(message.get("id"), message)
-    return list(first.values())
+    ids = [*first]
+    place = len(ids)
+    for message_id in order:
+        if message_id in first:
+            place = ids.index(message_id) + 1
+        else:
+            first[message_id] = stand[message_id]
+            ids.insert(place, message_id)
+            place += 1
+    return [first[k] for k in ids]
+
+
+def _accepted(
+    opening: Sequence[dict[str, Any]],
+    later: Sequence[dict[str, Any]],
+    now: ClientFold,
+    doubled: set[Any],
+) -> tuple[list[dict[str, Any]], dict[Any, dict[str, Any]]]:
+    """``opening`` less the owners a call to come is refused for, and drawings it may hold early."""
+    owners = {m.get("id"): m.get("subagentRunId") for m in opening if m["role"] == "assistant"}
+    calls = {c.get("id"): m.get("subagentRunId") for m in opening for c in m.get("toolCalls") or ()}
+    drawn: dict[Any, dict[str, Any]] = {}
+    refused = set()
+    needed, unsent = now.needed(), {*doubled}
+    for event in later:
+        kind, parent = event.get("type"), event.get("parentMessageId")
+        if kind == "ACTIVITY_SNAPSHOT" and event.get("replace") is not False:
+            drawn.setdefault(str(event.get("messageId")), event)
+        if kind != "TOOL_CALL_START":
+            continue
+        call, tag = event["toolCallId"], event.get("subagentRunId")
+        needed |= {m.get("id") for m in opening if ClientFold.asks(m, call)} - {*drawn}
+        if parent not in owners:
+            continue
+        if parent not in drawn:
+            needed.add(parent)
+        if (calls.get(call, owners[parent]) if tag is None else tag) == owners[parent]:
+            continue
+        if parent in needed:
+            unsent.add(call if tag is None else parent)
+        else:
+            refused.add(parent)
+    over = {k: _drawing(k, drawn[k]) for k in ({*drawn} & {*owners}) - needed}
+    ids = [m.get("id") for m in now.messages]
+    held = {*ids[:-1], *({*ids[-1:]} - (doubled & now.open_calls()))}
+    late = next((i for i, m in enumerate(opening) if m.get("id") in unsent - held), len(opening))
+    kept = [m for i, m in enumerate(opening) if i < late or m.get("id") in held]
+    return [over[m["id"]] if m.get("id") in refused else m for m in kept], over
+
+
+def _drawing(message_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    """The blank activity a client holds ``event`` from the start as."""
+    blank = {"id": message_id, "role": "activity", "activityType": event["activityType"]}
+    owner = {k: v for k, v in event.items() if k == "subagentRunId"}
+    return {**blank, "content": {}, **owner}
+
+
+def _landed(
+    opening: list[dict[str, Any]],
+    later: Sequence[dict[str, Any]],
+    now: ClientFold,
+    order: Sequence[Any],
+) -> list[dict[str, Any]]:
+    """``opening`` less each result still to come that its own event puts where the run did."""
+    place = {k: i for i, k in reversed(list(enumerate(order)))}
+    due = {m["id"] for m in opening if m["role"] == "tool"} - {m.get("id") for m in now.messages}
+    events = [*now.reopened(), *later]
+    alone = _alone(opening, events)
+    while due:
+        fold = ClientFold([m for m in opening if m.get("id") not in due], ids_only=True)
+        for event in events:
+            fold.add(event)
+        ids = [m.get("id") for m in fold.messages]
+        movable = alone if len(ids) == len({*ids}) else set()
+        while wrong := _misplaced(ids, place) & due:
+            due -= wrong
+            if not wrong <= movable:
+                break
+            _put_back(ids, wrong, opening, due)
+        else:
+            break
+    return [m for m in opening if m.get("id") not in due]
+
+
+def _alone(opening: Sequence[dict[str, Any]], events: Sequence[dict[str, Any]]) -> set[Any]:
+    """Ids of the answers whose call the run answers no other time."""
+    answers = Counter(e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_RESULT")
+    return {m.get("id") for m in opening if answers[m.get("toolCallId")] == 1}
+
+
+def _misplaced(ids: Sequence[Any], place: dict[Any, int]) -> set[Any]:
+    """Ids that do not stand between their neighbours in the order the run had them."""
+    at = [-1, *(place.get(k, len(place)) for k in ids), len(place) + 1]
+    return {k for i, k in enumerate(ids) if not at[i] < at[i + 1] < at[i + 2]}
+
+
+def _put_back(
+    ids: list[Any], held: set[Any], opening: Sequence[dict[str, Any]], due: set[Any]
+) -> None:
+    """Move each of ``held`` in ``ids`` to where a fold that started out with it has it."""
+    before: list[Any] = []
+    for message in opening:
+        message_id = message.get("id")
+        if message_id in held:
+            ids.remove(message_id)
+            ids.insert(ids.index(before[-1]) + 1 if before else 0, message_id)
+        if message_id not in due:
+            before = [message_id]
+
+
+def _sent(
+    opening: list[dict[str, Any]],
+    calls: Sequence[dict[str, Any]],
+    prior: Sequence[dict[str, Any]],
+    stored: Sequence[dict[str, Any]],
+    made: set[Any],
+    log: Sequence[RunLogEntry],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``opening`` less each answer a client holding ``prior`` appends too low, and its events."""
+    row = {m.get("id") for m in stored}
+    held = {m.get("id") for m in prior} & row
+    order = [m.get("id") for m in opening]
+    last = max((i for i, k in enumerate(order) if k in held), default=0)
+    late = [m for m in opening[:last] if m["role"] == "tool" and m.get("id") not in held]
+    ids = {m["id"] for m in late}
+    drawings = [e.event for e in log if e.event.get("type") == "ACTIVITY_SNAPSHOT"]
+    drawn = {str(e.get("messageId")) for e in drawings}
+    saved = any(m.get("id") in made and m["role"] != "tool" for m in stored)
+    kept = [m for m in opening if m.get("id") not in ids]
+    if ids & drawn or any((k in row) != saved for k in ids) or _moved(kept) is not None:
+        return opening, []
+    events = [event for m in late for event in ClientFold.result_events(m)]
+    fold = ClientFold(kept, ids_only=True)
+    for event in (*calls, *events):
+        fold.add(event)
+    if [m.get("id") for m in fold.messages] != order:
+        return opening, []
+    return kept, events
+
+
+def _unmoved(
+    messages: list[dict[str, Any]], over: dict[Any, dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``messages`` less each call the client would move an answer to, and the events adding it."""
+    kept = list(messages)
+    while (moved := _moved(kept)) is not None:
+        at, call_id = moved
+        holders = [i for i, m in enumerate(kept) if ClientFold.asks(m, call_id)]
+        early = next((i for i in holders if kept[i].get("id") in over), None)
+        if early is not None and len(holders) > 1:
+            kept[early] = over[kept[early]["id"]]
+            continue
+        ids = [c.get("id") for c in kept[at]["toolCalls"]]
+        kept[at] = {**kept[at], "toolCalls": kept[at]["toolCalls"][: ids.index(call_id)]}
+    events = []
+    for message, sent in zip(messages, kept, strict=True):
+        if sent["role"] != message["role"]:
+            continue
+        for call in (message.get("toolCalls") or ())[len(sent.get("toolCalls") or ()) :]:
+            events += ClientFold.call_events(message, call)
+    return kept, events
+
+
+def _moved(messages: Sequence[dict[str, Any]]) -> tuple[int, Any] | None:
+    """A message and its call that the client's repair of a snapshot would move an answer to."""
+    waiting: dict[Any, list[int]] = {}
+    issued: Counter[Any] = Counter()
+    early: dict[Any, None] = {}
+    spoke = -1
+    for at, message in enumerate(messages):
+        call = message.get("toolCallId")
+        if message["role"] == "tool" and call not in waiting:
+            early[call] = None
+        elif message["role"] == "tool" and spoke in waiting[call]:
+            waiting[call].remove(spoke)
+        elif message["role"] == "tool" and waiting[call]:
+            return waiting[call][-1], call
+        elif message["role"] not in ("tool", "activity", "reasoning"):
+            spoke = at
+            for k in (c.get("id") for c in message.get("toolCalls") or ()):
+                waiting.setdefault(k, []).append(at)
+                issued[k] += 1
+    return next(((waiting[k][0], k) for k in early if issued[k] == 1 and waiting[k]), None)
 
 
 __all__ = ["replay_head"]

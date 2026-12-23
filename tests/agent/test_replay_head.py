@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import signal
 import sys
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -19,7 +20,8 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.apply_json_patch import apply_json_patch
-from django_ag_ui.agent.replay_head import _Fold, replay_head
+from django_ag_ui.agent.client_fold import ClientFold
+from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _settled
 
@@ -528,6 +530,15 @@ def test_an_activity_event_the_client_cannot_use_leaves_the_messages_as_they_wer
     assert head[1]["messages"][0] is stored[0]
 
 
+def test_a_coming_drawing_with_no_type_over_no_assistant_message_is_let_be() -> None:
+    stored = [_activity("c1")]
+    log = log_of([SUBAGENT_RUN[0], _without(_drawn("c1"), "activityType")])
+
+    head, _ = replay_head(log, stored, after=0)
+
+    assert head[1]["messages"] == stored
+
+
 def test_a_delta_with_no_activity_type_changes_the_metadata_but_not_the_content() -> None:
     stored = [_activity("c1")]
 
@@ -599,7 +610,7 @@ def test_an_activity_the_head_would_nest_too_deep_to_encode_is_left_out_not_sent
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     encoder = SimpleNamespace(dumps=_json_of_bounded_depth)
-    monkeypatch.setattr(sys.modules[_Fold.__module__], "json", encoder)
+    monkeypatch.setattr(sys.modules[ClientFold.__module__], "json", encoder)
     content = _nest(_NEST_LIMIT - 2)
     assert _json_of_bounded_depth({"content": content})
     log = log_of([SUBAGENT_RUN[0], _drawn("c1", content)])
@@ -812,7 +823,7 @@ def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
         _drawn("c1"),
         _patched("c1", _OP),
     ]
-    ids_only, full = _Fold({}, ids_only=True), _Fold({})
+    ids_only, full = ClientFold([], ids_only=True), ClientFold([])
 
     for event in events:
         ids_only.add(event)
@@ -830,13 +841,16 @@ def test_the_fold_that_only_counts_ids_leaves_content_alone() -> None:
 def test_the_ids_a_run_is_followed_by_match_those_of_a_fold_that_keeps_everything(
     events: list[dict[str, Any]],
 ) -> None:
-    known = {"s1": _activity("s1"), "a": {"id": "a", "role": "user", "content": "q"}}
-    ids_only, full = _Fold(known, ids_only=True), _Fold(known)
+    known = [_activity("s1"), {"id": "a", "role": "user", "content": "q"}]
+    ids_only, full = ClientFold(known, ids_only=True), ClientFold(known)
 
     for event in events:
         ids_only.add(event)
         full.add(event)
-        assert ids_only.ids() == full.ids()
+        assert ids_only.made == full.made
+        assert [(m["id"], m["role"]) for m in ids_only.messages] == [
+            (m["id"], m["role"]) for m in full.messages
+        ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -942,7 +956,6 @@ def test_a_thought_the_cut_has_not_reached_has_the_run_stand_in_blank_up_to_it(
                 _PROMPT,
                 {"id": "m1", "role": "assistant", "content": "", "toolCalls": []},
                 {"id": "k2", "role": "assistant", "toolCalls": [unfilled]},
-                {"id": "k2-result", "role": "tool", "toolCallId": "k2", "content": "ok"},
                 {"id": "c1", "role": "assistant", "content": ""},
                 {"id": "r1", "role": "reasoning", "content": ""},
             ],
@@ -998,7 +1011,7 @@ def test_a_message_the_cut_has_reached_is_not_blanked_by_the_stand_ins() -> None
         ("u1", "hi"),
         ("m1", "hi"),
     ]
-    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "k2-result", "c1", "r1"]
+    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1", "k2", "c1", "r1"]
 
 
 def test_a_thought_drawn_over_before_the_cut_leaves_the_next_one_to_stand_in() -> None:
@@ -1119,11 +1132,11 @@ def test_a_call_answered_twice_in_a_row_leaves_both_answers_to_their_events() ->
 
 
 @pytest.mark.parametrize(
-    ("after", "tail"),
-    [(2, ["k0-result", "c1", "g1", "k0-later"]), (8, ["k0-result", "k0-later", "c1", "g1"])],
+    "after",
+    [2, 8],
 )
-def test_an_answer_to_a_call_two_stored_messages_hold_follows_their_answers(
-    after: int, tail: list[str]
+def test_an_answer_to_a_call_two_stored_messages_hold_goes_to_the_unanswered_one(
+    after: int,
 ) -> None:
     call = {"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}
     asked = {"id": "a0", "role": "assistant", "toolCalls": [call]}
@@ -1134,5 +1147,363 @@ def test_an_answer_to_a_call_two_stored_messages_hold_follows_their_answers(
 
     head, _ = replay_head(log_of(run), stored, after=after)
 
-    ids = [m["id"] for m in head[1]["messages"]]
-    assert ids == ["u0", "a0", "a1", *tail]
+    client = ClientFold(head[1]["messages"])
+    for event in head[2:]:
+        client.add(event)
+    ids = [m["id"] for m in client.messages]
+    assert ids == ["u0", "a0", "k0-later", "a1", "k0-result", "c1", "g1"]
+
+
+def test_a_late_answer_a_held_thought_follows_opens_as_its_event_ahead_of_what_is_open() -> None:
+    call = {"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}
+    asked = {"id": "a0", "role": "assistant", "toolCalls": [call]}
+    stored = [asked, {"id": "g0", "role": "reasoning", "content": "hm"}]
+    answer = {"type": "TOOL_CALL_RESULT", "messageId": "r0", "toolCallId": "k0", "content": "ok"}
+    answer |= {"role": "tool", "subagentRunId": "s1", "metadata": {"m": 1}}
+    sealed = {"type": "REASONING_ENCRYPTED_VALUE", "subtype": "message", "entityId": "r0"}
+    sealed |= {"encryptedValue": "sealed"}
+    run = [SUBAGENT_RUN[0], *_said("m1")[:1], answer, sealed, *_said("m1")[1:]]
+
+    head, _ = replay_head(log_of(run), stored, after=4)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["a0", "g0", "m1"]
+    assert head[2:] == [answer, sealed, run[1]]
+
+
+def test_a_late_answer_under_the_id_of_the_runs_own_text_still_opens_the_replay() -> None:
+    call = {"id": "k0", "type": "function", "function": {"name": "ask", "arguments": "{}"}}
+    asked = {"id": "a0", "role": "assistant", "toolCalls": [call]}
+    stored = [asked, {"id": "a1", "role": "assistant", "content": "hi"}]
+    answer = {"type": "TOOL_CALL_RESULT", "messageId": "m1", "toolCallId": "k0", "content": "ok"}
+    run = [SUBAGENT_RUN[0], *_said("m1"), answer]
+
+    head, cut = replay_head(log_of([*run, *_thought("g1")]), stored, after=len(run))
+
+    client = ClientFold(head[1]["messages"])
+    for event in head[2:]:
+        client.add(event)
+    assert cut == len(run)
+    assert {m["id"] for m in client.messages} == {"a0", "m1", "a1", "g1"}
+
+
+def _start_k1(**start: Any) -> dict[str, Any]:
+    return {"type": "TOOL_CALL_START", "toolCallId": "k1", "toolCallName": "ask"} | start
+
+
+def test_a_call_naming_no_parent_does_not_land_in_a_stored_message_without_an_id() -> None:
+    stored = [{"role": "assistant", "content": "a"}, {"id": "x", "role": "user", "content": "b"}]
+    run = [SUBAGENT_RUN[0], _start_k1(), _answer_k1()]
+
+    head, _ = replay_head(log_of(run), stored, after=len(run))
+
+    messages = head[1]["messages"]
+    assert messages[:2] == stored
+    assert [m["id"] for m in messages[2:]] == ["k1", "k1-result"]
+
+
+def test_an_answer_among_stored_messages_is_left_to_its_event_with_the_call_it_needs() -> None:
+    stored = [{"id": "a1", "role": "assistant", "content": "a"}, {"id": "u1", "role": "user"}]
+    asked = [_start_k1(parentMessageId="a1"), {"type": "TOOL_CALL_END", "toolCallId": "k1"}]
+    run = [SUBAGENT_RUN[0], *asked, _answer_k1(), _drawn("a1"), *_thought("g1")]
+
+    head, _ = replay_head(log_of(run), stored, after=3)
+
+    messages = head[1]["messages"]
+    assert [m["id"] for m in messages] == ["a1", "u1", "g1"]
+    assert [c["id"] for c in messages[0]["toolCalls"]] == ["k1"]
+
+
+def test_a_run_that_writes_to_a_stored_call_leaves_the_stored_row_alone() -> None:
+    call = {"id": "k1", "type": "function", "function": {"name": "old", "arguments": "{1}"}}
+    stored = [{"id": "a1", "role": "assistant", "toolCalls": [call]}]
+    before = deepcopy(stored)
+    args = {"type": "TOOL_CALL_ARGS", "toolCallId": "k1", "delta": "{2}"}
+    run = [SUBAGENT_RUN[0], _encrypted("message", "a1"), _start_k1(parentMessageId="a1"), args]
+
+    head, _ = replay_head(log_of(run), stored, after=len(run))
+
+    function = head[1]["messages"][0]["toolCalls"][0]["function"]
+    assert (function, stored) == ({"name": "ask", "arguments": "{2}"}, before)
+
+
+def test_a_run_that_starts_an_echoed_message_again_leaves_its_log_alone() -> None:
+    sent = {"messages": [{"id": "a1", "role": "assistant", "content": "earlier"}]}
+    start = {"type": "TEXT_MESSAGE_START", "messageId": "a1", "metadata": {"model": "m"}}
+    log = log_of([SUBAGENT_RUN[0] | {"input": sent}, start])
+    before = deepcopy(log)
+
+    replay_head(log, [], after=2)
+
+    assert log == before
+
+
+@pytest.mark.parametrize("named", [{}, {"messageId": ["a1"]}], ids=["no id", "a list"])
+def test_a_drawing_with_no_usable_id_in_a_saved_run_leaves_the_replay_standing(
+    named: dict[str, Any],
+) -> None:
+    drawing = {"type": "ACTIVITY_SNAPSHOT", "activityType": "chart", "content": {}} | named
+    stored = [_PROMPT, {"id": "m1", "role": "assistant", "content": "hi"}]
+
+    head, _ = replay_head(_own_run(*_said("m1"), drawing, echoed=[_PROMPT]), stored, after=99)
+
+    assert [m["id"] for m in head[1]["messages"]] == ["u1", "m1"]
+
+
+def test_a_row_that_kept_the_text_a_run_drew_over_still_opens_with_that_text() -> None:
+    text = {"id": "a1", "role": "assistant", "content": "earlier"}
+    run = [_start_k1(parentMessageId="a1"), _drawn("a1"), *_said("m1")]
+    stored = [text, _PROMPT, {"id": "m1", "role": "assistant", "content": "hi"}]
+
+    head, _ = replay_head(_own_run(*run, echoed=[_PROMPT]), stored, after=0)
+
+    assert head[1]["messages"][0]["content"] == "earlier"
+
+
+def test_an_earlier_drawing_a_saved_run_redrew_uncalled_opens_as_that_drawing() -> None:
+    stored = [_activity("c1"), _PROMPT, {"id": "m1", "role": "assistant", "content": "hi"}]
+
+    head, _ = replay_head(_own_run(_drawn("c1"), *_said("m1"), echoed=[_PROMPT]), stored, after=0)
+
+    assert head[1]["messages"][0] is stored[0]
+
+
+def _in_s1(*events: dict[str, Any]) -> list[dict[str, Any]]:
+    return [SUBAGENT_RUN[2], *events, SUBAGENT_RUN[19]]
+
+
+def _call(call_id: str, name: str = "ask", **start: Any) -> list[dict[str, Any]]:
+    return [
+        {"type": "TOOL_CALL_START", "toolCallId": call_id, "toolCallName": name, **start},
+        {"type": "TOOL_CALL_END", "toolCallId": call_id},
+    ]
+
+
+def _calling(message_id: str, *call_ids: str, **more: Any) -> dict[str, Any]:
+    function = {"name": "ask", "arguments": ""}
+    calls = [{"id": k, "type": "function", "function": function} for k in call_ids]
+    return {"id": message_id, "role": "assistant", "toolCalls": calls} | more
+
+
+def _result(call_id: str, message_id: str | None = None) -> dict[str, Any]:
+    result = {"id": message_id or f"{call_id}-result", "role": "tool"}
+    return result | {"toolCallId": call_id, "content": "ok"}
+
+
+_SPOKEN = {"id": "a1", "role": "assistant", "content": "earlier"}
+
+
+def test_a_message_a_coming_drawing_takes_opens_as_that_drawing_blank() -> None:
+    run = _in_s1(
+        _drawn("a1", replace=False) | {"activityType": "list"},
+        _drawn("a1", metadata={"y": 1}, **_S) | {"activityType": "table"},
+        _drawn("a1", **_S),
+        *_call("k1", parentMessageId="a1", **_S),
+    )
+
+    messages = _replayed(run, [_SPOKEN], after=0)
+
+    blank = {"id": "a1", "role": "activity", "activityType": "table", "content": {}, **_S}
+    assert messages == [blank]
+
+
+def test_a_stand_in_keeps_its_own_call_as_first_made() -> None:
+    again = _call("a1", parentMessageId="a1")
+    run = [*_call("a1", "tell"), *again, _drawn("a1")]
+
+    [message] = _replayed(run, after=0)
+
+    assert message["toolCalls"][0]["function"] == {"name": "tell", "arguments": ""}
+
+
+def test_a_stand_in_carries_nothing_a_later_start_of_its_message_brings() -> None:
+    start, *rest = _said("m1")
+    run = [start, *rest, start | {"metadata": {"k": 1}}, *rest, _drawn("m1")]
+
+    messages = _replayed(run, after=0)
+
+    assert messages == [{"id": "m1", "role": "assistant", "content": ""}]
+
+
+def test_a_call_drawn_over_under_its_own_id_opens_blank_of_its_arguments() -> None:
+    start, end = _call("a1")
+    args = {"type": "TOOL_CALL_ARGS", "toolCallId": "a1", "delta": '{"a":1}'}
+
+    messages = _replayed([start, args, _drawn("a1"), end], after=4)
+
+    assert messages == [_calling("a1", "a1") | {"content": ""}]
+
+
+def test_a_call_added_back_keeps_its_messages_owner_and_sends_no_empty_arguments() -> None:
+    stored = [_result("k1"), _calling("a1", "k1", **_S)]
+
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *_said("m1")]), stored, after=0)
+
+    assert _types(head[2:]) == ["TOOL_CALL_START", "TOOL_CALL_END"]
+    assert head[2]["subagentRunId"] == "s1"
+
+
+def test_answers_standing_together_after_their_message_leave_its_calls_on_it() -> None:
+    again = _result("k0", "k0-again")
+    stored = [_calling("a1", "k0", "k1"), _result("k0"), again, _result("k1")]
+
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *_said("m1")]), stored, after=0)
+
+    assert head[1]["messages"] == stored
+    assert head[2:] == []
+
+
+def test_a_drawing_no_call_of_the_run_named_opens_as_the_row_holds_it() -> None:
+    uncalled = _activity("d1", metadata={"x": 2})
+    later = {"id": "u9", "role": "user", "content": "later"}
+    stored = [_activity("c0", **_S), uncalled, _calling("k2", "k2", **_S), later]
+    run = _in_s1(
+        *_call("k2", parentMessageId="c0", **_S),
+        _drawn("d1", metadata={"x": 2}),
+        _drawn("c0", **_S),
+    )
+
+    assert uncalled in _replayed(run, stored, after=0)
+
+
+def _expired(*_: object) -> None:
+    raise TimeoutError
+
+
+def test_a_result_and_a_call_started_over_drawings_open_a_replay_from_every_seq() -> None:
+    call = _calling("a1", "k0") | {"content": "earlier"}
+    held = {"id": "u0", "role": "user", "content": "p"}
+    run = [
+        {"type": "TOOL_CALL_RESULT", "messageId": "k0-r", "toolCallId": "k0", "content": "ok"},
+        _drawn("a1"),
+        _call("k0")[0],
+        _drawn("k0"),
+        _call("k0")[1],
+        *_call("k0", parentMessageId="a1"),
+        _drawn("a1", replace=False),
+    ]
+    log = _own_run(*run, echoed=[held, call])
+
+    previous = signal.signal(signal.SIGALRM, _expired)
+    signal.alarm(10)  # An opening that never settles fails here rather than hanging the run.
+    try:
+        heads = [replay_head(log, [call], after=after)[0] for after in range(len(log) + 1)]
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+    assert {head[0]["type"] for head in heads} == {"RUN_STARTED"}
+
+
+def _answered(message_id: str, call_id: str) -> dict[str, Any]:
+    event = {"type": "TOOL_CALL_RESULT", "messageId": message_id, "toolCallId": call_id}
+    return event | {"content": "ok"}
+
+
+def _to_no_call(i: int) -> list[dict[str, Any]]:
+    return [_answered(f"r{i}", f"z{i}"), *_call(f"q{i}"), _answered(f"s{i}", f"q{i}")]
+
+
+def _to_a_call_drawn_over(i: int) -> list[dict[str, Any]]:
+    call = _call(f"q{i}", parentMessageId=f"m{i}")
+    return [*call, _drawn(f"m{i}"), _answered(f"s{i}", f"q{i}")]
+
+
+@pytest.mark.parametrize("answer", [_to_no_call, _to_a_call_drawn_over])
+def test_answers_no_call_holds_are_settled_without_a_fold_for_each(
+    answer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folds: list[ClientFold] = []
+    begin = ClientFold.__init__
+
+    def counted(self: ClientFold, *args: Any, **kwargs: Any) -> None:
+        folds.append(self)
+        begin(self, *args, **kwargs)
+
+    monkeypatch.setattr(ClientFold, "__init__", counted)
+    thought = {"type": "REASONING_MESSAGE_START", "messageId": "g", "role": "reasoning"}
+    counts = []
+    for answers in (3, 12):
+        folds.clear()
+        _replayed([*(e for i in range(answers) for e in answer(i)), thought], after=0)
+        counts.append(len(folds))
+
+    assert counts[0] == counts[1]
+
+
+def test_both_answers_to_a_call_two_messages_ask_for_a_while_open_the_replay() -> None:
+    answers = [_answered("r1", "m1"), _answered("r2", "m1")]
+    run = [*answers, _drawn("a1"), *_call("m1"), _drawn("c1")]
+
+    messages = _replayed(run, [_calling("a1", "m1")], after=0)
+
+    assert [m["id"] for m in messages] == ["a1", "r1", "r2", "m1", "c1"]
+
+
+def test_an_id_the_run_leaves_on_two_messages_keeps_every_answer_in_the_opening() -> None:
+    stored = [_calling("a0", "k2"), _calling("a1", "k2")]
+    answers = [_answered("x2", "k2"), _answered("r1", "k3"), _answered("m2", "k2")]
+    thought = {"type": "REASONING_MESSAGE_START", "messageId": "gz", "role": "reasoning"}
+
+    messages = _replayed([_drawn("m2"), *answers, thought], stored, after=2)
+
+    assert [m["id"] for m in messages] == ["a0", "a1", "m2", "x2", "r1", "gz"]
+
+
+_PROMPT = {"id": "u1", "role": "user", "content": "hi"}
+
+
+@pytest.mark.parametrize(
+    ("run", "stored", "after", "ids"),
+    [
+        (
+            [_answered("x", "k0"), _drawn("x")],
+            [_calling("a0", "k0"), _PROMPT],
+            2,
+            ["a0", "x", "u1"],
+        ),
+        (
+            [_answered("x", "k0"), _answered("y", "k0"), *_said("m1")],
+            [_calling("a0", "k0"), _calling("a1", "k0"), _PROMPT],
+            3,
+            ["a0", "y", "a1", "x", "u1"],
+        ),
+    ],
+    ids=["the run then draws over", "its own event would put elsewhere"],
+)
+def test_a_late_answer_stays_in_the_snapshot_when(
+    run: list[dict[str, Any]], stored: list[dict[str, Any]], after: int, ids: list[str]
+) -> None:
+    head, _ = replay_head(log_of([SUBAGENT_RUN[0], *run]), stored, after=after)
+
+    assert [m["id"] for m in head[1]["messages"]] == ids
+    assert head[2:] == []
+
+
+def test_a_call_answered_before_it_was_asked_is_sent_with_its_sealed_value() -> None:
+    sealed = _encrypted("tool-call", "k0")
+    run = [SUBAGENT_RUN[0], _answered("r0", "k0"), *_call("k0"), sealed]
+
+    head, _ = replay_head(log_of(run), [], after=len(run))
+
+    assert [m["id"] for m in head[1]["messages"]] == ["r0", "k0"]
+    assert _types(head[2:]) == ["TOOL_CALL_START", "TOOL_CALL_END", "REASONING_ENCRYPTED_VALUE"]
+    assert head[-1] == sealed
+
+
+def test_a_subagents_call_onto_an_open_calls_drawn_over_message_empties_the_opening() -> None:
+    start, end = _call("k0")
+    onto = _call("k1", parentMessageId="k0", **_S)
+
+    assert _replayed([start, _drawn("k0"), *onto, end], after=0) == []
+
+
+def test_a_call_two_messages_hold_leaves_the_one_the_run_drew_over_as_its_drawing() -> None:
+    stored = [_calling("a1", "k0"), _calling("a2", "k0"), _PROMPT, _result("k0")]
+    run = [SUBAGENT_RUN[0], *_call("k1", parentMessageId="a1"), _drawn("a1")]
+
+    head, _ = replay_head(log_of(run), stored, after=3)
+
+    blank = {**_activity("a1"), "content": {}}
+    assert head[1]["messages"] == [blank, {**stored[1], "toolCalls": []}, *stored[2:]]
+    assert _types(head[2:]) == ["TOOL_CALL_START", "TOOL_CALL_END"]
+    assert head[2]["parentMessageId"] == "a2"
