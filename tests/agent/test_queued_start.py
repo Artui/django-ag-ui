@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
+from dataclasses import asdict
 from datetime import timedelta
 from typing import Any
 
@@ -129,12 +130,7 @@ async def test_a_queued_start_holds_its_thread_before_it_returns() -> None:
         "timeout": 7,
         "thread_id": "t1",
         "parent": {"thread_id": "t-parent", "scope": "planner"},
-        "lineage": {
-            "root": {"thread_id": "t-parent", "scope": "planner"},
-            "depth": 1,
-            "tools": ["lookup"],
-            "gated": [],
-        },
+        "lineage": asdict(_LINEAGE),
         "run_id": started.run_id,
         "answers": None,
         "inbox_mark": 0,
