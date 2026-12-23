@@ -115,6 +115,7 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `transcription_backend=...` | Speech-to-text backend for voice input (voice off when unset). |
 | `routine_model=...` | django-spec-agents `AbstractRoutine` subclass whose editor is served at `routines/`; needs `id=`, and `inbound_queue=` when a routine has an `actor` (see [Routines](routines.md)). |
 | `routine_authoring=True` | Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs `routine_model=`, off by default (see [Let the agent write routines](routines.md#let-the-agent-write-routines)). |
+| `routine_card_text=fn` | `(RoutineCard) -> str` wording the approval card of the agent's routine tools; needs `routine_authoring=True` (see [Word the approval card](routines.md#word-the-approval-card)). |
 | `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
 | `mentions=[MentionSource(...)]` | What `@`, `#` and the like find in the composer, served at `mentions/`, and what the agent is told of what a person picked (see [Mentions](mentions.md)). |
 | `work_items=...` | django-spec-agents `AbstractWorkItem` subclass, for a mount whose threads run as named agents; needs `id=` and `inbound_queue=` (see [Work a named agent does](detached-runs.md#work-a-named-agent-does)). |

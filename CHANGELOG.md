@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A mount can word the approval card of the agent's routine tools.** `routine_card_text=` takes a
+  function that gets a django-spec-agents `RoutineCard` and returns what the person reads before a
+  routine is created, updated or paused. Without it the card has the same text as before, in
+  English. A function that raises or returns no text fails the call: nobody is asked and nothing is
+  written. It needs `routine_authoring=True`. See
+  [Word the approval card](https://artui.github.io/django-ag-ui/routines/#word-the-approval-card).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.61.0**, in the core dependency and in every extra that names
+  it (was 0.60.0): it has the `card_text=` of the routine tools and the `code` of an
+  `InvalidWidgetError`.
+
 ## [0.119.0] — 2026-12-23
 
 ### Changed
