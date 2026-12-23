@@ -39,8 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run last read its inbox stayed unread until the user's next message. On a mount whose
   `inbound_queue=` is a `WakingInboundQueue`, a run a page started now wakes its thread for mail
   that arrived during it, as a headless run does, through that queue's `runner` and `timeout`:
-  detached or not, a resume, or a run whose client left. A run that failed does not wake, nor does
-  mail that was already waiting when the run started. Under WSGI a page's run still wakes nothing.
+  detached or not, a resume, or a run cut short by its client leaving or a person's stop. A run that
+  failed does not wake, nor does mail that was already waiting when the run started, nor, after a
+  headless run either, a child session's thread deleted during the run. Under WSGI a page's run still wakes nothing.
   See [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
 
 ## [0.118.0] — 2026-12-23

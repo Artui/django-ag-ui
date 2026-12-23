@@ -12,7 +12,7 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
-from pydantic_ai import Agent
+from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai_harness.sub_agents import SubAgent, SubAgents, TaskControl
 
@@ -296,6 +296,54 @@ async def test_a_failed_run_whose_first_save_fails_is_audited_once_and_saved(
     assert audit.errors == [f"run failed: {_ESCAPED}"]
     request = _factory().get("/")
     assert await DefaultConversationStore().load("t1", request=request) is not None
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_client_that_leaves_while_a_failed_run_is_saved_still_frees_the_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saving = _Blocked()
+
+    async def save(*args: Any, **kwargs: Any) -> None:
+        await saving.wait()
+
+    monkeypatch.setattr(DefaultConversationStore, "save", save)
+    run_store, audit = _FailingLog(RuntimeError(_AWAY)), _Audit()
+    body = await _post(_calling(_Blocked().wait, run_store, audit_logger=audit), detach=False)
+    await asyncio.wait_for(saving.began.wait(), 4)
+
+    body.cancel()
+    async with asyncio.timeout(4):
+        while others := asyncio.all_tasks() - {asyncio.current_task()}:
+            await asyncio.wait(others)
+
+    assert await _freed(run_store) == (ThreadRunStatus.FAILED, RunEndReason.ERROR)
+    assert audit.errors == [f"run failed: {_AWAY}"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_delegates_call_that_waits_for_approval_stays_open() -> None:
+    async def lookup() -> str:
+        return "Found."
+
+    toolset: FunctionToolset[Any] = FunctionToolset()
+    toolset.add_function(lookup, takes_ctx=False, requires_approval=True)
+    child = Agent(
+        _model(_said(_call("lookup", {}, "k1"))),
+        name="kid",
+        toolsets=[toolset],
+        output_type=[str, DeferredToolRequests],
+    )
+    delegate = _call("delegate_task", {"agent_name": "kid", "task": "Go."}, "c1")
+    agents = [SubAgent(child)]
+    sub_agents = SubAgents(agents=agents, agent_folders=None, forward_deferred_calls=True)
+    server = _server(_model(_said(delegate)), capabilities=[SubAgentObserver(sub_agents)])
+
+    events = await _ended(await _post(server))
+
+    assert "k1" in [e.get("toolCallId") for e in events if e["type"] == "TOOL_CALL_START"]
+    assert _results(events) == []
+    assert events[-1]["outcome"]["type"] == "interrupt"
 
 
 @pytest.mark.django_db(transaction=True)

@@ -1007,17 +1007,25 @@ class AGUIServer:
         timeout: float,
         kept: int | None = None,
     ) -> Callable[[RunOutcome], Awaitable[None]] | None:
-        """What wakes the thread after the run; mail is new past ``kept``, the enqueue's mark."""
+        """Wake for mail past ``kept``, the enqueue's mark, unless a delete took its limits."""
         mark = await self.inbox_mark(request, thread_id)
         if mark is None:
             return None
         after = mark if kept is None else kept
+        bounded = await self._is_bounded(request, thread_id)
 
         async def wake(outcome: RunOutcome) -> None:
-            if outcome is not RunOutcome.ERROR:
+            if outcome is RunOutcome.ERROR:
+                return
+            if not bounded or await self._is_bounded(request, thread_id):
                 await self.wake(request, thread_id, after=after, runner=runner, timeout=timeout)
 
         return wake
+
+    async def _is_bounded(self, request: HttpRequest, thread_id: str) -> bool:
+        """Whether the stored thread carries a lineage, which limits its runs."""
+        stored = await self._conversation_store.load(thread_id, request=request)
+        return stored is not None and stored.lineage is not None
 
     async def _page_waker(
         self, request: HttpRequest, thread_id: str

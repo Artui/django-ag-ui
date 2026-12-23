@@ -18,7 +18,6 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
-from pydantic_ai.ui._utils import TOOL_INTERRUPTED_BY_ERROR
 
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.subagent_lifecycle import subagent_lifecycle
@@ -28,6 +27,9 @@ from django_ag_ui.agent.task_text import task_text
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
 from django_ag_ui.agent.utils import escaped_cancel
 from django_ag_ui.constants import SUBAGENT_STOPPED_OUTPUT
+
+# pydantic-ai names this sentence only from 2.78, above the floor.
+_FAILED_TOOL_RETURN_CONTENT = "Tool execution was interrupted by an error."
 
 # The per-run channel the observer announces onto, drained by
 # ``inject_subagent_events`` while it forwards the AG-UI stream.
@@ -307,7 +309,7 @@ def _close_calls(
     """Answer the calls ``error`` left open, since the child's run reports no result for them."""
     cancelled = isinstance(error, asyncio.CancelledError) and escaped_cancel(error) is None
     outcome: Literal["interrupted", "failed"] = "interrupted" if cancelled else "failed"
-    content = INTERRUPTED_TOOL_RETURN_CONTENT if cancelled else TOOL_INTERRUPTED_BY_ERROR
+    content = INTERRUPTED_TOOL_RETURN_CONTENT if cancelled else _FAILED_TOOL_RETURN_CONTENT
     for call in calls:
         part = ToolReturnPart(call.tool_name, content, call.tool_call_id, outcome=outcome)
         event = FunctionToolResultEvent(part=part)

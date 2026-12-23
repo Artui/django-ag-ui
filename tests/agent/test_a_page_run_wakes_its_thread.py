@@ -14,6 +14,8 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
+from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from pydantic_ai import CallDeferred
@@ -387,3 +389,27 @@ async def test_a_view_mounted_without_a_server_wakes_nothing_and_logs_nothing(
     assert "RUN_FINISHED" in page
     assert caplog.records == []
     assert await mount.pending() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_a_child_deleted_during_its_page_run_is_not_woken_without_its_limits(
+    deleted: bool,
+) -> None:
+    mount, request = _Mount(), _post()
+    lineage = ChildLineageRecord(root=_CHILD, depth=1, tools=[])
+    child = Conversation("t-page", messages=[], owner_id="1", parent=_CHILD, lineage=lineage)
+    await DefaultConversationStore().save(child, request=request)
+    mount.hold = asyncio.Event()
+    page = asyncio.ensure_future(mount.turn())
+    while not mount.sent:
+        await asyncio.sleep(0.01)
+
+    if deleted:
+        await mount.server.delete_conversation("t-page", request=request)
+    mount.hold.set()
+    await page
+    await _quiet()
+
+    assert len(mount.sent) == (1 if deleted else 2)
+    assert await mount.pending() == (1 if deleted else 0)

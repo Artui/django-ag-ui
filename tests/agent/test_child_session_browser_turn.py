@@ -7,12 +7,14 @@ from typing import Any
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.http import StreamingHttpResponse
+from django_spec_agents import ToolGuardConfig
 from django_spec_agents.child_sessions.child_report import _USER_JOINED
 from django_spec_agents.child_sessions.types.inbound_kind import InboundKind
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
@@ -298,3 +300,24 @@ async def test_a_queued_answer_is_refused_when_its_child_went_before_a_worker_to
 
     assert calls == (["write k1"] if kept else [])
     assert offered == [["lookup", "write"]] * (2 if kept else 1)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_a_mount_that_stores_no_conversations_still_takes_an_answer(route: str) -> None:
+    calls: list[str] = []
+    guard = ToolGuardConfig(enabled=True, require_approval=("write",))
+    server = _server(
+        calls,
+        [],
+        call="write",
+        step_store=DefaultStepStore,
+        conversation_store=NullConversationStore(),
+        config=build_ag_ui_config(heartbeat_seconds=0, tool_guard=guard),
+    )
+    assert '"type":"interrupt"' in await _turn(server, "t-child")
+
+    status, _ = await _approve(server, route)
+
+    assert status == 200
+    assert calls == ["write k1" if route == "endpoint" else "write k"]

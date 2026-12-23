@@ -214,7 +214,8 @@ sub-agent tool calls natively reads these; one that draws a status row reads the
 `CUSTOM` steps. Both describe the same calls, keyed by the same `toolCallId`.
 
 A call the sub-agent's end leaves without a result is still answered, on both carriers, before
-the `SUBAGENT_ERROR`. Its `TOOL_CALL_RESULT` carries an `outcome`: `failed` when a tool raised,
+the `SUBAGENT_ERROR`, except one that waits for a person's approval, which stays open. Its
+`TOOL_CALL_RESULT` carries an `outcome`: `failed` when a tool raised,
 `interrupted` when the sub-agent was cancelled, by a person's stop or by the end of the run. The
 content is a fixed sentence, never the exception's words, and the step has `ok: false`.
 
