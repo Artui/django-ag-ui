@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.120.0] — 2026-12-23
+
 ### Added
 
 - **A mount can word the approval card of the agent's routine tools.** `routine_card_text=` takes a
@@ -6624,7 +6626,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...HEAD
+[0.120.0]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/Artui/django-ag-ui/compare/v0.116.0...v0.117.0
