@@ -30,18 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SUBAGENT_ERROR` and `code: "cancelled"`, as one inside a stopped plain delegation already did.
 - **A sub-agent that crashes inside a task-controlled one shows as failed.** pydantic-ai-harness
   hands such a crash to the model as text, so the delegation closed with `SUBAGENT_FINISHED`. It
-  now closes with `SUBAGENT_ERROR`, as one that crashes outside a task already did.
+  now closes with `SUBAGENT_ERROR`, as one that crashes outside a task already did. So does one
+  whose failure `on_failure` answers, as a task-controlled sub-agent's already did.
 - **A cleaned file stays away from the model on pydantic-ai 2.82 and later.** From 2.82 a
   file in a history the client posts loses its provider id, so the snapshot of a later run
   held it without one. Resuming or forking that run after `agent_store_strip_inline_bytes
   --include-preserved` no longer matched the file with the thread's cleaned record, and gave
   it to the model again. The record is now matched on the file's other details too. If more
-  than one file in the snapshot may be the cleaned one, the model is given none of them; a
+  than one file that lost its id may be the cleaned one, the model is given none of them; a
   file the thread still holds is never left out.
 - **A client's system message is still dropped on pydantic-ai 2.84 and later.** With
   `MANAGE_SYSTEM_PROMPT` at its default of `"server"`, 2.84 stopped dropping it and gave its
   text to the model as quoted user-level data. The text no longer reaches the model on any
-  version, as the setting documents.
+  version, as the setting documents, and dropping it still raises a `UserWarning`.
 
 ### Documentation
 
