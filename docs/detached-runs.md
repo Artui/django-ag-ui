@@ -511,8 +511,16 @@ was enqueued, not from when a worker took it up. A run whose caller waits for it
 result, as a queued worker or `start_from_sync` does, runs the woken run to its first
 stop before it returns, since its event loop may end with it. Mail that was already
 pending when the run started does not wake it again, since a mount that does not read
-its queue would otherwise wake forever, and a run that failed does not wake. A browser
-run's end wakes nothing.
+its queue would otherwise wake forever, and a run that failed does not wake.
+
+A run a page started wakes its thread the same way when the mount's `inbound_queue=` is
+django-spec-agents' `WakingInboundQueue`, through that queue's `runner` and `timeout`:
+detached or not, a resume, or one cut short because its client left. So a child's report
+that lands after the page's run last read its inbox is answered without another message
+from the user. The wake follows the end of the page's stream, so it never delays it, and a
+wake that fails is logged and leaves the mail for the thread's next run. A page's run wakes
+nothing on a mount whose queue is any other, for an anonymous user, or under WSGI, where
+the event loop ends with the response.
 
 ### A message no user wrote says where it came from
 
