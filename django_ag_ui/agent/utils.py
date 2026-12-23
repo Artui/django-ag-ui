@@ -41,6 +41,10 @@ and asyncio turns it into a bare ``RuntimeError`` on the way through.
 """
 
 
+class EscapedCancelError(RuntimeError):
+    """A ``CancelledError`` ended a stream, though nobody cancelled the task reading it."""
+
+
 async def pump_in_lockstep(stream: AsyncIterator[Any], out: asyncio.Queue[Any]) -> None:
     """Move ``stream`` into ``out`` one item at a time, then say how it ended."""
     try:
@@ -48,6 +52,12 @@ async def pump_in_lockstep(stream: AsyncIterator[Any], out: asyncio.Queue[Any]) 
             await out.put(item)
             await out.join()
         await out.put(STREAM_END)
+    except asyncio.CancelledError as cancelled:
+        if cast("asyncio.Task[Any]", asyncio.current_task()).cancelling():
+            raise
+        escaped = EscapedCancelError("a CancelledError escaped, and nobody had cancelled the run")
+        escaped.__cause__ = cancelled
+        await out.put(escaped)
     except Exception as error:
         await out.put(error)
     finally:
@@ -299,6 +309,7 @@ __all__ = [
     "kept_for_worker",
     "queued_record",
     "ERROR_CODE",
+    "EscapedCancelError",
     "IDENTIFIER_TOO_LONG_CODE",
     "INTERRUPTED_CODE",
     "RUN_ERROR_CODES",
