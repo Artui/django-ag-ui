@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   English. A function that raises or returns no text fails the call: nobody is asked and nothing is
   written. It needs `routine_authoring=True`. See
   [Word the approval card](https://artui.github.io/django-ag-ui/routines/#word-the-approval-card).
+- **A saved widget's row says whether the viewer may delete it, and why they cannot share it.** Each
+  row of `GET widgets/` has `deletable`, the policy's `can_write` answer about the widget as it is,
+  and `shareRefused: "frozen_path"` where a frozen path is all that keeps this viewer from sharing a
+  live widget. Someone who could not share it anyway is told nothing. Both are hints, and the server
+  still checks every request. The list now asks `can_write` about every widget, including one with a
+  frozen path or a recipe this release cannot read. See
+  [What a row offers](https://artui.github.io/django-ag-ui/widgets/#what-a-row-offers).
+- **A refused share says why in a `reason`.** The `400` of a save or a `PATCH` carries
+  django-spec-agents' code beside the message: `frozen_path`, `unavailable_button` or `no_viewer`. A
+  refusal without a code has no `reason`. See
+  [Sharing](https://artui.github.io/django-ag-ui/widgets/#sharing).
 
 ### Changed
 
