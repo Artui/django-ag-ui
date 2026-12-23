@@ -224,6 +224,10 @@ conversation holds for them, a fork included; see
 model's view and the row is the user's: when a compaction has shortened the snapshot,
 the row still keeps every earlier turn (see [Compaction](compaction.md)).
 
+The snapshot also keeps the files the model made, and gives them to the new run. A file
+cleaned from the source thread is the exception: neither a resume nor a fork gives it to
+the model (see [`STORE_FILE_DATA`](configuration.md#store_file_data)).
+
 !!! warning
     Send a **fresh `run_id`** in the resumed request. Send only the new turn, or
     the whole transcript -- either reaches the run as the new turn alone, but a

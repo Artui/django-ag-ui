@@ -886,6 +886,12 @@ is later edited out of the thread, the record goes with it, and resuming or fork
 the run that made the file brings the file back from the step store's snapshot. The
 bytes removed from the thread cannot be restored.
 
+When the client posts the history, pydantic-ai 2.82 and later drop the provider's id
+from the files in it, so the snapshot of a later run may hold a cleaned file without
+its id. The record is then matched on the file's other details, such as its media type
+and provider. If more than one file in the snapshot may be the cleaned one, the model
+is given none of them. A file the thread still holds is never left out.
+
 **Two other stores keep the bytes whichever way this is set.** A run store's log
 holds the activity as it streamed until the log is pruned, so a client that joins
 late gets what the live client got. A step store's snapshots hold the run's whole
