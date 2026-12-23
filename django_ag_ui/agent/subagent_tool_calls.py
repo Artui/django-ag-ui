@@ -10,7 +10,7 @@ from ag_ui.core import (
 from pydantic_ai.messages import FunctionToolCallEvent, FunctionToolResultEvent
 
 from django_ag_ui.agent.event_timestamp import event_timestamp
-from django_ag_ui.agent.subagent_lifecycle import subagent_run_id
+from django_ag_ui.agent.subagent_run_id import subagent_run_id
 
 
 def subagent_tool_calls(

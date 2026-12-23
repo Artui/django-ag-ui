@@ -55,10 +55,10 @@ from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize
 
-from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.cancel_view import CancelView
 from django_ag_ui.agent.capabilities_view import CapabilitiesView
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.fork_view import ForkView
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
@@ -645,9 +645,8 @@ class AGUIServer:
     def _mount_skill_policy(
         self, policy: Any, capabilities: list[Any] | None, *, editor: bool, authoring: bool
     ) -> list[Any]:
-        # Imported late: django_spec_agents.skills defines a model, so needs the app registry.
-        from django_ag_ui.skills.skill_editor_view import SkillEditorView
-        from django_ag_ui.skills.utils import ReservingPolicy, StoredSkillsForRun
+        from django_ag_ui.skills.skill_editor_view import SkillEditorView  # noqa: PLC0415 - needs the app registry
+        from django_ag_ui.skills.utils import ReservingPolicy, StoredSkillsForRun  # noqa: PLC0415 - needs the app registry
 
         guide_names = [guide.name for guide in self._guides]
         registered = [spec.name for spec in self._skills or ()]
@@ -658,10 +657,9 @@ class AGUIServer:
         return [stored, *(capabilities or [])]
 
     def _mount_routines(self, model: Any) -> Any:
-        # Imported late: the routines define a model, so need the app registry.
         try:
-            from django_ag_ui.routines.routine_editor_view import RoutineEditorView
-            from django_ag_ui.routines.utils import grantable_tool_defs
+            from django_ag_ui.routines.routine_editor_view import RoutineEditorView  # noqa: PLC0415 - needs the app registry
+            from django_ag_ui.routines.utils import grantable_tool_defs  # noqa: PLC0415 - needs the app registry
         except ImportError as error:
             raise ImportError(
                 "AGUIServer(routine_model=...) requires django-service-specs: "
@@ -699,10 +697,9 @@ class AGUIServer:
         return ToolGuard(self._registry, config=self._config.tool_guard)
 
     def _routine_toolset(self, request: HttpRequest) -> Any:
-        # Imported late: the routines define a model, so need the app registry.
-        from django_spec_agents.routines import authoring_toolset
+        from django_spec_agents.routines import authoring_toolset  # noqa: PLC0415 - needs the app registry
 
-        from django_ag_ui.routines.utils import announce_routine_written
+        from django_ag_ui.routines.utils import announce_routine_written  # noqa: PLC0415 - needs the app registry
 
         assert self.id is not None
         return authoring_toolset(
@@ -716,8 +713,7 @@ class AGUIServer:
     def _routine_tool_names(self) -> frozenset[str]:
         if not self._routine_authoring:
             return frozenset()
-        # Imported late: the routines define a model, so need the app registry.
-        from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS
+        from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS  # noqa: PLC0415 - needs the app registry
 
         return ROUTINE_AUTHORING_TOOLS
 
@@ -729,8 +725,7 @@ class AGUIServer:
             )
 
     def _mount_widgets(self, mount: Any) -> Any:
-        # Imported late: django_spec_agents.widgets defines a model, so needs the app registry.
-        from django_ag_ui.widgets.widgets_view import WidgetsView
+        from django_ag_ui.widgets.widgets_view import WidgetsView  # noqa: PLC0415 - needs the app registry
 
         if self._step_store is None:
             raise ImproperlyConfigured(
@@ -795,8 +790,7 @@ class AGUIServer:
         attachment store, the A2UI tool when enabled, the routine tools with
         ``routine_authoring``, and ``guide_client_tools``.
         """
-        # Imported late: django_spec_agents.guides reaches a model, so needs the app registry.
-        from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, check_guides
+        from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, check_guides  # noqa: PLC0415 - needs the app registry
 
         names = self._view._declared_tool_names() | self._guide_client_tools
         if not isinstance(self._attachment_store, NullAttachmentStore):
@@ -1348,12 +1342,11 @@ class AGUIServer:
         return patterns
 
     def _connector_patterns(self) -> list[URLPattern]:
-        # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
-        from django_ag_ui.connectors.connector_authorization_view import (
+        from django_ag_ui.connectors.connector_authorization_view import (  # noqa: PLC0415 - needs the app registry
             ConnectorAuthorizationView,
         )
-        from django_ag_ui.connectors.connector_editor_view import ConnectorEditorView
-        from django_ag_ui.connectors.connector_list_view import ConnectorListView
+        from django_ag_ui.connectors.connector_editor_view import ConnectorEditorView  # noqa: PLC0415 - needs the app registry
+        from django_ag_ui.connectors.connector_list_view import ConnectorListView  # noqa: PLC0415 - needs the app registry
 
         mount = self._connectors
         if mount is None:
@@ -1384,8 +1377,7 @@ def _refuse_authoring_without_a_model(authoring: bool, model: Any) -> None:
 def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tuple[Any, ...]:
     if not guides:
         return ()
-    # Imported late: django_spec_agents.skills defines a model, so needs the app registry.
-    from django_spec_agents.skills.types.create_skill_name import CREATE_SKILL_NAME
+    from django_spec_agents.skills.types.create_skill_name import CREATE_SKILL_NAME  # noqa: PLC0415 - needs the app registry
 
     taken = {CREATE_SKILL_NAME, *(spec.name for spec in skills or ())}
     seen: set[str] = set()
@@ -1413,7 +1405,7 @@ def _resolve_spec_source(
         return dict(resolve_spec_mapping(service_specs)), None, service_specs
     if specs is None:
         return dict(service_specs), None, None
-    from django_spec_agents.spec_tools import SpecCapability
+    from django_spec_agents.spec_tools import SpecCapability  # noqa: PLC0415 - optional dependency
 
     return dict(specs), SpecCapability.from_toolset(service_specs), None
 
@@ -1442,7 +1434,7 @@ def _reject_spec_name_collisions(
 def _reject_unguarded_specs(specs: dict[str, Any]) -> None:
     """Refuse a spec that declares no ``permissions`` here, at construction."""
     try:
-        from django_service_specs import kernel_spec
+        from django_service_specs import kernel_spec  # noqa: PLC0415 - optional dependency
     except ImportError as error:
         raise ImportError(
             "AGUIServer(service_specs=...) requires django-service-specs: "

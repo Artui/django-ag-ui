@@ -32,7 +32,7 @@ async def primary(messages: list, info: Any) -> Any:
 
 async def broken(messages: list, info: Any) -> Any:
     raise ModelAPIError(model_name="broken", message="down")
-    yield ""  # pragma: no cover
+    yield ""
 
 
 async def spare(messages: list, info: Any) -> Any:

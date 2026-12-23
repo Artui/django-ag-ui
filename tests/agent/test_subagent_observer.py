@@ -113,7 +113,7 @@ class TestInstallation:
             SubAgentObserver(object())
 
     def test_an_existing_handler_is_not_silently_replaced(self) -> None:
-        async def mine(ctx: Any, events: Any) -> None: ...  # pragma: no cover
+        async def mine(ctx: Any, events: Any) -> None: ...
 
         with pytest.raises(ImproperlyConfigured, match="already set"):
             SubAgentObserver(_subagents(event_stream_handler=mine))

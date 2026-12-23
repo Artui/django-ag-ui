@@ -15,8 +15,9 @@ from pydantic_ai.messages import FunctionToolCallEvent, FunctionToolResultEvent
 
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.subagent_lifecycle import subagent_lifecycle
-from django_ag_ui.agent.subagent_progress import subagent_progress, task_text
+from django_ag_ui.agent.subagent_progress import subagent_progress
 from django_ag_ui.agent.subagent_tool_calls import subagent_tool_calls
+from django_ag_ui.agent.task_text import task_text
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
 from django_ag_ui.constants import SUBAGENT_STOPPED_OUTPUT
 
@@ -221,7 +222,7 @@ class SubAgentObserver(WrapperCapability[Any]):
         if live is None or sink is None:
             return
         assert tasks is not None
-        from pydantic_ai_harness.sub_agents import DelegationTasks
+        from pydantic_ai_harness.sub_agents import DelegationTasks  # noqa: PLC0415 - optional dependency
 
         control = cast("Any", self.wrapped).task_control
         remote = [agent.name for agent in control.remote_agents]
@@ -272,7 +273,7 @@ def _report_task(event: CapabilityEvent) -> None:
     """Announce what one task-control event says about the delegation it belongs to."""
     if not event.kind.startswith(_TASK_KINDS):
         return
-    from pydantic_ai_harness.sub_agents import (
+    from pydantic_ai_harness.sub_agents import (  # noqa: PLC0415 - optional dependency
         TaskAnsweredEvent,
         TaskBackgroundedEvent,
         TaskCancelledEvent,

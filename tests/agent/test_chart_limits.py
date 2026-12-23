@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from django_ag_ui.agent import chart_limits
@@ -18,8 +20,6 @@ def test_an_ordinary_number_passes() -> None:
 
 
 def test_a_decimal_is_refused_rather_than_coerced() -> None:
-    from decimal import Decimal
-
     # A Sum over a DecimalField serialises as a JSON string, which the client refuses as a number.
     with pytest.raises(ValueError, match="reads only JSON numbers"):
         validate_point("series 'x'", Decimal("1.5"))

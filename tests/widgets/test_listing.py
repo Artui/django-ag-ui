@@ -12,9 +12,11 @@ from django.db.models import F, Window
 from django.db.models.functions import RowNumber
 from django.db.models.signals import post_init
 from django.utils import timezone
+from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.widgets.actions.surface_actions import surface_actions
 from pydantic_ai.models.test import TestModel
 
+from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget, WidgetPin
 from tests.widgetapp.people import TOTAL, person, read, reads, recipe, saved, send, serve
@@ -293,10 +295,6 @@ def test_a_mount_that_cannot_serve_widgets_is_refused_when_it_is_built() -> None
 
 
 def _dotted() -> None:
-    from django_spec_agents.registry.tool_registry import ToolRegistry
-
-    from django_ag_ui.agent.agui_server import AGUIServer
-
     AGUIServer(ToolRegistry(), model=TestModel(), widgets="app.widgets.MOUNT", csrf_exempt=True)
 
 

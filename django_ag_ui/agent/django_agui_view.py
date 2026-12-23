@@ -1,0 +1,1203 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import warnings
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, cast
+
+from ag_ui.core import Message
+from asgiref.sync import markcoroutinefunction, sync_to_async
+from django.core.exceptions import ImproperlyConfigured
+from django.core.handlers.asgi import ASGIRequest
+from django.http import (
+    HttpRequest,
+    HttpResponseNotAllowed,
+    JsonResponse,
+    StreamingHttpResponse,
+)
+from django.http.response import HttpResponseBase
+from django_spec_agents import (
+    IdentifierTooLongError,
+    RunNotParkedError,
+    ToolGuard,
+    preflight_identifiers,
+)
+from django_spec_agents.agent.agent_factory import build_agent
+from django_spec_agents.agent.attachment_toolset import build_attachment_toolset
+from django_spec_agents.agent.build_model import build_model
+from django_spec_agents.agent.types.agent_config import AgentConfig
+from django_spec_agents.agent.types.agent_deps import AgentDeps
+from django_spec_agents.agent.types.agent_factory_fn import AgentFactoryFn
+from django_spec_agents.child_sessions.child_lineage_for import child_lineage_for
+from django_spec_agents.child_sessions.types.child_session_spend import ChildSessionSpend
+from django_spec_agents.child_sessions.types.inbound_queue import InboundQueue
+from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
+    STRIPPED_FILE_ACTIVITY_TYPE,
+)
+from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
+from django_spec_agents.persistence.null_attachment_store import NullAttachmentStore
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
+from django_spec_agents.persistence.run_id_reused_error import RunIdReusedError
+from django_spec_agents.persistence.types.attachment_store import AttachmentStore
+from django_spec_agents.persistence.types.conversation import Conversation
+from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
+from django_spec_agents.persistence.types.run_store import RunStore
+from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
+from django_spec_agents.persistence.utils import owner_id_for
+from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
+from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
+from django_spec_agents.registry.tool_registry import ToolRegistry
+from django_spec_agents.utils import AuthorizePredicate, aauthorize, auth_error_response
+from pydantic import ValidationError
+from pydantic_ai import Agent, DeferredToolResults
+from pydantic_ai.toolsets.function import FunctionToolset
+from pydantic_ai.ui.ag_ui import AGUIAdapter
+
+from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
+from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
+from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
+from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
+from django_ag_ui.agent.kept_guides import kept_guides
+from django_ag_ui.agent.lend_answered_by import lend_answered_by
+from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
+from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.park_run import ParkRun
+from django_ag_ui.agent.place_route_id import place_route_id
+from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
+from django_ag_ui.agent.run_owner import RunOwner
+from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
+from django_ag_ui.agent.thread_busy_error import ThreadBusyError
+from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
+from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.agent.types.widget_tools import WidgetTools
+from django_ag_ui.agent.utils import (
+    IDENTIFIER_TOO_LONG_CODE,
+    a2ui_validator,
+    answered_calls,
+    claim_headless,
+    give_back,
+    is_permission_refusal,
+    left_open,
+    posted_a2ui_catalog,
+    without_answered_by,
+)
+from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
+from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
+from django_ag_ui.agent.with_server_files import with_server_files
+from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
+from django_ag_ui.mentions.types.mention_source import MentionSource
+from django_ag_ui.persistence.split_guides_offered import split_guides_offered
+from django_ag_ui.persistence.utils import messages_from_jsonable
+from django_ag_ui.reject_async_throttle import reject_async_throttle
+from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
+from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
+
+_logger = logging.getLogger("django_ag_ui.agent")
+
+
+class DjangoAGUIView:
+    """An async Django view that serves an AG-UI endpoint.
+
+    Bridges a Django ``HttpRequest`` to Pydantic-AI's ``AGUIAdapter`` without
+    Starlette: it parses the posted ``RunAgentInput``, builds a Pydantic-AI
+    ``Agent`` from the server-side tool registry, and returns a
+    ``StreamingHttpResponse`` of AG-UI events (Server-Sent Events). Frontend
+    tools declared in the request are merged by the adapter automatically.
+
+    The view is a callable instance, so configuration lives on ``self`` and a
+    project can mount several with independent registries. ``model``,
+    ``instructions``, and ``audit_logger`` fall back to the ``DJANGO_AG_UI``
+    settings when not passed explicitly.
+
+    The agent is built once and reused by every run; ``model_for_request`` and
+    ``instructions_for_request`` are the only per-request hooks on it, and
+    everything else varies by riding the *run* instead. ``agent_factory`` takes
+    over construction wholesale — see [`AGUIServer`][django_ag_ui.AGUIServer] for what
+    that turns off.
+
+    ``widget_toolset`` takes the request and the run's input and returns the toolset
+    that reads the saved widget the run names (``read_widget``), or ``None`` for a run
+    that names none. ``AGUIServer`` sets it when it serves widgets; leave it unset
+    otherwise.
+
+    ``routine_toolset`` takes a run's request and returns the toolset that writes its
+    caller's routines. Only a run a person started is offered it: never one started
+    through ``start_headless``, nor a turn in a child session's thread. ``AGUIServer``
+    sets it with ``routine_authoring=True``.
+
+    ``mentions`` are the [`MentionSource`][django_ag_ui.MentionSource]s a run resolves what
+    its user messages mention with. ``AGUIServer`` checks them and serves their route.
+
+    **Authentication is the host's responsibility, and the view fails closed.**
+    Tools (and the MCP bridge) act as ``request.user``; if your
+    middleware hasn't authenticated the request, that is ``AnonymousUser`` — a
+    data-exposure footgun. ``require_authenticated`` therefore defaults to
+    **True**: an anonymous request gets a 401 before any agent runs. Pass
+    ``require_authenticated=False`` to serve anonymous runs deliberately, and/or
+    a ``get_user(request)`` hook to establish the user (e.g. from a token)
+    before tools run. ``get_user`` may be **sync or async**; a sync hook runs
+    off the event loop, so a plain ORM token lookup is fully supported. A hook
+    that raises propagates as an unhandled error (500) — return
+    ``AnonymousUser`` (or ``None``) for a clean 401 instead.
+
+    **CSRF:** the view is CSRF-exempt unless told otherwise, because AG-UI
+    clients typically authenticate via headers (Bearer / API key), where CSRF
+    does not apply. If your deployment authenticates with **session cookies**,
+    pass ``csrf_exempt=False`` and send the CSRF token from the client — tools
+    act as ``request.user``, so a cookie-auth endpoint without CSRF protection
+    lets any third-party page drive the agent as the logged-in user (mitigated,
+    not eliminated, by Django's default ``SameSite=Lax`` cookie). Leaving
+    ``csrf_exempt`` unset while supplying no ``get_user`` warns at
+    construction: that pairing states nothing about how requests authenticate,
+    and the likeliest reading is the dangerous one. Any of the three answers
+    silences it.
+    """
+
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        *,
+        model: Any = None,
+        instructions: str | None = None,
+        model_for_request: Callable[[HttpRequest], Any] | None = None,
+        instructions_for_request: Callable[[HttpRequest], str] | None = None,
+        audit_logger: AuditLogger | None = None,
+        csrf_exempt: bool | None = None,
+        require_authenticated: bool = True,
+        get_user: Callable[[HttpRequest], Any]
+        | Callable[[HttpRequest], Awaitable[Any]]
+        | None = None,
+        authorize: AuthorizePredicate | None = None,
+        toolsets: list[Any] | None = None,
+        capabilities: list[Any] | None = None,
+        agent_factory: AgentFactoryFn | None = None,
+        mcp_server: Any = None,
+        service_specs: dict[str, Any] | None = None,
+        spec_source: Any = None,
+        spec_capability: Any = None,
+        spec_docstring_descriptions: bool = False,
+        provider: Any = None,
+        attachment_store: AttachmentStore | None = None,
+        conversation_store: ConversationStore | None = None,
+        step_store: Callable[[HttpRequest], Any] | None = None,
+        deps_factory: Callable[[HttpRequest], AgentDeps] | None = None,
+        throttle: Throttle | None = None,
+        config: AGUIConfig | None = None,
+        run_store: RunStore | None = None,
+        agent_id: str | None = None,
+        inbound_queue: InboundQueue | None = None,
+        child_spend: ChildSessionSpend | None = None,
+        queued: QueuedBrowserStart | None = None,
+        connectors: Any = None,
+        guides: Sequence[Any] = (),
+        guide_budget: int | None = None,
+        guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
+        widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
+        routine_toolset: Callable[[HttpRequest], Any] | None = None,
+        mentions: Sequence[MentionSource] = (),
+    ) -> None:
+        self._registry = registry
+        self._model = model
+        self._instructions = instructions
+        # Enumerable per-request hooks: a hook handed the whole request could read it all.
+        self._model_for_request = model_for_request
+        self._instructions_for_request = instructions_for_request
+        self._audit_logger = audit_logger
+        self._toolsets = toolsets
+        self._capabilities = capabilities
+        self._agent_factory = agent_factory
+        self._mcp_server = mcp_server
+        self._service_specs = service_specs
+        self._spec_source = spec_source
+        self._spec_capability = spec_capability
+        self._spec_docstring_descriptions = spec_docstring_descriptions
+        self._provider = provider
+        self._attachment_store = attachment_store
+        self._conversation_store: ConversationStore = (
+            conversation_store if conversation_store is not None else NullConversationStore()
+        )
+        self._step_store = step_store
+        self._run_store = run_store
+        self._agent_id = agent_id
+        self._inbound_queue = inbound_queue
+        self._child_spend = child_spend
+        self._queued = queued
+        self._connectors = connectors
+        self._guides = tuple(guides)
+        self._guide_budget = guide_budget
+        self._guide_visible = guide_visible
+        self._widget_toolset = widget_toolset
+        self._routine_toolset = routine_toolset
+        self._mentions = tuple(mentions)
+        self._owners: set[asyncio.Task[Any]] = set()
+        self._deps_factory = deps_factory
+        reject_async_throttle(throttle, allows="run")
+        self._throttle = throttle
+        self._config: AGUIConfig = config if config is not None else build_ag_ui_config()
+        self._live_runs = LiveRuns() if self._config.live_reattach else None
+        self._require_authenticated = require_authenticated
+        self._get_user = get_user
+        self._authorize_predicate = authorize
+        self._built_agent: Agent[AgentDeps, Any] | None = None
+        self._require_a_model()
+        if self._config.a2ui_enabled:
+            a2ui_validator()
+        self._check_a2ui_catalog()
+        warn_if_csrf_unstated(csrf_exempt, get_user)
+        self.csrf_exempt = resolve_csrf_exempt(csrf_exempt)
+        markcoroutinefunction(cast("Any", self))
+
+    async def __call__(
+        self, request: HttpRequest, *, resume_from: str | None = None
+    ) -> HttpResponseBase:
+        """Serve a run, optionally resuming / forking from a prior run's snapshot."""
+        self._warn_if_not_asgi(request)
+        deny = await self._authorize(request)
+        if deny is not None:
+            return auth_error_response(deny)
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        throttled = await self.throttled(request)
+        if throttled is not None:
+            return throttled
+        try:
+            run_input = AGUIAdapter.build_run_input(request.body)
+        except ValidationError as error:
+            return JsonResponse(
+                {"error": "invalid RunAgentInput", "error_count": error.error_count()},
+                status=400,
+            )
+        return await self._serve(request, run_input, resume_from)
+
+    async def serve(self, request: HttpRequest, run_input: Any) -> HttpResponseBase:
+        """Serve a run from a server-built ``run_input``; the caller authorized and throttled."""
+        return await self._serve(request, run_input, None)
+
+    async def _serve(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> HttpResponseBase:
+        try:
+            parked = await self._resume_parked(request, resume_from, run_input.thread_id)
+            ready = await self._ready(request, run_input, resume_from, parked=parked)
+        except IdentifierTooLongError as error:
+            return JsonResponse({"error": str(error), "code": IDENTIFIER_TOO_LONG_CODE}, status=400)
+        if isinstance(ready, HttpResponseBase):
+            return ready
+        unanswered = await self._left_open(request, run_input, parked=parked)
+        if unanswered is not None:
+            return unanswered
+        refuses = ready.refusal is not None
+        detached = not refuses and self._detaches(request, ready.run_input)
+        if detached and self._queued is not None:
+            body = json.loads(request.body)
+            stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=parked)
+            return await self._enqueue(request, run_input, stored)
+        hidden = await self._hidden_guides(request)
+        session = self._session(
+            request, ready.run_input, detached=detached, hidden_guides=hidden, **ready.options
+        )
+        owner = session.own(
+            None if refuses else self._owning_store(request), live_runs=self._live_runs
+        )
+        if not refuses:
+            refused = await self._claim(owner, request, run_input, resume_from if parked else None)
+            if refused is not None:
+                return refused
+        response = StreamingHttpResponse(
+            session.stream(owner, detached=detached),
+            content_type="text/event-stream",
+        )
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response
+
+    async def start_queued(
+        self,
+        request: HttpRequest,
+        stored: StoredBrowserInput,
+        *,
+        timeout: float,
+        after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None,
+    ) -> RunOwner:
+        """Start a queued browser start's kept input on its claim, as its POST would have."""
+        store = self._run_store
+        assert store is not None
+        run_input = AGUIAdapter.build_run_input(json.dumps(stored.body).encode())
+        try:
+            ready = await self._ready(
+                request, run_input, stored.resume_from, parked=stored.resume_parked
+            )
+            if isinstance(ready, HttpResponseBase):
+                raise LookupError(f"run {run_input.run_id!r} resumes {stored.resume_from!r}")
+            session = self._session(
+                request,
+                ready.run_input,
+                timeout=timeout,
+                detached=True,
+                hidden_guides=await self._hidden_guides(request),
+                **ready.options,
+            )
+            refuses = ready.refusal is not None
+            owner = session.own(None if refuses else store, live_runs=self._live_runs)
+            if refuses:
+                await give_back(store, run_input.thread_id, run_input.run_id, request=request)
+            if after_finish is not None:
+                owner.after_finish(after_finish)
+            await owner.detach()
+        except BaseException:
+            await store.finish(
+                run_input.thread_id, run_input.run_id, RunOutcome.ERROR, request=request
+            )
+            raise
+        self._keep(owner.start())
+        return owner
+
+    async def _ready(
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        resume_from: str | None,
+        *,
+        parked: bool,
+    ) -> _Ready | HttpResponseBase:
+        """Everything a run's session is built from, or the response that refuses it."""
+        if self._config.a2ui_enabled:
+            run_input = with_a2ui_action(run_input)
+        run_input, a2ui = self._a2ui_run(run_input)
+        prepared = await self._prepare_run(request, run_input, resume_from, parked=parked)
+        if isinstance(prepared, HttpResponseBase):
+            return prepared
+        message_history, source_messages = prepared
+        stored = await self._stored_conversation(request, run_input.thread_id)
+        lineage = self.child_capabilities(stored, user_joined=True)
+        stored_messages = None
+        if message_history is None:
+            run_input = _marked_by_server(run_input, stored)
+            stored_messages = None if stored is None else messages_from_jsonable(stored.messages)
+        elif source_messages:
+            message_history = without_cleaned_files(message_history, source_messages)
+            lent = lend_sent_by_tool(run_input.messages, source_messages)
+            run_input = run_input.model_copy(update={"messages": lent})
+        own = stored_messages if message_history is None else source_messages
+        messages = with_server_files(run_input.messages, own or [])
+        if message_history is not None:
+            messages = _after_cleaned_file(messages)
+        run_input = run_input.model_copy(update={"messages": messages})
+        options = {
+            "resume_from": resume_from,
+            "a2ui": a2ui,
+            "message_history": message_history,
+            "source_messages": source_messages,
+            "stored_messages": stored_messages,
+            "capabilities": lineage,
+            "offered_before": _stored_offered(stored),
+            "writes_routines": not _in_a_child(stored),
+        }
+        return _Ready(run_input, options, self._config.preserve_file_data)
+
+    async def _hidden_guides(self, request: HttpRequest) -> frozenset[str]:
+        """The guides ``guide_visible`` hides from this caller, asked off the event loop."""
+        if self._guide_visible is None or not self._guides:
+            return frozenset()
+        visible, guides = self._guide_visible, self._guides
+
+        def hidden() -> frozenset[str]:
+            return frozenset(guide.name for guide in guides if not visible(request, guide))
+
+        return await sync_to_async(hidden, thread_sensitive=True)()
+
+    async def _enqueue(
+        self, request: HttpRequest, run_input: Any, stored: StoredBrowserInput
+    ) -> HttpResponseBase:
+        assert self._queued is not None
+        thread_id, run_id = run_input.thread_id, run_input.run_id
+        try:
+            await self._queued.enqueue(request, thread_id, run_id, stored)
+        except RunIdReusedError:
+            return _reused(run_id)
+        except RunNotParkedError as error:
+            return _not_parked(thread_id, error)
+        except ThreadBusyError as error:
+            return _busy(thread_id, error.run_id)
+        except Exception as error:
+            if not is_permission_refusal(error):
+                raise
+            return JsonResponse({"error": "the spec refuses that run"}, status=403)
+        return JsonResponse({"thread_id": thread_id, "run_id": run_id})
+
+    async def start_headless(
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        *,
+        timeout: float,
+        prepare: Callable[[Any], Awaitable[tuple[Any, Sequence[Any]]]],
+        capabilities: Sequence[Any] = (),
+        adopt: bool = False,
+        answers: Mapping[str, str] | None = None,
+        parent_run_id: str | None = None,
+        after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None,
+        outlives_caller: bool = False,
+    ) -> RunOwner:
+        """Claim the thread (``adopt``: it is already held), ``prepare`` the input, then start."""
+        self._preflight_identifiers(request, run_input, None)
+        store = self._run_store
+        assert store is not None
+        thread_id, run_id = run_input.thread_id, run_input.run_id
+        parked = False
+        if not adopt:
+            parked = await claim_headless(
+                store,
+                thread_id,
+                run_id,
+                request=request,
+                lease=RUN_LEASE,
+                answers=answers,
+            )
+        try:
+            run_input, prepared = await prepare(run_input)
+            run_input, a2ui = await self._headless_a2ui(request, run_input)
+            capabilities = [*prepared, *capabilities]
+            hidden = await self._hidden_guides(request)
+            stored = await self._stored_conversation(request, thread_id)
+            deferred = None if answers is None else DeferredToolResults(calls=dict(answers))
+            session = self._session(
+                request,
+                run_input,
+                a2ui=a2ui,
+                timeout=timeout,
+                capabilities=capabilities,
+                deferred_tool_results=deferred,
+                parent_run_id=parent_run_id,
+                hidden_guides=hidden,
+                offered_before=_stored_offered(stored),
+            )
+            owner = session.own(store, live_runs=self._live_runs)
+            if after_finish is not None:
+                owner.after_finish(after_finish)
+            await owner.detach()
+        except BaseException:
+            if parked:
+                await give_back(store, thread_id, run_id, request=request)
+            else:
+                await store.finish(thread_id, run_id, RunOutcome.ERROR, request=request)
+            raise
+        self._keep(owner.start(outlives_caller=outlives_caller))
+        return owner
+
+    def _session(
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        *,
+        resume_from: str | None = None,
+        a2ui: Sequence[Any] = (),
+        message_history: list[Any] | None = None,
+        source_messages: list[Message] | None = None,
+        stored_messages: list[Message] | None = None,
+        timeout: float | None = None,
+        capabilities: Sequence[Any] = (),
+        deferred_tool_results: DeferredToolResults | None = None,
+        detached: bool = True,
+        parent_run_id: str | None = None,
+        hidden_guides: frozenset[str] = frozenset(),
+        offered_before: Sequence[str] = (),
+        writes_routines: bool = False,
+    ) -> AgentSession:
+        client_tools = [tool.name for tool in run_input.tools]
+        connectors = self._run_connectors(request, client_tools)
+        deps = self._build_deps(request)
+        routines = self._routine_tools(deps) if writes_routines else None
+        guides = self._run_guides(
+            request, run_input, a2ui, message_history, hidden_guides, routines
+        )
+        return AgentSession(
+            self._agent(),
+            run_input,
+            request,
+            model=self._run_model(request),
+            instructions=self._run_instructions(request),
+            toolsets=[
+                *self._run_toolsets(request),
+                *a2ui,
+                *self._widget_toolsets(request, run_input),
+                *self._connector_toolsets(connectors),
+                *_beside_client_tools(routines, client_tools),
+            ],
+            capabilities=[
+                *self._run_capabilities(request, run_input, resume_from),
+                *capabilities,
+                *([] if guides is None else [guides]),
+            ],
+            deps=deps,
+            audit_logger=self._resolve_audit_logger(),
+            config=self._config,
+            conversation_store=self._conversation_store,
+            message_history=message_history,
+            source_messages=source_messages,
+            stored_messages=stored_messages,
+            timeout=timeout,
+            deferred_tool_results=deferred_tool_results,
+            park=self._park_run(run_input, detached),
+            parent_run_id=resume_from if parent_run_id is None else parent_run_id,
+            connector_calls=None if connectors is None else connectors.calls,
+            connector_views=None if connectors is None else connectors.views,
+            connector_needs_connect=None if connectors is None else connectors.needs_connect,
+            guide_instructions="" if guides is None else guides.loaded_instructions(),
+            guide_selection=None if guides is None else guides.selection,
+            guides_offered=self._offered_names(guides),
+            offered_before=offered_before,
+            persist_partial=self._persists_partial(request),
+            mentions=self._mentions,
+        )
+
+    def _persists_partial(self, request: HttpRequest) -> bool:
+        """Whether a run that does not complete saves its partial exchange."""
+        return True
+
+    def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
+        """What parks this run; a connected client answers its own tools' calls."""
+        return ParkRun(
+            guard=ToolGuard(self._registry, config=self._config.tool_guard),
+            prompts=self._config.approval_prompts,
+            client_tools=() if detached else [t.name for t in run_input.tools],
+        )
+
+    def child_capabilities(
+        self, conversation: Conversation | None, *, user_joined: bool = False
+    ) -> list[Any]:
+        """What a run of a child session's thread composes, rebuilt from its stored lineage."""
+        if conversation is None or conversation.lineage is None or conversation.parent is None:
+            return []
+        if self._agent_id is None or self._inbound_queue is None:
+            raise ImproperlyConfigured(
+                f"thread {conversation.thread_id!r} is a child session, and a run of it "
+                "needs its mount's id= and inbound_queue= to keep its parent's bounds"
+            )
+        return child_lineage_for(
+            conversation,
+            agent_id=self._agent_id,
+            owner=conversation.owner_id or "",
+            queue=self._inbound_queue,
+            spend=self._child_spend,
+            user_joined=user_joined,
+        )
+
+    async def _stored_conversation(
+        self, request: HttpRequest, thread_id: str
+    ) -> Conversation | None:
+        if isinstance(self._conversation_store, NullConversationStore):
+            return None
+        try:
+            return await self._conversation_store.load(thread_id, request=request)
+        except AnonymousOperationError:
+            return None
+
+    @property
+    def live_runs(self) -> LiveRuns | None:
+        """The runs this view owns, for a reattach to follow; ``None`` with live reattach off."""
+        return self._live_runs
+
+    def _owning_store(self, request: HttpRequest) -> RunStore | None:
+        """The run store this request's run is owned through; none for an anonymous run."""
+        if self._run_store is None or owner_id_for(request) is None:
+            return None
+        return self._run_store
+
+    async def _claim(
+        self, owner: RunOwner, request: HttpRequest, run_input: Any, resumes: str | None
+    ) -> HttpResponseBase | None:
+        """Claim a store-backed run's thread (or 409); under WSGI the response loop starts it."""
+        if self._owning_store(request) is None:
+            return None
+        try:
+            claim = await owner.claim(resumes=resumes)
+        except RunIdReusedError:
+            return _reused(run_input.run_id)
+        except RunNotParkedError as error:
+            return _not_parked(run_input.thread_id, error)
+        if not claim.claimed:
+            return _busy(run_input.thread_id, claim.active_run_id)
+        if isinstance(request, ASGIRequest):
+            self._keep(owner.start(outlives_caller=True))
+        return None
+
+    def _detaches(self, request: HttpRequest, run_input: Any) -> bool:
+        """Whether the client asked this run to outlive its connection, and it can."""
+        forwarded = run_input.forwarded_props
+        asked = isinstance(forwarded, dict) and forwarded.get(DETACH_PROP) is True
+        can = self._owning_store(request) is not None and bool(self._config.run_timeout_seconds)
+        return asked and can
+
+    def _keep(self, task: asyncio.Task[Any]) -> None:
+        """Hold the owner's task until it ends; the loop keeps only a weak reference."""
+        self._owners.add(task)
+        task.add_done_callback(self._owners.discard)
+
+    async def _prepare_run(
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        resume_from: str | None,
+        *,
+        parked: bool,
+    ) -> tuple[list[Any] | None, list[Message] | None] | HttpResponseBase:
+        """Refuse ids the stores cannot hold, then load what a resume seeds the run with."""
+        self._preflight_identifiers(request, run_input, resume_from)
+        if resume_from is None:
+            return None, None
+        loaded = await self._load_resume_history(request, resume_from, parked=parked)
+        if loaded is None:
+            return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
+        message_history, source_thread_id = loaded
+        if await self._would_overwrite_another_thread(
+            request, source_thread_id, run_input.thread_id
+        ):
+            return JsonResponse(
+                {
+                    "error": "resuming that run would overwrite this thread",
+                    "run_id": resume_from,
+                    "thread_id": run_input.thread_id,
+                },
+                status=409,
+            )
+        return message_history, await self._source_messages(request, source_thread_id)
+
+    def _preflight_identifiers(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> None:
+        """Raise ``IdentifierTooLongError`` before the stream opens, for a store that checks."""
+        preflight_identifiers(self._conversation_store, thread_id=run_input.thread_id)
+        preflight_identifiers(
+            self._owning_store(request), thread_id=run_input.thread_id, run_id=run_input.run_id
+        )
+        if self._step_store is not None:
+            preflight_identifiers(
+                self._step_store(request),
+                run_id=run_input.run_id,
+                conversation_id=run_input.thread_id,
+                parent_run_id=resume_from,
+            )
+
+    def _build_deps(self, request: HttpRequest) -> AgentDeps:
+        """The per-run dependencies handed to the agent as ``ctx.deps``."""
+        if self._deps_factory is not None:
+            return self._deps_factory(request)
+        return AgentDeps(
+            user=getattr(request, "user", None),
+            ip_address=request.META.get("REMOTE_ADDR"),
+            call_context={"request": request},
+        )
+
+    def _agent(self) -> Agent[AgentDeps, Any]:
+        """This endpoint's agent, built once and reused by every run."""
+        if self._built_agent is None:
+            self._built_agent = self._build_agent()
+        return self._built_agent
+
+    def _build_agent(self) -> Agent[AgentDeps, Any]:
+        """Construct this endpoint's agent — see ``_agent`` for the reuse."""
+        config = self._config
+        if self._agent_factory is not None:
+            return self._agent_factory(self._registry, config)
+        capabilities = list(self._capabilities or [])
+        capabilities += self._spec_capabilities(self._service_specs, self._claimed_names())
+        return build_agent(
+            self._registry,
+            AgentConfig(
+                model=self._resolve_model(),
+                instructions=None,
+                audit_logger=self._resolve_audit_logger(),
+                model_settings=config.model_settings,
+                retries=config.retries,
+                toolsets=list(self._toolsets or []),
+                capabilities=capabilities,
+                tool_guard=config.tool_guard,
+                tool_failure=config.tool_failure,
+            ),
+        )
+
+    def _registry_names(self) -> set[str]:
+        """The ``@tool`` registry's own names — the first claim in the precedence."""
+        return {binding.spec.name for binding in self._registry}
+
+    def _claimed_names(self) -> set[str]:
+        """Tool names already spoken for, in ``build_tool_catalog``'s precedence."""
+        seen = self._registry_names()
+        if self._mcp_server is not None:
+            seen.update(binding.name for binding in self._mcp_server.tools.all())
+        return seen
+
+    def viewer_tools(self, request: HttpRequest, client_tools: Iterable[str]) -> WidgetTools:
+        """What a run of this caller's would call tools with, for a call no run makes."""
+        connectors = self._connector_toolsets(self._run_connectors(request, client_tools))
+        agent = self._agent()
+        return WidgetTools(
+            toolsets=[*agent.toolsets, *self._run_toolsets(request), *connectors],
+            capabilities=[agent.root_capability],
+            deps=self._build_deps(request),
+            guard=ToolGuard(self._registry, config=self._config.tool_guard),
+            audit_logger=self._resolve_audit_logger(),
+            prompts=self._config.approval_prompts,
+        )
+
+    def require_recipe_model(self) -> None:
+        """Refuse a widgets mount with no model to write recipes with, when it is built."""
+        if self._config.widget_compiler_model is None and self._model_for_request is None:
+            self._resolve_model()
+
+    def recipe_model(self, request: HttpRequest) -> Any:
+        """The model that writes widget recipes: its own setting, or the one this caller runs on."""
+        configured = self._config.widget_compiler_model
+        if configured is not None:
+            return self._resolve_model_value(configured)
+        chosen = self._run_model(request)
+        return self._resolve_model() if chosen is None else chosen
+
+    def _host_tool_names(self) -> set[str]:
+        """Every tool name the host already offers: registry, MCP, specs and function toolsets."""
+        names = self._claimed_names() | set(self._service_specs or {})
+        for toolset in self._agent().toolsets:
+            if isinstance(toolset, FunctionToolset):
+                names.update(toolset.tools)
+        return names
+
+    def _declared_tool_names(self) -> set[str]:
+        """``_host_tool_names`` without building the agent (and its model) unless a factory must."""
+        if self._agent_factory is not None:
+            return self._host_tool_names()
+        return self._configured_tool_names()
+
+    def _configured_tool_names(self) -> set[str]:
+        names = self._claimed_names() | set(self._service_specs or {})
+        for toolset in self._toolsets or ():
+            if isinstance(toolset, FunctionToolset):
+                names.update(toolset.tools)
+        return names
+
+    def _a2ui_run(self, run_input: Any) -> tuple[Any, list[Any]]:
+        """The run's ``render_a2ui`` toolset, and the input without a client tool it replaces."""
+        if not self._offers_a2ui():
+            return run_input, []
+        toolset = build_a2ui_toolset(run_input)
+        if toolset is None:
+            return run_input, []
+        kept = [tool for tool in run_input.tools if tool.name != A2UI_RENDER_TOOL_NAME]
+        return run_input.model_copy(update={"tools": kept}), [toolset]
+
+    def _offers_a2ui(self) -> bool:
+        return self._config.a2ui_enabled and A2UI_RENDER_TOOL_NAME not in self._host_tool_names()
+
+    async def _headless_a2ui(self, request: HttpRequest, run_input: Any) -> tuple[Any, list[Any]]:
+        """``_a2ui_run`` for a run no page posted, on the mount's catalog unless it brings one."""
+        catalog = self._config.a2ui_catalog
+        if self._offers_a2ui() and posted_a2ui_catalog(run_input) is None:
+            if callable(catalog):
+                catalog = await sync_to_async(catalog, thread_sensitive=True)(request)
+            if catalog is not None:
+                run_input = with_a2ui_catalog(run_input, catalog)
+        return self._a2ui_run(run_input)
+
+    def _check_a2ui_catalog(self) -> None:
+        """Refuse a catalog no run could use, and say once when headless runs have none."""
+        catalog = self._config.a2ui_catalog
+        if catalog is not None and not callable(catalog):
+            dump_a2ui_catalog(catalog)
+        if self._config.a2ui_enabled and catalog is None and self._run_store is not None:
+            _logger.warning(
+                "A2UI is enabled on mount %r without a2ui_catalog=, so its headless runs "
+                "(routines, child sessions) cannot draw a surface",
+                self._agent_id,
+            )
+
+    def _run_toolsets(self, request: HttpRequest) -> list[Any]:
+        """The request-bound toolsets this run adds to the agent's own."""
+        seen = self._registry_names()
+        toolsets = self._mcp_toolsets(request, seen)
+        seen.update(self._service_specs or {})
+        toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
+        return toolsets
+
+    def _widget_toolsets(self, request: HttpRequest, run_input: Any) -> list[Any]:
+        """`test_a_mount_without_...`, `..._already_calls_...` and `..._offered_only_...`."""
+        if self._widget_toolset is None:
+            return []
+        if "read_widget" in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+            return []
+        toolset = self._widget_toolset(request, run_input)
+        return [] if toolset is None else [toolset]
+
+    def _routine_tools(self, deps: Any) -> FunctionToolset[Any] | None:
+        if self._routine_toolset is None:
+            return None
+        request = getattr(deps, "call_context", {}).get("request")
+        if not isinstance(request, HttpRequest):
+            raise ImproperlyConfigured(
+                "AGUIServer(routine_authoring=True) reads the run's request from "
+                "deps.call_context['request']; a deps_factory must put it there"
+            )
+        return self._routine_toolset(request)
+
+    def _run_connectors(self, request: HttpRequest, client_tools: Iterable[str]) -> Any:
+        if self._connectors is None:
+            return None
+        from django_ag_ui.connectors.run_connectors import RunConnectors  # noqa: PLC0415 - needs the app registry
+
+        claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
+        if self._widget_toolset is not None:
+            claimed.add("read_widget")
+        claimed.update(client_tools)
+        return RunConnectors(self._connectors, request, claimed)
+
+    def _run_guides(
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        a2ui: Sequence[Any],
+        history: list[Any] | None,
+        hidden: frozenset[str],
+        routines: FunctionToolset[Any] | None,
+    ) -> Any:
+        if not self._guides:
+            return None
+        from django_spec_agents.guides import DEFAULT_GUIDE_BUDGET, Guides  # noqa: PLC0415 - needs the app registry
+
+        names = self._host_tool_names() | {tool.name for tool in run_input.tools}
+        if not isinstance(self._attachment_store, NullAttachmentStore | None):
+            names.add("read_attachment")
+        if a2ui:
+            names.add(A2UI_RENDER_TOOL_NAME)
+        if routines is not None:
+            names.update(routines.tools)
+        budget = DEFAULT_GUIDE_BUDGET if self._guide_budget is None else self._guide_budget
+        if history is None:
+            history = AGUIAdapter.load_messages(run_input.messages)
+        guides = Guides(
+            self._guides,
+            request,
+            tool_names=names,
+            route=place_route_id(run_input),
+            visible=lambda _request, guide: guide.name not in hidden,
+            budget=budget,
+            kept=kept_guides(history, [guide.name for guide in self._guides]),
+        )
+        _log_selection(run_input, guides.selection)
+        return guides
+
+    def _offered_names(self, guides: Any) -> list[str]:
+        if guides is None:
+            return []
+        offered = {g.name for g in [*guides.selection.loaded, *guides.selection.catalog]}
+        return [guide.name for guide in self._guides if guide.name in offered]
+
+    @staticmethod
+    def _connector_toolsets(connectors: Any) -> list[Any]:
+        return [] if connectors is None else [connectors.toolset()]
+
+    def _run_capabilities(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> list[Any]:
+        """The run-bound capabilities: step persistence, keyed on *this* run."""
+        return self._step_persistence_capabilities(request, run_input, resume_from)
+
+    def _run_model(self, request: HttpRequest) -> Any:
+        """This request's model, or ``None`` to use the endpoint's own."""
+        if self._model_for_request is None:
+            return None
+        return self._resolve_model_value(self._model_for_request(request))
+
+    def _run_instructions(self, request: HttpRequest) -> str:
+        """This request's instructions — always supplied, never on the agent."""
+        if self._instructions_for_request is not None:
+            return self._instructions_for_request(request)
+        return self._resolve_instructions()
+
+    def _mcp_toolsets(self, request: HttpRequest, seen: set[str]) -> list[Any]:
+        """Build the per-request MCP bridge, or ``[]`` when no server is configured."""
+        server = self._mcp_server
+        if server is None:
+            return []
+        toolset = build_mcp_bridge(server, request, exclude_names=seen)
+        seen.update(binding.name for binding in server.tools.all())
+        return [toolset]
+
+    def _spec_capabilities(self, specs: dict[str, Any] | None, seen: set[str]) -> list[Any]:
+        """Build the spec tools' `SpecCapability`, or `[]` when unset."""
+        if self._spec_capability is not None:
+            seen.update(specs or {})
+            return [self._spec_capability]
+        if specs is None:
+            return []
+        from django_spec_agents.integrations.build_spec_capability import build_spec_capability  # noqa: PLC0415 - optional dependency
+
+        capability = build_spec_capability(
+            self._spec_source if self._spec_source is not None else specs,
+            exclude_names=frozenset(seen),
+            docstring_descriptions=self._spec_docstring_descriptions,
+        )
+        seen.update(specs)
+        return [capability]
+
+    def _step_persistence_capabilities(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None = None
+    ) -> list[Any]:
+        """Build the per-request harness ``StepPersistence`` capability, or ``[]``."""
+        if self._step_store is None:
+            return []
+        from pydantic_ai_harness.step_persistence import StepPersistence  # noqa: PLC0415 - optional dependency
+
+        return [
+            StepPersistence(
+                store=self._step_store(request),
+                run_id=run_input.run_id,
+                parent_run_id=resume_from,
+            )
+        ]
+
+    async def _load_resume_history(
+        self, request: HttpRequest, resume_from: str, *, parked: bool
+    ) -> tuple[list[Any], str | None] | None:
+        """Load a prior run's snapshot, its interrupted end too if ``parked``, and its thread."""
+        if self._step_store is None:
+            return None
+        from pydantic_ai_harness.step_persistence import continue_run  # noqa: PLC0415 - optional dependency
+
+        store = self._step_store(request)
+        try:
+            history = list(
+                await continue_run(store, run_id=resume_from, include_interrupted=parked)
+            )
+        except LookupError:
+            return None
+        return history, await self._source_thread_id(store, resume_from)
+
+    async def _left_open(
+        self, request: HttpRequest, run_input: Any, *, parked: bool
+    ) -> HttpResponseBase | None:
+        """A ``400`` for an answer leaving some of the thread's parked calls open."""
+        runs, answered = self._owning_store(request), answered_calls(run_input)
+        if runs is None or not (parked or answered):
+            return None
+        state = await runs.get(run_input.thread_id, request=request)
+        unanswered = left_open(state, answered, answering=parked)
+        if not unanswered:
+            return None
+        body = {"error": "the answer leaves parked calls open", "unanswered": list(unanswered)}
+        return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
+
+    async def _resume_parked(
+        self, request: HttpRequest, resume_from: str | None, thread_id: str
+    ) -> bool:
+        """Whether a resume's run is parked, read once, before its claim makes it running."""
+        if resume_from is None or self._step_store is None:
+            return False
+        return await self._parked(request, self._step_store(request), resume_from, thread_id)
+
+    async def _parked(self, request: HttpRequest, store: Any, run_id: str, thread_id: str) -> bool:
+        """Whether ``run_id`` is ``thread_id``'s parked run, so its open calls were deferred."""
+        runs = self._owning_store(request)
+        record = await store.get_run(run_id=run_id)
+        if runs is None or record is None or record.conversation_id != thread_id:
+            return False
+        state = await runs.get(thread_id, request=request)
+        if state is None or state.status is not ThreadRunStatus.WAITING:
+            return False
+        return state.last_run_id == run_id
+
+    async def _source_thread_id(self, store: Any, resume_from: str) -> str | None:
+        """The thread the source run belonged to, or ``None`` where it cannot matter."""
+        if isinstance(self._conversation_store, NullConversationStore):
+            return None
+        record = await store.get_run(run_id=resume_from)
+        return None if record is None else record.conversation_id
+
+    async def _source_messages(
+        self, request: HttpRequest, source_thread_id: str | None
+    ) -> list[Message] | None:
+        """The source thread's stored conversation, or ``None`` when there is none to read."""
+        if source_thread_id is None:
+            return None
+        try:
+            conversation = await self._conversation_store.load(source_thread_id, request=request)
+        except AnonymousOperationError:
+            return None
+        if conversation is None:
+            return None
+        try:
+            return messages_from_jsonable(conversation.messages)
+        except ValidationError:
+            return None
+
+    async def _would_overwrite_another_thread(
+        self, request: HttpRequest, source_thread_id: str | None, thread_id: str
+    ) -> bool:
+        """Whether seeding ``thread_id`` from that run would destroy what it holds."""
+        if source_thread_id is None or source_thread_id == thread_id:
+            return False
+        return await self._conversation_store.exists(thread_id, request=request)
+
+    def _attachment_toolsets(
+        self, store: AttachmentStore | None, request: HttpRequest, seen: set[str]
+    ) -> list[Any]:
+        """Build the per-request ``read_attachment`` toolset, or ``[]`` when off."""
+        if store is None or isinstance(store, NullAttachmentStore) or "read_attachment" in seen:
+            return []
+        seen.add("read_attachment")
+        return [build_attachment_toolset(store, request, inline=self._config.attachment_inline)]
+
+    async def throttled(self, request: HttpRequest) -> HttpResponseBase | None:
+        """Apply the ``throttle`` hook, or ``None`` when the run may proceed."""
+        if self._throttle is None:
+            return None
+        retry_after = await sync_to_async(self._throttle.consume, thread_sensitive=True)(request)
+        if retry_after is None:
+            return None
+        response = JsonResponse({"error": "rate limited", "retry_after": retry_after}, status=429)
+        response["Retry-After"] = str(retry_after)
+        return response
+
+    async def _authorize(self, request: HttpRequest) -> int | None:
+        """Establish the user (via ``get_user``) and apply the auth gates."""
+        return await aauthorize(
+            request,
+            get_user=self._get_user,
+            require_authenticated=self._require_authenticated,
+            authorize=self._authorize_predicate,
+        )
+
+    @staticmethod
+    def _warn_if_not_asgi(request: HttpRequest) -> None:
+        """Warn once when served over WSGI — SSE can't stream there."""
+        if not isinstance(request, ASGIRequest):
+            warnings.warn(
+                "django-ag-ui: the AG-UI endpoint streams Server-Sent Events, which "
+                "require ASGI, but this request is served over WSGI — the response "
+                "will buffer instead of streaming. Deploy under an ASGI server "
+                "(Daphne / Uvicorn).",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
+    def _require_a_model(self) -> None:
+        """Refuse an endpoint with no model, here rather than one request later."""
+        if self._agent_factory is not None or self._model_for_request is not None:
+            return
+        self._resolve_model()
+
+    def _resolve_model(self) -> Any:
+        model = self._model if self._model is not None else self._config.model
+        if model is None:
+            raise ImproperlyConfigured(
+                "django-ag-ui requires a model: set DJANGO_AG_UI['MODEL'] "
+                "(e.g. 'anthropic:claude-sonnet-5-6') or pass model= to "
+                "AGUIServer / DjangoAGUIView.",
+            )
+        return self._resolve_model_value(model)
+
+    def _resolve_model_value(self, model: Any) -> Any:
+        """Apply the credential path to a model value, whatever supplied it."""
+        if isinstance(model, str) and (
+            self._config.api_key is not None or self._provider is not None
+        ):
+            return build_model(model, api_key=self._config.api_key, provider=self._provider)
+        return model
+
+    def _resolve_instructions(self) -> str:
+        if self._instructions is not None:
+            return self._instructions
+        return self._config.system_prompt or DEFAULT_SYSTEM_PROMPT
+
+    def _resolve_audit_logger(self) -> AuditLogger:
+        return self._audit_logger if self._audit_logger is not None else NullAuditLogger()
+
+
+@dataclass(frozen=True)
+class _Ready:
+    run_input: Any
+    options: dict[str, Any]
+    preserve_file_data: bool
+
+    @property
+    def refusal(self) -> str | None:
+        options = self.options
+        history, source = options["message_history"], options["source_messages"]
+        files = self.preserve_file_data
+        posted = self.run_input.messages
+        return compacted_away_turn(history, source, posted, preserve_file_data=files)
+
+
+def _in_a_child(stored: Conversation | None) -> bool:
+    """No row: `..._the_tools_only_with_the_setting`; parent: `..._in_a_childs_thread_...`."""
+    return stored is not None and stored.parent is not None
+
+
+def _beside_client_tools(
+    routines: FunctionToolset[Any] | None, client_tools: Collection[str]
+) -> list[Any]:
+    """The routine tools less any name the page posted a tool under, which would fail the run."""
+    if routines is None:
+        return []
+    return [routines.filtered(lambda ctx, tool_def: tool_def.name not in client_tools)]
+
+
+def _after_cleaned_file(posted: list[Message]) -> list[Message]:
+    """What ``posted`` adds after its last cleaned file, an answer the adapter cannot see."""
+    kinds = [getattr(message, "activity_type", None) for message in reversed(posted)]
+    if STRIPPED_FILE_ACTIVITY_TYPE not in kinds:
+        return posted
+    return posted[len(posted) - kinds.index(STRIPPED_FILE_ACTIVITY_TYPE) :]
+
+
+def _stored_offered(stored: Conversation | None) -> list[str]:
+    try:
+        messages = [] if stored is None else messages_from_jsonable(stored.messages)
+    except ValidationError:
+        return []
+    return split_guides_offered(messages)[1]
+
+
+def _log_selection(run_input: Any, selection: Any) -> None:
+    if not _logger.isEnabledFor(logging.DEBUG):
+        return
+    _logger.debug(
+        "guides for run %s: loaded=%s catalog=%s withheld=%s",
+        run_input.run_id,
+        [guide.name for guide in selection.loaded],
+        [guide.name for guide in selection.catalog],
+        [f"{w.guide.name}:{w.reason}" for w in selection.withheld],
+    )
+
+
+def _reused(run_id: str) -> HttpResponseBase:
+    return JsonResponse({"error": "that run id was used before", "run_id": run_id}, status=409)
+
+
+def _busy(thread_id: str, run_id: str | None) -> HttpResponseBase:
+    body = {"error": "the thread has a run in progress", "thread_id": thread_id, "run_id": run_id}
+    return JsonResponse(body, status=409)
+
+
+def _not_parked(thread_id: str, error: RunNotParkedError) -> HttpResponseBase:
+    if error.active_run_id is not None:
+        return _busy(thread_id, error.active_run_id)
+    return JsonResponse({"error": "no resumable run", "run_id": error.run_id}, status=404)
+
+
+def _marked_by_server(run_input: Any, stored: Conversation | None) -> Any:
+    """``run_input`` with a client's claims of who answered dropped, and the stored marks lent."""
+    messages = [without_answered_by(message) for message in run_input.messages]
+    if stored is not None:
+        row = messages_from_jsonable(stored.messages)
+        messages = lend_sent_by_tool(lend_answered_by(messages, row), row)
+    return run_input.model_copy(update={"messages": messages})
+
+
+__all__ = ["DjangoAGUIView"]

@@ -5,9 +5,10 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-from django_ag_ui.agent.chart_limits import MAX_LABELS, MAX_POINTS, validate_point
 from django_ag_ui.agent.types.chart_kind import ChartKind
 from django_ag_ui.agent.types.chart_series import ChartSeries
+from django_ag_ui.agent.validate_point import validate_point
+from django_ag_ui.constants import MAX_LABELS, MAX_POINTS
 
 
 @dataclass(frozen=True)

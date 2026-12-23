@@ -12,8 +12,10 @@ import httpx2
 import pytest
 from asgiref.sync import async_to_sync
 from django.core.handlers.asgi import ASGIHandler
+from django.test import RequestFactory
 from django.urls import clear_url_caches, path
 from django_service_specs import Parameter, Parameters, ServiceSpec, Unrestricted
+from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.connectors import (
     ApprovedTool,
     ConnectorLimits,
@@ -21,14 +23,28 @@ from django_spec_agents.connectors import (
     TokenPair,
     snapshot_tool,
 )
+from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
+from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
 from django_spec_mcp.auth.backends.allow_any_backend import AllowAnyBackend
 from django_spec_mcp.registry.types.ui_tool_meta import UIToolMeta
 from django_spec_mcp.types.ui_visibility import UIVisibility
+from pydantic_ai import Agent
+from pydantic_ai.mcp import MCPToolset as LeafServer
+from pydantic_ai.messages import ModelRequest, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.ui.ag_ui import AGUIAdapter
 
+from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
-from django_ag_ui.connectors import ConnectorMount
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
 from django_ag_ui.connectors import utils as ag_ui_utils
+from django_ag_ui.connectors.utils import list_server_tools
+from django_ag_ui.persistence.utils import messages_from_jsonable
+from tests.agent.test_agui_view import _drain
 from tests.agent.test_mcp_apps_route import _apps_server
 from tests.agent.test_stored_ids_match_the_stream import _Store
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
@@ -176,8 +192,6 @@ def test_a_uri_other_than_an_approved_view_is_refused_by_the_toolset(wire: _Wire
 
 
 def _approve_move(row: Any, *, allowed: bool = True) -> None:
-    from django_ag_ui.connectors.utils import list_server_tools
-
     (move,) = [t for t in async_to_sync(list_server_tools)(row, "token") if t.name == "move"]
     row.set_approved_tools([*row.get_approved_tools(), snapshot_tool(move)])
     row.allowed_tools = [*row.allowed_tools, "move"] if allowed else row.allowed_tools
@@ -487,9 +501,6 @@ def test_a_view_of_a_tool_the_connector_does_not_allow_is_refused(wire: _Wire) -
 def _model(
     tool: str = "remote__board", args: str = '{"word": "hi"}', seen: list[Any] | None = None
 ) -> Any:
-    from pydantic_ai.messages import ModelRequest, ToolReturnPart
-    from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-
     async def stream(messages: list[Any], info: AgentInfo) -> Any:
         last = messages[-1]
         if isinstance(last, ModelRequest) and any(
@@ -517,13 +528,6 @@ def _run(
     idle: bool = False,
     **mounted: Any,
 ) -> list[dict[str, Any]]:
-    from django.test import RequestFactory
-    from django_spec_agents.registry.tool_registry import ToolRegistry
-
-    from django_ag_ui.agent.agui_view import DjangoAGUIView
-    from django_ag_ui.connectors.utils import list_server_tools
-    from tests.agent.test_agui_view import _drain
-
     monkeypatch.setattr(server_module, "connector_http_client", wire.client)
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
@@ -645,17 +649,6 @@ def test_a_stored_connector_view_keeps_the_stamp_and_the_id_it_streamed(
 def test_a_resumed_run_keeps_the_stamp_and_the_id_of_a_view_stored_before_it(
     monkeypatch: pytest.MonkeyPatch, wire: _Wire
 ) -> None:
-    from django.test import RequestFactory
-    from django_spec_agents.agent.types.agent_deps import AgentDeps
-    from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
-    from pydantic_ai import Agent
-    from pydantic_ai.models.test import TestModel
-    from pydantic_ai.ui.ag_ui import AGUIAdapter
-
-    from django_ag_ui.agent.agent_session import AgentSession
-    from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
-    from django_ag_ui.persistence.utils import messages_from_jsonable
-
     store, seen = _Store(), []
     model = _model(seen=seen)
     _run(views=True, monkeypatch=monkeypatch, wire=wire, conversation_store=store, model=model)
@@ -684,8 +677,6 @@ def test_a_resumed_run_keeps_the_stamp_and_the_id_of_a_view_stored_before_it(
 
 
 def _both_views() -> Any:
-    from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-
     async def stream(messages: list[Any], info: AgentInfo) -> Any:
         if len(messages) > 1:
             yield "done"
@@ -759,8 +750,6 @@ def test_a_uri_that_is_not_a_string_is_invalid(wire: _Wire) -> None:
 
 
 def test_listing_a_servers_tools_closes_the_client_it_connected_with(wire: _Wire) -> None:
-    from django_ag_ui.connectors.utils import list_server_tools
-
     _, _, row, _ = _setup()
     tools = async_to_sync(list_server_tools)(row, "token")
     assert [tool.name for tool in tools] == ["board", "move"]
@@ -781,8 +770,6 @@ def test_a_run_and_its_setup_close_every_client_they_connected_with(
 def test_an_app_only_tool_tested_and_saved_in_the_editor_is_callable_from_its_view(
     wire: _Wire,
 ) -> None:
-    from django_ag_ui.connectors import ConnectorEditorView
-
     store = MemoryStore()
     view, ann, row, _ = _setup(store=store)
     row.set_approved_tools([])
@@ -802,8 +789,6 @@ def test_an_app_only_tool_tested_and_saved_in_the_editor_is_callable_from_its_vi
 def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_route(
     wire: _Wire, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pydantic_ai.mcp import MCPToolset as LeafServer
-
     view, ann, row, audit = _setup()
     _approve_move(row)
 
@@ -824,8 +809,6 @@ def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_ro
 def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
     wire: _Wire, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from pydantic_ai.mcp import MCPToolset as LeafServer
-
     view, ann, row, _ = _setup()
     _approve_move(row)
     closing = LeafServer.__aexit__

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai.capabilities import WrapperCapability
@@ -13,6 +12,8 @@ from pydantic_ai.messages import (
     SystemPromptPart,
     ToolAvailabilityDeltaPart,
 )
+
+from django_ag_ui.agent.types.compaction import Compaction
 
 # What a compaction writes or carries over by itself, so a message of only these is not counted.
 _BOOKKEEPING = (
@@ -32,19 +33,6 @@ _BOOKKEEPING = (
 COMPACTION_SINK: ContextVar[list[Compaction] | None] = ContextVar(
     "django_ag_ui_compaction_sink", default=None
 )
-
-
-@dataclass(frozen=True)
-class Compaction:
-    """One firing: how many messages it removed, and the run and step ``compact_history`` ran in."""
-
-    before: int
-    after: int
-    step: tuple[str | None, int] | None = None
-
-    @property
-    def removed(self) -> int:
-        return self.before - self.after
 
 
 class CompactionObserver(WrapperCapability[Any]):

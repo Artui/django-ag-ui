@@ -38,17 +38,16 @@ from django_spec_agents import (
 from django_ag_ui.agent.a2ui_activity import a2ui_activity
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.agents_directory import AgentsDirectory
+from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.agui_server import AGUIServer
-from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.capabilities_view import CapabilitiesView
 from django_ag_ui.agent.chart_activity import CHART_ACTIVITY_TYPE, chart_activity
-from django_ag_ui.agent.chart_limits import MAX_LABELS, MAX_MAGNITUDE, MAX_POINTS
 from django_ag_ui.agent.chart_points_delta import chart_points_delta
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
 from django_ag_ui.agent.compaction_observer import CompactionObserver
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME, guides_offered
-from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.inject_compaction_events import COMPACTION_ACTIVITY_TYPE
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.partial_answer_error import PartialAnswerError
@@ -56,12 +55,12 @@ from django_ag_ui.agent.publish_invalidation import (
     INVALIDATION_SINK,
     publish_invalidation,
 )
-from django_ag_ui.agent.queued_start import start_from_sync
 from django_ag_ui.agent.resource_invalidation import (
     INVALIDATE_EVENT_NAME,
     ROUTINES_KEY,
     resource_invalidation,
 )
+from django_ag_ui.agent.start_from_sync import start_from_sync
 from django_ag_ui.agent.subagent_observer import SubAgentObserver
 from django_ag_ui.agent.subagent_progress import SUBAGENT_EVENT_NAME
 from django_ag_ui.agent.suggestions_activity import (
@@ -77,12 +76,21 @@ from django_ag_ui.agent.types.chart_kind import ChartKind
 from django_ag_ui.agent.types.chart_series import ChartSeries
 from django_ag_ui.agent.types.chart_spec import ChartSpec
 from django_ag_ui.agent.types.throttle import Throttle
-from django_ag_ui.answers import AnswerSkill, AnswersServer, AnswerSubject, BeforeRun
+from django_ag_ui.answers.answers_server import AnswersServer
+from django_ag_ui.answers.types.answer_skill import AnswerSkill
+from django_ag_ui.answers.types.answer_subject import AnswerSubject
+from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.config.types.context_delivery import ContextDelivery
 from django_ag_ui.config.types.run_context_config import RunContextConfig
-from django_ag_ui.constants import A2UI_ACTIVITY_TYPE, A2UI_SCHEMA_CONTEXT_DESCRIPTION
+from django_ag_ui.constants import (
+    A2UI_ACTIVITY_TYPE,
+    A2UI_SCHEMA_CONTEXT_DESCRIPTION,
+    MAX_LABELS,
+    MAX_MAGNITUDE,
+    MAX_POINTS,
+)
 from django_ag_ui.mentions.types.mention_match import MentionMatch
 from django_ag_ui.mentions.types.mention_ref import MentionRef
 from django_ag_ui.mentions.types.mention_source import MentionSource
@@ -217,7 +225,7 @@ __all__ = [
 def __getattr__(name: str) -> type:
     """``SkillEditorView`` on first use: its module imports a model, so needs the app registry."""
     if name == "SkillEditorView":
-        from django_ag_ui.skills.skill_editor_view import SkillEditorView
+        from django_ag_ui.skills.skill_editor_view import SkillEditorView  # noqa: PLC0415 - needs the app registry
 
         return SkillEditorView
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

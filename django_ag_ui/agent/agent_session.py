@@ -43,6 +43,7 @@ from django_ag_ui.agent.build_client_context_toolset import build_client_context
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.guarded_stream import guarded_stream
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
@@ -55,7 +56,6 @@ from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
-from django_ag_ui.agent.reasoning_filter import drop_reasoning_events
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.serving_model_id import ServingModelId
@@ -445,7 +445,7 @@ class AgentSession:
     async def _snapshot_park(self, messages: list[ModelMessage]) -> None:
         """Save the parked history as an interrupted snapshot, which ``StepPersistence`` skips."""
         try:
-            from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence
+            from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence  # noqa: PLC0415 - optional dependency
         except ImportError:
             return
         persistence = next(

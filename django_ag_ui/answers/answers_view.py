@@ -17,16 +17,16 @@ from django_spec_agents.persistence.types.thread_run_status import ThreadRunStat
 from django_spec_agents.persistence.utils import owner_id_for
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
-from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answer_key import answer_key
-from django_ag_ui.answers.shared_run import sentinel, shared_requests
 from django_ag_ui.answers.types.answer_run import AnswerRun
 from django_ag_ui.answers.types.answer_skill import AnswerSkill
 from django_ag_ui.answers.types.answer_subject import AnswerSubject
 from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
+from django_ag_ui.answers.utils import sentinel, shared_requests
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
@@ -233,8 +233,7 @@ class AnswersView:
 
 
 def _anonymous() -> Any:
-    # Imported late: django.contrib.auth.models defines models, so needs the app registry.
-    from django.contrib.auth.models import AnonymousUser
+    from django.contrib.auth.models import AnonymousUser  # noqa: PLC0415 - needs the app registry
 
     return AnonymousUser()
 

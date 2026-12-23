@@ -180,7 +180,7 @@ def _stalling_upstream(closed: asyncio.Event) -> AsyncIterator[BaseEvent]:
     async def upstream() -> AsyncIterator[BaseEvent]:
         try:
             yield _text("a")
-            await asyncio.Event().wait()  # pragma: no cover - never released
+            await asyncio.Event().wait()
         finally:
             closed.set()
 

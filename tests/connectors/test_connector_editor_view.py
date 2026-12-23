@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync
+from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django_spec_agents.connectors import (
     ApprovedTool,
@@ -535,8 +536,6 @@ def test_a_body_that_is_not_an_object_is_400() -> None:
 
 
 def test_an_anonymous_caller_is_401() -> None:
-    from django.contrib.auth.models import AnonymousUser
-
     assert _call(AnonymousUser()).status_code == 401
 
 

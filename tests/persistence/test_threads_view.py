@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -277,8 +278,6 @@ async def test_anonymous_served_when_authentication_is_waived() -> None:
 
 
 async def test_get_user_hook_opens_the_endpoint() -> None:
-    from types import SimpleNamespace
-
     view = ThreadsView(
         _FakeStore(),
         get_user=lambda _request: SimpleNamespace(is_authenticated=True),

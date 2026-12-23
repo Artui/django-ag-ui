@@ -38,8 +38,7 @@ class DrawnSurfaces:
         self, thread_id: str, *, messages: Sequence[Message], request: HttpRequest
     ) -> list[ThreadActivity]:
         """Each surface the thread's tool messages drew, placed after the message."""
-        # Imported late: django_spec_agents.widgets defines a model, so needs the app registry.
-        from django_ag_ui.widgets.find_drawn_surfaces import find_drawn_surfaces
+        from django_ag_ui.widgets.find_drawn_surfaces import find_drawn_surfaces  # noqa: PLC0415 - needs the app registry
 
         calls: dict[str, str] = {}
         for message in messages:

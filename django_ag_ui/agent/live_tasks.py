@@ -9,8 +9,9 @@ import anyio
 from ag_ui.core import BaseEvent
 
 from django_ag_ui.agent.stopped_task_output import StoppedTaskOutput
-from django_ag_ui.agent.subagent_progress import subagent_progress, task_text
+from django_ag_ui.agent.subagent_progress import subagent_progress
 from django_ag_ui.agent.task_control_refused import TaskControlRefused
+from django_ag_ui.agent.task_text import task_text
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
 
 _T = TypeVar("_T")

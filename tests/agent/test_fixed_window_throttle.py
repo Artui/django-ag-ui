@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
 from django.test import RequestFactory
 
@@ -87,7 +88,6 @@ class TestBuckets:
 
     def test_an_anonymous_user_object_buckets_by_ip_not_by_pk(self) -> None:
         # AnonymousUser has no pk; bucketing it as a user would merge every anonymous caller.
-        from django.contrib.auth.models import AnonymousUser
 
         throttle = FixedWindowThrottle(max_runs=1, per_seconds=60)
 

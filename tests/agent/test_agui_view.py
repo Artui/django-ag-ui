@@ -9,29 +9,57 @@ from typing import Any
 
 import django_service_specs as kernel
 import pytest
+from asgiref.sync import iscoroutinefunction, sync_to_async
 from django import forms
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser, User
+from django.contrib.sessions.backends.signed_cookies import SessionStore
 from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404, StreamingHttpResponse
-from django.test import RequestFactory, override_settings
+from django.test import AsyncRequestFactory, RequestFactory, override_settings
+from django.utils.functional import SimpleLazyObject
 from django_spec_agents import AttachmentInlineConfig, IdentifierTooLongError
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models import (
+    StoredConversation,
+    StoredRun,
+    StoredSnapshot,
+    StoredStepEvent,
+    StoredToolEffect,
+)
+from django_spec_agents.integrations.mcp import MCPToolset
+from django_spec_agents.persistence.django_session_conversation_store import (
+    DjangoSessionConversationStore,
+)
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
+from django_spec_agents.policy.audit.logging_audit_logger import LoggingAuditLogger
+from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.spec_tools import AgentConventions, SpecCapability, SpecToolset
 from django_spec_mcp import AgentConventions as MCPAgentConventions
 from django_spec_mcp import MCPServer
+from pydantic_ai import Agent
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
+from pydantic_ai_harness.step_persistence import StepPersistence
 
 from django_ag_ui.agent.agui_server import _resolve_spec_source
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from django_ag_ui.persistence.scoped_step_store import ScopedStepStore
+from tests.agent.factories import build_test_agent
 from tests.authed_request_factory import AuthedRequestFactory
+from tests.integrations.drf_specs import SPECS
+from tests.integrations.drf_specs_colliding import SPECS as colliding_specs
+from tests.integrations.spec_mcp_server import server as spec_mcp_server
 
 
 def _run_input(
@@ -103,7 +131,6 @@ async def test_reasoning_opt_out_still_streams_the_answer() -> None:
 @pytest.mark.django_db
 async def test_service_specs_tool_runs_in_process() -> None:
     # No-MCP path: a spec passed as service_specs= is a SpecToolset run in-process.
-    from tests.integrations.drf_specs import SPECS
 
     view = DjangoAGUIView(
         ToolRegistry(),
@@ -145,7 +172,6 @@ async def test_a_spec_callable_reads_the_run_s_request() -> None:
 
 def test_view_is_marked_as_a_coroutine_function() -> None:
     # Django's handler must detect __call__ as async, or it returns an unawaited coroutine.
-    from asgiref.sync import iscoroutinefunction
 
     assert iscoroutinefunction(DjangoAGUIView(_registry(), model=TestModel()))
 
@@ -243,8 +269,6 @@ async def test_explicit_model_wins_over_settings() -> None:
     DJANGO_AG_UI={"MODEL": "anthropic:claude-sonnet-4-5", "API_KEY": "sk-test"},
 )
 async def test_api_key_builds_a_model_with_an_explicit_provider() -> None:
-    from pydantic_ai.models.anthropic import AnthropicModel
-
     view = DjangoAGUIView(_registry())
     resolved = view._resolve_model()
     assert isinstance(resolved, AnthropicModel)
@@ -292,8 +316,6 @@ async def test_warns_when_served_over_wsgi() -> None:
 
 
 async def test_does_not_warn_under_asgi() -> None:
-    from django.test import AsyncRequestFactory
-
     view = DjangoAGUIView(_registry(), model=TestModel())
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -320,22 +342,16 @@ async def test_explicit_instructions_win() -> None:
 
 async def test_audit_logger_defaults_to_the_null_logger() -> None:
     """No dotted path to resolve: the logger is passed, or there is none."""
-    from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
-
     view = DjangoAGUIView(_registry(), model=TestModel())
     assert isinstance(view._resolve_audit_logger(), NullAuditLogger)
 
 
 async def test_audit_logger_is_passed_not_named() -> None:
-    from django_spec_agents.policy.audit.logging_audit_logger import LoggingAuditLogger
-
     view = DjangoAGUIView(_registry(), model=TestModel(), audit_logger=LoggingAuditLogger())
     assert isinstance(view._resolve_audit_logger(), LoggingAuditLogger)
 
 
 async def test_explicit_audit_logger_wins() -> None:
-    from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
-
     sentinel = NullAuditLogger()
     view = DjangoAGUIView(_registry(), model=TestModel(), audit_logger=sentinel)
     assert view._resolve_audit_logger() is sentinel
@@ -343,7 +359,6 @@ async def test_explicit_audit_logger_wins() -> None:
 
 async def test_agent_factory_escape_hatch_takes_over_construction() -> None:
     # No model passed and none in settings: the factory supplies it, replacing construction.
-    from tests.agent.factories import build_test_agent
 
     view = DjangoAGUIView(_registry(), agent_factory=build_test_agent)
     response = await view(_post(_run_input("double 5")))
@@ -361,8 +376,6 @@ async def test_agent_factory_escape_hatch_takes_over_construction() -> None:
     },
 )
 async def test_build_agent_applies_configured_toolsets_capabilities_and_settings() -> None:
-    from pydantic_ai import Agent
-
     view = DjangoAGUIView(_registry(), model=TestModel())
     assert isinstance(view._agent(), Agent)
 
@@ -451,8 +464,6 @@ class TestPerRequestOverrides:
     )
     async def test_a_hooks_model_string_gets_the_configured_credentials(self) -> None:
         """A hook returning 'provider:name' is treated like the setting, not env inference."""
-        from pydantic_ai.models.anthropic import AnthropicModel
-
         view = DjangoAGUIView(
             _registry(), model_for_request=lambda _request: "anthropic:claude-sonnet-4-5"
         )
@@ -466,11 +477,6 @@ class TestPerRequestOverrides:
 
 
 async def test_conversation_is_persisted_when_a_store_is_configured() -> None:
-    from django.contrib.sessions.backends.signed_cookies import SessionStore
-    from django_spec_agents.persistence.django_session_conversation_store import (
-        DjangoSessionConversationStore,
-    )
-
     view = DjangoAGUIView(
         _registry(), model=TestModel(), conversation_store=DjangoSessionConversationStore()
     )
@@ -489,10 +495,6 @@ async def test_conversation_is_persisted_when_a_store_is_configured() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_anonymous_run_skips_persistence_when_the_store_refuses() -> None:
     # Open endpoint, store refusing anonymous writes: the run streams and the save is skipped.
-    from django_spec_agents.contrib.store.default_conversation_store import (
-        DefaultConversationStore,
-    )
-    from django_spec_agents.contrib.store.models import StoredConversation
 
     view = DjangoAGUIView(
         _registry(),
@@ -508,9 +510,6 @@ async def test_anonymous_run_skips_persistence_when_the_store_refuses() -> None:
 
 async def test_a_spec_mcp_server_is_bridged_by_mcp_toolset() -> None:
     # MCPToolset, not a duck-typed pass-through: a refusal is a failed call, not a success.
-    from django_spec_agents.integrations.mcp import MCPToolset
-
-    from tests.integrations.spec_mcp_server import server as spec_mcp_server
 
     view = DjangoAGUIView(_registry(), model=TestModel(), mcp_server=spec_mcp_server)
 
@@ -569,8 +568,6 @@ async def test_attachment_toolset_skipped_when_a_prior_tool_owns_the_name() -> N
 
 async def test_seen_set_guards_three_way_name_collisions() -> None:
     # MCP, then spec, then attachment precedence: no duplicate name reaches pydantic-ai.
-    from tests.integrations.drf_specs_colliding import SPECS as colliding_specs
-    from tests.integrations.spec_mcp_server import server as spec_mcp_server
 
     view = DjangoAGUIView(
         _registry(),
@@ -594,7 +591,6 @@ async def test_seen_set_guards_three_way_name_collisions() -> None:
 
 async def test_the_mcp_bridge_exposes_the_servers_own_tools() -> None:
     # The bridge filtered out every tool it was built to expose, leaving the model none.
-    from tests.integrations.spec_mcp_server import server as spec_mcp_server
 
     view = DjangoAGUIView(_registry(), model=TestModel(), mcp_server=spec_mcp_server)
 
@@ -607,7 +603,6 @@ async def test_the_mcp_bridge_exposes_the_servers_own_tools() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_sync_orm_get_user_hook_works_under_async() -> None:
     # The headline use case: a *sync* hook doing a real ORM lookup.
-    from django.contrib.auth.models import User
 
     def get_user(request):  # noqa: ANN001, ANN202 — the shape adapters write
         return User.objects.get_or_create(username="api")[0]
@@ -657,8 +652,6 @@ async def test_sync_hook_returning_a_coroutine_is_awaited() -> None:
 
 
 async def test_hook_returning_anonymous_is_rejected() -> None:
-    from django.contrib.auth.models import AnonymousUser
-
     view = DjangoAGUIView(
         _registry(),
         model=TestModel(),
@@ -692,7 +685,6 @@ async def test_each_request_audits_under_its_own_ip() -> None:
 
 def _blocking_model(closed: asyncio.Event):  # noqa: ANN202
     """A model that streams two text deltas, then holds the stream open."""
-    from pydantic_ai.models.function import FunctionModel
 
     async def stream_fn(messages, info):  # noqa: ANN001, ANN202
         try:
@@ -724,11 +716,6 @@ async def _cancel_mid_stream(response: StreamingHttpResponse, marker: str) -> No
 
 
 async def test_disconnect_persists_partial_audits_and_closes_the_model_stream() -> None:
-    from django.contrib.sessions.backends.signed_cookies import SessionStore
-    from django_spec_agents.persistence.django_session_conversation_store import (
-        DjangoSessionConversationStore,
-    )
-
     model_stream_closed = asyncio.Event()
     spy = _SpyAuditLogger()
     view = DjangoAGUIView(
@@ -783,8 +770,6 @@ async def test_disconnect_without_a_store_still_audits_and_reraises() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_lazy_request_user_is_materialized_off_the_loop() -> None:
     # DB-backed request.user is lazy; its first touch runs ORM queries, forbidden on the loop.
-    from django.contrib.auth.models import User
-    from django.utils.functional import SimpleLazyObject
 
     view = DjangoAGUIView(_registry(), model=TestModel(), require_authenticated=True)
     request = _post(_run_input("hi"))
@@ -798,8 +783,6 @@ async def test_lazy_request_user_is_materialized_off_the_loop() -> None:
 
 
 def test_step_persistence_capability_built_when_a_store_is_configured() -> None:
-    from pydantic_ai_harness.step_persistence import StepPersistence
-
     view = DjangoAGUIView(_registry(), model=TestModel(), step_store=DefaultStepStore)
     caps = view._step_persistence_capabilities(_post(b""), SimpleNamespace(run_id="run-9"))
     assert len(caps) == 1
@@ -816,14 +799,6 @@ def test_no_step_persistence_capability_without_a_store() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_step_store_records_the_run_end_to_end() -> None:
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-    from django_spec_agents.contrib.store.models import (
-        StoredRun,
-        StoredStepEvent,
-        StoredToolEffect,
-    )
-
     user = await sync_to_async(get_user_model().objects.create)(username="stepper")
     view = DjangoAGUIView(
         _registry(),
@@ -844,9 +819,6 @@ async def test_step_store_records_the_run_end_to_end() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_step_store_records_the_tools_own_exception() -> None:
     # The step ledger records a failed call from its error hook, as the policy redacts it.
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-    from django_spec_agents.contrib.store.models import StoredStepEvent, StoredToolEffect
 
     reg = ToolRegistry()
 
@@ -880,7 +852,6 @@ async def test_step_store_records_the_tools_own_exception() -> None:
 @pytest.mark.django_db
 async def test_a_capability_passed_to_the_view_sees_the_tools_own_exception() -> None:
     # Before 0.27 the failure policy sat inside capabilities, so recorders saw the redacted copy.
-    from pydantic_ai.capabilities import AbstractCapability
 
     seen: list[Exception] = []
 
@@ -921,10 +892,6 @@ async def test_a_run_whose_client_sent_an_empty_run_id_still_runs() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_resume_seeds_a_new_run_from_a_prior_snapshot() -> None:
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-    from django_spec_agents.contrib.store.models import StoredRun, StoredSnapshot
-
     user = await sync_to_async(get_user_model().objects.create)(username="resumer")
     view = DjangoAGUIView(
         _registry(),
@@ -956,9 +923,6 @@ async def test_resume_seeds_a_new_run_from_a_prior_snapshot() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_a_resumed_run_never_executes_a_tool_call_the_client_wrote() -> None:
     # GHSA-5pfm-2g3g-gh85.
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-    from django_spec_agents.contrib.store.models import StoredRun
 
     log: list[str] = []
 
@@ -1028,9 +992,6 @@ async def test_a_resumed_run_never_executes_a_tool_call_the_client_wrote() -> No
 
 @pytest.mark.django_db(transaction=True)
 async def test_resume_of_an_unknown_run_is_404() -> None:
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-
     user = await sync_to_async(get_user_model().objects.create)(username="u")
     view = DjangoAGUIView(
         _registry(),
@@ -1054,9 +1015,6 @@ async def test_resume_without_a_step_store_is_404() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_resume_cannot_reach_another_owners_run() -> None:
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-
     User = get_user_model()
     owner_a = await sync_to_async(User.objects.create)(username="a")
     owner_b = await sync_to_async(User.objects.create)(username="b")
@@ -1102,9 +1060,6 @@ class _ThreadStore:
 @pytest.mark.django_db(transaction=True)
 async def test_resuming_another_threads_run_cannot_overwrite_the_open_thread() -> None:
     """The data-loss case: the run index spans threads, the client does not."""
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-
     user = await sync_to_async(get_user_model().objects.create)(username="switcher")
     store = _ThreadStore()
     view = DjangoAGUIView(
@@ -1134,8 +1089,6 @@ async def test_resuming_another_threads_run_cannot_overwrite_the_open_thread() -
 @pytest.mark.django_db(transaction=True)
 async def test_resuming_into_a_thread_that_holds_nothing_still_branches() -> None:
     # Forking into a new conversation is documented; the refusal is about overwriting.
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
 
     user = await sync_to_async(get_user_model().objects.create)(username="brancher")
     store = _ThreadStore()
@@ -1162,8 +1115,6 @@ async def test_resuming_into_a_thread_that_holds_nothing_still_branches() -> Non
 @pytest.mark.django_db(transaction=True)
 async def test_a_stateless_endpoint_never_refuses_a_cross_thread_resume() -> None:
     # With the default Null store there is no stored thread to overwrite, so no refusal.
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
 
     user = await sync_to_async(get_user_model().objects.create)(username="stateless")
     view = DjangoAGUIView(
@@ -1183,9 +1134,6 @@ async def test_a_stateless_endpoint_never_refuses_a_cross_thread_resume() -> Non
 
 @pytest.mark.django_db(transaction=True)
 async def test_resuming_the_same_thread_is_never_refused() -> None:
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-
     user = await sync_to_async(get_user_model().objects.create)(username="continuer")
     store = _ThreadStore()
     view = DjangoAGUIView(
@@ -1302,7 +1250,6 @@ class TestTheThrottleHook:
 
 def _gated_model(release: asyncio.Event):  # noqa: ANN202
     """A model that streams a partial answer, stalls on ``release``, then finishes."""
-    from pydantic_ai.models.function import FunctionModel
 
     async def stream_fn(messages, info):  # noqa: ANN001, ANN202
         yield "partial "
@@ -1797,7 +1744,6 @@ def _run_error(body: str) -> dict[str, Any]:
 
 
 def _counted_model(calls: list[int]):  # noqa: ANN202
-    from pydantic_ai.models.function import FunctionModel
 
     async def stream_fn(messages, info):  # noqa: ANN001, ANN202
         calls.append(1)
@@ -1823,11 +1769,6 @@ class _RefusingSaveStore(_ThreadStore):
 
 @pytest.mark.django_db(transaction=True)
 async def test_an_over_long_thread_id_is_refused_before_the_stream_opens() -> None:
-    from django_spec_agents.contrib.store.default_conversation_store import (
-        DefaultConversationStore,
-    )
-    from django_spec_agents.contrib.store.models import StoredConversation
-
     calls: list[int] = []
     view = DjangoAGUIView(
         _registry(), model=_counted_model(calls), conversation_store=DefaultConversationStore()
@@ -1840,8 +1781,6 @@ async def test_an_over_long_thread_id_is_refused_before_the_stream_opens() -> No
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_thread_id_too_long_for_the_step_store_alone_is_refused() -> None:
-    from django_spec_agents.contrib.store.models import StoredRun
-
     calls: list[int] = []
     view = DjangoAGUIView(_registry(), model=_counted_model(calls), step_store=DefaultStepStore)
     response = await view(_post(_run_input("double 5", thread_id="t" * 300)))
@@ -1852,10 +1791,6 @@ async def test_a_thread_id_too_long_for_the_step_store_alone_is_refused() -> Non
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_run_id_too_long_only_with_the_scope_prefix_is_refused_at_its_sent_length() -> None:
-    from django_spec_agents.contrib.store.models import StoredRun
-
-    from django_ag_ui.persistence.scoped_step_store import ScopedStepStore
-
     calls: list[int] = []
     view = DjangoAGUIView(
         _registry(),
@@ -1872,13 +1807,6 @@ async def test_a_run_id_too_long_only_with_the_scope_prefix_is_refused_at_its_se
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_refused_run_id_saves_no_conversation_either() -> None:
-    from django_spec_agents.contrib.store.default_conversation_store import (
-        DefaultConversationStore,
-    )
-    from django_spec_agents.contrib.store.models import StoredConversation
-
-    from django_ag_ui.persistence.scoped_step_store import ScopedStepStore
-
     view = DjangoAGUIView(
         _registry(),
         model=TestModel(),
@@ -1921,10 +1849,6 @@ async def test_a_disconnect_on_an_over_long_thread_id_still_audits() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_the_conversation_store_is_asked_first() -> None:
-    from django_spec_agents.contrib.store.default_conversation_store import (
-        DefaultConversationStore,
-    )
-
     view = DjangoAGUIView(
         _registry(),
         model=TestModel(),
@@ -1973,9 +1897,6 @@ class _LongIdOnReadStore(_ThreadStore):
 async def test_a_resume_whose_store_refuses_the_id_on_read_is_a_400(
     method: str, posted_thread: str
 ) -> None:
-    from asgiref.sync import sync_to_async
-    from django.contrib.auth import get_user_model
-
     user = await sync_to_async(get_user_model().objects.create)(username=f"reader-{method}")
     store = _LongIdOnReadStore()
     calls: list[int] = []

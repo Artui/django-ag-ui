@@ -140,8 +140,7 @@ class MCPAppsView:
         params: dict[str, Any],
         reached: dict[str, str],
     ) -> Any:
-        # Imported late: django_spec_agents.connectors defines a model, so needs the app registry.
-        from django_spec_agents.connectors import (
+        from django_spec_agents.connectors import (  # noqa: PLC0415 - needs the app registry
             ConnectorUrlRefusedError,
             ConnectorViewRefusedError,
         )
@@ -255,7 +254,7 @@ def _visible(mount: Any, request: HttpRequest, connector_id: str) -> Any:
 
 async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[str, Any]:
     """One MCP session on a client the toolset closes; late import: the app registry."""
-    from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset
+    from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset  # noqa: PLC0415 - needs the app registry
 
     try:
         toolset = await connector_view_toolset(connector, store, user)
@@ -272,7 +271,7 @@ async def _call_view_tool(
     connector: Any, store: Any, request: HttpRequest, name: str, arguments: Any, audit: AuditLogger
 ) -> dict[str, Any]:
     """Connecting and closing are bounded here, the call bounds and audits itself."""
-    from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset
+    from django_spec_agents.connectors import ConnectorNotConnectedError, connector_view_toolset  # noqa: PLC0415 - needs the app registry
 
     limit = type(connector).connector_limits().call_timeout
     async with asyncio.timeout(limit):

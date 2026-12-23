@@ -10,7 +10,12 @@ from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from pydantic_ai import Agent
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
-from pydantic_ai_harness.detect_loops import DetectLoops, LoopPattern
+from pydantic_ai_harness.detect_loops import (
+    DetectedLoop,
+    DetectLoops,
+    LoopDetectedError,
+    LoopPattern,
+)
 
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.utils import run_error_message
@@ -69,8 +74,6 @@ def test_another_error_keeps_its_message() -> None:
 
 
 def _loop_error() -> Exception:
-    from pydantic_ai_harness.detect_loops import DetectedLoop, LoopDetectedError
-
     loop = DetectedLoop(
         pattern="repeated_call",
         tool_names=("t",),

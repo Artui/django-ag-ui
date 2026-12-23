@@ -5,8 +5,8 @@ from typing import Any
 from ag_ui.core import ActivityDeltaEvent
 
 from django_ag_ui.agent.chart_activity import CHART_ACTIVITY_TYPE
-from django_ag_ui.agent.chart_limits import validate_point
 from django_ag_ui.agent.types.chart_spec import ChartSpec
+from django_ag_ui.agent.validate_point import validate_point
 
 
 def chart_points_delta(
