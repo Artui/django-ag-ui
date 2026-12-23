@@ -24,6 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run refused because a named agent's thread was deleted as it began saves nothing.** It saved
   the posted message as a new thread with no lineage, whose every later turn was a `409`. The run
   still ends with `RUN_ERROR` and is audited as failed.
+- **A run store that fails while a run is going ends the stream with one `RUN_ERROR`.** The response
+  used to break off with no end event, and the audit record said the client had disconnected. The
+  event has the code `error`, with the store's words only under `INCLUDE_DETAIL`, and the
+  `agent.run` record says that the run failed and why. A run whose end was already sent gets no
+  second one.
+- **A sub-agent's tool call that ends the sub-agent gets a result.** A call that raised, or that a
+  person's stop cut short, was left open on the stream, and the chat showed its row as still running
+  under a sub-agent that had ended. Before the `SUBAGENT_ERROR`, the stream now has a
+  `TOOL_CALL_RESULT` with the `outcome` `failed` or `interrupted`, and the `ag_ui.subagent` step with
+  `ok: false`. See
+  [Sub-agents](https://artui.github.io/django-ag-ui/subagents/#the-same-tool-calls-also-ride-tagged-tool_call_-events).
 
 ## [0.118.0] — 2026-12-23
 

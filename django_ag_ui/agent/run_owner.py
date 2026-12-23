@@ -57,6 +57,7 @@ class RunOwner:
         native_events: AsyncIterator[Any],
         racing_stages: Sequence[AsyncIterator[Any]] = (),
         on_cancel: Callable[[], Awaitable[None]],
+        on_failure: Callable[[Exception], Awaitable[BaseEvent]],
         ended: Callable[[], RunOutcome | None],
         waiting: Callable[[], tuple[RunWaiting, ...]] = tuple,
         token: CancellationToken,
@@ -72,6 +73,7 @@ class RunOwner:
         self._native = native_events
         self._racing = tuple(racing_stages)
         self._on_cancel = on_cancel
+        self._on_failure = on_failure
         self._ended = ended
         self._waiting = waiting
         self._parked: tuple[RunWaiting, ...] = ()
@@ -135,8 +137,6 @@ class RunOwner:
             item = await queue.get()
             if item is STREAM_END:
                 return
-            if isinstance(item, BaseException):
-                raise item
             yield item
 
     async def detach(self) -> None:
@@ -155,7 +155,8 @@ class RunOwner:
     async def _own(self) -> RunOutcome:
         self._running = True
         outcome = RunOutcome.COMPLETED
-        ended, end = False, STREAM_END
+        ended = False
+        failure: Exception | None = None
         watcher = None if self._store is None else asyncio.ensure_future(self._watch())
         if self._store is not None and self._live_runs is not None:
             assert self._request is not None
@@ -178,30 +179,37 @@ class RunOwner:
             if escaped is None:
                 outcome = RunOutcome.CANCELLED
                 raise
-            outcome, end = RunOutcome.ERROR, escaped
+            outcome, failure = RunOutcome.ERROR, escaped
         except Exception as error:
-            outcome, end = RunOutcome.ERROR, error
+            outcome, failure = RunOutcome.ERROR, error
         finally:
-            await self._wind_down(ended)
+            last = await self._wind_down(ended, failure)
             await discard_tasks(watcher)
             await self._finish(outcome)
             if self._feed is not None:
                 self._feed.close()
             # Last, so a subscriber's loop ending (as under WSGI) never cuts the bookkeeping.
-            self._deliver(end)
+            for item in last:
+                self._deliver(item)
             if self._after_finish is not None:
                 await _quietly(self._after_finish(outcome), "acting on a run's end")
         return outcome
 
-    async def _wind_down(self, ended: bool) -> None:
-        """Log the held delta and close the stages; a run cut short before its end is finalized."""
+    async def _wind_down(self, ended: bool, failure: Exception | None) -> list[Any]:
+        """Close the stages and finalize a run cut short; what its subscriber is still owed."""
+        if failure is not None:
+            _logger.error("django-ag-ui: run %s failed", self._run_id, exc_info=failure)
         if self._pending is not None:
             await _quietly(self._log(None), "logging a run's held text")
         for stage in (self._events, *self._racing):
             await _close_quietly(stage, "stream stage")
         await _close_quietly(self._native, "provider stream")
-        if not ended:
-            await _quietly(self._on_cancel(), "finalizing a cancelled run")
+        if ended:
+            return [STREAM_END]
+        if failure is not None:
+            return [await self._on_failure(failure), STREAM_END]
+        await _quietly(self._on_cancel(), "finalizing a cancelled run")
+        return [STREAM_END]
 
     def _deliver(self, item: Any) -> None:
         if self._live is not None:

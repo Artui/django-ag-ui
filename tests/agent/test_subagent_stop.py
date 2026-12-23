@@ -17,7 +17,12 @@ from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from jsonschema import Draft202012Validator
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import RunCancelled
-from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
+from pydantic_ai.messages import (
+    INTERRUPTED_TOOL_RETURN_CONTENT,
+    ModelMessage,
+    ModelRequest,
+    ToolReturnPart,
+)
 from pydantic_ai.models.function import DeltaToolCall
 from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai_harness.sub_agents import (
@@ -211,6 +216,20 @@ def _story(events: list[dict[str, Any]]) -> list[str]:
     return story
 
 
+def _answers(events: list[dict[str, Any]], child: str = "researcher") -> list[tuple[Any, ...]]:
+    """What the child's own call was told, and where: before the delegation closed or after it."""
+    kinds = [e["type"] for e in events]
+    closed = kinds.index("SUBAGENT_ERROR")
+    return [
+        (event.get("outcome"), event["content"], index < closed)
+        for index, event in enumerate(events)
+        if event["type"] == "TOOL_CALL_RESULT" and event["toolCallId"] == f"{child}-1"
+    ]
+
+
+_INTERRUPTED = ("interrupted", INTERRUPTED_TOOL_RETURN_CONTENT, True)
+
+
 def _conforms(body: dict[str, Any], shape: str) -> None:
     Draft202012Validator({**_SCHEMA, "$ref": f"#/$defs/{shape}"}).validate(body)
 
@@ -237,6 +256,7 @@ async def test_a_person_stops_a_delegation_and_the_run_goes_on() -> None:
         "SUBAGENT_ERROR:cancelled",
     ]
     assert run.returned() == {"call-1": _words("researcher")}
+    assert _answers(events) == [_INTERRUPTED]
     assert _steps(events, "stoppable") == [
         {
             "delegationId": "call-1",
@@ -339,6 +359,8 @@ async def test_a_parallel_delegation_keeps_its_result() -> None:
     assert events[-1]["type"] == "RUN_FINISHED"
     closes = {e["subagentRunId"]: e["type"] for e in events if e["type"].startswith("SUBAGENT_")}
     assert closes == {"subagent-call-1": "SUBAGENT_ERROR", "subagent-call-2": "SUBAGENT_FINISHED"}
+    assert _answers(events) == [_INTERRUPTED]
+    assert [answer[:2] for answer in _answers(events, "auditor")] == [(None, "Dug.")]
 
 
 async def _by_stop(run: _Run, child: _Child) -> int:
@@ -388,6 +410,8 @@ async def test_a_stopped_foreground_task_gives_the_parent_the_same_words(
         *said,
         "SUBAGENT_ERROR:cancelled",
     ]
+    answer = (None, "Dug.", True) if stop is _by_cancel else _INTERRUPTED
+    assert _answers(events) == [answer]
     assert events[-1]["type"] == "RUN_FINISHED"
 
 
@@ -407,6 +431,8 @@ async def test_a_stopped_background_task_reports_the_same_words(
     assert run.reported() == [_words("researcher")]
     assert "running in the background" in run.returned()["call-1"]
     assert _story(events)[-1] == "SUBAGENT_ERROR:cancelled"
+    answer = (None, "Dug.", True) if stop is _by_cancel else _INTERRUPTED
+    assert _answers(events) == [answer]
     assert events[-1]["type"] == "RUN_FINISHED"
 
 

@@ -7,15 +7,16 @@ from typing import Any
 
 import anyio
 import pytest
+from django_spec_agents import ToolFailureConfig
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from pydantic_ai import Agent
 from pydantic_ai.toolsets import FunctionToolset
-from pydantic_ai_harness.sub_agents import SubAgent, SubAgents
+from pydantic_ai_harness.sub_agents import SubAgent, SubAgents, TaskControl
 
-from django_ag_ui import SubAgentObserver
+from django_ag_ui import SUBAGENT_EVENT_NAME, SubAgentObserver
 from django_ag_ui.agent import run_owner as run_owner_module
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
@@ -193,29 +194,108 @@ async def test_a_cancel_the_save_lets_escape_still_ends_the_run_as_an_error(
     ]
 
 
-class _CancellingLog(DefaultRunStore):
-    """A run store whose log write awaits something that was cancelled."""
+class _FailingLog(DefaultRunStore):
+    """A run store whose log write of an event of one type raises."""
+
+    def __init__(self, error: BaseException, event: str = "TOOL_CALL_START") -> None:
+        super().__init__()
+        self._error, self._event = error, event
 
     async def append(self, run_id: str, events: Any, *, request: Any) -> int | None:
-        if any(event["type"] == "TOOL_CALL_START" for event in events):
-            raise asyncio.CancelledError
+        if any(event["type"] == self._event for event in events):
+            raise self._error
         return await super().append(run_id, events, request=request)
+
+
+_WITHHELD = "The run failed. The failure has been recorded."
+_ESCAPED = "a CancelledError escaped, and nobody had cancelled the run"
+_AWAY = "the database went away"
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("heartbeat", [0, 0.02])
-async def test_a_cancel_the_run_store_lets_escape_fails_the_run_and_its_stream(
-    heartbeat: float,
+@pytest.mark.parametrize("detail", [False, True])
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [(RuntimeError(_AWAY), _AWAY), (asyncio.CancelledError(), _ESCAPED)],
+    ids=["error", "escaped cancel"],
+)
+async def test_a_run_store_that_fails_mid_run_ends_the_stream_with_one_run_error(
+    error: BaseException, said: str, detail: bool, heartbeat: float
 ) -> None:
-    tool, run_store = _Blocked(), _CancellingLog()
-    config = build_ag_ui_config(heartbeat_seconds=heartbeat)
-    body = await _post(_calling(tool.wait, run_store, config=config))
+    tool, run_store, audit = _Blocked(), _FailingLog(error), _Audit()
+    failure = ToolFailureConfig(include_detail=detail)
+    config = build_ag_ui_config(heartbeat_seconds=heartbeat, tool_failure=failure)
+    server = _calling(tool.wait, run_store, config=config, audit_logger=audit)
 
-    done, _ = await asyncio.wait({body}, timeout=4)
+    events = await _ended(await _post(server))
 
-    assert done, "the stream was left open"
+    ends = [(e["message"], e["code"]) for e in events if e["type"] == "RUN_ERROR"]
+    assert ends == [(said if detail else _WITHHELD, "error")]
+    assert events[-1]["type"] == "RUN_ERROR"
+    assert "timestamp" in events[-1]
     assert await _freed(run_store) == (ThreadRunStatus.FAILED, RunEndReason.ERROR)
-    assert isinstance(body.exception(), RuntimeError)
+    assert audit.errors == [f"run failed: {said}"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("end", ["RUN_FINISHED", "RUN_ERROR"])
+async def test_a_run_store_that_fails_on_a_runs_end_adds_no_second_end(
+    end: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def finds() -> str:
+        return "found"
+
+    run_store = _FailingLog(RuntimeError(_AWAY), end)
+    tool = finds if end == "RUN_FINISHED" else _raises
+
+    events = await _ended(await _post(_calling(tool, run_store)))
+
+    ends = [e["type"] for e in events if e["type"] in ("RUN_FINISHED", "RUN_ERROR")]
+    assert ends == [end] == [events[-1]["type"]]
+    logged = [record.exc_info[1] for record in caplog.records if record.exc_info]
+    assert [str(error) for error in logged] == [_AWAY]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("log_fails", [True, False], ids=["both stores", "conversations only"])
+async def test_a_failed_run_whose_save_fails_too_still_ends_and_is_audited_once(
+    log_fails: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def away(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("no conversations either")
+
+    monkeypatch.setattr(DefaultConversationStore, "save", away)
+    run_store = _FailingLog(RuntimeError(_AWAY)) if log_fails else DefaultRunStore()
+    audit = _Audit()
+
+    events = await _ended(await _post(_calling(_raises, run_store, audit_logger=audit)))
+
+    assert [e["message"] for e in events if e["type"] == "RUN_ERROR"] == [_WITHHELD]
+    assert events[-1]["type"] == "RUN_ERROR"
+    assert audit.errors == [f"run failed: {_AWAY if log_fails else _ESCAPED}"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_failed_run_whose_first_save_fails_is_audited_once_and_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saves, save = [RuntimeError("no conversations yet")], DefaultConversationStore.save
+
+    async def away_once(self: Any, conversation: Any, *, request: Any) -> None:
+        if saves:
+            raise saves.pop()
+        await save(self, conversation, request=request)
+
+    monkeypatch.setattr(DefaultConversationStore, "save", away_once)
+    audit = _Audit()
+
+    events = await _ended(await _post(_calling(_raises, DefaultRunStore(), audit_logger=audit)))
+
+    assert [e["message"] for e in events if e["type"] == "RUN_ERROR"] == [_WITHHELD]
+    assert audit.errors == [f"run failed: {_ESCAPED}"]
+    request = _factory().get("/")
+    assert await DefaultConversationStore().load("t1", request=request) is not None
 
 
 @pytest.mark.django_db(transaction=True)
@@ -230,17 +310,50 @@ async def test_the_thread_takes_a_next_run_after_an_escaped_cancel() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_cancel_a_delegates_tool_lets_escape_closes_the_delegation_first() -> None:
-    child = Agent(_model(_said(_call("lookup", {}, "k1"))), name="kid", toolsets=[_tools(_raises)])
+@pytest.mark.parametrize("error", [asyncio.CancelledError, ValueError])
+@pytest.mark.parametrize("control", [None, TaskControl()], ids=["plain", "task-controlled"])
+async def test_a_delegates_call_that_raises_is_answered_before_the_delegation_closes(
+    control: TaskControl | None, error: type[BaseException]
+) -> None:
+    answered = asyncio.Event()
+
+    async def _raises_second() -> str:
+        await answered.wait()
+        await asyncio.sleep(0.05)
+        raise error
+
+    async def answer() -> str:
+        answered.set()
+        return "Found."
+
+    calls = {0: _call("answer", {}, "k0")[0], 1: _call("lookup", {}, "k1")[0]}
+    toolsets = [_tools(_raises_second), FunctionToolset([answer])]
+    child = Agent(_model(_said(calls)), name="kid", toolsets=toolsets)
     delegate = _call("delegate_task", {"agent_name": "kid", "task": "Go."}, "c1")
-    observer = SubAgentObserver(SubAgents(agents=[SubAgent(child)], agent_folders=None))
+    sub_agents = SubAgents(agents=[SubAgent(child)], agent_folders=None, task_control=control)
+    observer = SubAgentObserver(sub_agents)
     server = _server(_model(_said(delegate), _said("done")), capabilities=[observer])
 
     events = await _ended(await _post(server))
 
-    lifecycle = [e["type"] for e in events if e["type"].startswith(("SUBAGENT_", "RUN_"))]
-    assert lifecycle == ["RUN_STARTED", "SUBAGENT_STARTED", "SUBAGENT_ERROR", "RUN_ERROR"]
-    assert _results(events) == [("c1", "failed", _FAILED)]
+    said = ("SUBAGENT_", "RUN_", "TOOL_CALL_RESULT")
+    assert [e["type"] for e in events if e["type"].startswith(said)] == [
+        "RUN_STARTED",
+        "SUBAGENT_STARTED",
+        "TOOL_CALL_RESULT",
+        "TOOL_CALL_RESULT",
+        "SUBAGENT_ERROR",
+        "TOOL_CALL_RESULT",
+        "RUN_ERROR" if control is None and error is asyncio.CancelledError else "RUN_FINISHED",
+    ]
+    results = _results(events)
+    assert results[:2] == [("k0", None, "Found."), ("k1", "failed", _FAILED)]
+    assert [call for call, _, _ in results] == ["k0", "k1", "c1"]
+    tagged = [e["toolCallId"] for e in events if e.get("subagentRunId") and "content" in e]
+    assert tagged == ["k0", "k1"]
+    steps = [e["value"] for e in events if e.get("name") == SUBAGENT_EVENT_NAME]
+    settled = [step["tool"] for step in steps if step["phase"] == "tool_result"]
+    assert [(tool["toolCallId"], tool["ok"]) for tool in settled] == [("k0", True), ("k1", False)]
 
 
 @pytest.mark.django_db(transaction=True)

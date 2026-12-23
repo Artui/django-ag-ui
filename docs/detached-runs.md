@@ -97,6 +97,10 @@ whole run and `detach` has nothing to outlive. A restart loses any run in flight
 its lease lapses, and the store then reports the thread as `failed` with the reason
 `interrupted`.
 
+A run store that fails while a run is going ends the run: the open stream closes on one
+`RUN_ERROR` with the code `error`, its words withheld unless
+[`INCLUDE_DETAIL`](configuration.md#tool_failure) is on, and the run is audited as failed.
+
 ## Reattach and cancel
 
 !!! info "The contract"

@@ -56,8 +56,9 @@ A tool step carries the same five keys::
 - ``tool`` has all three keys on a tool step and is ``null`` on a task or stop step. ``ok`` is
   ``null`` on ``tool_call`` (the call has not returned yet), ``true`` on a result the
   child accepted, and ``false`` on one it did not -- which pydantic-ai surfaces to the
-  child as a retry, and which the ``status`` line calls *failed*, because that is what a
-  reader watching the row sees happen. A client rendering its own wording should follow
+  child as a retry -- or on a call left with no result when the child ended. The ``status``
+  line calls the first *failed*, because that is what a reader watching the row sees
+  happen, and the second *failed* or *interrupted*. A client rendering its own wording should follow
   ``status``; ``ok`` is the machine-readable half of the same fact. Sending the key as
   ``null`` rather than omitting it keeps the shape fixed, so a client can create the row
   on ``tool_call`` and update it in place on ``tool_result``.

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable, Callable, Generator
+from collections.abc import AsyncIterable, Callable, Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal, cast
@@ -11,7 +11,14 @@ from ag_ui.core import BaseEvent
 from django.core.exceptions import ImproperlyConfigured
 from pydantic_ai import CapabilityEvent
 from pydantic_ai.capabilities import WrapperCapability
-from pydantic_ai.messages import FunctionToolCallEvent, FunctionToolResultEvent
+from pydantic_ai.messages import (
+    INTERRUPTED_TOOL_RETURN_CONTENT,
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    ToolCallPart,
+    ToolReturnPart,
+)
+from pydantic_ai.ui._utils import TOOL_INTERRUPTED_BY_ERROR
 
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.subagent_lifecycle import subagent_lifecycle
@@ -19,6 +26,7 @@ from django_ag_ui.agent.subagent_progress import subagent_progress
 from django_ag_ui.agent.subagent_tool_calls import subagent_tool_calls
 from django_ag_ui.agent.task_text import task_text
 from django_ag_ui.agent.types.subagent_delegation import SubAgentDelegation
+from django_ag_ui.agent.utils import escaped_cancel
 from django_ag_ui.constants import SUBAGENT_STOPPED_OUTPUT
 
 # The per-run channel the observer announces onto, drained by
@@ -238,36 +246,72 @@ class SubAgentObserver(WrapperCapability[Any]):
     async def _forward_child_events(self, ctx: Any, events: AsyncIterable[Any]) -> None:
         """The ``SubAgents.event_stream_handler``: report the child's tool calls."""
         delegation = _DELEGATION.get()
-        async for event in events:
-            if delegation is None:
-                continue
-            if isinstance(event, FunctionToolCallEvent):
-                _emit(
-                    subagent_progress(
-                        delegation_id=delegation.delegation_id,
-                        agent=delegation.agent,
-                        phase="tool_call",
-                        status=f"{delegation.agent}: calling {event.part.tool_name}",
-                        tool_call_id=event.tool_call_id,
-                        tool_name=event.part.tool_name,
-                    )
-                )
-                _emit_all(subagent_tool_calls(event, delegation_id=delegation.delegation_id))
-            elif isinstance(event, FunctionToolResultEvent):
-                ok = event.part.outcome != "retried"
-                outcome = "returned" if ok else "failed"
-                _emit(
-                    subagent_progress(
-                        delegation_id=delegation.delegation_id,
-                        agent=delegation.agent,
-                        phase="tool_result",
-                        status=f"{delegation.agent}: {event.part.tool_name} {outcome}",
-                        tool_call_id=event.tool_call_id,
-                        tool_name=event.part.tool_name,
-                        ok=ok,
-                    )
-                )
-                _emit_all(subagent_tool_calls(event, delegation_id=delegation.delegation_id))
+        if delegation is None:
+            async for _ in events:
+                pass
+            return
+        unanswered: dict[str, ToolCallPart] = {}
+        try:
+            async for event in events:
+                if isinstance(event, FunctionToolCallEvent):
+                    unanswered[event.tool_call_id] = event.part
+                    _report_call(delegation, event)
+                elif isinstance(event, FunctionToolResultEvent):
+                    unanswered.pop(event.tool_call_id, None)
+                    ok = event.part.outcome != "retried"
+                    _report_result(delegation, event, "returned" if ok else "failed", ok=ok)
+        except BaseException as error:
+            _close_calls(delegation, unanswered.values(), error)
+            raise
+
+
+def _report_call(delegation: SubAgentDelegation, event: FunctionToolCallEvent) -> None:
+    _emit(
+        subagent_progress(
+            delegation_id=delegation.delegation_id,
+            agent=delegation.agent,
+            phase="tool_call",
+            status=f"{delegation.agent}: calling {event.part.tool_name}",
+            tool_call_id=event.tool_call_id,
+            tool_name=event.part.tool_name,
+        )
+    )
+    _emit_all(subagent_tool_calls(event, delegation_id=delegation.delegation_id))
+
+
+def _report_result(
+    delegation: SubAgentDelegation,
+    event: FunctionToolResultEvent,
+    said: str,
+    *,
+    ok: bool,
+    outcome: str | None = None,
+) -> None:
+    _emit(
+        subagent_progress(
+            delegation_id=delegation.delegation_id,
+            agent=delegation.agent,
+            phase="tool_result",
+            status=f"{delegation.agent}: {event.part.tool_name} {said}",
+            tool_call_id=event.tool_call_id,
+            tool_name=event.part.tool_name,
+            ok=ok,
+        )
+    )
+    _emit_all(subagent_tool_calls(event, delegation_id=delegation.delegation_id, outcome=outcome))
+
+
+def _close_calls(
+    delegation: SubAgentDelegation, calls: Iterable[ToolCallPart], error: BaseException
+) -> None:
+    """Answer the calls ``error`` left open, since the child's run reports no result for them."""
+    cancelled = isinstance(error, asyncio.CancelledError) and escaped_cancel(error) is None
+    outcome: Literal["interrupted", "failed"] = "interrupted" if cancelled else "failed"
+    content = INTERRUPTED_TOOL_RETURN_CONTENT if cancelled else TOOL_INTERRUPTED_BY_ERROR
+    for call in calls:
+        part = ToolReturnPart(call.tool_name, content, call.tool_call_id, outcome=outcome)
+        event = FunctionToolResultEvent(part=part)
+        _report_result(delegation, event, outcome, ok=False, outcome=outcome)
 
 
 def _report_task(event: CapabilityEvent) -> None:

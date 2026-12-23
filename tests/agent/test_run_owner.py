@@ -105,11 +105,16 @@ def _owner(
     async def on_cancel() -> None:
         closed.append("finalized")
 
+    async def on_failure(error: Exception) -> BaseEvent:
+        closed.append("failed")
+        return RunErrorEvent(message=str(error))
+
     return RunOwner(
         events,
         native_events=native(),
         racing_stages=() if racing is None else (racing,),
         on_cancel=on_cancel,
+        on_failure=on_failure,
         ended=lambda: ended,
         token=token if token is not None else CancellationToken(),
         run_store=store,  # ty: ignore[invalid-argument-type]
@@ -297,16 +302,19 @@ async def test_how_the_session_saw_it_end_names_the_outcome() -> None:
     assert await owner.wait() is RunOutcome.TIMED_OUT
 
 
-async def test_a_pipeline_that_raises_reaches_the_subscriber_and_ends_in_error() -> None:
+async def test_a_pipeline_that_raises_ends_its_stream_with_what_on_failure_answers() -> None:
     async def broken() -> AsyncIterator[BaseEvent]:
         yield _text("a")
         raise ValueError("boom")
 
-    owner = _owner(broken())
+    closed: list[str] = []
+    owner = _owner(broken(), closed=closed)
 
-    with pytest.raises(ValueError, match="boom"):
-        _ = [event async for event in owner.subscribe()]
+    events = [event async for event in owner.subscribe()]
+
+    assert events == [_text("a"), RunErrorEvent(message="boom")]
     assert await owner.wait() is RunOutcome.ERROR
+    assert "failed" in closed and "finalized" not in closed
 
 
 async def test_a_detached_subscriber_stops_receiving_while_the_run_goes_on() -> None:
@@ -434,7 +442,7 @@ async def test_a_pipeline_that_raises_mid_message_logs_the_held_delta() -> None:
     assert [e.get("delta") for e in store.logged] == ["a"]
 
 
-async def test_an_append_that_raises_closes_the_stages_and_finalizes(
+async def test_an_append_that_raises_closes_the_stages_and_fails_the_run(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     closed: list[str] = []
@@ -448,7 +456,7 @@ async def test_an_append_that_raises_closes_the_stages_and_finalizes(
     with caplog.at_level(logging.ERROR, logger="django_ag_ui.agent"):
         assert await owner.wait() is RunOutcome.ERROR
 
-    assert closed == ["provider stream", "finalized"]
+    assert closed == ["provider stream", "failed"]
     assert store.finished == [RunOutcome.ERROR]
 
 
