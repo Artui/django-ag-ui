@@ -13,6 +13,7 @@ from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
 from django.db import router
+from django.db.models import Q
 from django.http import (
     HttpRequest,
     HttpResponseNotAllowed,
@@ -142,7 +143,11 @@ class DjangoAGUIView:
 
     ``work_items`` is your django-spec-agents ``AbstractWorkItem`` subclass, for a mount that
     runs named agents. A thread with a stored chain runs as that chain, every link looked up
-    again, and a thread of a work item with no stored lineage is refused.
+    again, and a thread of a work item with no stored lineage is refused. ``acting_routines`` is
+    the ``AbstractRoutine`` subclass whose rows may have an ``actor``: its named agents look the
+    links up on a mount without ``work_items``. Once it is deleted, the thread of such a routine's
+    last firing is refused, and so is an answer to a parked run of any deleted thread.
+    ``AGUIServer`` sets it from ``routine_model=``.
 
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
@@ -212,6 +217,7 @@ class DjangoAGUIView:
         routine_toolset: Callable[[HttpRequest], Any] | None = None,
         mentions: Sequence[MentionSource] = (),
         work_items: Any = None,
+        acting_routines: Any = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -247,6 +253,7 @@ class DjangoAGUIView:
         self._routine_toolset = routine_toolset
         self._mentions = tuple(mentions)
         self._work_items = work_items
+        self._acting_routines = acting_routines
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -308,7 +315,11 @@ class DjangoAGUIView:
         detached = not refuses and self._detaches(request, ready.run_input)
         if detached and self._queued is not None:
             body = json.loads(request.body)
-            stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=parked)
+            # Kept for the worker: by then the claim has made the thread running, not waiting.
+            answers = parked or (
+                resume_from is None and await self._answers_a_lost_thread(request, run_input, False)
+            )
+            stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=answers)
             return await self._enqueue(request, run_input, stored)
         hidden = await self._hidden_guides(request)
         session = self._session(
@@ -387,7 +398,9 @@ class DjangoAGUIView:
             return prepared
         message_history, source_messages = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
-        if _unlinked(stored) and await self._is_work_item_thread(run_input.thread_id):
+        if await self._lost_its_chain(stored, run_input.thread_id) or (
+            stored is None and await self._answers_a_lost_thread(request, run_input, parked)
+        ):
             body = {"error": "that thread cannot be run", "thread_id": run_input.thread_id}
             return JsonResponse(body, status=409)
         lineage = self.child_capabilities(stored, user_joined=True)
@@ -580,7 +593,7 @@ class DjangoAGUIView:
         self, request: HttpRequest, thread_id: str, built_for: Conversation | None
     ) -> Callable[[AgentDeps], Awaitable[AgentDeps]] | None:
         """Whom a run acts as, read again once it holds the thread it was ``built_for``."""
-        if self._work_items is None:
+        if not self._looks_up_chains:
             return None
 
         async def act(deps: AgentDeps) -> AgentDeps:
@@ -588,9 +601,9 @@ class DjangoAGUIView:
             if _chain(stored) != _chain(built_for):
                 raise RuntimeError(f"thread {thread_id!r} got another chain as its run began")
             # Deleted since it was checked: with no chain left, it would run as the person.
-            if _unlinked(stored) and await self._is_work_item_thread(thread_id):
+            if await self._lost_its_chain(stored, thread_id):
                 raise WorkItemThreadError(thread_id)
-            if stored is None:
+            if stored is None or not _chain(stored):
                 return deps
             assert self._agent_id is not None and self._inbound_queue is not None
             return await act_as_stored_chain(
@@ -598,24 +611,50 @@ class DjangoAGUIView:
                 stored,
                 agent_id=self._agent_id,
                 queue=self._inbound_queue,
-                principals=self._work_items.principal_resolvers(),
+                principals=self._chain_principals(),
             )
 
         return act
 
+    @property
+    def _looks_up_chains(self) -> bool:
+        return self._work_items is not None or self._acting_routines is not None
+
+    def _chain_principals(self) -> Any:
+        """The resolvers a chain's links are looked up with, a work item model's own first."""
+        if self._work_items is not None:
+            return self._work_items.principal_resolvers()
+        from django_spec_agents.named_agents.named_agent_principals import named_agent_principals  # noqa: PLC0415 - the [specs] extra
+
+        return named_agent_principals(self._acting_routines.named_agent_model())
+
     async def refuse_work_item_thread(self, request: HttpRequest, thread_id: str) -> None:
-        """Raise ``WorkItemThreadError`` for a work item's thread that has no stored lineage."""
-        if await self._is_work_item_thread(thread_id) and _unlinked(
-            await self._stored_conversation(request, thread_id)
+        """Raise ``WorkItemThreadError`` for a thread `_lost_its_chain` finds."""
+        if self._looks_up_chains and await self._lost_its_chain(
+            await self._stored_conversation(request, thread_id), thread_id
         ):
             raise WorkItemThreadError(thread_id)
 
-    async def _is_work_item_thread(self, thread_id: str) -> bool:
-        """Read where the items are written: a replica behind would miss one just queued."""
-        if self._work_items is None:
+    async def _lost_its_chain(self, stored: Conversation | None, thread_id: str) -> bool:
+        """An agent's thread with no chain; one kept without predates its routine's actor."""
+        if _unlinked(stored) and await _written(self._work_items, thread_id=thread_id):
+            return True
+        return stored is None and await _written(
+            self._acting_routines, ~Q(actor=""), last_thread_id=thread_id
+        )
+
+    async def _answers_a_lost_thread(
+        self, request: HttpRequest, run_input: Any, parked: bool
+    ) -> bool:
+        """Whether a deleted thread's parked call is answered: any past firing may have made it."""
+        kept = not isinstance(self._conversation_store, NullConversationStore)
+        if self._acting_routines is None or not kept:
             return False
-        rows = self._work_items._default_manager.using(router.db_for_write(self._work_items))
-        return await rows.filter(thread_id=thread_id).aexists()
+        runs = self._owning_store(request)
+        if parked or runs is None or not answered_calls(run_input):
+            return parked
+        state = await runs.get(run_input.thread_id, request=request)
+        return state is not None and state.status is ThreadRunStatus.WAITING
 
     def _persists_partial(self, request: HttpRequest) -> bool:
         """Whether a run that does not complete saves its partial exchange."""
@@ -652,10 +691,10 @@ class DjangoAGUIView:
 
     def check_chain(self, lineage: ChildLineageRecord) -> None:
         """Refuse a lineage with a chain on a mount with nothing to look its links up with."""
-        if lineage.chain and self._work_items is None:
+        if lineage.chain and not self._looks_up_chains:
             raise ImproperlyConfigured(
-                f"mount {self._agent_id!r} has no work_items=, so it cannot run a thread that "
-                "acts as a named agent"
+                f"mount {self._agent_id!r} has no work_items=, and no routine_model= with a "
+                "named_agent_model(), so it cannot run a thread that acts as a named agent"
             )
 
     async def _stored_conversation(
@@ -1209,6 +1248,14 @@ def _in_a_child(stored: Conversation | None) -> bool:
 def _chain(stored: Conversation | None) -> list[list[str]]:
     """Whom the thread's runs act as, ``[]`` for the person alone."""
     return [] if stored is None or stored.lineage is None else stored.lineage.chain
+
+
+async def _written(model: Any, *where: Q, **fields: Any) -> bool:
+    """Read where the rows are written: a replica behind would miss one just queued."""
+    if model is None:
+        return False
+    rows = model._default_manager.using(router.db_for_write(model))
+    return await rows.filter(*where, **fields).aexists()
 
 
 def _unlinked(stored: Conversation | None) -> bool:

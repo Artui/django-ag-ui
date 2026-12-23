@@ -108,6 +108,21 @@ Projects supply their own (Sentry, Honeycomb, custom) by passing
 [`audit_logger=`](configuration.md#audit_logger) an instance — so a logger that
 needs constructor arguments just works.
 
+### Whom a record names
+
+A run may act as more than its user. Two fields of the event say so, on each tool call and on
+the [`agent.run` record](#cancelling-a-run) of a run that was cut off or failed:
+
+| Field | Set for | Value |
+| --- | --- | --- |
+| `impersonated` | a run whose deps have an `Impersonating` principal, from your `deps_factory=` | the person whose access was used, such as `("user", "42")` |
+| `chain` | a run of a [named agent](detached-runs.md#work-a-named-agent-does) | the agent, then whom it works for, such as `(("agent", "triage"), ("user", "7"))` |
+
+Both are `None` for a run that acts as its user alone. Neither names the run's own user, which is
+for your sink to add. A named agent's run that ends before its chain was looked up, as when the
+agent has been disabled, has no `chain`: nothing had acted as the agent yet. django-spec-agents
+documents [impersonated runs](https://artui.github.io/django-spec-agents/impersonation/).
+
 ## Streaming: `DjangoAGUIView` and the AGUIAdapter
 
 !!! info "The contract"
@@ -956,6 +971,25 @@ case — the bytes never travelled the event stream, so the client never had the
 to post back — and the extra call is server-side, owner-scoped, and cheaper than
 the upload it replaces.
 
+**The model is told when a file is gone.** The tool result that described the file stays in the
+history without it, so a later run would otherwise read that the contents "were attached". In
+its place the model reads "[chart.png] is no longer attached." and how to get the file back:
+`read_attachment` with the same id, or the spec tool that returned it, called again. A service
+is the exception, since calling it again repeats what it does: there the model is told to say
+that it no longer has the file. This holds for any run whose history has lost the file, whether
+the client posted that history or the server loaded the stored thread:
+
+| A run that starts from | The model gets |
+| --- | --- |
+| an approval, an answer to `ask_user` or a new message | the new note |
+| a [headless](detached-runs.md) follow-up turn or answer | the new note |
+| the snapshot of the run that read the file (`resume/<run_id>/`) | the file, and the note as it was written |
+
+Only what the model is sent changes. The stream, a replay, the stored thread and the snapshot
+keep the note the tool wrote. django-spec-agents'
+[`DetachedFileNotes`](https://artui.github.io/django-spec-agents/storage/#the-read_attachment-tool)
+does this, and an [`agent_factory=`](configuration.md#agent_factory) agent has to add it itself.
+
 ### The store
 
 [`AttachmentStore`][django_ag_ui.AttachmentStore] is the persistence seam, set
@@ -1043,7 +1077,10 @@ teardown to garbage collection:
   [`AuditEvent`][django_ag_ui.AuditEvent] with `tool_name="agent.run"`,
   `success=False`, and an `error` starting with `"cancelled:"` —
   distinguishable from tool failures in logs/Sentry without widening the
-  protocol. `duration_ms` measures run start → cancellation.
+  protocol. `duration_ms` measures run start → cancellation. A run that times
+  out, is stopped or fails is recorded the same way, a failure with an `error`
+  starting with `"run failed:"`. The record [names whom the run acted
+  as](#whom-a-record-names).
 - **Cancellation is never swallowed.** The guard re-raises after observing;
   failures inside the persist/audit step are logged and do not replace the
   cancellation.

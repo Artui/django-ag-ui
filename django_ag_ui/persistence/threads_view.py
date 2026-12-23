@@ -8,6 +8,7 @@ from typing import Any, cast
 from ag_ui.core import ActivityMessage, ActivitySnapshotEvent, Message
 from asgiref.sync import markcoroutinefunction
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -54,6 +55,16 @@ def _valid_pks(model: Any, ids: set[str]) -> list[Any]:
     return pks
 
 
+def _threads_belong_to(model: Any, user_pk: Any) -> Q:
+    """``AbstractRoutine.thread_owner()`` as a query: the requester, or a duty's agent's sponsor."""
+    mine = Q(requester_id=user_pk)
+    agents = model.named_agent_model()
+    if agents is None:
+        return mine
+    sponsored = agents._default_manager.filter(sponsor=user_pk).values("handle")
+    return mine | Q(requester_id=None, actor__in=sponsored)
+
+
 class ThreadsView:
     """Owner-scoped thread index endpoint for the chat-history drawer (async, JSON).
 
@@ -92,7 +103,8 @@ class ThreadsView:
     Every row carries ``parent``: ``{"thread_id", "scope"}`` for a child session, the
     thread that started it in that thread's own scope, or ``None`` for a thread of its own.
     Every row carries ``routine`` too: ``{"id", "name"}`` when a firing of one of the caller's
-    routines on this mount (``routine_model=``) started the thread, else ``None``.
+    routines on this mount (``routine_model=``), or of a standing duty of an agent they
+    sponsor, started the thread, else ``None``.
 
     With ``child_threads=``, a callable returning the
     [`AGUIHeadlessRunner`][django_ag_ui.AGUIHeadlessRunner] built from the mounts,
@@ -186,11 +198,12 @@ class ThreadsView:
         return body
 
     async def _routines(self, ids: set[str], request: HttpRequest) -> dict[str, dict[str, str]]:
-        """Each of ``ids`` that is one of the caller's routines on this mount, named."""
-        if self._routine_model is None:
+        """Each of ``ids`` that is a routine on this mount whose threads are the caller's, named."""
+        caller = getattr(getattr(request, "user", None), "pk", None)
+        if self._routine_model is None or caller is None:
             return {}
         fired = self._routine_model._default_manager.filter(
-            principal_id=getattr(getattr(request, "user", None), "pk", None),
+            _threads_belong_to(self._routine_model, caller),
             agent_id=self._mount.id,
             pk__in=_valid_pks(self._routine_model, ids),
         )

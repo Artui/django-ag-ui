@@ -113,7 +113,7 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `child_spend=...` | django-spec-agents `ChildSessionSpend` whose budgets every run of a child session counts against. |
 | `attachment_store=...` | Server-side file-upload storage (uploads off when unset). |
 | `transcription_backend=...` | Speech-to-text backend for voice input (voice off when unset). |
-| `routine_model=...` | django-spec-agents `AbstractRoutine` subclass whose editor is served at `routines/`; needs `id=` (see [Routines](routines.md)). |
+| `routine_model=...` | django-spec-agents `AbstractRoutine` subclass whose editor is served at `routines/`; needs `id=`, and `inbound_queue=` when a routine has an `actor` (see [Routines](routines.md)). |
 | `routine_authoring=True` | Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs `routine_model=`, off by default (see [Let the agent write routines](routines.md#let-the-agent-write-routines)). |
 | `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
 | `mentions=[MentionSource(...)]` | What `@`, `#` and the like find in the composer, served at `mentions/`, and what the agent is told of what a person picked (see [Mentions](mentions.md)). |
@@ -430,7 +430,11 @@ replaces** the built-in [`build_agent`][django_ag_ui.build_agent]. Use it for
 custom model providers, output types, instrumentation, or toolset wiring the
 sugar arguments do not cover. When passed, the view hands construction entirely
 to your factory and does **not** apply `MODEL_SETTINGS`, `RETRIES`, `toolsets`,
-`capabilities`, or the MCP bridge itself — your factory owns all of it.
+`capabilities`, or the MCP bridge itself — your factory owns all of it. That
+includes django-spec-agents' `DetachedFileNotes`, which tells the model when
+[a file an earlier run read](concepts.md#bytes-reach-the-model-not-the-row) is
+no longer attached: pass `capabilities=[DetachedFileNotes()]` to your `Agent` if
+the mount has an attachment store or spec tools that return files.
 
 !!! tip "To vary the model or prompt per request, don't reach for this"
     `model_for_request` / `instructions_for_request` cover that without the

@@ -21,9 +21,12 @@ from django_spec_agents.routines import (
     InvalidRoutineError,
     PreapprovedTool,
     RoutineDraft,
+    RoutineFiringRefusedError,
     RoutineSweep,
+    authorize_firing,
     create_routine,
     list_routines,
+    may_write_routine,
     parse_schedule,
     pause_routine,
     pin_preapproved_tools,
@@ -50,10 +53,12 @@ class RoutineEditorView:
     """The routines editor of one agent mount, over the routine model's ``RoutinePolicy``.
 
     Mounted by [`AGUIServer`][django_ag_ui.AGUIServer] with ``routine_model=`` at
-    ``routines/`` and below. It serves the routines whose principal is the caller and whose
-    ``agent_id`` is the mount's ``id``, that ``can_write`` admits; every write goes through
-    django-spec-agents' own functions, so the name, size, count, schedule and policy rules are
-    the authoring tools' rules:
+    ``routines/`` and below. It serves the routines whose ``agent_id`` is the mount's ``id``, that
+    django-spec-agents' ``list_routines`` gives the caller and ``may_write_routine`` admits: those
+    they are the ``requester`` of and ``can_write`` admits, and the standing duties, which have no
+    requester, of the agents they sponsor, or that a policy with ``decides_standing_duties``
+    shows them and lets them write. Every write goes through django-spec-agents' own functions,
+    so the name, size, count, schedule and policy rules are the authoring tools' rules:
 
     - ``GET    routines/``            → ``{"routines": [...], "grantable": [...],
       "canDelete": true}``;
@@ -70,8 +75,12 @@ class RoutineEditorView:
     holds a destructive tool is refused with a ``409`` naming it under ``"destructive"`` unless
     ``confirmDestructive`` names it too: the editor's form of the routine's approval card.
 
+    Each routine carries its ``actor``, the handle of the named agent it runs as or ``""``,
+    ``standingDuty``, and ``canOpenThread``: whether its firings' threads are the caller's. A
+    write changes neither the actor nor the requester.
+
     An ``<id>`` outside that set is a ``404``, whichever rule left it out, except that a
-    ``DELETE`` of the caller's own routine ``can_write`` refuses is a ``403``. A broken rule is
+    ``DELETE`` of a routine the caller sees and may not write is a ``403``. A broken rule is
     a ``400``, a refused write a ``403``, and a firing that cannot start now, or a delete while
     the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``.
 
@@ -143,7 +152,8 @@ class RoutineEditorView:
 
     def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":
-            routines = [_routine_entry(row) for row, writable in self._own(request) if writable]
+            own = self._own(request)
+            routines = [_routine_entry(row, request) for row, writable in own if writable]
             grantable = [
                 {"name": tool_def.name, "destructive": self._guard.requires_approval(tool_def)}
                 for tool_def in self._tool_defs(request)
@@ -158,7 +168,7 @@ class RoutineEditorView:
             routine = create_routine(
                 self._policy, request, draft, guard=self._guard, tool_defs=defs
             )
-            return JsonResponse(_routine_entry(routine), status=201)
+            return JsonResponse(_routine_entry(routine, request), status=201)
         return HttpResponseNotAllowed(["GET", "POST"])
 
     def _item(self, request: HttpRequest, routine_id: str, action: str | None) -> HttpResponseBase:
@@ -174,9 +184,9 @@ class RoutineEditorView:
         if action == "runs":
             return self._runs(request, routine)
         if request.method == "PUT":
-            return JsonResponse(_routine_entry(self._replace(request, routine)))
+            return JsonResponse(_routine_entry(self._replace(request, routine), request))
         if request.method == "PATCH":
-            return JsonResponse(_routine_entry(self._toggle(request, routine)))
+            return JsonResponse(_routine_entry(self._toggle(request, routine), request))
         return HttpResponseNotAllowed(["PUT", "PATCH", "DELETE"])
 
     def _delete(self, routine: AbstractRoutine, writable: bool) -> HttpResponseBase:
@@ -241,26 +251,33 @@ class RoutineEditorView:
             if locked is None:
                 return JsonResponse({"error": "not found"}, status=404)
             self._require_idle(sweep, locked)
-            if not self._policy.can_run(locked.principal, locked):
-                raise _Refused(409, {"error": "Its principal may not run it now."})
+            try:
+                owner = authorize_firing(self._policy, locked)
+            except RoutineFiringRefusedError as refused:
+                raise _Refused(409, {"error": str(refused)}) from refused
             params = {"routine_id": locked.pk, "thread_id": thread_id}
-            run_id = sweep.queue.enqueue(sweep.spec_name, params, actor=locked.principal)
+            run_id = sweep.queue.enqueue(sweep.spec_name, params, actor=owner)
             locked.last_run_id, locked.last_thread_id = run_id, thread_id
             locked.save(update_fields=_FIRED_FIELDS)
         return JsonResponse({"runId": run_id, "threadId": thread_id}, status=202)
 
     def _require_idle(self, sweep: RoutineSweep | None, routine: AbstractRoutine) -> None:
         """Refuse while a firing is unfinished: test_a_delete_waits_*, ..._no_sweep_is_deleted."""
-        last, thread_id = routine.last_run_id, routine.last_thread_id
+        last = routine.last_run_id
         pending = (
             sweep is not None
             and last is not None
             and sweep.queue.state(last) is FiringState.PENDING
         )
-        if pending or (
-            thread_id is not None and self._model.thread_waits(thread_id, routine.principal)
-        ):
+        if pending or self._waits(routine):
             raise _Refused(409, {"error": "Its last firing has not finished yet."})
+
+    def _waits(self, routine: AbstractRoutine) -> bool:
+        """Whether the last firing's thread waits on its owner; one with no owner waits on none."""
+        thread_id = routine.last_thread_id
+        if thread_id is None or (owner := routine.thread_owner()) is None:
+            return False
+        return self._model.thread_waits(thread_id, owner)
 
     def _runs(self, request: HttpRequest, routine: AbstractRoutine) -> HttpResponseBase:
         if request.method != "GET":
@@ -314,9 +331,9 @@ class RoutineEditorView:
         return started, next((e.timestamp for e in events if e.kind in _RUN_ENDS), None)
 
     def _own(self, request: HttpRequest) -> list[tuple[AbstractRoutine, bool]]:
-        """The caller's own routines on this mount, each with whether ``can_write`` admits it."""
+        """The caller's routines and duties on this mount, each with whether they may write it."""
         return [
-            (routine, self._policy.can_write(request, routine))
+            (routine, may_write_routine(self._policy, request, routine))
             for routine in list_routines(self._policy, request)
             if routine.agent_id == self._agent_id
         ]
@@ -363,7 +380,15 @@ def _with_held(defs: list[ToolDefinition], routine: AbstractRoutine) -> list[Too
     return [*defs, *(ToolDefinition(name=name) for name in held)]
 
 
-def _routine_entry(routine: AbstractRoutine) -> dict[str, Any]:
+def _opens_thread(routine: AbstractRoutine, request: HttpRequest) -> bool:
+    """Whether the caller owns the routine's threads; a duty's are its agent's sponsor's."""
+    owner_id = routine.requester_id
+    if owner_id is None:
+        owner_id = getattr(routine.thread_owner(), "pk", None)
+    return owner_id == request.user.pk
+
+
+def _routine_entry(routine: AbstractRoutine, request: HttpRequest) -> dict[str, Any]:
     """A routine as the editor sends it, its grant with each tool's pinned destructive flag."""
     return {
         "id": str(routine.pk),
@@ -381,6 +406,9 @@ def _routine_entry(routine: AbstractRoutine) -> dict[str, Any]:
         ],
         "lastRunId": routine.last_run_id,
         "lastThreadId": routine.last_thread_id,
+        "actor": routine.actor,
+        "standingDuty": routine.requester_id is None,
+        "canOpenThread": _opens_thread(routine, request),
     }
 
 

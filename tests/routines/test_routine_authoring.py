@@ -199,7 +199,7 @@ async def test_a_browser_run_creates_a_routine_once_the_person_approves(
     request = _post(ann, "r2", messages=[], resume=[answer])
     events = await _events(await _route(server, "resume")(request, resume_from="r1"))
 
-    made = [(r.name, r.principal_id, r.agent_id) async for r in TeamRoutine.objects.all()]
+    made = [(r.name, r.requester_id, r.agent_id) async for r in TeamRoutine.objects.all()]
     assert made == ([("morning triage", ann.pk, "helper")] if approved else [])
     announced = [e["value"] for e in events if e.get("name") == INVALIDATE_EVENT_NAME]
     pks = [r.pk async for r in TeamRoutine.objects.all()]
@@ -228,7 +228,7 @@ async def test_an_approval_posted_to_the_endpoint_with_its_history_creates_the_r
     await _turn(server, ann, "r2", messages=history, resume=[answer])
 
     made = await TeamRoutine.objects.aget()
-    assert (made.name, made.principal_id, made.agent_id) == ("morning triage", ann.pk, "helper")
+    assert (made.name, made.requester_id, made.agent_id) == ("morning triage", ann.pk, "helper")
 
 
 def _saving(ann: Any, *, publish: bool) -> ToolRegistry:

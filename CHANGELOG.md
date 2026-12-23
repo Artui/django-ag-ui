@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.118.0] — 2026-12-23
+
+### Added
+
+- **A routine that runs as a named agent works on a mount without `work_items=`.** The mount looks
+  an `actor` up in the routine model's `named_agent_model()`, for the firing and for every later
+  run of its thread. It needs `inbound_queue=`. On any mount whose routine model names
+  agents, an answer to a call that a deleted thread parked is refused with a `409`, and so is a turn
+  on the deleted thread of the routine's last firing (`WorkItemThreadError` from the server), since
+  either would run as the person alone. See
+  [A routine that runs as a named agent](https://artui.github.io/django-ag-ui/routines/#a-routine-that-runs-as-a-named-agent).
+- **The routines editor serves standing duties**, routines with an `actor` and no `requester`, to
+  their agent's sponsor, or to whom a policy with `decides_standing_duties` admits. Each routine on
+  the wire has three more keys: `actor`, `standingDuty`, and `canOpenThread`, false for someone who
+  may run a duty and does not own its threads. A duty's threads name it in the thread list.
+- **The model is told when a file an earlier run read is no longer attached.** After an approval, an
+  answer, a new message or a headless follow-up turn, the history has the note a tool left beside a
+  file and not the file. The model now reads "[name] is no longer attached." and how to get the file
+  back. The stream, a replay, the stored thread and the snapshot keep the original note, and a
+  resume from the snapshot of the run that read the file still sends the file. This comes from
+  django-spec-agents 0.60.0's `DetachedFileNotes`: a mount with its own `agent_factory=` adds it to
+  its `Agent`. See
+  [Bytes reach the model, not the row](https://artui.github.io/django-ag-ui/concepts/#bytes-reach-the-model-not-the-row).
+- **The audit record of a run says whom it acted as.** The `agent.run` event of a run that was
+  cancelled, stopped, timed out or failed, and the `answers.shared_run` event, now carry
+  `impersonated`, the person whose access an impersonated run used, and `chain`, the named agent and
+  whom it worked for. Both are `None` for a run as its user. A sink that stores its own columns
+  needs one for each. See
+  [Whom a record names](https://artui.github.io/django-ag-ui/concepts/#whom-a-record-names).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.60.0**, in the core dependency and in every extra that names
+  it. A routine's `principal` is now its `requester`, so **a project with a routine model owes a
+  migration written by hand, and a `can_run` that takes a chain**: see
+  [Upgrading from 0.59](https://artui.github.io/django-spec-agents/routines/#upgrading-from-059).
+  django-ag-ui 0.117.0 does not work with it: run now, a delete and the thread list of a mount with
+  `routine_model=` fail there.
+- **A routine `run/` refuses says why.** The `409` carries django-spec-agents' reason, such as a
+  disabled agent, in place of one fixed sentence.
+- **A mount whose `routine_model=` and `work_items=` name two different models in
+  `named_agent_model()` is refused at construction**, since a handle would be looked up in the
+  wrong one.
+
 ## [0.117.0] — 2026-12-23
 
 ### Added
@@ -6502,7 +6546,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...HEAD
+[0.118.0]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/Artui/django-ag-ui/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/Artui/django-ag-ui/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/Artui/django-ag-ui/compare/v0.114.0...v0.115.0

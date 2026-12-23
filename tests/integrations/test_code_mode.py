@@ -28,7 +28,8 @@ def _request() -> HttpRequest:
 
 
 def test_bridge_carries_output_schema_as_return_schema() -> None:
-    defs = {d.name: d for d in MCPToolset(typed_server, _request())._load_tool_defs()}
+    request = _request()
+    defs = {d.name: d for d in MCPToolset(typed_server, request)._load_tool_defs(request.user)}
     add = defs["add_typed"]
     assert add.return_schema == {
         "type": "object",
@@ -40,7 +41,8 @@ def test_bridge_carries_output_schema_as_return_schema() -> None:
 
 def test_bridge_omits_return_schema_when_no_output_schema() -> None:
     # No presenter means no outputSchema, so the stub falls back to -> Any.
-    defs = {d.name: d for d in MCPToolset(untyped_server, _request())._load_tool_defs()}
+    request = _request()
+    defs = {d.name: d for d in MCPToolset(untyped_server, request)._load_tool_defs(request.user)}
     add = defs["add"]
     assert add.return_schema is None
     assert add.include_return_schema is False

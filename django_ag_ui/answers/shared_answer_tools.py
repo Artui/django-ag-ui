@@ -7,6 +7,7 @@ from typing import Any
 
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
+from django_spec_agents.policy.audit.utils import agent_chain, impersonated_subject
 from pydantic_ai.capabilities import (
     AbstractCapability,
     CapabilityOrdering,
@@ -73,16 +74,16 @@ class SharedAnswerTools(AbstractCapability[Any]):
     async def after_run(
         self, ctx: RunContext[Any], *, result: AgentRunResult[Any]
     ) -> AgentRunResult[Any]:
-        self._record(None)
+        self._record(ctx.deps, None)
         return result
 
     async def on_run_error(
         self, ctx: RunContext[Any], *, error: BaseException
     ) -> AgentRunResult[Any]:
-        self._record(f"{type(error).__name__}: the run stored no answer")
+        self._record(ctx.deps, f"{type(error).__name__}: the run stored no answer")
         raise error
 
-    def _record(self, error: str | None) -> None:
+    def _record(self, deps: Any, error: str | None) -> None:
         failed = sorted(set(self.run.failed))
         named = {
             "skill": self.run.skill,
@@ -99,6 +100,8 @@ class SharedAnswerTools(AbstractCapability[Any]):
                 duration_ms=(time.perf_counter() - self._started) * 1000.0,
                 success=error is None,
                 error=error,
+                chain=agent_chain(deps),
+                impersonated=impersonated_subject(deps),
             )
         )
 

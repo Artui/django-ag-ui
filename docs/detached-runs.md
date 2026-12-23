@@ -574,10 +574,15 @@ agent = AGUIServer(
   alone: a browser gets a `409`, and a headless or queued start raises
   [`WorkItemThreadError`][django_ag_ui.WorkItemThreadError]. Nothing is claimed. The `409` is the
   same for any signed-in caller, so it tells someone who already has the thread id that the id is a
-  work item's, and nothing about the owner or the agent.
+  work item's, and nothing about the owner or the agent. The thread of the last firing of a
+  [routine with an `actor`](routines.md#a-routine-that-runs-as-a-named-agent) is refused the same
+  way once it is deleted, and so is an answer to a call any deleted thread parked on a mount with
+  such a routine model.
 - **A fork of such a thread is a thread of the person's own.** It runs as the person, without the
   chain or its limits.
-- Without `work_items=`, a run of a thread with a chain raises `ImproperlyConfigured`. With it, the
+- Without `work_items=`, or a `routine_model=` whose
+  [routines run as named agents](routines.md#a-routine-that-runs-as-a-named-agent), a run of a
+  thread with a chain raises `ImproperlyConfigured`. With either, the
   mount needs `id=` and `inbound_queue=`.
 - [Routine tools](routines.md) are not offered there: they would write the person's routines.
 

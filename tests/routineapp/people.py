@@ -37,18 +37,31 @@ def person(username: str, team: str = "ops") -> User:
     return User.objects.create_user(username, last_name=team)
 
 
-def routine(principal: User, name: str = "standup", **fields: Any) -> TeamRoutine:
+def routine(requester: User, name: str = "standup", **fields: Any) -> TeamRoutine:
     fields.setdefault("agent_id", "helper")
-    fields.setdefault("team", principal.last_name)
+    fields.setdefault("team", requester.last_name)
     return TeamRoutine.objects.create(
-        principal=principal,
-        created_by=principal,
+        requester=requester,
+        created_by=requester,
         name=name,
         prompt=f"Run {name}.",
         schedule=WEEKDAYS_AT_8,
         timezone="Europe/Paris",
         next_fire_at=timezone.now(),
         **fields,
+    )
+
+
+def duty(actor: str, name: str = "watch", **fields: Any) -> TeamRoutine:
+    """A standing duty: a routine with no requester, which its actor runs alone."""
+    return TeamRoutine.objects.create(
+        actor=actor,
+        name=name,
+        prompt=f"Run {name}.",
+        schedule=WEEKDAYS_AT_8,
+        timezone="Europe/Paris",
+        next_fire_at=timezone.now(),
+        **{"agent_id": "helper", "team": "ops", **fields},
     )
 
 
