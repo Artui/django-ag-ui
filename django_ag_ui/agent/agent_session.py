@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import time
 import warnings
 from base64 import b64decode
@@ -55,6 +56,7 @@ from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
+from django_ag_ui.agent.event_timestamp import event_timestamp
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.guarded_stream import guarded_stream
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
@@ -87,6 +89,7 @@ from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
+from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.mentions.posted_mentions import posted_mentions
 from django_ag_ui.mentions.resolve_from_source import resolve_from_source
@@ -96,6 +99,8 @@ from django_ag_ui.mentions.types.mention_ref import MentionRef
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.utils import messages_to_jsonable
+
+_logger = logging.getLogger("django_ag_ui.agent")
 
 
 class AgentSession:
@@ -222,6 +227,7 @@ class AgentSession:
         self._timeout = timeout if timeout is not None else config.run_timeout_seconds
         self._token = CancellationToken()
         self._ended: RunOutcome | None = None
+        self._audited = False
         self._forward_reasoning = config.forward_reasoning
         self._adapter = _ClientFilesAdapter(
             agent,
@@ -295,6 +301,7 @@ class AgentSession:
             native_events=native,
             racing_stages=(subagents,),
             on_cancel=self._on_cancel(transcript),
+            on_failure=self._on_failure(transcript),
             ended=lambda: self._ended,
             waiting=lambda: self._waiting,
             token=self._token,
@@ -308,7 +315,7 @@ class AgentSession:
         )
 
     async def _acting_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
-        """The run's events, once it knows whom it acts as and which agents it may ask."""
+        """The run's events once it knows whom it acts as; a deleted thread is not saved again."""
         known: dict[MentionRef, str] = {}
         loop = asyncio.get_running_loop()
         began = loop.time()
@@ -318,6 +325,9 @@ class AgentSession:
                     self._deps = await self._act(self._deps)
                 for source in self._agents:
                     known |= await resolve_from_source(source, refs, self._request)
+        except WorkItemThreadError:
+            self._persist_partial = False
+            raise
         except TimeoutError as error:
             if not limit.expired():
                 raise RuntimeError("a lookup before the agent started timed out") from error
@@ -370,6 +380,7 @@ class AgentSession:
             self._persist_on_error(refused, transcript),
             native_events=refused,
             on_cancel=self._on_cancel(transcript),
+            on_failure=self._on_failure(transcript),
             ended=lambda: self._ended,
             token=self._token,
             run_store=run_store,
@@ -428,9 +439,12 @@ class AgentSession:
 
     def _client_facing_error(self, event: RunErrorEvent) -> RunErrorEvent:
         """``event`` with its exception text withheld, unless detail is opted in."""
-        if self._config.tool_failure.include_detail or event.code == IDENTIFIER_TOO_LONG_CODE:
+        if event.code == IDENTIFIER_TOO_LONG_CODE or self._refusal is not None:
             return event
-        if self._refusal is not None:
+        return self._without_detail(event)
+
+    def _without_detail(self, event: RunErrorEvent) -> RunErrorEvent:
+        if self._config.tool_failure.include_detail:
             return event
         return event.model_copy(
             update={"message": "The run failed. The failure has been recorded."}
@@ -576,9 +590,17 @@ class AgentSession:
 
         async def _finalize(error: str, *, persist: bool = True) -> None:
             # A refused id is never saved; a cancel reaches here unchecked, so suppress the refusal.
-            if save is not None and persist and self._persist_partial and self._refusal is None:
-                with contextlib.suppress(IdentifierTooLongError):
-                    await save(self._with_offered(self._prior_messages(), transcript.messages()))
+            try:
+                if save is not None and persist and self._persist_partial and self._refusal is None:
+                    with contextlib.suppress(IdentifierTooLongError):
+                        partial = transcript.messages()
+                        await save(self._with_offered(self._prior_messages(), partial))
+            finally:
+                if not self._audited:
+                    self._audited = True
+                    record(error)
+
+        def record(error: str) -> None:
             audit.record(
                 AuditEvent(
                     tool_name="agent.run",
@@ -622,6 +644,22 @@ class AgentSession:
             await finalize(f"run failed: {message}", persist=persist)
 
         return _on_error
+
+    def _on_failure(
+        self, transcript: RunTranscript
+    ) -> Callable[[Exception], Awaitable[RunErrorEvent]]:
+        """The owner's ``on_failure``: persist and audit, then the ``RUN_ERROR`` the client gets."""
+        finalize = self._run_finalizer(transcript)
+
+        async def _on_failure(error: Exception) -> RunErrorEvent:
+            try:
+                await finalize(f"run failed: {error}")
+            except (Exception, asyncio.CancelledError):
+                _logger.exception("django-ag-ui: error while finalizing a failed run")
+            failed = RunErrorEvent(message=str(error), code=ERROR_CODE, timestamp=event_timestamp())
+            return self._without_detail(failed)
+
+        return _on_failure
 
 
 _Told = Callable[[], Awaitable[str | None]]

@@ -1486,7 +1486,7 @@ whatever `INCLUDE_DETAIL` says:
 
 | `code` | When |
 | --- | --- |
-| `error` | The run raised, and nothing narrower applies. |
+| `error` | The run raised, or its run store refused a write while it ran, and nothing narrower applies. |
 | `timed_out` | The run raised Python's `TimeoutError`, the one `asyncio.timeout` raises. A provider SDK's own timeout class, such as `openai.APITimeoutError`, is not one, and reads as `error`. |
 | `identifier_too_long` | A store with no `check_identifiers` refused an over-long `threadId` or `runId` at its first write; the default stores refuse one with a `400` before the stream opens (below). |
 | `interrupted` | Reserved for a detached run whose worker went away mid-run. No run this package serves ends that way yet. |

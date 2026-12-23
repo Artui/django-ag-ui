@@ -192,8 +192,8 @@ and closes with exactly one `SUBAGENT_FINISHED` carrying the same
   row and never expands it needs nothing else.
 - **`tool`** has all three keys on a tool step, and is `null` on a task
   or stop step. `ok` is `null` on `tool_call`, `true` on a result the child accepted and
-  `false` on one that came back as a retry — a fixed shape, so a client creates
-  the row on `tool_call` and updates it in place on `tool_result`.
+  `false` on one that came back as a retry or never came back (below) — a fixed shape, so a
+  client creates the row on `tool_call` and updates it in place on `tool_result`.
 
 #### The same tool calls also ride tagged `TOOL_CALL_*` events
 
@@ -212,6 +212,13 @@ no `parentMessageId` (the child's messages are never announced), and the result'
 `content` is the tool's return as the child's model read it. A client that renders
 sub-agent tool calls natively reads these; one that draws a status row reads the
 `CUSTOM` steps. Both describe the same calls, keyed by the same `toolCallId`.
+
+A call the sub-agent's end leaves without a result is still answered, on both carriers, before
+the `SUBAGENT_ERROR`, except one that waits for an approval or an outside
+result, which stays open. Its
+`TOOL_CALL_RESULT` carries an `outcome`: `failed` when a tool raised,
+`interrupted` when the sub-agent was cancelled, by a person's stop or by the end of the run. The
+content is a fixed sentence, never the exception's words, and the step has `ok: false`.
 
 A client that does not know the `CUSTOM` name ignores those events and the run
 streams exactly as it did before: `name` is an open string the protocol leaves

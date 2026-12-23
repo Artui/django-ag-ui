@@ -97,6 +97,10 @@ whole run and `detach` has nothing to outlive. A restart loses any run in flight
 its lease lapses, and the store then reports the thread as `failed` with the reason
 `interrupted`.
 
+A run store that fails while a run is going ends the run: the open stream closes on one
+`RUN_ERROR` with the code `error`, its words withheld unless
+[`INCLUDE_DETAIL`](configuration.md#tool_failure) is on, and the run is audited as failed.
+
 ## Reattach and cancel
 
 !!! info "The contract"
@@ -507,8 +511,19 @@ was enqueued, not from when a worker took it up. A run whose caller waits for it
 result, as a queued worker or `start_from_sync` does, runs the woken run to its first
 stop before it returns, since its event loop may end with it. Mail that was already
 pending when the run started does not wake it again, since a mount that does not read
-its queue would otherwise wake forever, and a run that failed does not wake. A browser
-run's end wakes nothing.
+its queue would otherwise wake forever, and a run that failed does not wake. Nor does a
+child session's thread that was deleted, or unlinked from its deleted parent, while its run
+was going, since the limits its parent set went with it: its mail waits for the thread's
+next run.
+
+A run a page started wakes its thread the same way when the mount's `inbound_queue=` is
+django-spec-agents' `WakingInboundQueue`, through that queue's `runner` and `timeout`:
+detached or not, a resume, or one cut short by its client leaving or a person's stop. So
+a child's report that lands after the page's run last read its inbox is answered without another message
+from the user. The wake follows the end of the page's stream, so it never delays it, and a
+wake that fails is logged and leaves the mail for the thread's next run. A page's run wakes
+nothing on a mount whose queue is any other, for an anonymous user, or under WSGI, where
+the event loop ends with the response.
 
 ### A message no user wrote says where it came from
 
@@ -535,6 +550,12 @@ part with no metadata, such as a line the tool enqueued itself, carries none.
 `inbound_queue=` without `id=` is refused at startup, and a run of a child thread on a
 mount with no queue raises `ImproperlyConfigured` rather than run unbounded. `child_spend=`
 is optional; given, the run counts against the child-session budgets as well.
+
+A child's limits are kept on its thread, so they go when the thread is deleted. An answer to a call
+a deleted thread parked is therefore a `409` on a mount with `inbound_queue=`, for a person's own
+conversation too, since the two can no longer be told apart. A queued answer whose thread is
+deleted before a worker takes it runs nothing. A mount without `inbound_queue=` has no child
+sessions, and still runs such an answer.
 
 Every seam a run reaches takes a request: the stores, `deps_factory`, the MCP bridge and
 `step_store`. A headless run gets the mount's `headless_request(principal)`, an
@@ -576,8 +597,8 @@ agent = AGUIServer(
   same for any signed-in caller, so it tells someone who already has the thread id that the id is a
   work item's, and nothing about the owner or the agent. The thread of the last firing of a
   [routine with an `actor`](routines.md#a-routine-that-runs-as-a-named-agent) is refused the same
-  way once it is deleted, and so is an answer to a call any deleted thread parked on a mount with
-  such a routine model.
+  way once it is deleted. A thread deleted in the instant its run begins ends that run with
+  `RUN_ERROR`, and nothing of the turn is saved.
 - **A fork of such a thread is a thread of the person's own.** It runs as the person, without the
   chain or its limits.
 - Without `work_items=`, or a `routine_model=` whose

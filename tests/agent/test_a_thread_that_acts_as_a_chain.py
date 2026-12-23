@@ -144,8 +144,19 @@ async def test_a_run_reads_the_agents_memory_and_never_the_persons(
     assert set(asked) == {memory_namespace_for_user(ana)}
 
 
+class _Audit:
+    """Keeps the error of every record."""
+
+    def __init__(self) -> None:
+        self.errors: list[str | None] = []
+
+    def record(self, event: Any) -> None:
+        self.errors.append(event.error)
+
+
 async def test_an_agent_disabled_since_is_refused_and_its_parent_told(ana: Any) -> None:
-    mount = TeamMount()
+    audit = _Audit()
+    mount = TeamMount(audit_logger=audit)
     await mount.keep(ana, "t1", ("agent", "triage"), ("user", ana.pk), parent=_PARENT)
     await TeamAgent.objects.filter(handle="triage").aupdate(enabled=False)
 
@@ -158,6 +169,10 @@ async def test_an_agent_disabled_since_is_refused_and_its_parent_told(ana: Any) 
     assert state is not None and state.active_run_id is None
     told = await mount.queue.pending(_PARENT, request=request)
     assert [message.kind for message in told] == [InboundKind.REPORT]
+    kept = await DefaultConversationStore().load("t1", request=request)
+    assert kept is not None and kept.lineage is not None
+    assert [message["content"] for message in kept.messages] == ["go on"]
+    assert len(audit.errors) == 1
 
 
 async def test_a_chain_stored_between_the_check_and_the_claim_stops_the_run(
@@ -176,26 +191,52 @@ async def test_a_chain_stored_between_the_check_and_the_claim_stops_the_run(
     assert mount.offered == []
 
 
-async def test_a_thread_deleted_between_the_check_and_the_claim_never_runs_as_the_person(
-    ana: Any, queued: _Enqueued, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mount = TeamMount()
-    item = await sync_to_async(enqueue_work)(TeamWork, "triage", "sort it", [("user", ana.pk)])
-    await _work(mount, queued)
+def _delete_as_it_is_claimed(monkeypatch: pytest.MonkeyPatch, thread_id: str) -> None:
     claim = DefaultRunStore.claim
 
     async def claiming(store: Any, *args: Any, **kwargs: Any) -> Any:
-        await DefaultConversationStore().delete(item.thread_id, request=kwargs["request"])
+        await DefaultConversationStore().delete(thread_id, request=kwargs["request"])
         return await claim(store, *args, **kwargs)
 
     monkeypatch.setattr(DefaultRunStore, "claim", claiming)
 
-    later = await AGUIHeadlessRunner(mount.server).run_to_first_stop(
-        "helper", "and again", ana, timeout=5, thread_id=item.thread_id
-    )
 
-    assert later.outcome == RunOutcome.ERROR
+@pytest.mark.parametrize("browser", [False, True], ids=["headless", "browser"])
+async def test_a_thread_deleted_between_the_check_and_the_claim_never_runs_as_the_person(
+    browser: bool, ana: Any, queued: _Enqueued, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    audit = _Audit()
+    mount = TeamMount(audit_logger=audit)
+    item = await sync_to_async(enqueue_work)(TeamWork, "triage", "sort it", [("user", ana.pk)])
+    await _work(mount, queued)
+    _delete_as_it_is_claimed(monkeypatch, item.thread_id)
+
+    if browser:
+        assert "RUN_ERROR" in await mount.turn(ana, item.thread_id)
+    else:
+        later = await AGUIHeadlessRunner(mount.server).run_to_first_stop(
+            "helper", "and again", ana, timeout=5, thread_id=item.thread_id
+        )
+        assert later.outcome == RunOutcome.ERROR
+
     assert len(mount.ran) == 1
+    request = mount.server.headless_request(ana)
+    assert await DefaultConversationStore().load(item.thread_id, request=request) is None
+    assert [str(error).startswith("run failed: ") for error in audit.errors] == [True]
+
+
+async def test_a_chains_thread_that_is_no_work_items_is_not_saved_again_either(
+    ana: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mount = TeamMount()
+    await mount.keep(ana, "t1", ("agent", "triage"), ("user", ana.pk))
+    _delete_as_it_is_claimed(monkeypatch, "t1")
+
+    assert "RUN_ERROR" in await mount.turn(ana, "t1")
+
+    assert mount.ran == []
+    request = mount.server.headless_request(ana)
+    assert await DefaultConversationStore().load("t1", request=request) is None
 
 
 async def test_a_fork_of_a_work_items_thread_runs_as_the_person_alone(

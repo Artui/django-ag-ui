@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.0] — 2026-12-23
+
+### Changed
+
+- **A mount with `inbound_queue=` refuses an answer to a call that a deleted thread parked**, with a
+  `409`, through `resume/<run>/` and the main endpoint alike, and a queued answer whose thread is
+  deleted before a worker takes it runs nothing. This holds for a person's own deleted conversation
+  too: once a thread is gone, the mount cannot tell it from a child session's. 0.118.0 did this only
+  where the routine model names agents. A mount without `inbound_queue=` still runs the answer. See
+  [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+
+### Fixed
+
+- **An approved call of a deleted child session no longer runs without its parent's limits.** The
+  limits went with the thread, so the rest of the run had every tool of the mount and asked for
+  nothing the parent had gated.
+- **A run refused because a named agent's thread was deleted as it began saves nothing.** It saved
+  the posted message as a new thread with no lineage, whose every later turn was a `409`. The run
+  still ends with `RUN_ERROR` and is audited as failed.
+- **A run store that fails while a run is going ends the stream with one `RUN_ERROR`.** The response
+  used to break off with no end event, and the audit record said the client had disconnected. The
+  event has the code `error`, with the store's words only under `INCLUDE_DETAIL`, and the
+  `agent.run` record says that the run failed and why. A run whose end was already sent gets no
+  second one.
+- **A sub-agent's tool call that ends the sub-agent gets a result.** A call that raised, or that a
+  person's stop cut short, was left open on the stream, and the chat showed its row as still running
+  under a sub-agent that had ended. Before the `SUBAGENT_ERROR`, the stream now has a
+  `TOOL_CALL_RESULT` with the `outcome` `failed` or `interrupted`, and the `ag_ui.subagent` step with
+  `ok: false`. See
+  [Sub-agents](https://artui.github.io/django-ag-ui/subagents/#the-same-tool-calls-also-ride-tagged-tool_call_-events).
+- **A child's report that lands as a page's run ends is answered.** A report that arrived after the
+  run last read its inbox stayed unread until the user's next message. On a mount whose
+  `inbound_queue=` is a `WakingInboundQueue`, a run a page started now wakes its thread for mail
+  that arrived during it, as a headless run does, through that queue's `runner` and `timeout`:
+  detached or not, a resume, or a run cut short by its client leaving or a person's stop. A run that
+  failed does not wake, nor does mail that was already waiting when the run started, nor, after a
+  headless run either, a child session's thread deleted during the run. Under WSGI a page's run
+  still wakes nothing. See
+  [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+
 ## [0.118.0] — 2026-12-23
 
 ### Added
@@ -6546,7 +6586,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...HEAD
+[0.119.0]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/Artui/django-ag-ui/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/Artui/django-ag-ui/compare/v0.115.0...v0.116.0

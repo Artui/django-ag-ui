@@ -645,6 +645,7 @@ class AGUIServer:
             inbound_queue=inbound_queue,
             child_spend=child_spend,
             queued=self._queued,
+            waker=self._page_waker,
             connectors=connectors,
             guides=self._guides,
             guide_budget=guide_budget,
@@ -996,6 +997,45 @@ class AGUIServer:
             timeout=timeout,
             conversations=self._conversation_store,
         )
+
+    async def waker(
+        self,
+        request: HttpRequest,
+        thread_id: str,
+        *,
+        runner: HeadlessRunner,
+        timeout: float,
+        kept: int | None = None,
+        lineage: ChildLineageRecord | None = None,
+    ) -> Callable[[RunOutcome], Awaitable[None]] | None:
+        """Wake for mail past ``kept``, the enqueue's mark, unless a delete took its limits."""
+        mark = await self.inbox_mark(request, thread_id)
+        if mark is None:
+            return None
+        after = mark if kept is None else kept
+        bounded = lineage is not None or await self._is_bounded(request, thread_id)
+
+        async def wake(outcome: RunOutcome) -> None:
+            if outcome is RunOutcome.ERROR:
+                return
+            if not bounded or await self._is_bounded(request, thread_id):
+                await self.wake(request, thread_id, after=after, runner=runner, timeout=timeout)
+
+        return wake
+
+    async def _is_bounded(self, request: HttpRequest, thread_id: str) -> bool:
+        """Whether the stored thread carries a lineage, which limits its runs."""
+        stored = await self._conversation_store.load(thread_id, request=request)
+        return stored is not None and stored.lineage is not None
+
+    async def _page_waker(
+        self, request: HttpRequest, thread_id: str
+    ) -> Callable[[RunOutcome], Awaitable[None]] | None:
+        """A page run's waker, through its waking queue's runner; ``None`` without that queue."""
+        queue = self._inbound_queue
+        if not isinstance(queue, WakingInboundQueue):
+            return None
+        return await self.waker(request, thread_id, runner=queue.runner, timeout=queue.timeout)
 
     def _inner_queue(self) -> InboundQueue | None:
         # Unwrapped: wake_thread holds its claim until start returns, acks after, enqueues nothing.

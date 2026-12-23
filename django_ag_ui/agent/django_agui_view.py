@@ -209,6 +209,10 @@ class DjangoAGUIView:
         inbound_queue: InboundQueue | None = None,
         child_spend: ChildSessionSpend | None = None,
         queued: QueuedBrowserStart | None = None,
+        waker: Callable[
+            [HttpRequest, str], Awaitable[Callable[[RunOutcome], Awaitable[None]] | None]
+        ]
+        | None = None,
         connectors: Any = None,
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
@@ -245,6 +249,7 @@ class DjangoAGUIView:
         self._inbound_queue = inbound_queue
         self._child_spend = child_spend
         self._queued = queued
+        self._waker = waker
         self._connectors = connectors
         self._guides = tuple(guides)
         self._guide_budget = guide_budget
@@ -329,6 +334,7 @@ class DjangoAGUIView:
             None if refuses else self._owning_store(request), live_runs=self._live_runs
         )
         if not refuses:
+            await self._wake_after(owner, request, run_input.thread_id)
             refused = await self._claim(owner, request, run_input, resume_from if parked else None)
             if refused is not None:
                 return refused
@@ -598,11 +604,12 @@ class DjangoAGUIView:
 
         async def act(deps: AgentDeps) -> AgentDeps:
             stored = await self._stored_conversation(request, thread_id)
+            # Deleted since it was checked: with no chain left, it would run as the person.
+            deleted = stored is None and bool(_chain(built_for))
+            if deleted or await self._lost_its_chain(stored, thread_id):
+                raise WorkItemThreadError(thread_id)
             if _chain(stored) != _chain(built_for):
                 raise RuntimeError(f"thread {thread_id!r} got another chain as its run began")
-            # Deleted since it was checked: with no chain left, it would run as the person.
-            if await self._lost_its_chain(stored, thread_id):
-                raise WorkItemThreadError(thread_id)
             if stored is None or not _chain(stored):
                 return deps
             assert self._agent_id is not None and self._inbound_queue is not None
@@ -646,9 +653,9 @@ class DjangoAGUIView:
     async def _answers_a_lost_thread(
         self, request: HttpRequest, run_input: Any, parked: bool
     ) -> bool:
-        """Whether a deleted thread's parked call is answered: any past firing may have made it."""
+        """Whether a deleted thread's parked call is answered: its limits went with the thread."""
         kept = not isinstance(self._conversation_store, NullConversationStore)
-        if self._acting_routines is None or not kept:
+        if self._inbound_queue is None or not kept:
             return False
         runs = self._owning_store(request)
         if parked or runs is None or not answered_calls(run_input):
@@ -735,6 +742,19 @@ class DjangoAGUIView:
         if isinstance(request, ASGIRequest):
             self._keep(owner.start(outlives_caller=True))
         return None
+
+    async def _wake_after(self, owner: RunOwner, request: HttpRequest, thread_id: str) -> None:
+        """Wake the thread for mail its run missed; under WSGI the loop ends before it could."""
+        stored = self._owning_store(request) is not None and isinstance(request, ASGIRequest)
+        if self._waker is None or not stored:
+            return
+        try:
+            wake = await self._waker(request, thread_id)
+        except Exception:
+            _logger.exception("django-ag-ui: could not read the inbox of thread %s", thread_id)
+            return
+        if wake is not None:
+            owner.after_finish(wake)
 
     def _detaches(self, request: HttpRequest, run_input: Any) -> bool:
         """Whether the client asked this run to outlive its connection, and it can."""

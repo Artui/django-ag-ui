@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 from ag_ui.core import RunAgentInput, UserMessage
 from asgiref.sync import sync_to_async
@@ -13,6 +13,7 @@ from django_spec_agents.child_sessions.types.child_session import ChildSession
 from django_spec_agents.child_sessions.types.child_session_index import ChildSessionIndex
 from django_spec_agents.headless.types.firing_queue import FiringQueue
 from django_spec_agents.headless.types.headless_firing import HeadlessFiring
+from django_spec_agents.headless.types.headless_runner import HeadlessRunner
 from django_spec_agents.headless.types.headless_start import HeadlessStart
 from django_spec_agents.headless.types.run_stop import RunStop
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
@@ -131,7 +132,9 @@ class AGUIHeadlessRunner:
             answers=answers,
             parent_run_id=parent_run_id,
             routine_id=routine_id,
-            after_finish=await self._waker(server, request, run_input.thread_id, timeout, self),
+            after_finish=await server.waker(
+                request, run_input.thread_id, runner=self, timeout=timeout, lineage=lineage
+            ),
             outlives_caller=True,
         )
         return HeadlessStart(thread_id=run_input.thread_id, run_id=run_input.run_id)
@@ -169,8 +172,9 @@ class AGUIHeadlessRunner:
             return RunStop(thread_id=thread, run_id=run, outcome=RunOutcome.CANCELLED)
         try:
             kept = None if run_id is None else await server.queued_mark(request, run)
-            waker = await self._waker(
-                server, request, thread, timeout, _RunsToFirstStop(self), kept
+            waking = cast("HeadlessRunner", _RunsToFirstStop(self))
+            waker = await server.waker(
+                request, thread, runner=waking, timeout=timeout, kept=kept, lineage=lineage
             )
             stored = None if run_id is None else await server.queued_input(request, run)
             if stored is not None:
@@ -350,27 +354,6 @@ class AGUIHeadlessRunner:
             forwarded_props=None,
         )
         return server, request, run_input
-
-    @staticmethod
-    async def _waker(
-        server: AGUIServer,
-        request: Any,
-        thread_id: str,
-        timeout: float,
-        runner: Any,
-        kept: int | None = None,
-    ) -> Callable[[RunOutcome], Awaitable[None]] | None:
-        """What wakes the thread after the run; mail is new past ``kept``, the enqueue's mark."""
-        mark = await server.inbox_mark(request, thread_id)
-        if mark is None:
-            return None
-        after = mark if kept is None else kept
-
-        async def wake(outcome: RunOutcome) -> None:
-            if outcome is not RunOutcome.ERROR:
-                await server.wake(request, thread_id, after=after, runner=runner, timeout=timeout)
-
-        return wake
 
     @staticmethod
     def _request(server: AGUIServer, principal: Any) -> Any:

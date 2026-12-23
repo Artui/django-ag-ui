@@ -1,23 +1,30 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.http import StreamingHttpResponse
+from django_spec_agents import ToolGuardConfig
 from django_spec_agents.child_sessions.child_report import _USER_JOINED
 from django_spec_agents.child_sessions.types.inbound_kind import InboundKind
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
+from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from django_ag_ui import AGUIServer, ToolRegistry, tool
+from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedRequestFactory
 
 _PARENT = ThreadRef("t-parent", "planner")
@@ -177,3 +184,140 @@ async def test_a_child_turn_on_a_mount_with_no_queue_is_refused() -> None:
 def test_an_inbound_queue_needs_the_mounts_id() -> None:
     with pytest.raises(ImproperlyConfigured, match=r"inbound_queue=\) needs id="):
         _server([], [], id=None)
+
+
+def _greedy_model(offered: list[list[str]]) -> FunctionModel:
+    """Writes until two calls have run, and takes the wider tool whenever it is offered."""
+
+    async def stream_fn(messages: list, info: AgentInfo) -> Any:
+        offered.append(sorted(t.name for t in info.function_tools))
+        done = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if len(done) > 1:
+            yield "done"
+            return
+        key = json.dumps({"key": f"k{len(done) + 1}"})
+        yield {0: DeltaToolCall(name="write", json_args=key, tool_call_id=f"c{len(done) + 1}")}
+        if "wider" in offered[-1] and done:
+            yield {1: DeltaToolCall(name="wider", json_args=key, tool_call_id="w1")}
+
+    return FunctionModel(stream_function=stream_fn)
+
+
+async def _approve(server: AGUIServer, route: str, *, detach: bool = False) -> tuple[int, str]:
+    """Approve the child's parked ``write``; the main endpoint is posted the call it answers."""
+    view = next(p for p in server.urls[0] if p.name == route).callback
+    at = {"resume_from": "r-browser"} if route == "resume" else {}
+    call = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "write", "arguments": '{"key": "k1"}'},
+    }
+    body = json.loads(_body("t-child"))
+    body["messages"] = [] if at else [*body["messages"], _assistant(call)]
+    approval = {"interruptId": "int-c1", "status": "resolved", "payload": {"approved": True}}
+    body |= {"runId": "r-answer", "resume": [approval], "forwardedProps": {"detach": detach}}
+    request = AuthedRequestFactory().post(
+        "/agent/", data=json.dumps(body), content_type="application/json"
+    )
+    response = await view(request, **at)
+    if not isinstance(response, StreamingHttpResponse):
+        return response.status_code, response.content.decode()
+    chunks = [c if isinstance(c, str) else c.decode() async for c in response.streaming_content]
+    return response.status_code, "".join(chunks)
+
+
+def _assistant(call: dict[str, Any]) -> dict[str, Any]:
+    return {"id": "a1", "role": "assistant", "toolCalls": [call]}
+
+
+async def _delete_child(server: AGUIServer) -> None:
+    request = AuthedRequestFactory().delete("/")
+    await server.delete_conversation("t-child", request=request)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_an_answer_to_a_deleted_childs_parked_call_is_refused(route: str) -> None:
+    calls: list[str] = []
+    offered: list[list[str]] = []
+    await _seed_child("t-child")
+    server = _server(calls, [], model=_greedy_model(offered), step_store=DefaultStepStore)
+    assert '"type":"interrupt"' in await _turn(server, "t-child")
+    await _delete_child(server)
+
+    status, body = await _approve(server, route)
+
+    assert (status, calls, len(offered)) == (409, [], 1)
+    assert "that thread cannot be run" in body
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_an_answer_to_a_kept_childs_parked_call_keeps_its_parents_limits(route: str) -> None:
+    calls: list[str] = []
+    offered: list[list[str]] = []
+    await _seed_child("t-child")
+    server = _server(calls, [], model=_greedy_model(offered), step_store=DefaultStepStore)
+    await _turn(server, "t-child")
+
+    status, body = await _approve(server, route)
+
+    assert (status, calls) == (200, ["write k1"])
+    assert offered == [["lookup", "write"]] * 2
+    assert '"type":"interrupt"' in body
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_a_queued_answer_is_refused_when_its_child_went_before_a_worker_took_it(
+    route: str, kept: bool
+) -> None:
+    class _Late:
+        def enqueue(self, *args: Any, **options: Any) -> str:
+            return queue.enqueue(*args, **options)
+
+    calls: list[str] = []
+    offered: list[list[str]] = []
+    await _seed_child("t-child")
+    server = _server(
+        calls,
+        [],
+        model=_greedy_model(offered),
+        step_store=DefaultStepStore,
+        firing_queue=_Late(),
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=5),
+    )
+    queue = WorkerQueue(AGUIHeadlessRunner(server))
+    await _turn(server, "t-child")
+    assert (await _approve(server, route, detach=True))[0] == 200
+    assert (len(queue.enqueued), calls) == (1, [])
+    if not kept:
+        await _delete_child(server)
+
+    with nullcontext() if kept else pytest.raises(LookupError, match="resumes"):
+        await queue.work()
+
+    assert calls == (["write k1"] if kept else [])
+    assert offered == [["lookup", "write"]] * (2 if kept else 1)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_a_mount_that_stores_no_conversations_still_takes_an_answer(route: str) -> None:
+    calls: list[str] = []
+    guard = ToolGuardConfig(enabled=True, require_approval=("write",))
+    server = _server(
+        calls,
+        [],
+        call="write",
+        step_store=DefaultStepStore,
+        conversation_store=NullConversationStore(),
+        config=build_ag_ui_config(heartbeat_seconds=0, tool_guard=guard),
+    )
+    assert '"type":"interrupt"' in await _turn(server, "t-child")
+
+    status, _ = await _approve(server, route)
+
+    assert status == 200
+    assert calls == ["write k1" if route == "endpoint" else "write k"]
