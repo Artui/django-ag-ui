@@ -492,19 +492,27 @@ fields as follows:
 - `description` (a longer blurb, e.g. for a tooltip) is included only when
   available — `ToolSpec.description` for registry tools, the MCP binding's
   `display_description` → `description`, or a service spec's docstring.
-- `arguments` says how to show each top-level argument, and is present only when
-  some argument has something to say. Per argument it may carry:
-    - `title`, the argument's own label (one that only prettifies its name is left out);
+- `arguments` says how to show each argument, and is present only when some argument
+  has something to say. It maps an argument's name to a node, which may carry:
+    - `title`, its own label (one that only prettifies its name is left out);
     - `format`, such as `date` or `date-time`;
     - `oneOf: [{"const", "title"?}]`, the choices with their labels (a Django
       `TextChoices` label, translated in the language active for the request; left out
       when every title only repeats its value);
     - `x-hidden: true`, from `Field(json_schema_extra={"x-hidden": True})`, for a
-      readable view to leave out.
+      readable view to leave out;
+    - `properties`, an object's fields by name, each a node of the same kind;
+    - `items`, the node for a list's elements.
 
-  A registry tool's come from its input schema; an MCP server's tool and a service
-  spec's from the kernel's caller schema, which states formats and choice labels but
-  never a title or a hidden flag.
+  `properties` and `items` come from django-spec-agents 0.54.0; an earlier release
+  describes nothing inside an argument. A field or element with nothing to say is left
+  out. Fields are read to three levels, the arguments being the first and a list staying
+  at its own level, and lists nested in lists are followed three deep.
+
+  A registry tool's come from its input schema, where a model's fields appear only under
+  `SchemaStrategy.PYDANTIC`: the default, `HAND_BUILT`, leaves a model undescribed. An
+  MCP server's tool and a service spec's come from the kernel's caller schema, which
+  states formats and choice labels but never a title or a hidden flag.
 
 ```json
 [
