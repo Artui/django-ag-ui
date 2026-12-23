@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models.function import DeltaToolCall
 from pydantic_ai_harness.sub_agents import SubAgent, SubAgents, TaskControl
 
 from django_ag_ui import SubAgentObserver
@@ -16,6 +18,7 @@ from tests.agent.test_task_controls_view import _model, _said
 
 _CANCELLED = ("SUBAGENT_ERROR", "cancelled")
 _FAILED = ("SUBAGENT_ERROR", None)
+_FINISHED = ("SUBAGENT_FINISHED", None)
 
 
 def _over(inner: _Child, name: str = "researcher", beneath: Sequence[Any] = ()) -> _Child:
@@ -118,3 +121,64 @@ async def test_a_task_the_model_cancelled_is_no_persons_stop_for_what_is_inside_
     await run.start(digger)
 
     assert _closed(await run.events()) == {"call-1": _CANCELLED, "call-digger": _FAILED}
+
+
+def _crashing(name: str) -> _Child:
+    """A sub-agent whose model raises on its first request."""
+
+    async def crash(messages: list[ModelMessage]) -> Any:
+        raise ValueError("no spade")
+
+    child = _Child(name)
+    child.agent.model = _model(crash)
+    return child
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("background", [False, True], ids=["foreground", "background"])
+async def test_a_plain_delegation_that_crashes_inside_a_task_closes_failed(
+    background: bool,
+) -> None:
+    delegate = _delegations("researcher", background=background)
+    run = _Run(_over(_crashing("digger")), delegate=delegate, control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events()) == {"call-1": _FINISHED, "call-digger": _FAILED}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_only_the_crashed_one_of_two_plain_delegations_in_a_task_closes_failed() -> None:
+    reader = _Child("reader")
+    reader.release.set()
+    plain = SubAgents(
+        agents=[SubAgent(_crashing("digger").agent), SubAgent(reader.agent)], agent_folders=None
+    )
+    outer = _Child("researcher", capabilities=[SubAgentObserver(plain)])
+    asked = {
+        index: DeltaToolCall(
+            name="delegate_task",
+            json_args=json.dumps({"agent_name": name, "task": "Go."}),
+            tool_call_id=f"call-{name}",
+        )
+        for index, name in enumerate(("digger", "reader"))
+    }
+    outer.agent.model = _model(_said(asked), _said("Heard back."))
+    run = _Run(outer, delegate=_delegations("researcher"), control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events()) == {
+        "call-1": _FINISHED,
+        "call-digger": _FAILED,
+        "call-reader": _FINISHED,
+    }
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_crash_no_observer_covers_does_not_fail_the_delegation_above_it() -> None:
+    crashing = _crashing("digger")
+    middle = _Child("reader", capabilities=[SubAgents(agents=[SubAgent(crashing.agent)])])
+    middle.agent.model = _model(_delegations("digger"), _said("Never mind."))
+    run = _Run(_over(middle), control=TaskControl())
+    await run.start()
+
+    assert _closed(await run.events())["call-reader"] == _FINISHED

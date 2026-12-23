@@ -210,7 +210,8 @@ class SubAgentObserver(WrapperCapability[Any]):
             _emit(_lifecycle(delegation, phase="cancelled" if stopped else "failed"))
             raise
         else:
-            closed = "cancelled" if scope.cancelled_caught else "finished"
+            settled = "failed" if _crashed_inside_a_task(result) else "finished"
+            closed = "cancelled" if scope.cancelled_caught else settled
             _emit(_lifecycle(delegation, phase=closed))
             return result
         finally:
@@ -382,6 +383,17 @@ def _task_above() -> tuple[Callable[[], bool], ...]:
         return ()
     record = cast("Any", DelegationTasks.current()).records[task_id]
     return (lambda: record.user_stopped,)
+
+
+def _crashed_inside_a_task(result: Any) -> bool:
+    """Whether ``result`` names a failed task: there the harness returns a crash as text."""
+    from pydantic_ai_harness.sub_agents import DelegationTasks  # noqa: PLC0415 - optional dependency
+
+    owner = cast("Any", DelegationTasks.current())
+    return owner is not None and any(
+        record.outcome == "failed" and str(result).startswith(f"Task {record.id} ")
+        for record in owner.records.values()
+    )
 
 
 @contextmanager
