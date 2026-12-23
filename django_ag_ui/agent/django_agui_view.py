@@ -587,7 +587,7 @@ class DjangoAGUIView:
             stored = await self._stored_conversation(request, thread_id)
             if _chain(stored) != _chain(built_for):
                 raise RuntimeError(f"thread {thread_id!r} got another chain as its run began")
-            # test_the_first_run_and_..._act_as_the_chain, test_a_fork_of_a_work_items_thread_...
+            # Deleted since it was checked: with no chain left, it would run as the person.
             if _unlinked(stored) and await self._is_work_item_thread(thread_id):
                 raise WorkItemThreadError(thread_id)
             if stored is None:
