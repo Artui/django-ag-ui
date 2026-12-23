@@ -27,9 +27,9 @@ from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
 from django_ag_ui.widgets.utils import (
-    movable_scopes,
     offered_modes,
     refresh_seconds,
+    row_rights,
     shown_operations,
     widget_actions,
     widget_paths,
@@ -127,7 +127,7 @@ class WidgetsView:
             return _refused(error)
         except InvalidWidgetError as error:
             field = error.field if error.field in _REQUEST_KEYS else None
-            return _refused(WidgetRequestError(400, str(error), field=field))
+            return _refused(WidgetRequestError(400, str(error), field=field, reason=error.code))
         except WidgetWriteRefusedError as error:
             return _refused(WidgetRequestError(403, str(error)))
 
@@ -182,7 +182,7 @@ class WidgetsView:
                 capabilities=tools.capabilities,
             )
         except InvalidWidgetError as error:
-            raise WidgetRequestError(400, str(error), field="scope") from error
+            raise WidgetRequestError(400, str(error), field="scope", reason=error.code) from error
         except type(widget).DoesNotExist as error:
             raise WidgetRequestError(404, "not found") from error
 
@@ -263,8 +263,8 @@ class WidgetsView:
                 "pinned": widget.pk in pinned,
                 "createdAt": widget.created_at.isoformat(),
                 "updatedAt": widget.saved_at.isoformat(),
-                "scopes": movable_scopes(self._policy, request, widget),
             }
+            | row_rights(self._policy, request, widget)
             for widget in widgets
         ]
         return {"widgets": rows, "modes": offered_modes(self._policy, request)}
