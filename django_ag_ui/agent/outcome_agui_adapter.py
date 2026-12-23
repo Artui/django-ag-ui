@@ -31,6 +31,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from pydantic_ai.ui import UIEventStream
+from pydantic_ai.ui._adapter import enqueued_messages_for_client
 from pydantic_ai.ui.ag_ui import AGUIAdapter, AGUIEventStream
 
 from django_ag_ui.agent.message_citations.message_citations import message_citations
@@ -39,7 +40,6 @@ from django_ag_ui.agent.message_citations.with_dumped_citations import with_dump
 from django_ag_ui.agent.serving_model_id import ServingModelId
 from django_ag_ui.agent.split_joined_texts import split_joined_texts
 from django_ag_ui.agent.stamp_answered_by import ANSWERED_BY_FIELD, stamp_answered_by
-from django_ag_ui.agent.stamp_enqueued_content import stamp_enqueued_content
 from django_ag_ui.agent.stamp_model_id import stamp_model_id
 from django_ag_ui.agent.stamp_outcome import stamp_outcome
 from django_ag_ui.agent.utils import run_error_code, run_error_message
@@ -48,6 +48,8 @@ from django_ag_ui.agent.with_prompt_metadata import with_prompt_metadata
 
 # The run input carries these; passing them beside it makes upstream warn.
 _RUN_IDENTITY = frozenset({"thread_id", "run_id"})
+# The stream's settings a dump takes too.
+_DUMP_SETTINGS = ("ag_ui_version", "preserve_file_data", "default_ui_visibility")
 
 
 @dataclass
@@ -124,10 +126,15 @@ class _OutcomeEventStream(AGUIEventStream[Any, Any]):
     async def handle_enqueued_messages(
         self, event: EnqueuedMessagesEvent
     ) -> AsyncIterator[BaseEvent]:
+        # Upstream dumps with its own class, so the content is redone as the thread stores it.
         async for streamed in super().handle_enqueued_messages(event):
             activity = cast("ActivitySnapshotEvent", streamed)
-            content = stamp_enqueued_content(event.messages, activity.content)
-            yield activity.model_copy(update={"content": content})
+            shown = enqueued_messages_for_client(
+                event.messages, manage_system_prompt=self.manage_system_prompt
+            )
+            dumped = OutcomeAGUIAdapter.dump_messages(shown, **_dump_settings(self))
+            entries = [m.model_dump(mode="json", by_alias=True, exclude_none=True) for m in dumped]
+            yield activity.model_copy(update={"content": {"messages": entries}})
 
     def handle_function_tool_result(
         self, event: FunctionToolResultEvent
@@ -160,6 +167,11 @@ class _OutcomeEventStream(AGUIEventStream[Any, Any]):
                 if isinstance(event, RunErrorEvent)
                 else event
             )
+
+
+def _dump_settings(stream: object) -> dict[str, Any]:
+    """What ``stream`` dumps by; pydantic-ai 2.69 has no ``default_ui_visibility`` to hand on."""
+    return {name: getattr(stream, name) for name in _DUMP_SETTINGS if hasattr(stream, name)}
 
 
 def _forwardable_outcome(
