@@ -12,13 +12,15 @@ from django.http import HttpRequest, StreamingHttpResponse
 from django.urls import URLResolver
 from django.urls.resolvers import RegexPattern
 from django_service_specs import (
+    ActingFor,
+    Impersonating,
     Parameter,
     Parameters,
     PermissionCheck,
     SelectorKind,
     SelectorSpec,
 )
-from django_spec_agents import ToolGuardConfig
+from django_spec_agents import AgentDeps, ToolGuardConfig
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import (
@@ -683,6 +685,32 @@ async def test_an_errored_shared_run_is_audited_as_failed_and_stores_nothing() -
     [event] = [e for e in audit.events if e.tool_name == "answers.shared_run"]
     assert (event.success, event.error) == (False, "RuntimeError: the run stored no answer")
     assert (await _get(server)).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.parametrize("acting", ["user", "subject", "agent"])
+async def test_a_shared_runs_record_names_whom_its_deps_act_as(fail: bool, acting: str) -> None:
+    chain = (("agent", "triage"), ("user", "1"))
+    customer, agent = authenticated_user(pk=42), authenticated_user(pk=7)
+
+    def deps(request: HttpRequest) -> AgentDeps:
+        if acting == "subject":
+            return AgentDeps(user=request.user, principal=Impersonating(request.user, customer))
+        if acting == "agent":
+            principal = ActingFor((agent, request.user))
+            return AgentDeps(user=request.user, principal=principal, chain=chain)
+        return AgentDeps(user=request.user)
+
+    audit = _Audit()
+    server = _server(_Model(fail=fail), audit_logger=audit, deps_factory=deps)
+
+    await _events(await _post(server))
+
+    [event] = [e for e in audit.events if e.tool_name == "answers.shared_run"]
+    assert event.success is not fail
+    assert event.chain == (chain if acting == "agent" else None)
+    assert event.impersonated == (("user", "42") if acting == "subject" else None)
 
 
 def _partial_then_hang() -> FunctionModel:

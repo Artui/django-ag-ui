@@ -83,7 +83,9 @@ Every call that passes authorisation is recorded through the endpoint's `audit_l
 refused ones included: `tool_name` is `mcp_apps.tools/call` or `mcp_apps.resources/read`
 (`mcp_apps` for a request naming neither), `arguments_repr` is the JSON of `serverId`
 and `params`, and `error` holds the code and message, or the failure's own text when it
-had no code.
+had no code. The record's `chain` and `impersonated` are always `None`: the route builds no run
+and never calls `deps_factory=`, so a view's call acts as the request's own user, even in a
+thread whose runs act as a named agent or as somebody else.
 
 ## Which toolsets answer
 

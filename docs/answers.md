@@ -311,7 +311,9 @@ entry names it: move that data into `shared_subject`'s `context`, or turn on
 Each shared run records one `AuditEvent` with `tool_name="answers.shared_run"`. Its
 `arguments_repr` is JSON naming the `skill`, the canonical `subject_id`, the `key`, the
 `reader` whose request triggered the run, `degraded` and the `failed_tools`. A run that
-finished has `success=True`; one that errored, and so stored no answer, `success=False`. Older
+finished has `success=True`; one that errored, and so stored no answer, `success=False`. When
+`deps_factory=` makes the run act as a named agent or as somebody else, the event's `chain` or
+`impersonated` [says so](concepts.md#whom-a-record-names). Older
 versions stay until a prune, as per-principal answers do.
 
 ### The residual risk

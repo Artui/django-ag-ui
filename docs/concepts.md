@@ -108,6 +108,21 @@ Projects supply their own (Sentry, Honeycomb, custom) by passing
 [`audit_logger=`](configuration.md#audit_logger) an instance — so a logger that
 needs constructor arguments just works.
 
+### Whom a record names
+
+A run may act as more than its user. Two fields of the event say so, on each tool call and on
+the [`agent.run` record](#cancelling-a-run) of a run that was cut off or failed:
+
+| Field | Set for | Value |
+| --- | --- | --- |
+| `impersonated` | a run whose deps have an `Impersonating` principal, from your `deps_factory=` | the person whose access was used, such as `("user", "42")` |
+| `chain` | a run of a [named agent](detached-runs.md#work-a-named-agent-does) | the agent, then whom it works for, such as `(("agent", "triage"), ("user", "7"))` |
+
+Both are `None` for a run that acts as its user alone. Neither names the run's own user, which is
+for your sink to add. A named agent's run that ends before its chain was looked up, as when the
+agent has been disabled, has no `chain`: nothing had acted as the agent yet. django-spec-agents
+documents [impersonated runs](https://artui.github.io/django-spec-agents/impersonation/).
+
 ## Streaming: `DjangoAGUIView` and the AGUIAdapter
 
 !!! info "The contract"
@@ -1062,7 +1077,10 @@ teardown to garbage collection:
   [`AuditEvent`][django_ag_ui.AuditEvent] with `tool_name="agent.run"`,
   `success=False`, and an `error` starting with `"cancelled:"` —
   distinguishable from tool failures in logs/Sentry without widening the
-  protocol. `duration_ms` measures run start → cancellation.
+  protocol. `duration_ms` measures run start → cancellation. A run that times
+  out, is stopped or fails is recorded the same way, a failure with an `error`
+  starting with `"run failed:"`. The record [names whom the run acted
+  as](#whom-a-record-names).
 - **Cancellation is never swallowed.** The guard re-raises after observing;
   failures inside the persist/audit step are logged and do not replace the
   cancellation.
