@@ -12,6 +12,7 @@ from ag_ui.core import Message
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
+from django.db import router
 from django.http import (
     HttpRequest,
     HttpResponseNotAllowed,
@@ -31,6 +32,7 @@ from django_spec_agents.agent.build_model import build_model
 from django_spec_agents.agent.types.agent_config import AgentConfig
 from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.agent.types.agent_factory_fn import AgentFactoryFn
+from django_spec_agents.child_sessions.act_as_stored_chain import act_as_stored_chain
 from django_spec_agents.child_sessions.child_lineage_for import child_lineage_for
 from django_spec_agents.child_sessions.types.child_session_spend import ChildSessionSpend
 from django_spec_agents.child_sessions.types.inbound_queue import InboundQueue
@@ -42,6 +44,7 @@ from django_spec_agents.persistence.null_attachment_store import NullAttachmentS
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.run_id_reused_error import RunIdReusedError
 from django_spec_agents.persistence.types.attachment_store import AttachmentStore
+from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
@@ -90,6 +93,7 @@ from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
+from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
@@ -135,6 +139,10 @@ class DjangoAGUIView:
 
     ``mentions`` are the [`MentionSource`][django_ag_ui.MentionSource]s a run resolves what
     its user messages mention with. ``AGUIServer`` checks them and serves their route.
+
+    ``work_items`` is your django-spec-agents ``AbstractWorkItem`` subclass, for a mount that
+    runs named agents. A thread with a stored chain runs as that chain, every link looked up
+    again, and a thread of a work item with no stored lineage is refused.
 
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
@@ -203,6 +211,7 @@ class DjangoAGUIView:
         widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
         routine_toolset: Callable[[HttpRequest], Any] | None = None,
         mentions: Sequence[MentionSource] = (),
+        work_items: Any = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -237,6 +246,7 @@ class DjangoAGUIView:
         self._widget_toolset = widget_toolset
         self._routine_toolset = routine_toolset
         self._mentions = tuple(mentions)
+        self._work_items = work_items
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -377,6 +387,9 @@ class DjangoAGUIView:
             return prepared
         message_history, source_messages = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
+        if _unlinked(stored) and await self._is_work_item_thread(run_input.thread_id):
+            body = {"error": "that thread cannot be run", "thread_id": run_input.thread_id}
+            return JsonResponse(body, status=409)
         lineage = self.child_capabilities(stored, user_joined=True)
         stored_messages = None
         if message_history is None:
@@ -400,6 +413,7 @@ class DjangoAGUIView:
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
             "writes_routines": not _in_a_child(stored),
+            "conversation": stored,
         }
         return _Ready(run_input, options, self._config.preserve_file_data)
 
@@ -479,6 +493,7 @@ class DjangoAGUIView:
                 parent_run_id=parent_run_id,
                 hidden_guides=hidden,
                 offered_before=_stored_offered(stored),
+                conversation=stored,
             )
             owner = session.own(store, live_runs=self._live_runs)
             if after_finish is not None:
@@ -511,6 +526,7 @@ class DjangoAGUIView:
         hidden_guides: frozenset[str] = frozenset(),
         offered_before: Sequence[str] = (),
         writes_routines: bool = False,
+        conversation: Conversation | None = None,
     ) -> AgentSession:
         client_tools = [tool.name for tool in run_input.tools]
         connectors = self._run_connectors(request, client_tools)
@@ -557,7 +573,46 @@ class DjangoAGUIView:
             offered_before=offered_before,
             persist_partial=self._persists_partial(request),
             mentions=self._mentions,
+            act=self._acting(request, run_input.thread_id, conversation),
         )
+
+    def _acting(
+        self, request: HttpRequest, thread_id: str, built_for: Conversation | None
+    ) -> Callable[[AgentDeps], Awaitable[AgentDeps]] | None:
+        """Whom a run acts as, read again once it holds the thread it was ``built_for``."""
+        if self._work_items is None:
+            return None
+
+        async def act(deps: AgentDeps) -> AgentDeps:
+            stored = await self._stored_conversation(request, thread_id)
+            if _chain(stored) != _chain(built_for):
+                raise RuntimeError(f"thread {thread_id!r} got another chain as its run began")
+            if stored is None:
+                return deps
+            assert self._agent_id is not None and self._inbound_queue is not None
+            return await act_as_stored_chain(
+                deps,
+                stored,
+                agent_id=self._agent_id,
+                queue=self._inbound_queue,
+                principals=self._work_items.principal_resolvers(),
+            )
+
+        return act
+
+    async def refuse_work_item_thread(self, request: HttpRequest, thread_id: str) -> None:
+        """Raise ``WorkItemThreadError`` for a work item's thread that has no stored lineage."""
+        if await self._is_work_item_thread(thread_id) and _unlinked(
+            await self._stored_conversation(request, thread_id)
+        ):
+            raise WorkItemThreadError(thread_id)
+
+    async def _is_work_item_thread(self, thread_id: str) -> bool:
+        """Read where the items are written: a replica behind would miss one just queued."""
+        if self._work_items is None:
+            return False
+        rows = self._work_items._default_manager.using(router.db_for_write(self._work_items))
+        return await rows.filter(thread_id=thread_id).aexists()
 
     def _persists_partial(self, request: HttpRequest) -> bool:
         """Whether a run that does not complete saves its partial exchange."""
@@ -574,14 +629,15 @@ class DjangoAGUIView:
     def child_capabilities(
         self, conversation: Conversation | None, *, user_joined: bool = False
     ) -> list[Any]:
-        """What a run of a child session's thread composes, rebuilt from its stored lineage."""
-        if conversation is None or conversation.lineage is None or conversation.parent is None:
+        """What a run of a child's or a chain's thread composes, rebuilt from its lineage."""
+        if conversation is None or conversation.lineage is None or not _in_a_child(conversation):
             return []
         if self._agent_id is None or self._inbound_queue is None:
             raise ImproperlyConfigured(
-                f"thread {conversation.thread_id!r} is a child session, and a run of it "
-                "needs its mount's id= and inbound_queue= to keep its parent's bounds"
+                f"thread {conversation.thread_id!r} is a child session or acts as a chain, and "
+                "a run of it needs its mount's id= and inbound_queue= to keep its bounds"
             )
+        self.check_chain(conversation.lineage)
         return child_lineage_for(
             conversation,
             agent_id=self._agent_id,
@@ -590,6 +646,14 @@ class DjangoAGUIView:
             spend=self._child_spend,
             user_joined=user_joined,
         )
+
+    def check_chain(self, lineage: ChildLineageRecord) -> None:
+        """Refuse a lineage with a chain on a mount with nothing to look its links up with."""
+        if lineage.chain and self._work_items is None:
+            raise ImproperlyConfigured(
+                f"mount {self._agent_id!r} has no work_items=, so it cannot run a thread that "
+                "acts as a named agent"
+            )
 
     async def _stored_conversation(
         self, request: HttpRequest, thread_id: str
@@ -1136,7 +1200,16 @@ class _Ready:
 
 def _in_a_child(stored: Conversation | None) -> bool:
     """No row: `..._the_tools_only_with_the_setting`; parent: `..._in_a_childs_thread_...`."""
-    return stored is not None and stored.parent is not None
+    return stored is not None and (stored.parent is not None or bool(_chain(stored)))
+
+
+def _chain(stored: Conversation | None) -> list[list[str]]:
+    """Whom the thread's runs act as, ``[]`` for the person alone."""
+    return [] if stored is None or stored.lineage is None else stored.lineage.chain
+
+
+def _unlinked(stored: Conversation | None) -> bool:
+    return stored is None or stored.lineage is None
 
 
 def _beside_client_tools(

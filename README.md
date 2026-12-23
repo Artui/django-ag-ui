@@ -174,7 +174,8 @@ the persistence stores, and the MCP bridge.
   its buttons call a tool once the viewer agrees, share it later or take it back
   ([guide](https://artui.github.io/django-ag-ui/widgets/)).
 - **Mentions** — `AGUIServer(mentions=[MentionSource(...)])` says what `@` and `#` find in the
-  composer and what the agent is told of it, resolved again on every run as its user
+  composer and what the agent is told of it, resolved again on every run as its user; a named
+  agent found with `agent_mention_source(...)` is one the run may hand work to
   ([guide](https://artui.github.io/django-ag-ui/mentions/)).
 - **100% test coverage**, type-checked, Python 3.11–3.14, Django 4.2–6.0.
 

@@ -392,6 +392,12 @@ class AGUIServer:
     the agent is told of what a person picked. A run resolves every reference again as its own
     user, inside the fenced client context. See [Mentions](mentions.md).
 
+    **Named agents.** ``work_items`` takes your django-spec-agents ``AbstractWorkItem``
+    subclass: a thread whose stored lineage has a chain runs as that chain, its links looked up
+    again on every run, and a work item's thread with no stored lineage is refused. It needs
+    ``id=`` and ``inbound_queue=``. See
+    [Work a named agent does](detached-runs.md#work-a-named-agent-does).
+
     **Namespacing.** [`urls`][django_ag_ui.AGUIServer.urls] returns the
     ``(patterns, app_name, namespace)``
     triple ``path()`` mounts directly (like ``admin.site.urls`` — no
@@ -453,6 +459,7 @@ class AGUIServer:
         widgets: Any = None,
         mentions: Sequence[MentionSource] = (),
         mentions_throttle: Throttle | None = None,
+        work_items: Any = None,
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_client_tools: Collection[str] = (),
@@ -494,6 +501,7 @@ class AGUIServer:
             mentions=mentions,
             mentions_throttle=mentions_throttle,
             transcription_backend=transcription_backend,
+            work_items=work_items,
         )
         self._registry = registry
         self.id = id
@@ -506,6 +514,11 @@ class AGUIServer:
         if child_threads is not None and id is None:
             raise ImproperlyConfigured(
                 "AGUIServer(child_threads=) needs id=: a child names its parent by its mount"
+            )
+        if work_items is not None and inbound_queue is None:
+            raise ImproperlyConfigured(
+                "AGUIServer(work_items=) needs inbound_queue= and id=: a named agent's work "
+                "reports to the thread that asked for it"
             )
         self._child_threads = child_threads
         self._inbound_queue = inbound_queue
@@ -637,6 +650,7 @@ class AGUIServer:
             widget_toolset=None if widgets is None else self._widget_toolset,
             routine_toolset=self._routine_toolset if routine_authoring else None,
             mentions=self._mentions,
+            work_items=work_items,
             **self._policy,
         )
         self._refuse_routine_tool_names()
@@ -845,7 +859,8 @@ class AGUIServer:
         outlives_caller: bool = False,
     ) -> RunOwner:
         """Start ``run_input`` with no response once it holds the thread, after its history."""
-        self._check_child(lineage)
+        await self._check_child(request, run_input.thread_id, lineage)
+
         view = self._view
 
         async def prepare(claimed: Any) -> tuple[Any, list[Any]]:
@@ -882,10 +897,10 @@ class AGUIServer:
         answers: Collection[str] | None = None,
     ) -> bool:
         """Claim the thread for a worker's run, saving its links and mark; ``True`` if a park."""
-        self._check_child(lineage)
+        thread_id, run_id = run_input.thread_id, run_input.run_id
+        await self._check_child(request, thread_id, lineage)
         store = self._run_store
         assert store is not None
-        thread_id, run_id = run_input.thread_id, run_input.run_id
         parked = await claim_headless(
             store, thread_id, run_id, request=request, lease=lease, answers=answers
         )
@@ -984,11 +999,18 @@ class AGUIServer:
         queue = self._inbound_queue
         return queue.queue if isinstance(queue, WakingInboundQueue) else queue
 
-    def _check_child(self, lineage: ChildLineageRecord | None) -> None:
-        if lineage is not None and self._inbound_queue is None:
+    async def _check_child(
+        self, request: HttpRequest, thread_id: str, lineage: ChildLineageRecord | None
+    ) -> None:
+        """Refuse, before the claim, a start this mount cannot bound as its thread needs."""
+        if lineage is None:
+            await self._view.refuse_work_item_thread(request, thread_id)
+            return
+        if self._inbound_queue is None:
             raise ImproperlyConfigured(
                 f"mount {self.id!r} has no inbound_queue=, so it cannot run a child session"
             )
+        self._view.check_chain(lineage)
 
     async def _link(
         self,
@@ -1003,13 +1025,13 @@ class AGUIServer:
         # routine_id: test_a_firing_names_its_routine_on_its_thread_and_later_runs_keep_it
         if parent is None and lineage is None and routine_id is None:
             return conversation
-        linked = Conversation(
-            thread_id=thread_id,
-            messages=[] if conversation is None else conversation.messages,
-            owner_id=owner_id_for(request),
-            parent=parent,
-            lineage=lineage,
-            routine_id=routine_id,
+        if conversation is None:
+            conversation = Conversation(thread_id, messages=[], owner_id=owner_id_for(request))
+        linked = dataclasses.replace(
+            conversation,
+            parent=parent or conversation.parent,
+            lineage=lineage or conversation.lineage,
+            routine_id=routine_id or conversation.routine_id,
         )
         await store.save(linked, request=request)
         return linked

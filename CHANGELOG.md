@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A person can mention a named agent, and the run may hand work to it.**
+  `agent_mention_source(TeamAgent)` finds the rows of your django-spec-agents `AbstractNamedAgent`
+  model that the model's own policy lets the person see and mention. The handles that resolve
+  become `ctx.deps.mentioned_agents`, so django-spec-agents' `DelegationToolset` offers
+  `delegate_to` for those agents only. They are looked up again on every run, before it begins. See
+  [Agents under `@`](docs/mentions.md#agents-under).
+- **`AGUIServer(work_items=...)` runs a named agent's threads.** Every run of a thread whose stored
+  lineage has a chain, the first included, now acts as that chain, looked up again once the run
+  holds the thread; a link that may no longer act ends the run before any model request. A tool
+  that reads `ctx.deps.user` has to allow for `None`, which a standing duty has. See
+  [Work a named agent does](docs/detached-runs.md#work-a-named-agent-does).
+- **`WorkItemThreadError`**, raised by a headless or queued start of a work item's thread that has
+  no stored lineage. A browser gets a `409`.
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.59.0**, in the core dependency and in every extra that names
+  it, for its named agents, work items and stored chains. See the
+  [django-spec-agents 0.59.0 notes](https://github.com/Artui/django-spec-agents/releases/tag/v0.59.0).
+- **A mount without `work_items=` refuses a thread whose lineage has a chain**, with
+  `ImproperlyConfigured`. It used to run the thread as the person alone.
+
+### Fixed
+
+- **A headless start that names only its routine keeps the thread's stored parent and bounds.** On
+  a child session's thread, `routine_id=` with no `parent=` or `lineage=` ran with every tool of
+  the mount.
+- **A tool call an escaped `CancelledError` interrupts now gets a result.** Since 0.116.0 such a run
+  ends with `RUN_ERROR`, but the call itself ended with `TOOL_CALL_END` and nothing after it. It now
+  gets a `TOOL_CALL_RESULT` with `outcome: "failed"` ("Tool execution was interrupted by an error.")
+  before the `RUN_ERROR`, as does any other call still running; a call already answered keeps its
+  result. A disconnect, a person's Cancel, the run timeout and a sub-agent stop end a run as they did.
+- **A `CancelledError` a run store lets escape fails the run.** One raised while the run's log was
+  written, which nobody had asked for, recorded the run as cancelled and closed the stream as if it
+  had finished. The run is now recorded as failed, and the stream raises, as for any other error
+  from the store.
+
+### Documentation
+
+- **`PRESERVE_FILE_DATA` no longer says the chat cannot show a model's files.** From
+  `agents-web-components` 0.49.0 the chat draws a PNG, JPEG, GIF, WebP or AVIF and offers every
+  other type as a download, live and from the stored thread. A page with a Content-Security-Policy
+  needs `data:` in its `img-src` to show the picture. See
+  [`PRESERVE_FILE_DATA`](docs/configuration.md#preserve_file_data).
+- **The memory guide takes its namespace from `memory_namespace_for_run(ctx.deps)`**, which is the
+  agent's own in a run as a named agent, and the user's otherwise.
+
 ## [0.116.0] — 2026-12-23
 
 ### Changed

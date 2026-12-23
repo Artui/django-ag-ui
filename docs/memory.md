@@ -43,7 +43,7 @@ wrong together.
 ## The wiring
 
 ```python
-from django_spec_agents import memory_namespace_for_user
+from django_spec_agents import memory_namespace_for_run
 from django_spec_agents.contrib.store.default_memory_store import (
     DefaultMemoryStore,
 )
@@ -56,11 +56,15 @@ server = AGUIServer(
     capabilities=[
         Memory(
             DefaultMemoryStore(),
-            namespace=lambda ctx: memory_namespace_for_user(ctx.deps.user),
+            namespace=lambda ctx: memory_namespace_for_run(ctx.deps),
         )
     ],
 )
 ```
+
+The namespace is the user's own. In a run as a
+[named agent](detached-runs.md#work-a-named-agent-does) it is the agent's, which
+`memory_namespace_for_user(ctx.deps.user)` would get wrong.
 
 That is the whole integration. The capability contributes four tools —
 `write_memory`, `read_memory`, `delete_memory`, `search_memory` — its own
@@ -109,7 +113,7 @@ The endpoint refuses them by default
 ([`require_authenticated`](configuration.md#authentication-anonymous-scoping)),
 which is the right setting for memory: an anonymous visitor has no durable
 identity worth remembering under. If you serve anonymous runs deliberately, note
-that `memory_namespace_for_user` returns one shared `anon` namespace — with no
+that `memory_namespace_for_run` returns one shared `anon` namespace — with no
 request there is no session to key a per-visitor bucket on.
 
 ## Which store
