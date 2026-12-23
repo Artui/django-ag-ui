@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from django.db import models
 from django.http import HttpRequest
 from django_spec_agents.routines import AbstractRoutine, RoutinePolicy, RoutineSweep
+
+from tests.agentapp.models import TeamAgent
 
 
 class TeamRoutine(AbstractRoutine):
@@ -14,6 +16,10 @@ class TeamRoutine(AbstractRoutine):
     team = models.CharField(max_length=50)
     sweep: RoutineSweep | None = None
     waiting: frozenset[str] = frozenset()
+
+    @classmethod
+    def named_agent_model(cls) -> type[TeamAgent]:
+        return TeamAgent
 
     @classmethod
     def routine_policy(cls) -> TeamRoutinePolicy:
@@ -36,7 +42,7 @@ class TeamRoutinePolicy(RoutinePolicy[TeamRoutine]):
     def can_write(self, request: HttpRequest, routine: TeamRoutine) -> bool:
         return routine.team == request.user.last_name and not routine.name.startswith("locked")
 
-    def can_run(self, principal: Any, routine: TeamRoutine) -> bool:
+    def can_run(self, chain: Sequence[Any], routine: TeamRoutine) -> bool:
         return routine.name != "grounded"
 
     def new_routine(self, request: HttpRequest) -> TeamRoutine:
@@ -60,7 +66,7 @@ class ShiftRoutinePolicy(RoutinePolicy[ShiftRoutine]):
     def can_write(self, request: HttpRequest, routine: ShiftRoutine) -> bool:
         return True
 
-    def can_run(self, principal: Any, routine: ShiftRoutine) -> bool:
+    def can_run(self, chain: Sequence[Any], routine: ShiftRoutine) -> bool:
         return True
 
     def new_routine(self, request: HttpRequest) -> ShiftRoutine:

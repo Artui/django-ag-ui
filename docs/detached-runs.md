@@ -577,7 +577,9 @@ agent = AGUIServer(
   work item's, and nothing about the owner or the agent.
 - **A fork of such a thread is a thread of the person's own.** It runs as the person, without the
   chain or its limits.
-- Without `work_items=`, a run of a thread with a chain raises `ImproperlyConfigured`. With it, the
+- Without `work_items=`, or a `routine_model=` whose
+  [routines run as named agents](routines.md#a-routine-that-runs-as-a-named-agent), a run of a
+  thread with a chain raises `ImproperlyConfigured`. With either, the
   mount needs `id=` and `inbound_queue=`.
 - [Routine tools](routines.md) are not offered there: they would write the person's routines.
 

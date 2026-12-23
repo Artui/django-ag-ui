@@ -166,7 +166,7 @@ async def test_a_surface_a_routine_drew_is_saved_live_and_refreshed() -> None:
     ana, orders = await person("ana", last_name="ops"), Orders()
     server = _mount(orders=orders, compiler=Compiler({"/total": TOTAL}).model, a2ui_catalog=MOUNTS)
     routine = await TeamRoutine.objects.acreate(
-        principal=ana,
+        requester=ana,
         created_by=ana,
         name="standup",
         prompt="How is this month?",

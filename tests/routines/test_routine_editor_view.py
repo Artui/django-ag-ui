@@ -122,6 +122,9 @@ def test_the_list_serves_the_callers_own_writable_routines_on_this_mount() -> No
         "preapprovedTools": [],
         "lastRunId": None,
         "lastThreadId": None,
+        "actor": "",
+        "standingDuty": False,
+        "canOpenThread": True,
     }
     assert body["grantable"] == [
         {"name": "look", "destructive": False},
@@ -134,7 +137,7 @@ def test_create_runs_on_the_mounts_agent_as_the_caller() -> None:
     response = _call("routines", ann, "post", {**_DRAFT, "agentId": "other"})
     assert response.status_code == 201
     created = TeamRoutine.objects.get(name="triage")
-    assert (created.agent_id, created.principal, created.team) == ("helper", ann, "ops")
+    assert (created.agent_id, created.requester, created.team) == ("helper", ann, "ops")
     assert created.next_fire_at is not None
     assert _json(response)["id"] == str(created.pk)
 
@@ -332,7 +335,7 @@ def _change_after_listing(monkeypatch: pytest.MonkeyPatch, pk: int, **fields: An
     [
         ({"last_run_id": "run-0"}, _BUSY),
         ({"last_run_id": "run-9", "last_thread_id": "t0"}, _BUSY),
-        ({"name": "grounded"}, "Its principal may not run it now."),
+        ({"name": "grounded"}, "Its principal may no longer run it."),
     ],
 )
 def test_run_now_checks_again_on_the_row_it_locks(
@@ -399,7 +402,7 @@ def test_run_now_refuses_a_routine_its_policy_may_not_run(queue: FakeQueue) -> N
     mine = routine(ann, "grounded")
     response = _call("routine_run", ann, "post", {}, routine_id=str(mine.pk))
     assert response.status_code == 409
-    assert _json(response) == {"error": "Its principal may not run it now."}
+    assert _json(response) == {"error": "Its principal may no longer run it."}
     assert queue.enqueued == []
 
 
@@ -778,7 +781,7 @@ def test_a_sweep_passes_over_a_routine_deleted_after_it_was_found_due(
     first, doomed, last = routine(ann), routine(ann, "triage"), routine(ann, "digest")
     deleted: list[int] = []
 
-    def can_run(self: Any, principal: Any, row: Any) -> bool:
+    def can_run(self: Any, chain: Any, row: Any) -> bool:
         if row.pk == first.pk:
             deleted.append(_delete(ann, doomed.pk).status_code)
         return True

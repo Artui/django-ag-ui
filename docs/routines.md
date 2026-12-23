@@ -1,7 +1,8 @@
 # Routines
 
-A **routine** is a stored prompt for one agent, a schedule and the user it runs as:
-"every weekday at 8, run the triage prompt and tell me what is overdue". The routine
+A **routine** is a stored prompt for one agent, a schedule and the user it runs for:
+"every weekday at 8, run the triage prompt and tell me what is overdue". It can also run
+[as a named agent](#a-routine-that-runs-as-a-named-agent). The routine
 itself is django-spec-agents' (`django_spec_agents.routines`): its abstract model, its
 policy, the sweep that fires it and the spec a firing runs. This package serves the
 **editor** for the routines of one agent mount, and announces a routine saved during a
@@ -25,8 +26,14 @@ agent = AGUIServer(registry, id="helper", routine_model=Routine, run_store=...)
 or a mount without `id=`, is refused at construction. Firings themselves are
 django-spec-agents': the project schedules `run_due_routines`, which enqueues the firing
 spec on the model's `routine_sweep()` queue, and each firing runs headless into a fresh
-thread owned by the routine's principal, through the mount's
+thread owned by the routine's `requester`, the person it runs for, through the mount's
 [headless runner](detached-runs.md).
+
+!!! warning "Upgrading to 0.118.0"
+    django-spec-agents 0.60.0 renamed a routine's `principal` to `requester` and added
+    `actor`. Your project owes a migration written by hand, since `makemigrations` would drop
+    `principal` and whom each routine runs as, and `can_run` now takes a chain. Follow
+    [its upgrade notes](https://artui.github.io/django-spec-agents/routines/#upgrading-from-059).
 
 ## The editor endpoints
 
@@ -42,17 +49,19 @@ thread owned by the routine's principal, through the mount's
 | `routines/<id>/run/` | `routine_run` | `POST` fire it now (`202 {"runId", "threadId"}`) |
 | `routines/<id>/runs/` | `routine_runs` | `GET` its firings, newest first |
 
-**Which routines it serves.** Those whose principal is the caller, whose `agent_id` is
-the mount's `id`, and that the policy's `can_write` admits. Any other id is a `404`,
-whichever of the three left it out (only a [delete](#deleting-a-routine) tells the third
-apart): a teammate's routine the policy lets the caller see is not the caller's to edit,
+**Which routines it serves.** Those whose requester is the caller, whose `agent_id` is
+the mount's `id`, and that the policy's `can_write` admits, and
+[the standing duties](#a-routine-that-runs-as-a-named-agent) the caller may write. Any other
+id is a `404`, whichever rule left it out (only a [delete](#deleting-a-routine) tells a
+refused write apart): a teammate's routine the policy lets the caller see is not the caller's to edit,
 and one on another mount is that mount's. A create always runs as the caller on this
 mount's agent; an `agentId` in the body is ignored.
 
 **A routine on the wire** is `{"id", "name", "agentId", "prompt", "schedule",
 "timezone", "enabled", "pausedReason", "nextFireAt", "preapprovedTools", "lastRunId",
-"lastThreadId"}`, where `preapprovedTools` is `[{"name", "destructive"}]`, each flag
-as pinned when the tool was granted. A write sends `{"name", "prompt", "schedule",
+"lastThreadId", "actor", "standingDuty", "canOpenThread"}`, where `preapprovedTools` is
+`[{"name", "destructive"}]`, each flag as pinned when the tool was granted, and the last three
+are about [named agents](#a-routine-that-runs-as-a-named-agent). A write sends `{"name", "prompt", "schedule",
 "timezone", "preapprovedTools", "enabled", "confirmDestructive"}`; `schedule` is the
 closed vocabulary `{"kind": "weekly", "weekdays": [0-6], "at": "HH:MM"}` or
 `{"kind": "interval", "every_hours": N}`, and `preapprovedTools` is a list of names.
@@ -80,12 +89,51 @@ granted while harmless and declared destructive later is still recorded harmless
 call parks. `PATCH {"enabled": true}` resumes a routine with the grant it already holds,
 so it needs no confirmation.
 
+### A routine that runs as a named agent
+
+A routine's `actor` is the handle of a
+[named agent](https://artui.github.io/django-spec-agents/routines/#a-routine-as-a-named-agent),
+or `""`. With an actor and a requester, each firing acts as the agent on behalf of the person.
+With an actor and no requester it is a **standing duty**: the agent alone, within its charter.
+
+The model names its agents in `named_agent_model()`, and the mount needs `inbound_queue=`,
+which keeps the bounds of a thread that acts as a chain:
+
+```python
+agent = AGUIServer(
+    registry,
+    id="helper",
+    routine_model=Routine,
+    conversation_store=DefaultConversationStore(),
+    run_store=DefaultRunStore(),
+    step_store=DefaultStepStore,
+    inbound_queue=DefaultInboundQueue(),
+)
+```
+
+Every run of the firing's thread, a person's later turn included, acts as the same chain, looked
+up again each time; it is not offered the [routine tools](#let-the-agent-write-routines). The
+mount needs no `work_items=` for that. One that has both must name the same model in both
+`named_agent_model()`s, or it is refused at construction.
+
+- **Who sees a duty is django-spec-agents' rule, not the editor's**: the agent's sponsor, whatever
+  `visible` and `can_write` answer, until your policy sets `decides_standing_duties = True` and
+  answers for duties itself.
+- **`actor` and `standingDuty` are read only.** A write that sends them changes neither, and one
+  that edits a duty leaves it without a requester. Set them in your own code or admin.
+- **`canOpenThread` is whether the firings' threads are the caller's.** A duty's threads are its
+  agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
+  its `state`, but the thread is a `404` to them, its times are `null`, and its approvals go to
+  the sponsor. A page should not link `lastThreadId`, or a run's `threadId`, for them.
+
 ### Run now and recent runs
 
 `run/` enqueues the firing spec on the model's `routine_sweep()` queue, as the sweep
 does, into a fresh thread, and records it as the routine's last firing. It is a `409`
 when the model has no sweep, when the last firing is still pending or its thread still
-waits on a person (`thread_waits`), or when the policy's `can_run` refuses; a refusal the
+waits on a person (`thread_waits`), or when `authorize_firing` refuses: the policy's `can_run`
+says no, or the actor or the requester may not act now, with the reason in `error`. The firing is
+enqueued as the owner of its thread, whoever pressed the button. A refusal the
 queue raises is a `403`. Two clicks at once cannot fire it twice: the checks run again
 on the row, locked for the write. `run/` does not look at `enabled`: **run now fires a
 paused routine once; it stays paused.**
@@ -115,8 +163,8 @@ conversations its firings started are kept**, and
 It is a `409` while the last firing is still pending or its thread still waits on a person,
 as for run now, checked on the row locked for the write; delete it once the firing has
 ended. Unlike run now it needs no sweep and does not ask `can_run`, so a routine that may no
-longer run can still be removed. A routine of the caller's own on this mount that
-`can_write` refuses is a `403`, where the other routes answer `404`; anyone else's, one on
+longer run can still be removed. A routine of the caller's own on this mount, or a duty they
+see, that they may not write is a `403`, where the other routes answer `404`; anyone else's, one on
 another mount and one already gone are a `404`.
 
 A sweep that found the routine due just before it was deleted fires nothing for it: that
@@ -165,7 +213,7 @@ agent = AGUIServer(
 
 The run gets `list_routines`, `create_routine`, `update_routine` and `pause_routine`. They
 are built for each run, for its own user, with the mount's `id` and the guard the editor
-pins grants through: each person lists and changes only the routines that run as them, and
+pins grants through: each person lists and changes only the routines the editor shows them, and
 a routine created here runs on this mount's agent.
 
 **Every write asks.** The three writes wait for the person's approval on a card that says
@@ -179,7 +227,7 @@ either has them or is never offered them:
 | --- | --- |
 | A chat turn, a `resume/` or a `fork/` from the browser | yes |
 | The same turn detached, or [queued for a worker](queued-runs.md#a-detached-browser-start) | yes: the call parks until the person answers |
-| A person's later turn in a firing's thread | yes |
+| A person's later turn in a firing's thread | yes, unless the routine has an `actor` |
 | A routine's firing | no |
 | A run an `AGUIHeadlessRunner` starts, in process or through a queue, and one its `answers=` resumes | no |
 | A child session's runs, its continuations included | no |
@@ -208,7 +256,7 @@ that have them.
 
 On a mount with `routine_model=`, each row of `GET <mount>threads/` carries `routine`:
 `{"id", "name"}` when a firing of one of the caller's routines on this mount started the
-thread, else `null`. A firing saves its routine's id on the thread's conversation
+thread, or a standing duty of an agent they sponsor, else `null`. A firing saves its routine's id on the thread's conversation
 (django-spec-agents' `ConversationMeta.routine_id`), and later runs of the thread keep it,
 so every firing's thread is named, not only the newest. The names come from one query on
 the routine model per page; a routine since deleted, or another user's, names nothing. A

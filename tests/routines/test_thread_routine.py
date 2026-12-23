@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync, sync_to_async
+from django.contrib.auth.models import AnonymousUser
 from django.db import connection
 from django.test import AsyncRequestFactory
 from django.test.utils import CaptureQueriesContext
@@ -14,8 +15,11 @@ from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui import AGUIServer
+from django_ag_ui.persistence.threads_view import ThreadsView
+from django_ag_ui.persistence.types.mount_identity import MountIdentity
+from tests.agentapp.team import named_agent
 from tests.routineapp.models import ShiftRoutine, TeamRoutine
-from tests.routineapp.people import WEEKDAYS_AT_8, person, routine
+from tests.routineapp.people import WEEKDAYS_AT_8, duty, person, routine
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -49,6 +53,47 @@ async def test_a_firings_thread_row_names_its_routine() -> None:
     assert rows == {"fired": named, "own": None, "mine": None, "chat": None, "gone": None}
 
 
+async def test_a_standing_dutys_thread_names_it_to_the_agents_sponsor_alone() -> None:
+    ann, bob = await sync_to_async(person)("ann"), await sync_to_async(person)("bob")
+    await sync_to_async(named_agent)("triage", ann)
+    watch = await sync_to_async(duty)("triage")
+    named = {"id": str(watch.pk), "name": "watch"}
+    bobs = await sync_to_async(routine)(bob, "bobs", actor="triage")
+    rows = await _rows(ann, {"fired": watch, "his": bobs}, routine_model=TeamRoutine)
+    assert rows == {"fired": named, "his": None}
+    assert await _rows(bob, {"own": watch}, routine_model=TeamRoutine) == {"own": None}
+
+
+class _PublicStore(DefaultConversationStore):
+    """A host's store that lists one user's threads to anyone."""
+
+    owner: Any = None
+
+    async def list(self, *, request: Any, **options: Any) -> Any:
+        asked = AsyncRequestFactory().get("/")
+        asked.user = self.owner
+        return await super().list(request=asked, **options)
+
+
+async def test_an_anonymous_caller_is_named_no_duty() -> None:
+    ann = await sync_to_async(person)("ann")
+    await sync_to_async(named_agent)("triage", ann)
+    watch = await sync_to_async(duty)("triage")
+    await _rows(ann, {"fired": watch}, routine_model=TeamRoutine)
+    store = _PublicStore()
+    store.owner = ann
+    view = ThreadsView(
+        store,
+        mount=MountIdentity(id="helper"),
+        routine_model=TeamRoutine,
+        require_authenticated=False,
+    )
+    request = AsyncRequestFactory().get("/agent/threads/")
+    request.user = AnonymousUser()
+    [row] = json.loads((await view(request)).content)["threads"]
+    assert (row["thread_id"], row["routine"]) == ("fired", None)
+
+
 async def test_a_routine_fired_twice_names_it_on_both_threads() -> None:
     ann = await sync_to_async(person)("ann")
     mine = await sync_to_async(routine)(ann, "standup", last_thread_id="second")
@@ -76,7 +121,7 @@ async def test_a_mount_without_routines_rows_name_none() -> None:
 async def test_a_model_whose_manager_is_not_called_objects_names_its_routine() -> None:
     ann = await sync_to_async(person)("ann")
     mine = await ShiftRoutine.rows.acreate(
-        principal=ann,
+        requester=ann,
         created_by=ann,
         agent_id="helper",
         name="standup",

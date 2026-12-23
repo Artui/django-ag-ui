@@ -142,7 +142,9 @@ class DjangoAGUIView:
 
     ``work_items`` is your django-spec-agents ``AbstractWorkItem`` subclass, for a mount that
     runs named agents. A thread with a stored chain runs as that chain, every link looked up
-    again, and a thread of a work item with no stored lineage is refused.
+    again, and a thread of a work item with no stored lineage is refused. ``routine_agents`` is
+    the ``AbstractNamedAgent`` subclass a routine's ``actor`` names, which looks the links up on a
+    mount without ``work_items``. ``AGUIServer`` sets it from ``routine_model=``.
 
     **Authentication is the host's responsibility, and the view fails closed.**
     Tools (and the MCP bridge) act as ``request.user``; if your
@@ -212,6 +214,7 @@ class DjangoAGUIView:
         routine_toolset: Callable[[HttpRequest], Any] | None = None,
         mentions: Sequence[MentionSource] = (),
         work_items: Any = None,
+        routine_agents: Any = None,
     ) -> None:
         self._registry = registry
         self._model = model
@@ -247,6 +250,7 @@ class DjangoAGUIView:
         self._routine_toolset = routine_toolset
         self._mentions = tuple(mentions)
         self._work_items = work_items
+        self._routine_agents = routine_agents
         self._owners: set[asyncio.Task[Any]] = set()
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
@@ -580,7 +584,7 @@ class DjangoAGUIView:
         self, request: HttpRequest, thread_id: str, built_for: Conversation | None
     ) -> Callable[[AgentDeps], Awaitable[AgentDeps]] | None:
         """Whom a run acts as, read again once it holds the thread it was ``built_for``."""
-        if self._work_items is None:
+        if not self._looks_up_chains:
             return None
 
         async def act(deps: AgentDeps) -> AgentDeps:
@@ -598,10 +602,22 @@ class DjangoAGUIView:
                 stored,
                 agent_id=self._agent_id,
                 queue=self._inbound_queue,
-                principals=self._work_items.principal_resolvers(),
+                principals=self._chain_principals(),
             )
 
         return act
+
+    @property
+    def _looks_up_chains(self) -> bool:
+        return self._work_items is not None or self._routine_agents is not None
+
+    def _chain_principals(self) -> Any:
+        """The resolvers a chain's links are looked up with, a work item model's own first."""
+        if self._work_items is not None:
+            return self._work_items.principal_resolvers()
+        from django_spec_agents.named_agents.named_agent_principals import named_agent_principals  # noqa: PLC0415 - the [specs] extra
+
+        return named_agent_principals(self._routine_agents)
 
     async def refuse_work_item_thread(self, request: HttpRequest, thread_id: str) -> None:
         """Raise ``WorkItemThreadError`` for a work item's thread that has no stored lineage."""
@@ -652,10 +668,10 @@ class DjangoAGUIView:
 
     def check_chain(self, lineage: ChildLineageRecord) -> None:
         """Refuse a lineage with a chain on a mount with nothing to look its links up with."""
-        if lineage.chain and self._work_items is None:
+        if lineage.chain and not self._looks_up_chains:
             raise ImproperlyConfigured(
-                f"mount {self._agent_id!r} has no work_items=, so it cannot run a thread that "
-                "acts as a named agent"
+                f"mount {self._agent_id!r} has no work_items=, and no routine_model= with a "
+                "named_agent_model(), so it cannot run a thread that acts as a named agent"
             )
 
     async def _stored_conversation(

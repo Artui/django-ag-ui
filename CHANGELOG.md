@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A routine that runs as a named agent works on a mount without `work_items=`.** The mount looks
+  an `actor` up in the routine model's `named_agent_model()`, for the firing and for every later
+  run of its thread. It needs `inbound_queue=`. See
+  [A routine that runs as a named agent](https://artui.github.io/django-ag-ui/routines/#a-routine-that-runs-as-a-named-agent).
+- **The routines editor serves standing duties**, routines with an `actor` and no `requester`, to
+  their agent's sponsor, or to whom a policy with `decides_standing_duties` admits. Each routine on
+  the wire has three more keys: `actor`, `standingDuty`, and `canOpenThread`, false for someone who
+  may run a duty and does not own its threads. A duty's threads name it in the thread list.
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.60.0**, in the core dependency and in every extra that names
+  it. A routine's `principal` is now its `requester`, so **a project with a routine model owes a
+  migration written by hand, and a `can_run` that takes a chain**: see
+  [Upgrading from 0.59](https://artui.github.io/django-spec-agents/routines/#upgrading-from-059).
+  django-ag-ui 0.117.0 does not work with it: run now, a delete and the thread list of a mount with
+  `routine_model=` fail there.
+- **A routine `run/` refuses says why.** The `409` carries django-spec-agents' reason, such as a
+  disabled agent, in place of one fixed sentence.
+- **A mount whose `routine_model=` and `work_items=` name two different models in
+  `named_agent_model()` is refused at construction**, since a handle would be looked up in the
+  wrong one.
+
 ## [0.117.0] — 2026-12-23
 
 ### Added

@@ -362,8 +362,10 @@ class AGUIServer:
     [Guides](guides.md).
 
     **Routines.** ``routine_model`` takes a django-spec-agents ``AbstractRoutine``
-    subclass: the ``routines/`` editor serves the caller's routines on this mount's ``id``,
-    and a run that saves one sends ``ag_ui.invalidate`` with the ``routines`` key.
+    subclass: the ``routines/`` editor serves the caller's routines on this mount's ``id``.
+    A firing of one with an ``actor`` runs as that named agent, looked up in the model's
+    ``named_agent_model()``, and needs ``inbound_queue=``. A run that saves a routine sends
+    ``ag_ui.invalidate`` with the ``routines`` key.
     ``routine_authoring=True`` offers the runs a person starts django-spec-agents' tools
     that list, create, change and pause the caller's routines, each write waiting for the
     person's approval. A headless run and a child session's thread are never offered them.
@@ -651,6 +653,7 @@ class AGUIServer:
             routine_toolset=self._routine_toolset if routine_authoring else None,
             mentions=self._mentions,
             work_items=work_items,
+            routine_agents=_routine_agents(routine_model, work_items),
             **self._policy,
         )
         self._refuse_routine_tool_names()
@@ -1394,6 +1397,17 @@ def _refuse_authoring_without_a_model(authoring: bool, model: Any) -> None:
     """`test_the_setting_needs_a_routine_model`, `test_a_mount_without_routines_serves_none`."""
     if authoring and model is None:
         raise ImproperlyConfigured("AGUIServer(routine_authoring=True) needs routine_model=")
+
+
+def _routine_agents(routine_model: Any, work_items: Any) -> Any:
+    """The model a routine's ``actor`` names; one mount looks a chain's handles up in one model."""
+    agents = None if routine_model is None else routine_model.named_agent_model()
+    if None in (agents, work_items) or work_items.named_agent_model() is agents:
+        return agents
+    raise ImproperlyConfigured(
+        "AGUIServer(routine_model=, work_items=) name two models in named_agent_model(): "
+        "a handle would be looked up in the wrong one"
+    )
 
 
 def _checked_guides(guides: Sequence[Any], skills: SkillRegistry | None) -> tuple[Any, ...]:
