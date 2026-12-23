@@ -801,10 +801,10 @@ requires-dist = [
     { name = "ag-ui-protocol", specifier = ">=1.0" },
     { name = "anyio", specifier = ">=4.7" },
     { name = "django", specifier = ">=4.2" },
-    { name = "django-spec-agents", specifier = ">=0.52.0" },
-    { name = "django-spec-agents", extras = ["connectors"], marker = "extra == 'connectors'", specifier = ">=0.52.0" },
-    { name = "django-spec-agents", extras = ["mcp"], marker = "extra == 'mcp'", specifier = ">=0.52.0" },
-    { name = "django-spec-agents", extras = ["specs"], marker = "extra == 'specs'", specifier = ">=0.52.0" },
+    { name = "django-spec-agents", specifier = ">=0.59.0" },
+    { name = "django-spec-agents", extras = ["connectors"], marker = "extra == 'connectors'", specifier = ">=0.59.0" },
+    { name = "django-spec-agents", extras = ["mcp"], marker = "extra == 'mcp'", specifier = ">=0.59.0" },
+    { name = "django-spec-agents", extras = ["specs"], marker = "extra == 'specs'", specifier = ">=0.59.0" },
     { name = "pydantic-ai-harness", marker = "extra == 'harness'", specifier = ">=0.81" },
     { name = "pydantic-ai-harness", extras = ["code-mode"], marker = "extra == 'code-mode'", specifier = ">=0.81" },
     { name = "pydantic-ai-slim", extras = ["ag-ui"], specifier = ">=2.69,<3" },
@@ -817,7 +817,7 @@ provides-extras = ["a2ui", "anthropic", "code-mode", "connectors", "google", "ha
 [package.metadata.requires-dev]
 dev = [
     { name = "ag-ui-a2ui-toolkit", specifier = ">=0.0.6,<0.1" },
-    { name = "django-spec-agents", extras = ["specs", "mcp", "connectors"], specifier = ">=0.52.0" },
+    { name = "django-spec-agents", extras = ["specs", "mcp", "connectors"], specifier = ">=0.59.0" },
     { name = "django-stubs", specifier = ">=5.0" },
     { name = "flake8-tidy-imports", specifier = ">=4.12.0" },
     { name = "httpx", specifier = ">=0.27" },
@@ -856,7 +856,7 @@ wheels = [
 
 [[package]]
 name = "django-spec-agents"
-version = "0.58.0"
+version = "0.59.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -867,9 +867,9 @@ dependencies = [
     { name = "pydantic-ai-slim" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c3/36/140235ba9d268e58eef15023b872f3301cf2feff03db29e8c120911f63b2/django_spec_agents-0.58.0.tar.gz", hash = "sha256:8a2bbe5651afa856dc0bdaf298e0396e8a62aba1ed3beea49d94b328de03a0f4", size = 1291752, upload-time = "2026-12-22T20:47:30.34Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/f0/4da7575d027e8ed2b5ae20f5d3b18ba9de45db6d4a22880b2105b6c6fbb7/django_spec_agents-0.59.0.tar.gz", hash = "sha256:58e1c4fbd9d3b7d2ded6de3dc64c595692966c8b0ce22fddec3571e042eb7bb8", size = 1315352, upload-time = "2026-12-23T13:30:16.511Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/7d/3356a3d09234b77380399248aad983b6b87fbcddd7dbe06350b43de27dcc/django_spec_agents-0.58.0-py3-none-any.whl", hash = "sha256:891d8418a98d33e735ca7a3f02716646cdaa107e037306463eef169b75d5912f", size = 503017, upload-time = "2026-12-22T20:47:28.928Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/5b/cc720808114e6206ed3375c6e1e9c97ba13858f93e4b7e3453326285fdb3/django_spec_agents-0.59.0-py3-none-any.whl", hash = "sha256:e4b827c316094cc72941ea93198f250315cfc6c1468bf05da87718db09be8a9a", size = 514903, upload-time = "2026-12-23T13:30:15.159Z" },
 ]
 
 [package.optional-dependencies]
