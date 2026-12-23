@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Some modules are now named for what they export.** Every old path still imports, but a test
+  that patches a name a module looks up patches the new module: `agent.django_agui_view` (was
+  `agent.agui_view`), `agent.agui_headless_runner` (`agent.headless_runner`),
+  `agent.start_from_sync` (`agent.queued_start`), `agent.drop_reasoning_events`
+  (`agent.reasoning_filter`), `agent.validate_point` (`agent.chart_limits`) and `answers.utils`
+  (`answers.shared_run`). `agent.message_model_id`, `agent.prompt_metadata` and
+  `agent.message_citations` are split into one module per function.
+
+### Fixed
+
+- **A run whose tool lets a `CancelledError` escape ends, instead of leaving its stream open.** A
+  tool that awaited a task something else had cancelled raised `CancelledError`, which nothing
+  passed on: the chat waited for ever, Cancel did not end it, and the thread stayed taken. Such a
+  run now ends with `RUN_ERROR` (code `error`), is audited as a failed run, and frees its thread,
+  with and without a run store. A disconnect, a person's Cancel, the run timeout and a sub-agent
+  stop end a run as they did.
+- **Stopping a task-controlled sub-agent no longer shows the sub-agents under it as failed.** A
+  plain delegation running inside a task a person stops, at any depth, now closes with
+  `SUBAGENT_ERROR` and `code: "cancelled"`, as one inside a stopped plain delegation already did.
+
+### Documentation
+
+- **The tool catalog's nested argument keys are documented.** An `arguments` node can carry
+  `properties` (an object's fields) and `items` (a list's elements), from django-spec-agents
+  0.54.0. No floor changes.
+- **The CSRF default is stated for every view that has it.** The connector and widget views check
+  CSRF unless `csrf_exempt=True`, as the skill and routine editors do. The docs named only those
+  two.
+
 ## [0.115.0] — 2026-12-23
 
 ### Added

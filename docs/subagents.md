@@ -340,9 +340,6 @@ POST <mount>/threads/<id>/delegations/<delegation_id>/stop/
 {"thread_id": "t1", "delegation_id": "call_abc123", "stop_requested": true}
 ```
 
-A plain delegation running inside a stopped one, or inside a stopped task, closes the same
-way as the one that was stopped, with `code: "cancelled"`.
-
 There is nothing to configure: every `SubAgentObserver` on a mount with a run store has it. The
 stream says which delegations it reaches, one a sub-agent started under its own
 `SubAgentObserver` included, with two more `CUSTOM` steps, each with `tool: null` and
@@ -358,8 +355,8 @@ page of [`threads/<id>/events/`](detached-runs.md) read through any other proces
 event ids unchanged. A run in a queue worker process is followed only through other
 processes: Stop is not offered there.
 
-A stopped delegation closes with `SUBAGENT_ERROR` and `code: "cancelled"`. A delegation running
-beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
+A stopped delegation closes with `SUBAGENT_ERROR` and `code: "cancelled"`, and so does a plain
+one running inside it or inside a stopped task. A delegation running beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
 delegation closes with `SUBAGENT_FINISHED` and the parent gets its result.
 
 **The parent's model is told, not left to guess.** In place of the result it receives:
