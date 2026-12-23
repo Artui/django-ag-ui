@@ -2092,10 +2092,15 @@ works for last. A mount that serves such threads takes your <code>AbstractWorkIt
   alone: a browser gets a <code>409</code>, and a headless or queued start raises
   <a class="autorefs autorefs-internal" title="WorkItemThreadError" href="../api/#django_ag_ui.WorkItemThreadError"><code>WorkItemThreadError</code></a>. Nothing is claimed. The <code>409</code> is the
   same for any signed-in caller, so it tells someone who already has the thread id that the id is a
-  work item's, and nothing about the owner or the agent.</li>
+  work item's, and nothing about the owner or the agent. The thread of the last firing of a
+  <a href="../routines/#a-routine-that-runs-as-a-named-agent">routine with an <code>actor</code></a> is refused the same
+  way once it is deleted, and so is an answer to a call any deleted thread parked on a mount with
+  such a routine model.</li>
 <li><strong>A fork of such a thread is a thread of the person's own.</strong> It runs as the person, without the
   chain or its limits.</li>
-<li>Without <code>work_items=</code>, a run of a thread with a chain raises <code>ImproperlyConfigured</code>. With it, the
+<li>Without <code>work_items=</code>, or a <code>routine_model=</code> whose
+  <a href="../routines/#a-routine-that-runs-as-a-named-agent">routines run as named agents</a>, a run of a
+  thread with a chain raises <code>ImproperlyConfigured</code>. With either, the
   mount needs <code>id=</code> and <code>inbound_queue=</code>.</li>
 <li><a href="../routines/">Routine tools</a> are not offered there: they would write the person's routines.</li>
 </ul>

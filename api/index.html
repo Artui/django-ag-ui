@@ -3680,6 +3680,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.impersonated" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        impersonated
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7511,6 +7522,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.impersonated" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        impersonated
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -9995,10 +10017,12 @@ must also be <code>application/json</code> (else <code>415</code>).</p>
 
         <p>The routines editor of one agent mount, over the routine model's <code>RoutinePolicy</code>.</p>
 <p>Mounted by <a class="autorefs autorefs-internal" title="AGUIServer" href="#django_ag_ui.AGUIServer"><code>AGUIServer</code></a> with <code>routine_model=</code> at
-<code>routines/</code> and below. It serves the routines whose principal is the caller and whose
-<code>agent_id</code> is the mount's <code>id</code>, that <code>can_write</code> admits; every write goes through
-django-spec-agents' own functions, so the name, size, count, schedule and policy rules are
-the authoring tools' rules:</p>
+<code>routines/</code> and below. It serves the routines whose <code>agent_id</code> is the mount's <code>id</code>, that
+django-spec-agents' <code>list_routines</code> gives the caller and <code>may_write_routine</code> admits: those
+they are the <code>requester</code> of and <code>can_write</code> admits, and the standing duties, which have no
+requester, of the agents they sponsor, or that a policy with <code>decides_standing_duties</code>
+shows them and lets them write. Every write goes through django-spec-agents' own functions,
+so the name, size, count, schedule and policy rules are the authoring tools' rules:</p>
 <ul>
 <li><code>GET    routines/</code>            → <code>{"routines": [...], "grantable": [...],
   "canDelete": true}</code>;</li>
@@ -10014,8 +10038,11 @@ the authoring tools' rules:</p>
 <code>{"name", "destructive"}</code> for each server tool a routine may be granted. A grant that
 holds a destructive tool is refused with a <code>409</code> naming it under <code>"destructive"</code> unless
 <code>confirmDestructive</code> names it too: the editor's form of the routine's approval card.</p>
+<p>Each routine carries its <code>actor</code>, the handle of the named agent it runs as or <code>""</code>,
+<code>standingDuty</code>, and <code>canOpenThread</code>: whether its firings' threads are the caller's. A
+write changes neither the actor nor the requester.</p>
 <p>An <code>&lt;id&gt;</code> outside that set is a <code>404</code>, whichever rule left it out, except that a
-<code>DELETE</code> of the caller's own routine <code>can_write</code> refuses is a <code>403</code>. A broken rule is
+<code>DELETE</code> of a routine the caller sees and may not write is a <code>403</code>. A broken rule is
 a <code>400</code>, a refused write a <code>403</code>, and a firing that cannot start now, or a delete while
 the last firing is pending or waits on a person, a <code>409</code>, each <code>{"error": "..."}</code>.</p>
 <p><code>runs/</code> lists <code>{"runId", "threadId", "state", "startedAt", "finishedAt"}</code> for each
@@ -12030,8 +12057,10 @@ is called once per run, off the event loop, so it may read the database. A guide
 thread loaded through <code>load_capability</code> stays offered on a later route. See
 <a href="../guides/">Guides</a>.</p>
 <p><strong>Routines.</strong> <code>routine_model</code> takes a django-spec-agents <code>AbstractRoutine</code>
-subclass: the <code>routines/</code> editor serves the caller's routines on this mount's <code>id</code>,
-and a run that saves one sends <code>ag_ui.invalidate</code> with the <code>routines</code> key.
+subclass: the <code>routines/</code> editor serves the caller's routines on this mount's <code>id</code>.
+A firing of one with an <code>actor</code> runs as that named agent, looked up in the model's
+<code>named_agent_model()</code>, and needs <code>inbound_queue=</code>. A run that saves a routine sends
+<code>ag_ui.invalidate</code> with the <code>routines</code> key.
 <code>routine_authoring=True</code> offers the runs a person starts django-spec-agents' tools
 that list, create, change and pause the caller's routines, each write waiting for the
 person's approval. A headless run and a child session's thread are never offered them.
@@ -12906,7 +12935,11 @@ sets it with <code>routine_authoring=True</code>.</p>
 its user messages mention with. <code>AGUIServer</code> checks them and serves their route.</p>
 <p><code>work_items</code> is your django-spec-agents <code>AbstractWorkItem</code> subclass, for a mount that
 runs named agents. A thread with a stored chain runs as that chain, every link looked up
-again, and a thread of a work item with no stored lineage is refused.</p>
+again, and a thread of a work item with no stored lineage is refused. <code>acting_routines</code> is
+the <code>AbstractRoutine</code> subclass whose rows may have an <code>actor</code>: its named agents look the
+links up on a mount without <code>work_items</code>. Once it is deleted, the thread of such a routine's
+last firing is refused, and so is an answer to a parked run of any deleted thread.
+<code>AGUIServer</code> sets it from <code>routine_model=</code>.</p>
 <p><strong>Authentication is the host's responsibility, and the view fails closed.</strong>
 Tools (and the MCP bridge) act as <code>request.user</code>; if your
 middleware hasn't authenticated the request, that is <code>AnonymousUser</code> — a
@@ -13082,7 +13115,7 @@ silences it.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Raise <code>WorkItemThreadError</code> for a work item's thread that has no stored lineage.</p>
+        <p>Raise <code>WorkItemThreadError</code> for a thread <code>_lost_its_chain</code> finds.</p>
 
 
     </div>
@@ -13814,8 +13847,9 @@ changes, so a child in a scope no mount serves raises <code>LookupError</code> a
 
 
 
-        <p>A run was started, without its lineage, on a thread that belongs to a work item.</p>
-<p>The run would act as the person alone, not as the agent the work is for. <code>thread_id</code>
+        <p>A run was started, without its lineage, on a thread that belongs to a named agent's work.</p>
+<p>The thread is a work item's, or the deleted thread of the last firing of a routine with an
+<code>actor</code>. The run would act as the person alone, not as the agent. <code>thread_id</code>
 names the thread, and nothing was claimed or saved.</p>
 
 
@@ -14183,17 +14217,17 @@ turned off, so a raising tool fails its own call rather than the whole run.
 Each declares its position through <code>get_ordering</code> and pydantic-ai sorts
 them: audit innermost, so it records the tool's own execution, and the
 policy outermost, so it converts a failure only after every other
-capability has seen it. Within a tier list order breaks ties, so audit is
-appended after <code>config.capabilities</code> and the policy placed before them.
-What sorts after audit regardless, such as an innermost capability passed
-to a single run, can still reach the record; <code>AuditCapability</code> states
-that exception.</p>
+capability has seen it. The order among innermost capabilities is not
+promised, so another one can sort after audit and reach the record;
+<code>AuditCapability</code> says how to fix its place.</p>
 <p>Two more are composed: <code>config.approval_reviewer</code>'s
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/policy/#django_spec_agents.ReviewedApprovals"><code>ReviewedApprovals</code></a>, when set, and always an
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/policy/#django_spec_agents.AnsweredByMetadata"><code>AnsweredByMetadata</code></a>, which copies an in-run
 answerer's <code>answered_by</code> mark onto the call's result. A
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/named-agents/#django_spec_agents.policy.charter.charter_guard.CharterGuard"><code>CharterGuard</code></a> is always
-composed too: it holds a named agent's run to its charter and leaves any other alone.
+composed too: it holds a named agent's run to its charter and leaves any other alone. So is
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/agent/#django_spec_agents.DetachedFileNotes"><code>DetachedFileNotes</code></a>, which tells the model when a file
+a tool read earlier is no longer attached.
 <code>config.loop_detection</code>
 adds a <code>DetectLoops</code> and <code>config.spend_limits</code> a <code>SpendLimits</code> (both
 <code>[harness]</code>); <code>DetectLoops</code> sorts outermost.</p>
@@ -15932,8 +15966,7 @@ its transport's <code>audit_logger=</code>.</p>
 bridges, attachment and skill tools alike.</p>
 <p><strong>One record per execution, describing the tool's own execution</strong>, whatever
 other capabilities sort ahead of it and on every supported pydantic-ai.
-That is everything composed through <code>AgentConfig.capabilities</code> unless
-its own ordering places it inside audit. A capability that sorts after
+That is every capability that is not innermost. One that sorts after
 audit is the exception, below.</p>
 <ul>
 <li><code>arguments_repr</code> holds the arguments the tool received, after every
@@ -15986,12 +16019,11 @@ writes the record, once, as it exits, preferring what the hooks captured
 over what it saw itself. The wrapper encloses every hook, and for what
 sorts ahead of audit the captures are what keep the record the tool's.</p>
 <p><strong>A capability that sorts after audit runs between audit and the tool.</strong>
-One does when it is innermost and passed to a single run, since
-pydantic-ai sorts those after the agent's own capabilities whatever
-<code>build_agent</code> did; when it is composed by hand after audit in the
-innermost tier; and wherever it is composed, when its own ordering places
-it inside audit, as an innermost <code>CapabilityOrdering</code> with
-<code>wrapped_by=[AuditCapability]</code> does. What such a capability does can
+An innermost one may, wherever it is composed: pydantic-ai does not
+promise an order among innermost capabilities, and it can change with how
+many the agent has. Fix it in that capability's <code>CapabilityOrdering</code>:
+<code>wraps=[AuditCapability]</code> keeps it ahead of audit, and
+<code>wrapped_by=[AuditCapability]</code> places it inside. What such a capability does can
 reach the record, through any of its hooks, and
 the record is then not the tool's own. These are measured examples, not
 a list of the only ways:</p>
@@ -16018,11 +16050,9 @@ a list of the only ways:</p>
   another's result.</li>
 </ul>
 <p>A <code>SkipToolExecution</code> veto from it is still not recorded. Everything
-composed through <code>AgentConfig.capabilities</code> is unaffected unless its own
-ordering places it inside audit: <code>build_agent</code> appends audit after all
-of it, so audit sorts last among the innermost capabilities there.
+that is not innermost sorts ahead of audit and is unaffected.
 pydantic-ai-harness's tool guardrail and tool-call judge are innermost,
-so passed to a single run they sort after audit like any other.</p>
+so either may sort after audit.</p>
 <p>Recording is <strong>non-raising</strong>. A sink that throws is caught and logged to the
 <code>django_pydantic_agent.audit</code> Python logger, so a broken audit backend
 costs audit records rather than the run. Audit's own error hook re-raises
@@ -16592,7 +16622,35 @@ approval or that a person approved.</p>
 
         <p>Everyone a named agent's call acts for, as <code>(kind, identifier)</code> pairs from the
 run's <code>deps.chain</code>: the acting agent first, then whom it works for. <code>None</code> for a
-run with no named agent, an impersonated one included.</p>
+run with no named agent.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="django_ag_ui.AuditEvent.impersonated" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">impersonated</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.AuditEvent.impersonated" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">impersonated</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The person an impersonated run is logged in as, as a <code>(kind, identifier)</code> pair such as
+<code>("user", "42")</code>: the <code>subject</code> of the run's <code>deps.principal</code>. The run's user is the
+actor. Set on every tool's call, though only a spec tool answers as the subject. <code>None</code>
+for any other run. Never a link of <code>chain</code>, which means delegation.</p>
 
     </div>
 
@@ -17357,7 +17415,8 @@ answers as a poll.</p>
 <p>Every row carries <code>parent</code>: <code>{"thread_id", "scope"}</code> for a child session, the
 thread that started it in that thread's own scope, or <code>None</code> for a thread of its own.
 Every row carries <code>routine</code> too: <code>{"id", "name"}</code> when a firing of one of the caller's
-routines on this mount (<code>routine_model=</code>) started the thread, else <code>None</code>.</p>
+routines on this mount (<code>routine_model=</code>), or of a standing duty of an agent they
+sponsor, started the thread, else <code>None</code>.</p>
 <p>With <code>child_threads=</code>, a callable returning the
 <a class="autorefs autorefs-internal" title="AGUIHeadlessRunner" href="#django_ag_ui.agent.headless_runner.AGUIHeadlessRunner"><code>AGUIHeadlessRunner</code></a> built from the mounts,
 <code>DELETE</code> cancels the thread's live descendants and unlinks its children in their own
@@ -20274,6 +20333,17 @@ logged in, pass an <code>AnonymousUser</code>: <code>None</code> means nobody wa
               </div>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="PermissionDenied">PermissionDenied</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The server refuses <code>user</code> its listing, as it does an <code>Impersonating</code>
+that <code>SERVICE_SPECS_IMPERSONATION_POLICY</code> does not allow.</p>
+              </div>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -20300,7 +20370,8 @@ logged in, pass an <code>AnonymousUser</code>: <code>None</code> means nobody wa
 
 
         <p>Exposes a django-spec-mcp <code>MCPServer</code>'s tools as a Pydantic-AI toolset.</p>
-<p>Built per request, so the agent acts as the request's logged-in user. Both
+<p>Built per request, so the agent acts as the request's logged-in user, or as
+<code>ctx.deps.principal</code> where the run has one. Both
 schemas and execution route through django-spec-mcp's public in-process
 surface (<code>MCPServer.list_tools</code> / <code>acall_tool</code>), so the advertised
 parameters, the kernel's argument validation and the spec's permissions
@@ -20317,11 +20388,12 @@ those are not offered that step, and the instructions name
 each with its <code>reason</code>, so a model asked for one can say why rather than
 guess or deny the operation exists. A server declaring no such condition
 answers that without leaving the event loop.</p>
-<p><strong>Not for a run with a principal.</strong> django-spec-mcp calls as a user with a
-primary key, which a named agent's <code>ctx.deps.principal</code> is not, so such a
-run is offered no tool and told of none, and a call raises
-<code>PermissionDenied</code> rather than run as the person alone. Use <code>SpecToolset</code>
-there. <code>call_tool_for_app</code> and <code>read_resource_for_app</code> stay the viewer's.</p>
+<p><strong>A run with a principal is asked about as that principal</strong>, never as the
+request's user alone. django-spec-mcp asks a spec's permissions of every link
+of a named agent's <code>ActingFor</code>, and runs an <code>Impersonating</code> as its subject
+once <code>SERVICE_SPECS_IMPERSONATION_POLICY</code> agrees; until it does, the run is
+offered no tool. A result in an impersonated run carries no MCP App record,
+since <code>call_tool_for_app</code> and <code>read_resource_for_app</code> stay the viewer's.</p>
 <p>Failures split five ways, along MCP's protocol-vs-tool boundary:</p>
 <ul>
 <li>JSON-RPC <code>-32602</code> and tool-level <code>validation_error</code> and
@@ -20395,7 +20467,7 @@ answering denials as results. A refusal reads identically through both:
             <td>
               <div class="doc-md-description">
                 <p>The request carried into every call; its <code>user</code> is the
-acting user.</p>
+acting user of a run with no <code>principal</code>.</p>
               </div>
             </td>
             <td>
@@ -20481,8 +20553,8 @@ pydantic-ai's own function-tool default.</p>
     <div class="doc doc-contents ">
 
         <p>The tools this step may call: every definition, less the unavailable.</p>
-<p>Definitions come from django-spec-mcp's <code>tools/list</code> once per toolset, which is
-once per request. Availability is asked again here every step, because
+<p>Definitions come from django-spec-mcp's <code>tools/list</code> once per caller of
+this toolset. Availability is asked again here every step, because
 pydantic-ai calls this once per step and a condition may flip between
 two: offering a tool django-spec-mcp would leave out only invites a refusal, and
 withholding one that became available hides an operation the model could

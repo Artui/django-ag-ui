@@ -622,6 +622,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#a-routine-that-runs-as-a-named-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A routine that runs as a named agent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#run-now-and-recent-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1204,6 +1215,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#a-routine-that-runs-as-a-named-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A routine that runs as a named agent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#run-now-and-recent-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1322,8 +1344,9 @@
 
 
 <h1 id="routines">Routines<a class="headerlink" href="#routines" title="Permanent link">&para;</a></h1>
-<p>A <strong>routine</strong> is a stored prompt for one agent, a schedule and the user it runs as:
-"every weekday at 8, run the triage prompt and tell me what is overdue". The routine
+<p>A <strong>routine</strong> is a stored prompt for one agent, a schedule and the user it runs for:
+"every weekday at 8, run the triage prompt and tell me what is overdue". It can also run
+<a href="#a-routine-that-runs-as-a-named-agent">as a named agent</a>. The routine
 itself is django-spec-agents' (<code>django_spec_agents.routines</code>): its abstract model, its
 policy, the sweep that fires it and the spec a firing runs. This package serves the
 <strong>editor</strong> for the routines of one agent mount, and announces a routine saved during a
@@ -1342,8 +1365,15 @@ runs on:</p>
 or a mount without <code>id=</code>, is refused at construction. Firings themselves are
 django-spec-agents': the project schedules <code>run_due_routines</code>, which enqueues the firing
 spec on the model's <code>routine_sweep()</code> queue, and each firing runs headless into a fresh
-thread owned by the routine's principal, through the mount's
+thread owned by the routine's <code>requester</code>, the person it runs for, through the mount's
 <a href="../detached-runs/">headless runner</a>.</p>
+<div class="admonition warning">
+<p class="admonition-title">Upgrading to 0.118.0</p>
+<p>django-spec-agents 0.60.0 renamed a routine's <code>principal</code> to <code>requester</code> and added
+<code>actor</code>. Your project owes a migration written by hand, since <code>makemigrations</code> would drop
+<code>principal</code> and whom each routine runs as, and <code>can_run</code> now takes a chain. Follow
+<a href="https://artui.github.io/django-spec-agents/routines/#upgrading-from-059">its upgrade notes</a>.</p>
+</div>
 <h2 id="the-editor-endpoints">The editor endpoints<a class="headerlink" href="#the-editor-endpoints" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -1382,16 +1412,18 @@ django-ag-ui adds and how to configure it.</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Which routines it serves.</strong> Those whose principal is the caller, whose <code>agent_id</code> is
-the mount's <code>id</code>, and that the policy's <code>can_write</code> admits. Any other id is a <code>404</code>,
-whichever of the three left it out (only a <a href="#deleting-a-routine">delete</a> tells the third
-apart): a teammate's routine the policy lets the caller see is not the caller's to edit,
+<p><strong>Which routines it serves.</strong> Those whose requester is the caller, whose <code>agent_id</code> is
+the mount's <code>id</code>, and that the policy's <code>can_write</code> admits, and
+<a href="#a-routine-that-runs-as-a-named-agent">the standing duties</a> the caller may write. Any other
+id is a <code>404</code>, whichever rule left it out (only a <a href="#deleting-a-routine">delete</a> tells a
+refused write apart): a teammate's routine the policy lets the caller see is not the caller's to edit,
 and one on another mount is that mount's. A create always runs as the caller on this
 mount's agent; an <code>agentId</code> in the body is ignored.</p>
 <p><strong>A routine on the wire</strong> is <code>{"id", "name", "agentId", "prompt", "schedule",
 "timezone", "enabled", "pausedReason", "nextFireAt", "preapprovedTools", "lastRunId",
-"lastThreadId"}</code>, where <code>preapprovedTools</code> is <code>[{"name", "destructive"}]</code>, each flag
-as pinned when the tool was granted. A write sends <code>{"name", "prompt", "schedule",
+"lastThreadId", "actor", "standingDuty", "canOpenThread"}</code>, where <code>preapprovedTools</code> is
+<code>[{"name", "destructive"}]</code>, each flag as pinned when the tool was granted, and the last three
+are about <a href="#a-routine-that-runs-as-a-named-agent">named agents</a>. A write sends <code>{"name", "prompt", "schedule",
 "timezone", "preapprovedTools", "enabled", "confirmDestructive"}</code>; <code>schedule</code> is the
 closed vocabulary <code>{"kind": "weekly", "weekdays": [0-6], "at": "HH:MM"}</code> or
 <code>{"kind": "interval", "every_hours": N}</code>, and <code>preapprovedTools</code> is a list of names.</p>
@@ -1412,11 +1444,55 @@ this is the editor's form of that card. A tool keeps the flag it was pinned with
 granted while harmless and declared destructive later is still recorded harmless and its
 call parks. <code>PATCH {"enabled": true}</code> resumes a routine with the grant it already holds,
 so it needs no confirmation.</p>
+<h3 id="a-routine-that-runs-as-a-named-agent">A routine that runs as a named agent<a class="headerlink" href="#a-routine-that-runs-as-a-named-agent" title="Permanent link">&para;</a></h3>
+<p>A routine's <code>actor</code> is the handle of a
+<a href="https://artui.github.io/django-spec-agents/routines/#a-routine-as-a-named-agent">named agent</a>,
+or <code>""</code>. With an actor and a requester, each firing acts as the agent on behalf of the person.
+With an actor and no requester it is a <strong>standing duty</strong>: the agent alone, within its charter.</p>
+<p>The model names its agents in <code>named_agent_model()</code>, and the mount needs <code>inbound_queue=</code>,
+which keeps the bounds of a thread that acts as a chain:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>Every run of the firing's thread, a person's later turn included, acts as the same chain, looked
+up again each time; it is not offered the <a href="#let-the-agent-write-routines">routine tools</a>. The
+mount needs no <code>work_items=</code> for that. One that has both must name the same model in both
+<code>named_agent_model()</code>s, or it is refused at construction.</p>
+<p>The chain is kept on the thread, so a run of a deleted one would act as the person alone:</p>
+<ul>
+<li><strong>An answer to a call a deleted thread parked is a <code>409</code></strong>, whichever firing it was. The mount can
+  no longer tell whose call it is, so this holds for a person's own deleted conversation too.</li>
+<li>
+<p><strong>A turn on the deleted thread of the routine's last firing is a <code>409</code>.</strong> The thread of an earlier
+  firing is not known as one after it is deleted: a turn its owner then sends to that id starts an
+  ordinary conversation of their own.</p>
+</li>
+<li>
+<p><strong>Who sees a duty is django-spec-agents' rule, not the editor's</strong>: the agent's sponsor, whatever
+  <code>visible</code> and <code>can_write</code> answer, until your policy sets <code>decides_standing_duties = True</code> and
+  answers for duties itself.</p>
+</li>
+<li><strong><code>actor</code> and <code>standingDuty</code> are read only.</strong> A write that sends them changes neither, and one
+  that edits a duty leaves it without a requester. Set them in your own code or admin.</li>
+<li><strong><code>canOpenThread</code> is whether the firings' threads are the caller's.</strong> A duty's threads are its
+  agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
+  its <code>state</code>, but the thread is a <code>404</code> to them, its times are <code>null</code>, and its approvals go to
+  the sponsor. A page should not link <code>lastThreadId</code>, or a run's <code>threadId</code>, for them.</li>
+</ul>
 <h3 id="run-now-and-recent-runs">Run now and recent runs<a class="headerlink" href="#run-now-and-recent-runs" title="Permanent link">&para;</a></h3>
 <p><code>run/</code> enqueues the firing spec on the model's <code>routine_sweep()</code> queue, as the sweep
 does, into a fresh thread, and records it as the routine's last firing. It is a <code>409</code>
 when the model has no sweep, when the last firing is still pending or its thread still
-waits on a person (<code>thread_waits</code>), or when the policy's <code>can_run</code> refuses; a refusal the
+waits on a person (<code>thread_waits</code>), or when <code>authorize_firing</code> refuses: the policy's <code>can_run</code>
+says no, or the actor or the requester may not act now, with the reason in <code>error</code>. The firing is
+enqueued as the owner of its thread, whoever pressed the button. A refusal the
 queue raises is a <code>403</code>. Two clicks at once cannot fire it twice: the checks run again
 on the row, locked for the write. <code>run/</code> does not look at <code>enabled</code>: <strong>run now fires a
 paused routine once; it stays paused.</strong></p>
@@ -1441,8 +1517,8 @@ conversations its firings started are kept</strong>, and
 <p>It is a <code>409</code> while the last firing is still pending or its thread still waits on a person,
 as for run now, checked on the row locked for the write; delete it once the firing has
 ended. Unlike run now it needs no sweep and does not ask <code>can_run</code>, so a routine that may no
-longer run can still be removed. A routine of the caller's own on this mount that
-<code>can_write</code> refuses is a <code>403</code>, where the other routes answer <code>404</code>; anyone else's, one on
+longer run can still be removed. A routine of the caller's own on this mount, or a duty they
+see, that they may not write is a <code>403</code>, where the other routes answer <code>404</code>; anyone else's, one on
 another mount and one already gone are a <code>404</code>.</p>
 <p>A sweep that found the routine due just before it was deleted fires nothing for it: that
 routine is logged and counted under the sweep's <code>failed</code>, and the others fire.</p>
@@ -1464,24 +1540,24 @@ is still named in <code>confirmDestructive</code>.</p>
 <h2 id="let-the-agent-write-routines">Let the agent write routines<a class="headerlink" href="#let-the-agent-write-routines" title="Permanent link">&para;</a></h2>
 <p><code>routine_authoring=True</code> offers the agent django-spec-agents' routine tools, so a person can
 ask for "every weekday at 8, tell me what is overdue" in the chat. It is off by default:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultConversationStore</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_run_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultRunStore</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_step_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultStepStore</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultConversationStore</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_run_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultRunStore</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_step_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultStepStore</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>The run gets <code>list_routines</code>, <code>create_routine</code>, <code>update_routine</code> and <code>pause_routine</code>. They
 are built for each run, for its own user, with the mount's <code>id</code> and the guard the editor
-pins grants through: each person lists and changes only the routines that run as them, and
+pins grants through: each person lists and changes only the routines the editor shows them, and
 a routine created here runs on this mount's agent.</p>
 <p><strong>Every write asks.</strong> The three writes wait for the person's approval on a card that says
 what will be saved, whether or not <a href="../configuration/#tool_guard"><code>TOOL_GUARD</code></a> is enabled
@@ -1506,7 +1582,7 @@ either has them or is never offered them:</p>
 </tr>
 <tr>
 <td>A person's later turn in a firing's thread</td>
-<td>yes</td>
+<td>yes, unless the routine has an <code>actor</code></td>
 </tr>
 <tr>
 <td>A routine's firing</td>
@@ -1551,7 +1627,7 @@ that have them.</p>
 <h2 id="a-firings-thread-names-its-routine">A firing's thread names its routine<a class="headerlink" href="#a-firings-thread-names-its-routine" title="Permanent link">&para;</a></h2>
 <p>On a mount with <code>routine_model=</code>, each row of <code>GET &lt;mount&gt;threads/</code> carries <code>routine</code>:
 <code>{"id", "name"}</code> when a firing of one of the caller's routines on this mount started the
-thread, else <code>null</code>. A firing saves its routine's id on the thread's conversation
+thread, or a standing duty of an agent they sponsor, else <code>null</code>. A firing saves its routine's id on the thread's conversation
 (django-spec-agents' <code>ConversationMeta.routine_id</code>), and later runs of the thread keep it,
 so every firing's thread is named, not only the newest. The names come from one query on
 the routine model per page; a routine since deleted, or another user's, names nothing. A
@@ -1567,18 +1643,18 @@ sends nothing: the panel that made it already has the answer.</p>
 <p>The event comes from those tools, not from the save. A tool of yours that saves a routine
 row itself sends nothing unless it publishes the same event, from the thread that writes,
 once the write commits:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>        <span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>        <span class="p">)</span>
 </span></code></pre></div>
 <h2 id="reference">Reference<a class="headerlink" href="#reference" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal" title="RoutineEditorView" href="../api/#django_ag_ui.routines.routine_editor_view.RoutineEditorView"><code>RoutineEditorView</code></a> is on the

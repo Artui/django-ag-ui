@@ -1683,7 +1683,9 @@ entry names it: move that data into <code>shared_subject</code>'s <code>context<
 <p>Each shared run records one <code>AuditEvent</code> with <code>tool_name="answers.shared_run"</code>. Its
 <code>arguments_repr</code> is JSON naming the <code>skill</code>, the canonical <code>subject_id</code>, the <code>key</code>, the
 <code>reader</code> whose request triggered the run, <code>degraded</code> and the <code>failed_tools</code>. A run that
-finished has <code>success=True</code>; one that errored, and so stored no answer, <code>success=False</code>. Older
+finished has <code>success=True</code>; one that errored, and so stored no answer, <code>success=False</code>. When
+<code>deps_factory=</code> makes the run act as a named agent or as somebody else, the event's <code>chain</code> or
+<code>impersonated</code> <a href="../concepts/#whom-a-record-names">says so</a>. Older
 versions stay until a prune, as per-principal answers do.</p>
 <h3 id="the-residual-risk">The residual risk<a class="headerlink" href="#the-residual-risk" title="Permanent link">&para;</a></h3>
 <p>A prompt injection in the subject's own content persists for every reader of that

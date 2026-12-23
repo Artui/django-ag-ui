@@ -1051,6 +1051,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The audit boundary: the AuditLogger protocol">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#whom-a-record-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whom a record names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1394,6 +1411,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="The audit boundary: the AuditLogger protocol">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#whom-a-record-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whom a record names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1792,6 +1826,34 @@ audit records, never a broken agent run.</p>
 <p>Projects supply their own (Sentry, Honeycomb, custom) by passing
 <a href="../configuration/#audit_logger"><code>audit_logger=</code></a> an instance — so a logger that
 needs constructor arguments just works.</p>
+<h3 id="whom-a-record-names">Whom a record names<a class="headerlink" href="#whom-a-record-names" title="Permanent link">&para;</a></h3>
+<p>A run may act as more than its user. Two fields of the event say so, on each tool call and on
+the <a href="#cancelling-a-run"><code>agent.run</code> record</a> of a run that was cut off or failed:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Set for</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>impersonated</code></td>
+<td>a run whose deps have an <code>Impersonating</code> principal, from your <code>deps_factory=</code></td>
+<td>the person whose access was used, such as <code>("user", "42")</code></td>
+</tr>
+<tr>
+<td><code>chain</code></td>
+<td>a run of a <a href="../detached-runs/#work-a-named-agent-does">named agent</a></td>
+<td>the agent, then whom it works for, such as <code>(("agent", "triage"), ("user", "7"))</code></td>
+</tr>
+</tbody>
+</table>
+<p>Both are <code>None</code> for a run that acts as its user alone. Neither names the run's own user, which is
+for your sink to add. A named agent's run that ends before its chain was looked up, as when the
+agent has been disabled, has no <code>chain</code>: nothing had acted as the agent yet. django-spec-agents
+documents <a href="https://artui.github.io/django-spec-agents/impersonation/">impersonated runs</a>.</p>
 <h2 id="streaming-djangoaguiview-and-the-aguiadapter">Streaming: <code>DjangoAGUIView</code> and the AGUIAdapter<a class="headerlink" href="#streaming-djangoaguiview-and-the-aguiadapter" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -2678,6 +2740,39 @@ finding the file already in its history. Within one session that was always the
 case — the bytes never travelled the event stream, so the client never had them
 to post back — and the extra call is server-side, owner-scoped, and cheaper than
 the upload it replaces.</p>
+<p><strong>The model is told when a file is gone.</strong> The tool result that described the file stays in the
+history without it, so a later run would otherwise read that the contents "were attached". In
+its place the model reads "[chart.png] is no longer attached." and how to get the file back:
+<code>read_attachment</code> with the same id, or the spec tool that returned it, called again. A service
+is the exception, since calling it again repeats what it does: there the model is told to say
+that it no longer has the file. This holds for any run whose history has lost the file, whether
+the client posted that history or the server loaded the stored thread:</p>
+<table>
+<thead>
+<tr>
+<th>A run that starts from</th>
+<th>The model gets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>an approval, an answer to <code>ask_user</code> or a new message</td>
+<td>the new note</td>
+</tr>
+<tr>
+<td>a <a href="../detached-runs/">headless</a> follow-up turn or answer</td>
+<td>the new note</td>
+</tr>
+<tr>
+<td>the snapshot of the run that read the file (<code>resume/&lt;run_id&gt;/</code>)</td>
+<td>the file, and the note as it was written</td>
+</tr>
+</tbody>
+</table>
+<p>Only what the model is sent changes. The stream, a replay, the stored thread and the snapshot
+keep the note the tool wrote. django-spec-agents'
+<a href="https://artui.github.io/django-spec-agents/storage/#the-read_attachment-tool"><code>DetachedFileNotes</code></a>
+does this, and an <a href="../configuration/#agent_factory"><code>agent_factory=</code></a> agent has to add it itself.</p>
 <h3 id="the-store">The store<a class="headerlink" href="#the-store" title="Permanent link">&para;</a></h3>
 <p><a class="autorefs autorefs-internal" title="AttachmentStore" href="../api/#django_ag_ui.AttachmentStore"><code>AttachmentStore</code></a> is the persistence seam, set
 via <a href="../configuration/#attachment_store"><code>attachment_store=</code></a>. Every method is
@@ -2762,7 +2857,10 @@ teardown to garbage collection:</p>
   " href="../api/#django_ag_ui.AuditEvent"><code>AuditEvent</code></a> with <code>tool_name="agent.run"</code>,
   <code>success=False</code>, and an <code>error</code> starting with <code>"cancelled:"</code> —
   distinguishable from tool failures in logs/Sentry without widening the
-  protocol. <code>duration_ms</code> measures run start → cancellation.</li>
+  protocol. <code>duration_ms</code> measures run start → cancellation. A run that times
+  out, is stopped or fails is recorded the same way, a failure with an <code>error</code>
+  starting with <code>"run failed:"</code>. The record <a href="#whom-a-record-names">names whom the run acted
+  as</a>.</li>
 <li><strong>Cancellation is never swallowed.</strong> The guard re-raises after observing;
   failures inside the persist/audit step are logged and do not replace the
   cancellation.</li>

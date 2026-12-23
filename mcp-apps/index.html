@@ -1373,7 +1373,9 @@ seam, answering the same <code>429</code>:</p>
 refused ones included: <code>tool_name</code> is <code>mcp_apps.tools/call</code> or <code>mcp_apps.resources/read</code>
 (<code>mcp_apps</code> for a request naming neither), <code>arguments_repr</code> is the JSON of <code>serverId</code>
 and <code>params</code>, and <code>error</code> holds the code and message, or the failure's own text when it
-had no code.</p>
+had no code. The record's <code>chain</code> and <code>impersonated</code> are always <code>None</code>: the route builds no run
+and never calls <code>deps_factory=</code>, so a view's call acts as the request's own user, even in a
+thread whose runs act as a named agent or as somebody else.</p>
 <h2 id="which-toolsets-answer">Which toolsets answer<a class="headerlink" href="#which-toolsets-answer" title="Permanent link">&para;</a></h2>
 <p>The route looks for the toolset whose <code>id</code> equals <code>serverId</code> among:</p>
 <ul>
