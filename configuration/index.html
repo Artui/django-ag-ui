@@ -2794,8 +2794,8 @@ caller. <a href="../memory/">Per-user memory</a> is the worked example.</p>
 <h2 id="manage_system_prompt"><code>MANAGE_SYSTEM_PROMPT</code><a class="headerlink" href="#manage_system_prompt" title="Permanent link">&para;</a></h2>
 <p>Who owns the system prompt on the AG-UI wire: <code>"server"</code> (the default — the
 agent's configured prompt is authoritative and a client-posted system message
-is stripped before it reaches the model) or <code>"client"</code> (the client-supplied
-system message is honoured). <code>instructions</code> are always injected server-side
+is stripped before it reaches the model, with a <code>UserWarning</code>) or <code>"client"</code> (the
+client-supplied system message is honoured). <code>instructions</code> are always injected server-side
 regardless. Client-submitted history is additionally passed through
 Pydantic-AI's <code>sanitize_messages</code> hardening on every run.</p>
 <h2 id="allow_uploaded_files"><code>ALLOW_UPLOADED_FILES</code><a class="headerlink" href="#allow_uploaded_files" title="Permanent link">&para;</a></h2>
@@ -3160,6 +3160,11 @@ either, and a client that still holds the original cannot put it back. If the tu
 is later edited out of the thread, the record goes with it, and resuming or forking
 the run that made the file brings the file back from the step store's snapshot. The
 bytes removed from the thread cannot be restored.</p>
+<p>When the client posts the history, pydantic-ai 2.82 and later drop the provider's id
+from the files in it, so the snapshot of a later run may hold a cleaned file without
+its id. The record is then matched on the file's other details, such as its media type
+and provider. If more than one file that lost its id may be the cleaned one, the model
+is given none of them. A file the thread still holds is never left out.</p>
 <p><strong>Two other stores keep the bytes whichever way this is set.</strong> A run store's log
 holds the activity as it streamed until the log is pruned, so a client that joins
 late gets what the live client got. A step store's snapshots hold the run's whole
@@ -3535,7 +3540,7 @@ default <code>SameSite=Lax</code> cookie.</p>
 <p><code>AGUIServer</code> forwards the answer to <strong>every</strong> view it mounts, so the run
 endpoint and the write routes beside it — <code>POST</code>/<code>DELETE</code> on <code>attachments/</code>,
 <code>PATCH</code>/<code>DELETE</code> on <code>threads/&lt;id&gt;/</code>, <code>POST</code> on <code>transcribe/</code> — are always
-governed together. The skill and routines editors alone treat an unstated <code>csrf_exempt</code> as <code>False</code>;
+governed together. The skill, routine, connector and widget views treat an unstated <code>csrf_exempt</code> as <code>False</code>;
 only an explicit <code>csrf_exempt=True</code> exempts them (see <a href="../user-skills/">User skills</a> and
 <a href="../routines/">Routines</a>).</p>
 <div class="admonition warning">
@@ -3599,7 +3604,8 @@ ignored, and so is every other key this package does not read — see
 went with it, along with the results of every other tool in the same round. One
 broken integration cost the whole turn.</p>
 <p>With the policy on, the failing call comes back to the model marked failed and
-naming the tool, and the run carries on.</p>
+naming the tool, and the run carries on. A <code>CancelledError</code> the tool lets escape is the
+exception: it still ends the run, with <code>RUN_ERROR</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-43-1"><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span>
 </span><span id="__span-43-2"><a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>    <span class="c1"># ...</span>
 </span><span id="__span-43-3"><a id="__codelineno-43-3" name="__codelineno-43-3" href="#__codelineno-43-3"></a>    <span class="s2">"TOOL_FAILURE"</span><span class="p">:</span> <span class="p">{</span>

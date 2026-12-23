@@ -3614,6 +3614,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.chain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        chain
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7373,6 +7384,17 @@
     <span class="md-ellipsis">
       
         started_by
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.chain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        chain
       
     </span>
   </a>
@@ -11657,7 +11679,7 @@ on the first request instead.</p>
 view this object builds, so one policy governs the whole mount — including
 the write endpoints (attachment upload / delete, thread rename / delete,
 transcribe), which <code>csrf_exempt=True</code> exempts alongside the run endpoint. The
-skill and routines editors alone treat an unstated <code>csrf_exempt</code> as <code>False</code>; see
+skill, routine, connector and widget views treat an unstated <code>csrf_exempt</code> as <code>False</code>; see
 <a href="../user-skills/">User skills</a> and <a href="../routines/">Routines</a>.
 <code>require_authenticated</code> defaults to <strong>True</strong>, so a bare
 <code>AGUIServer(registry)</code> serves nobody who is not logged in; pass
@@ -16228,6 +16250,33 @@ approval or that a person approved.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="django_ag_ui.AuditEvent.chain" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">chain</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.AuditEvent.chain" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">chain</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Everyone a named agent's call acts for, as <code>(kind, identifier)</code> pairs from the
+run's <code>deps.chain</code>: the acting agent first, then whom it works for. <code>None</code> for a
+run with no named agent, an impersonated one included.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -16896,8 +16945,9 @@ Pass it explicitly: this substrate reads no Django settings.</p>
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.UnlinkableConversationStore"><code>UnlinkableConversationStore</code></a>)
 is offered only by a subclass that defines a synchronous
 <code>_unlink_parent(thread_id, owner_id)</code> hook, which clears that owner's
-thread's parent link and lineage. A subclass without one is not unlinkable, so
-a transport never believes a link it cannot clear was cleared.</p>
+thread's parent link and lineage, keeping a lineage that has a chain. A subclass
+without one is not unlinkable, so a transport never believes a link it cannot clear
+was cleared.</p>
 <p>Example:</p>
 <div class="language-text highlight"><pre><span></span><code>class MyStore(ModelConversationStore):
     def _fetch(self, thread_id, owner_id):
@@ -17477,7 +17527,15 @@ those instead.</p>
 <p>It is an
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.UnlinkableConversationStore"><code>UnlinkableConversationStore</code></a>:
 <code>unlink_parent</code> writes NULL to the thread's parent columns and its lineage,
-and leaves its place in the list alone, as a rename does.</p>
+and leaves its place in the list alone, as a rename does. A thread that acts through a
+chain keeps its lineage, or its next run would act as the person alone.</p>
+<p><code>agent_model</code>, your <code>AbstractNamedAgent</code> model, opens a named agent's thread to more
+than its owner. <code>load</code>, and nothing else, then also answers every person in the thread's
+chain and its agent's sponsor, while the policy's <code>sponsor_valid</code> holds and the agent's
+<code>agent_id</code> is this store's <code>scope</code>. A list, <code>exists</code>
+and every write stay the owner's, so a reader finds the thread by its id. A bot whose user
+row is in the chain under the kind <code>"user"</code> counts as a person here. <code>None</code>, the default,
+opens each thread to its owner alone.</p>
 
 
 
@@ -19710,15 +19768,20 @@ falling back to a prettified name. <code>summary_template</code> is a registry t
 carried through when the source has one.</p>
 <p><code>arguments</code> maps a top-level argument to what its input schema says about
 showing it, and nothing else: its <code>title</code>, its <code>format</code>, its choices as
-<code>oneOf: [{"const", "title"?}]</code> and <code>x-hidden: true</code>. The schema is the
+<code>oneOf: [{"const", "title"?}]</code>, <code>x-hidden: true</code>, the same for each of an
+object's fields under <code>properties</code>, and for a list's elements under <code>items</code>.
+Fields are read to three levels, the arguments being the first and a list
+staying at its own; a list is followed through three lists deep. The schema is the
 registry binding's <code>input_schema</code>, the <code>inputSchema</code> an MCP server lists
 for its tool, or the kernel's <code>spec_caller_input_schema</code> for a service spec
 under the stamp the agent lists it with, so a FilterSet's <code>filters_for_call</code>
 keeps here what each route's listing keeps.
-A <code>$ref</code> and a nullable union are read through. A title that only
+A <code>$ref</code> and a nullable union are read through, and neither they nor
+<code>$defs</code>, <code>type</code> or <code>required</code> are ever sent. A field's title is its own,
+never the one of the model it refers to. A title that only
 prettifies the key, as pydantic's are, is left out, and so are choices
 whose titles only repeat their values. Lazy strings are rendered in the
-language active now. An argument with nothing to say is left out, and an
+language active now. An argument or a field with nothing to say is left out, and an
 entry with no such argument has no <code>arguments</code> key.</p>
 <p><code>result</code> says what each field of a spec tool's result row is for, as
 <code>{"rows"?: "items", "fields": {name: {"role", "kind"?}}}</code>: the kernel's
@@ -19729,6 +19792,10 @@ spec with no field to describe, has no <code>result</code> key. A field keeps it
 <code>kind</code> on a call that sent <code>raw_values</code>, where the value arrives without
 its formatting, so read the call's arguments before laying it out. It is for a display
 only: the schemas the model and an MCP client read are unchanged.</p>
+<p><code>result</code> is worked out once per process, for as long as the spec (an MCP tool's
+binding) is alive: a serializer whose <code>get_fields</code> depends on settings, the database
+or the language keeps its first result until restart. The rest of an entry is built
+on every call.</p>
 <p><strong>An MCP server's tools are the ones its own listing shows <code>user</code></strong>, with the
 arguments it shows them: its <code>tool_gate</code>, <code>FILTER_LISTINGS_BY_PERMISSIONS</code>
 and <code>PER_CALLER_TOOL_SCHEMAS</code> all apply. A tool that an <code>affordances</code>
@@ -19929,7 +19996,12 @@ those are not offered that step, and the instructions name
 each with its <code>reason</code>, so a model asked for one can say why rather than
 guess or deny the operation exists. A server declaring no such condition
 answers that without leaving the event loop.</p>
-<p>Failures split four ways, along MCP's protocol-vs-tool boundary:</p>
+<p><strong>Not for a run with a principal.</strong> django-spec-mcp calls as a user with a
+primary key, which a named agent's <code>ctx.deps.principal</code> is not, so such a
+run is offered no tool and told of none, and a call raises
+<code>PermissionDenied</code> rather than run as the person alone. Use <code>SpecToolset</code>
+there. <code>call_tool_for_app</code> and <code>read_resource_for_app</code> stay the viewer's.</p>
+<p>Failures split five ways, along MCP's protocol-vs-tool boundary:</p>
 <ul>
 <li>JSON-RPC <code>-32602</code> and tool-level <code>validation_error</code> and
   <code>input_required</code> results raise <code>pydantic_ai.ModelRetry</code>, so the model
@@ -19938,6 +20010,10 @@ answers that without leaving the event loop.</p>
 <li>every other tool-level failure (<code>service_error</code>, <code>not_found</code>, a
   timeout, an oversized result) raises <code>pydantic_ai.ToolFailed</code>, so the
   model reads the sentence and the call is recorded <code>outcome="failed"</code>;</li>
+<li>a <code>permission_denied</code> result, which a server opted into
+  <code>DENIALS_AS_TOOL_ERRORS</code> sends for a refusal after its <code>scopes</code> check,
+  raises <code>ToolFailed</code> worded as <code>ToolFailurePolicy</code> words a denial of
+  the caller in process, so the call fails and the run goes on;</li>
 <li>a permission refusing the user (<code>-32006</code>) raises Django's
   <code>PermissionDenied</code>, which <code>ToolFailurePolicy</code> passes through by
   default, so the run ends: the wire carries no stage, so a refusal of the
@@ -19955,7 +20031,9 @@ as <code>input_required</code>.</p>
 in process, except for a selector's <code>AdditionalInputRequired</code>:
 django-spec-mcp builds no input round for a selector, so it arrives as a
 service error and raises <code>ToolFailed</code>, where <code>spec_tools</code> raises
-<code>ModelRetry</code>. A refusal reads identically through both:
+<code>ModelRetry</code>; and for a <code>PermissionDenied</code> the service raises, which
+ends the run in process but arrives as <code>permission_denied</code> from a server
+answering denials as results. A refusal reads identically through both:
 <code>The books are closed. (code: books_closed)</code>.</p>
 
 

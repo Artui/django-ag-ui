@@ -1396,8 +1396,9 @@ list.</strong></p>
 package. The core install stays <code>django</code> + <code>pydantic-ai-slim</code> — the harness is
 lazy, only imported by the capability you wire in.</p>
 <h2 id="wire-it-in">Wire it in<a class="headerlink" href="#wire-it-in" title="Permanent link">&para;</a></h2>
-<p><code>capabilities=</code> takes capability instances, or zero-argument callables that
-return one. Add one that returns a <code>SubAgents</code> with your child agents:</p>
+<p><code>capabilities=</code> takes capability instances, or functions that build one for each
+run. Such a function is given the run context (<code>def subagents(ctx): ...</code>). Nothing
+here depends on the run, so pass a <code>SubAgents</code> with your child agents:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># myproject/agent.py</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.sub_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">SubAgent</span><span class="p">,</span> <span class="n">SubAgents</span>
@@ -1413,15 +1414,13 @@ return one. Add one that returns a <code>SubAgents</code> with your child agents
 </span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>    <span class="n">instructions</span><span class="o">=</span><span class="s2">"Draft prose from the findings you are given."</span><span class="p">,</span>
 </span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="p">)</span>
 </span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>
-</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>
-</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="k">def</span><span class="w"> </span><span class="nf">subagents</span><span class="p">():</span>
-</span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>    <span class="k">return</span> <span class="n">SubAgents</span><span class="p">(</span>
-</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>        <span class="n">agents</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>            <span class="n">SubAgent</span><span class="p">(</span><span class="n">researcher</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Gathers facts on a topic."</span><span class="p">),</span>
-</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a>            <span class="n">SubAgent</span><span class="p">(</span><span class="n">writer</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Turns findings into prose."</span><span class="p">),</span>
-</span><span id="__span-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a>        <span class="p">],</span>
-</span><span id="__span-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a>        <span class="n">agent_folders</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>  <span class="c1"># see the note below — disables on-disk auto-discovery</span>
-</span><span id="__span-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a>    <span class="p">)</span>
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="n">subagents</span> <span class="o">=</span> <span class="n">SubAgents</span><span class="p">(</span>
+</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>    <span class="n">agents</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>        <span class="n">SubAgent</span><span class="p">(</span><span class="n">researcher</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Gathers facts on a topic."</span><span class="p">),</span>
+</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>        <span class="n">SubAgent</span><span class="p">(</span><span class="n">writer</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Turns findings into prose."</span><span class="p">),</span>
+</span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>    <span class="p">],</span>
+</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a>    <span class="n">agent_folders</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>  <span class="c1"># see the note below — disables on-disk auto-discovery</span>
+</span><span id="__span-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="p">)</span>
 </span></code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># settings.py</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">DJANGO_AG_UI</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"MODEL"</span><span class="p">:</span> <span class="s2">"anthropic:claude-sonnet-5-6"</span><span class="p">}</span>
@@ -1477,14 +1476,12 @@ it goes:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">SubAgentObserver</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.sub_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">SubAgent</span><span class="p">,</span> <span class="n">SubAgents</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">subagents</span><span class="p">():</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="k">return</span> <span class="n">SubAgentObserver</span><span class="p">(</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        <span class="n">SubAgents</span><span class="p">(</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>            <span class="n">agents</span><span class="o">=</span><span class="p">[</span><span class="n">SubAgent</span><span class="p">(</span><span class="n">researcher</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Gathers facts on a topic."</span><span class="p">)],</span>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>            <span class="n">agent_folders</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>        <span class="p">)</span>
-</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="p">)</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">subagents</span> <span class="o">=</span> <span class="n">SubAgentObserver</span><span class="p">(</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">SubAgents</span><span class="p">(</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>        <span class="n">agents</span><span class="o">=</span><span class="p">[</span><span class="n">SubAgent</span><span class="p">(</span><span class="n">researcher</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Gathers facts on a topic."</span><span class="p">)],</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        <span class="n">agent_folders</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="p">)</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>Opt-in by construction: passing <code>SubAgents</code> unwrapped emits nothing, and there is
 no setting behind the wrapping. The observer installs itself onto the capability
@@ -1514,6 +1511,9 @@ events; each tool call the child makes rides a <code>CUSTOM</code> step and the 
 <li><strong>Exactly one open, exactly one close, on every path including cancellation.</strong>
   <code>@ag-ui/client</code> verifies this: it refuses a reused <code>subagentRunId</code>, and
   refuses <code>RUN_FINISHED</code> while any delegation is still open.</li>
+<li><strong>Inside a task, two crashes still show as <code>SUBAGENT_FINISHED</code></strong>: a background
+  sub-agent's that comes after its delegation returned, and one whose text another
+  capability rewrote.</li>
 </ul>
 <h4 id="each-of-the-childs-tool-calls-rides-a-custom-event">Each of the child's tool calls rides a <code>CUSTOM</code> event<a class="headerlink" href="#each-of-the-childs-tool-calls-rides-a-custom-event" title="Permanent link">&para;</a></h4>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span>
@@ -1725,8 +1725,8 @@ no <code>task</code>:</p>
 page of <a href="../detached-runs/"><code>threads/&lt;id&gt;/events/</code></a> read through any other process, with the
 event ids unchanged. A run in a queue worker process is followed only through other
 processes: Stop is not offered there.</p>
-<p>A stopped delegation closes with <code>SUBAGENT_ERROR</code> and <code>code: "cancelled"</code>. A delegation running
-beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
+<p>A stopped delegation closes with <code>SUBAGENT_ERROR</code> and <code>code: "cancelled"</code>, and so does a plain
+one running inside it or inside a stopped task. A delegation running beside it is untouched. A stop that arrives as the sub-agent finishes loses the race: the
 delegation closes with <code>SUBAGENT_FINISHED</code> and the parent gets its result.</p>
 <p><strong>The parent's model is told, not left to guess.</strong> In place of the result it receives:</p>
 <blockquote>

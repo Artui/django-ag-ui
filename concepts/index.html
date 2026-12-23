@@ -2199,21 +2199,28 @@ fields as follows:</p>
 <li><code>description</code> (a longer blurb, e.g. for a tooltip) is included only when
   available — <code>ToolSpec.description</code> for registry tools, the MCP binding's
   <code>display_description</code> → <code>description</code>, or a service spec's docstring.</li>
-<li><code>arguments</code> says how to show each top-level argument, and is present only when
-  some argument has something to say. Per argument it may carry:<ul>
-<li><code>title</code>, the argument's own label (one that only prettifies its name is left out);</li>
+<li><code>arguments</code> says how to show each argument, and is present only when some argument
+  has something to say. It maps an argument's name to a node, which may carry:<ul>
+<li><code>title</code>, its own label (one that only prettifies its name is left out);</li>
 <li><code>format</code>, such as <code>date</code> or <code>date-time</code>;</li>
 <li><code>oneOf: [{"const", "title"?}]</code>, the choices with their labels (a Django
   <code>TextChoices</code> label, translated in the language active for the request; left out
   when every title only repeats its value);</li>
 <li><code>x-hidden: true</code>, from <code>Field(json_schema_extra={"x-hidden": True})</code>, for a
-  readable view to leave out.</li>
+  readable view to leave out;</li>
+<li><code>properties</code>, an object's fields by name, each a node of the same kind;</li>
+<li><code>items</code>, the node for a list's elements.</li>
 </ul>
 </li>
 </ul>
-<p>A registry tool's come from its input schema; an MCP server's tool and a service
-  spec's from the kernel's caller schema, which states formats and choice labels but
-  never a title or a hidden flag.</p>
+<p><code>properties</code> and <code>items</code> come from django-spec-agents 0.54.0; an earlier release
+  describes nothing inside an argument. A field or element with nothing to say is left
+  out. Fields are read to three levels, the arguments being the first and a list staying
+  at its own level, and lists nested in lists are followed three deep.</p>
+<p>A registry tool's come from its input schema, where a model's fields appear only under
+  <code>SchemaStrategy.PYDANTIC</code>: the default, <code>HAND_BUILT</code>, leaves a model undescribed. An
+  MCP server's tool and a service spec's come from the kernel's caller schema, which
+  states formats and choice labels but never a title or a hidden flag.</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">[</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="p">{</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search_orders"</span><span class="p">,</span>
