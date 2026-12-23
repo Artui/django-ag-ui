@@ -16,7 +16,13 @@ from ag_ui.core import (
 
 from django_ag_ui.agent.event_timestamp import event_timestamp
 from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK, SUBAGENT_TASKS
-from django_ag_ui.agent.utils import STREAM_END, discard_tasks, pump_in_lockstep
+from django_ag_ui.agent.utils import (
+    ERROR_CODE,
+    STREAM_END,
+    EscapedCancelError,
+    discard_tasks,
+    pump_in_lockstep,
+)
 
 
 async def inject_subagent_events(stream: AsyncIterator[BaseEvent]) -> AsyncIterator[BaseEvent]:
@@ -68,6 +74,10 @@ async def _interleave(stream: AsyncIterator[BaseEvent]) -> AsyncGenerator[BaseEv
             item = next_event.result()
             next_event = None
             if item is STREAM_END:
+                ended = True
+                continue
+            if isinstance(item, EscapedCancelError):
+                yield RunErrorEvent(message=str(item), code=ERROR_CODE, timestamp=event_timestamp())
                 ended = True
                 continue
             if isinstance(item, BaseException):
