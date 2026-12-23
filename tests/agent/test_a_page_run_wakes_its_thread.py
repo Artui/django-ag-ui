@@ -37,6 +37,12 @@ class _ReportsBeforeTheEnd(DefaultRunStore):
 
     queue: Any = None
     kind = InboundKind.REPORT
+    away = False
+
+    async def append(self, run_id: str, events: Any, **kwargs: Any) -> int | None:
+        if self.away and any(event["type"] == "TEXT_MESSAGE_START" for event in events):
+            raise RuntimeError("the database went away")
+        return await super().append(run_id, events, **kwargs)
 
     async def finish(self, thread_id: str, run_id: str, outcome: Any, **kwargs: Any) -> Any:
         queue, self.queue = self.queue, None
@@ -214,14 +220,15 @@ async def test_mail_older_than_a_page_run_does_not_wake_its_thread() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_page_run_that_ends_in_an_error_does_not_wake_its_thread() -> None:
+@pytest.mark.parametrize("failing", ["model", "run store"])
+async def test_a_page_run_that_ends_in_an_error_does_not_wake_its_thread(failing: str) -> None:
     mount = _Mount()
-    mount.fails = True
+    mount.fails, mount.runs.away = failing == "model", failing == "run store"
 
     page = await mount.turn()
     await _quiet()
 
-    assert "RUN_ERROR" in page
+    assert page.count("RUN_ERROR") == 1
     assert len(mount.sent) == 1
     assert await mount.pending() == 1
 

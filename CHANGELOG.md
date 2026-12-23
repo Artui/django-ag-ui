@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TOOL_CALL_RESULT` with the `outcome` `failed` or `interrupted`, and the `ag_ui.subagent` step with
   `ok: false`. See
   [Sub-agents](https://artui.github.io/django-ag-ui/subagents/#the-same-tool-calls-also-ride-tagged-tool_call_-events).
+- **A child's report that lands as a page's run ends is answered.** A report that arrived after the
+  run last read its inbox stayed unread until the user's next message. On a mount whose
+  `inbound_queue=` is a `WakingInboundQueue`, a run a page started now wakes its thread for mail
+  that arrived during it, as a headless run does, through that queue's `runner` and `timeout`:
+  detached or not, a resume, or a run whose client left. A run that failed does not wake, nor does
+  mail that was already waiting when the run started. Under WSGI a page's run still wakes nothing.
+  See [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
 
 ## [0.118.0] — 2026-12-23
 
