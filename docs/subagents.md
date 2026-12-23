@@ -340,6 +340,9 @@ POST <mount>/threads/<id>/delegations/<delegation_id>/stop/
 {"thread_id": "t1", "delegation_id": "call_abc123", "stop_requested": true}
 ```
 
+A plain delegation running inside a stopped one, or inside a stopped task, closes the same
+way as the one that was stopped, with `code: "cancelled"`.
+
 There is nothing to configure: every `SubAgentObserver` on a mount with a run store has it. The
 stream says which delegations it reaches, one a sub-agent started under its own
 `SubAgentObserver` included, with two more `CUSTOM` steps, each with `tool: null` and

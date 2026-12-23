@@ -1425,7 +1425,8 @@ went with it, along with the results of every other tool in the same round. One
 broken integration cost the whole turn.
 
 With the policy on, the failing call comes back to the model marked failed and
-naming the tool, and the run carries on.
+naming the tool, and the run carries on. A `CancelledError` the tool lets escape is the
+exception: it still ends the run, with `RUN_ERROR`.
 
 ```python
 DJANGO_AG_UI = {
