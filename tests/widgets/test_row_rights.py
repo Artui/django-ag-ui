@@ -8,6 +8,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from django.db import connections
 from django.test.utils import CaptureQueriesContext
+from django_spec_agents.widgets.recipe import RecipeError
 
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget
 from tests.widgetapp.people import TOTAL, person, read, reads, recipe, saved, send, serve
@@ -79,6 +80,43 @@ async def test_a_policy_that_answers_with_an_object_still_gives_a_boolean(
     widget = await saved(ana, **WHOLE)
 
     assert (await _rows(server, ana))[widget.pk]["deletable"] is True
+
+
+async def test_a_policy_that_reads_the_recipe_keeps_its_list_beside_an_unreadable_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", lambda _, __, held: held.get_recipe())
+    ana, server = await person("ana"), serve()
+    whole, unreadable = await saved(ana, **WHOLE), await saved(ana, **WHOLE)
+    await Widget.objects.filter(pk=unreadable.pk).aupdate(recipe=BOUND | {"version": 99})
+
+    rows = await _rows(server, ana)
+
+    told = {pk: (row["scopes"], row["deletable"]) for pk, row in rows.items()}
+    assert told == {whole.pk: (["shared"], True), unreadable.pk: ([], False)}
+    assert "shareRefused" not in rows[unreadable.pk]
+    with pytest.raises(RecipeError):
+        await _delete(server, ana, unreadable)
+
+
+@pytest.mark.parametrize(
+    ("version", "error"), [(1, RecipeError("malformed", "own")), (99, ValueError("bug"))]
+)
+async def test_any_other_error_of_the_policy_still_fails_the_list(
+    monkeypatch: pytest.MonkeyPatch, version: int, error: Exception
+) -> None:
+    def fail(self: Any, request: Any, widget: Widget) -> bool:
+        if widget.pk is None:
+            return True
+        raise error
+
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana, **WHOLE)
+    await Widget.objects.filter(pk=widget.pk).aupdate(recipe=BOUND | {"version": version})
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", fail)
+
+    with pytest.raises(type(error), match=str(error.args[-1])):
+        await _rows(server, ana)
 
 
 async def test_a_row_names_the_frozen_path_that_alone_keeps_the_widget_personal() -> None:

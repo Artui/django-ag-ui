@@ -225,13 +225,17 @@ that would only be refused:
 | `shareRefused` | `"frozen_path"` where they could share this live widget if none of its paths were frozen. Otherwise the key is absent, also for someone who could not share it anyway |
 
 These are hints, and the server checks every request again. The policy may answer differently by
-then, and the buttons are checked only when the widget is shared, so a move that `scopes` offers may
-still be a `400`.
+then, and the buttons are checked only when the widget is shared. A move that `scopes` offers may
+therefore still be a `400`, and a widget with `shareRefused` may have such a button too.
 
 The list therefore asks the policy about every widget in it: `can_write` once or twice, and
 `keeps_viewer` or `allows_shared_snapshot` where they apply. Keep those methods from running a
-query for each widget. `can_write` is also asked of a widget whose recipe this release cannot read,
-and `get_recipe()` raises `RecipeError` for that one.
+query for each widget.
+
+`can_write` is also asked of a widget whose recipe this release cannot read, where `get_recipe()`
+raises `RecipeError`. A policy that lets that error through does not lose its list: the row has
+`deletable: false`. The `DELETE` itself still fails, so catch the error in `can_write` to let
+someone delete such a widget. Any other error of the policy fails the list.
 
 ### What the viewers get
 

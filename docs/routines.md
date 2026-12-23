@@ -277,10 +277,13 @@ def word_card(card: RoutineCard) -> str:
     whom = " for ".join(str(who) for who in (routine.actor, routine.requester) if who)
     if draft is None:
         return f"Stop {routine.name!r}, which runs as {whom}, until you turn it on again?"
+    what = f"Create {draft.name!r}"
+    if card.operation == "update":
+        what = f"Replace {routine.name!r} (id {routine.pk}) with {draft.name!r}"
     tools = [f"{t.name} (DESTRUCTIVE)" if t.destructive else t.name for t in card.grant or ()]
     return "\n".join(
         [
-            f"{card.operation.capitalize()} {draft.name!r}, running as {whom}?",
+            f"{what}, running as {whom}?",
             f"It will be told: {draft.prompt}",
             f"When: {describe_schedule(draft.schedule)}, {draft.timezone}",
             f"Without asking you, it may call: {', '.join(tools) or 'nothing'}",
@@ -311,6 +314,8 @@ agent = AGUIServer(
 **The card is all the person consents to**, and nothing checks that yours is complete. It must
 still say:
 
+- for an update or a pause, which routine it is: `routine.name`, not only the draft's new name,
+  since the model chose it;
 - whom the routine runs as: `routine.requester`, and `routine.actor` when it runs as a named agent;
 - every pre-approved tool in `grant`, with a destructive one named as such, since a firing calls it
   without asking;

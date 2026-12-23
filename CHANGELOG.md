@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `shareRefused: "frozen_path"` where a frozen path is all that keeps this viewer from sharing a
   live widget. Someone who could not share it anyway is told nothing. Both are hints, and the server
   still checks every request. The list now asks `can_write` about every widget, including one with a
-  frozen path or a recipe this release cannot read. See
+  frozen path or a recipe this release cannot read; where the policy raises `RecipeError` for the
+  latter, the row says `deletable: false`. See
   [What a row offers](https://artui.github.io/django-ag-ui/widgets/#what-a-row-offers).
 - **A refused share says why in a `reason`.** The `400` of a save or a `PATCH` carries
   django-spec-agents' code beside the message: `frozen_path`, `unavailable_button` or `no_viewer`. A

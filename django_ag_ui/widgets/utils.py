@@ -156,11 +156,17 @@ def row_rights(
     policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractWidget
 ) -> dict[str, Any]:
     """What a row says this caller may do to ``widget``; its buttons are checked only by a move."""
-    writable = bool(policy.can_write(request, widget))
-    rights: dict[str, Any] = {"scopes": [], "deletable": writable}
     live = widget.mode == WidgetMode.LIVE
     recipe = readable_recipe(widget)
-    if not writable or (live and recipe is None):
+    unreadable = live and recipe is None
+    try:
+        writable = bool(policy.can_write(request, widget))
+    except RecipeError:
+        if not unreadable:
+            raise
+        writable = False
+    rights: dict[str, Any] = {"scopes": [], "deletable": writable}
+    if not writable or unreadable:
         return rights
     moved = copy.copy(widget)
     if widget.scope == WidgetScope.SHARED:
