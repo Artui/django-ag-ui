@@ -1467,8 +1467,8 @@ mount needs no <code>work_items=</code> for that. One that has both must name th
 <code>named_agent_model()</code>s, or it is refused at construction.</p>
 <p>The chain is kept on the thread, so a run of a deleted one would act as the person alone:</p>
 <ul>
-<li><strong>An answer to a call a deleted thread parked is a <code>409</code></strong>, whichever firing it was. The mount can
-  no longer tell whose call it is, so this holds for a person's own deleted conversation too.</li>
+<li><strong>An answer to a call a deleted thread parked is a <code>409</code></strong>, whichever firing it was, as on
+  <a href="../detached-runs/#child-sessions">any mount with <code>inbound_queue=</code></a>.</li>
 <li>
 <p><strong>A turn on the deleted thread of the routine's last firing is a <code>409</code>.</strong> The thread of an earlier
   firing is not known as one after it is deleted: a turn its owner then sends to that id starts an

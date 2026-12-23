@@ -1627,6 +1627,9 @@ loop that drains the buffered response and finishes there, so the response carri
 whole run and <code>detach</code> has nothing to outlive. A restart loses any run in flight:
 its lease lapses, and the store then reports the thread as <code>failed</code> with the reason
 <code>interrupted</code>.</p>
+<p>A run store that fails while a run is going ends the run: the open stream closes on one
+<code>RUN_ERROR</code> with the code <code>error</code>, its words withheld unless
+<a href="../configuration/#tool_failure"><code>INCLUDE_DETAIL</code></a> is on, and the run is audited as failed.</p>
 <h2 id="reattach-and-cancel">Reattach and cancel<a class="headerlink" href="#reattach-and-cancel" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -2036,8 +2039,18 @@ was enqueued, not from when a worker took it up. A run whose caller waits for it
 result, as a queued worker or <code>start_from_sync</code> does, runs the woken run to its first
 stop before it returns, since its event loop may end with it. Mail that was already
 pending when the run started does not wake it again, since a mount that does not read
-its queue would otherwise wake forever, and a run that failed does not wake. A browser
-run's end wakes nothing.</p>
+its queue would otherwise wake forever, and a run that failed does not wake. Nor does a
+child session's thread that was deleted, or unlinked from its deleted parent, while its run
+was going, since the limits its parent set went with it: its mail waits for the thread's
+next run.</p>
+<p>A run a page started wakes its thread the same way when the mount's <code>inbound_queue=</code> is
+django-spec-agents' <code>WakingInboundQueue</code>, through that queue's <code>runner</code> and <code>timeout</code>:
+detached or not, a resume, or one cut short by its client leaving or a person's stop. So
+a child's report that lands after the page's run last read its inbox is answered without another message
+from the user. The wake follows the end of the page's stream, so it never delays it, and a
+wake that fails is logged and leaves the mail for the thread's next run. A page's run wakes
+nothing on a mount whose queue is any other, for an anonymous user, or under WSGI, where
+the event loop ends with the response.</p>
 <h3 id="a-message-no-user-wrote-says-where-it-came-from">A message no user wrote says where it came from<a class="headerlink" href="#a-message-no-user-wrote-says-where-it-came-from" title="Permanent link">&para;</a></h3>
 <p>The wake's own line is no user's words, so <code>wake_thread</code> passes
 <code>prompt_metadata={"origin": "wake"}</code> to a runner that declares
@@ -2058,6 +2071,11 @@ part with no metadata, such as a line the tool enqueued itself, carries none.</p
 <p><code>inbound_queue=</code> without <code>id=</code> is refused at startup, and a run of a child thread on a
 mount with no queue raises <code>ImproperlyConfigured</code> rather than run unbounded. <code>child_spend=</code>
 is optional; given, the run counts against the child-session budgets as well.</p>
+<p>A child's limits are kept on its thread, so they go when the thread is deleted. An answer to a call
+a deleted thread parked is therefore a <code>409</code> on a mount with <code>inbound_queue=</code>, for a person's own
+conversation too, since the two can no longer be told apart. A queued answer whose thread is
+deleted before a worker takes it runs nothing. A mount without <code>inbound_queue=</code> has no child
+sessions, and still runs such an answer.</p>
 <p>Every seam a run reaches takes a request: the stores, <code>deps_factory</code>, the MCP bridge and
 <code>step_store</code>. A headless run gets the mount's <code>headless_request(principal)</code>, an
 <code>HttpRequest</code> whose <code>user</code> is the principal, with no session. Override it in a subclass
@@ -2094,8 +2112,8 @@ works for last. A mount that serves such threads takes your <code>AbstractWorkIt
   same for any signed-in caller, so it tells someone who already has the thread id that the id is a
   work item's, and nothing about the owner or the agent. The thread of the last firing of a
   <a href="../routines/#a-routine-that-runs-as-a-named-agent">routine with an <code>actor</code></a> is refused the same
-  way once it is deleted, and so is an answer to a call any deleted thread parked on a mount with
-  such a routine model.</li>
+  way once it is deleted. A thread deleted in the instant its run begins ends that run with
+  <code>RUN_ERROR</code>, and nothing of the turn is saved.</li>
 <li><strong>A fork of such a thread is a thread of the person's own.</strong> It runs as the person, without the
   chain or its limits.</li>
 <li>Without <code>work_items=</code>, or a <code>routine_model=</code> whose
