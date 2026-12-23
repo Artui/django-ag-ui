@@ -572,7 +572,11 @@ agent = AGUIServer(
   `ctx.deps.user` has to allow for it.
 - **A work item's thread with no stored lineage is refused**, since it would run as the person
   alone: a browser gets a `409`, and a headless or queued start raises
-  [`WorkItemThreadError`][django_ag_ui.WorkItemThreadError]. Nothing is claimed.
+  [`WorkItemThreadError`][django_ag_ui.WorkItemThreadError]. Nothing is claimed. The `409` is the
+  same for any signed-in caller, so it tells someone who already has the thread id that the id is a
+  work item's, and nothing about the owner or the agent.
+- **A fork of such a thread is a thread of the person's own.** It runs as the person, without the
+  chain or its limits.
 - Without `work_items=`, a run of a thread with a chain raises `ImproperlyConfigured`. With it, the
   mount needs `id=` and `inbound_queue=`.
 - [Routine tools](routines.md) are not offered there: they would write the person's routines.

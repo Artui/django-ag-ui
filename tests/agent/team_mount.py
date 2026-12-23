@@ -67,9 +67,17 @@ class TeamMount:
         """The chain each run acted as, ``()`` for the person alone."""
         return [deps.chain for deps in self.ran]
 
-    async def turn(self, user: Any, thread_id: str, *messages: Any, run_id: str = "r1") -> Any:
-        """Post a browser turn as ``user``, and answer its body or its refusal."""
-        view = next(p for p in self.server.urls[0] if p.name == "endpoint").callback
+    async def turn(
+        self,
+        user: Any,
+        thread_id: str,
+        *messages: Any,
+        run_id: str = "r1",
+        fork: str | None = None,
+    ) -> Any:
+        """Post a turn as ``user``, forking run ``fork`` if given; answer its body or refusal."""
+        route, at = ("endpoint", {}) if fork is None else ("fork", {"resume_from": fork})
+        view = next(p for p in self.server.urls[0] if p.name == route).callback
         body = {
             "threadId": thread_id,
             "runId": run_id,
@@ -81,7 +89,7 @@ class TeamMount:
         }
         request = RequestFactory().post("/", json.dumps(body), content_type="application/json")
         request.user = user
-        response = await view(request)
+        response = await view(request, **at)
         if not isinstance(response, StreamingHttpResponse):
             return response
         chunks = [c if isinstance(c, str) else c.decode() async for c in response.streaming_content]

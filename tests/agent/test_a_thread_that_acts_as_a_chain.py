@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -15,6 +16,7 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.memory_namespace_for_user import memory_namespace_for_user
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
+from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from django_spec_agents.work_items import WorkQueue
@@ -24,6 +26,7 @@ from pydantic_ai_harness.memory import Memory
 
 from django_ag_ui import ToolRegistry, WorkItemThreadError, tool
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.team_mount import TeamMount
 from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
@@ -171,6 +174,101 @@ async def test_a_chain_stored_between_the_check_and_the_claim_stops_the_run(
 
     assert "RUN_ERROR" in await mount.turn(ana, "t1")
     assert mount.offered == []
+
+
+async def test_a_thread_deleted_between_the_check_and_the_claim_never_runs_as_the_person(
+    ana: Any, queued: _Enqueued, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mount = TeamMount()
+    item = await sync_to_async(enqueue_work)(TeamWork, "triage", "sort it", [("user", ana.pk)])
+    await _work(mount, queued)
+    claim = DefaultRunStore.claim
+
+    async def claiming(store: Any, *args: Any, **kwargs: Any) -> Any:
+        await DefaultConversationStore().delete(item.thread_id, request=kwargs["request"])
+        return await claim(store, *args, **kwargs)
+
+    monkeypatch.setattr(DefaultRunStore, "claim", claiming)
+
+    later = await AGUIHeadlessRunner(mount.server).run_to_first_stop(
+        "helper", "and again", ana, timeout=5, thread_id=item.thread_id
+    )
+
+    assert later.outcome == RunOutcome.ERROR
+    assert len(mount.ran) == 1
+
+
+async def test_a_fork_of_a_work_items_thread_runs_as_the_person_alone(
+    ana: Any, queued: _Enqueued
+) -> None:
+    mount = TeamMount()
+    await sync_to_async(enqueue_work)(TeamWork, "triage", "sort it", [("user", ana.pk)])
+    stop = await _work(mount, queued)
+
+    forked = await mount.turn(ana, "t-fork", run_id="r-fork", fork=stop.value.run_id)
+
+    assert "RUN_FINISHED" in forked
+    assert mount.ran[-1].chain == ()
+    assert mount.ran[-1].user == ana
+
+
+async def test_another_person_is_told_only_that_the_thread_cannot_be_run(
+    ana: Any, queued: _Enqueued
+) -> None:
+    mount = TeamMount()
+    item = await sync_to_async(enqueue_work)(TeamWork, "triage", "sort it", [("user", ana.pk)])
+    await _work(mount, queued)
+
+    refused = await mount.turn(await sync_to_async(person)("bo"), item.thread_id)
+
+    assert refused.status_code == 409
+    body = {"error": "that thread cannot be run", "thread_id": item.thread_id}
+    assert json.loads(refused.content) == body
+    assert len(mount.ran) == 1
+
+
+class _Asked:
+    """A router that decides nothing and notes the models it is asked to read."""
+
+    def __init__(self) -> None:
+        self.read: list[Any] = []
+
+    def db_for_read(self, model: Any, **hints: Any) -> None:
+        self.read.append(model)
+
+
+async def test_whether_a_thread_is_a_work_items_is_asked_of_the_write_alias(
+    ana: Any, queued: _Enqueued, settings: Any
+) -> None:
+    mount = TeamMount()
+    item = await sync_to_async(enqueue_work)(TeamWork, "triage", "sort it", [("user", ana.pk)])
+    asked = _Asked()
+    settings.DATABASE_ROUTERS = [asked]
+
+    refused = await mount.turn(ana, item.thread_id)
+
+    assert refused.status_code == 409
+    assert TeamWork not in asked.read
+
+
+async def test_a_lookups_own_timeout_error_is_an_error_and_not_the_run_timing_out(
+    ana: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mount = TeamMount(config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=30))
+    await mount.keep(ana, "t1", ("agent", "triage"), ("user", ana.pk))
+
+    def unreachable() -> Any:
+        raise TimeoutError("the directory did not answer")
+
+    monkeypatch.setattr(TeamWork, "principal_resolvers", unreachable)
+
+    turn = await mount.turn(ana, "t1")
+
+    events = [json.loads(line[6:]) for line in turn.splitlines() if line.startswith("data: ")]
+    assert [event["code"] for event in events if event["type"] == "RUN_ERROR"] == ["error"]
+    state = await DefaultRunStore().get("t1", request=mount.server.headless_request(ana))
+    assert state is not None and state.reason is RunEndReason.ERROR
+    assert mount.ran == []
 
 
 async def test_a_mount_with_no_work_items_refuses_the_thread(ana: Any) -> None:
