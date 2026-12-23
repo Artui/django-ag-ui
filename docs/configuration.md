@@ -430,7 +430,11 @@ replaces** the built-in [`build_agent`][django_ag_ui.build_agent]. Use it for
 custom model providers, output types, instrumentation, or toolset wiring the
 sugar arguments do not cover. When passed, the view hands construction entirely
 to your factory and does **not** apply `MODEL_SETTINGS`, `RETRIES`, `toolsets`,
-`capabilities`, or the MCP bridge itself — your factory owns all of it.
+`capabilities`, or the MCP bridge itself — your factory owns all of it. That
+includes django-spec-agents' `DetachedFileNotes`, which tells the model when
+[a file an earlier run read](concepts.md#bytes-reach-the-model-not-the-row) is
+no longer attached: pass `capabilities=[DetachedFileNotes()]` to your `Agent` if
+the mount has an attachment store or spec tools that return files.
 
 !!! tip "To vary the model or prompt per request, don't reach for this"
     `model_for_request` / `instructions_for_request` cover that without the
