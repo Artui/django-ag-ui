@@ -163,6 +163,13 @@ jobs:
           print("BASE IMPORT OK", django.get_version(), django_ag_ui.__version__)
           PY
 
+      # Importing says nothing about a request, and the suite above runs where
+      # another package has raised pydantic-ai past the base floor. So the same
+      # bare install serves a few turns and reads each back from the store, and
+      # the script fails if what it got is not the floor pyproject.toml declares.
+      - name: Serve turns on the package installed alone, at its floors
+        run: .venv-floor/bin/python scripts/serve_at_floors.py
+
   replay:
     name: replay against the real client
     runs-on: ubuntu-latest
