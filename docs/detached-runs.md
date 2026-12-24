@@ -359,12 +359,16 @@ every interrupt the thread lists (a client tool's call is answered by its tool m
 A resume that leaves a call unanswered is a `400` naming those calls in `unanswered`,
 before the thread is claimed, so the park stands and a full answer can follow; so is an
 answer to some of a parked thread's calls on the plain route.
-The mount saves the parked run's messages when it parks, and the route
-loads them only while the run store shows that run as its thread's `waiting` run; any
-other run id answers 404. On a django-spec-agents `ResumableRunStore` (`DefaultRunStore`
-is one) the resume claims the thread only while it is still parked on that run, in the
-claim's one conditional update, so of two resumes of one park the approved call runs once:
-the other answers `409` naming the run that holds the thread, or `404` once it has ended.
+The mount saves the messages of a run that ends on open calls. For a parked run the
+route loads them only while the run store shows that run as its thread's `waiting` run.
+Any other run id is resumed from its last settled step or, where the post answers the
+browser calls a connected client's run ended on, [from those
+calls](concepts.md#conversation-persistence). One with neither answers `404`, and an
+approval of a call that is no longer parked runs nothing. On a django-spec-agents
+`ResumableRunStore` (`DefaultRunStore` is one) the resume claims the thread only while
+it is still parked on that run, in the claim's one conditional update, so of two resumes
+of one park the approved call runs once: the other answers `409` naming the run that
+holds the thread, or `404` once it has ended.
 
 ## Thread status
 

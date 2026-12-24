@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
@@ -533,9 +535,22 @@ async def test_a_run_store_lets_an_approval_edit_the_arguments() -> None:
     assert thread.ran == ["older"]
 
 
+@pytest.mark.parametrize("anonymous", [False, True], ids=["no-run-store", "anonymous"])
 @pytest.mark.django_db(transaction=True)
-async def test_without_a_run_store_an_approval_posted_again_runs_the_call_again() -> None:
-    thread = await _held(_PURGE)
+async def test_an_approval_no_run_store_owns_runs_the_call_again_when_posted_again(
+    anonymous: bool,
+) -> None:
+    options: dict[str, Any] = {}
+    if anonymous:
+        keeper = SimpleNamespace(user=await _user_named("keeper"))
+        options = {
+            "run_store": DefaultRunStore(),
+            "get_user": lambda _request: AnonymousUser(),
+            "require_authenticated": False,
+            # The default step store serves no anonymous caller, so this one reads as ``keeper``.
+            "step_store": lambda _request: DefaultStepStore(keeper),
+        }
+    thread = await _held(_PURGE, **options)
 
     await thread.post("second", answers=[_APPROVED], source="first")
     await thread.post("third", answers=[_APPROVED], source="first")

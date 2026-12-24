@@ -27,6 +27,7 @@ from ag_ui.core import (
 
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 
 def test_empty_transcript_yields_no_messages() -> None:
@@ -678,6 +679,21 @@ def test_a_compaction_that_cut_steps_leaves_their_reasoning_in_streamed_order() 
 
     assert _ids(restamped) == ["r1", "a1", "t1", "r2", "a2", "t2"]
     assert restamped[0].content == "one"
+
+
+def test_an_answer_that_reads_the_same_as_an_enqueued_note_is_kept() -> None:
+    transcript = RunTranscript()
+    note = {"id": "n1", "role": "user", "content": "a note"}
+    transcript.add(_snapshot("delivery", ENQUEUED_MESSAGES_ACTIVITY_TYPE, messages=[note]))
+    _streamed_text(transcript, "a1", "a note")
+    cited = AssistantMessage(id="d1", role="assistant", content="a note", metadata={"cited": True})
+
+    restamped = transcript.with_streamed_steps([cited], compacted=True)
+
+    assert [(m.id, getattr(m, "metadata", None)) for m in restamped] == [
+        ("delivery", None),
+        ("a1", {"cited": True}),
+    ]
 
 
 def test_reasoning_a_dump_lacks_is_not_added_when_no_step_was_cut() -> None:
