@@ -1533,10 +1533,11 @@ never be told of them.</p>
 <p>The composer sends what was picked on the user message, as <code>metadata.mentions</code>. A run collects the
 references of the whole conversation, newest message first and each thing once, and resolves at
 most 20. On a resume or a fork that includes the stored turns the client did not post again. Each
-source is asked <strong>once per run</strong>, inside the run, with the run's own request. A cancel and the run
-timeout reach an <code>async</code> <code>resolve</code> that is still waiting, and end the run. A <code>resolve</code> that is
-<code>sync</code> and blocks cannot be interrupted: give a lookup its own timeout. On a queued or headless run
-the request carries the run's user and no session.</p>
+source is asked <strong>once per run</strong>, inside the run, with the run's own request, unless its
+<a href="#a-resolve-that-raises"><code>resolve</code> raises</a>. A cancel and the run timeout reach an <code>async</code> <code>resolve</code>
+that is still waiting, and end the run. A <code>resolve</code> that is <code>sync</code> and blocks cannot be
+interrupted: give a lookup its own timeout. On a queued or headless run the request carries the
+run's user and no session.</p>
 <p>The answers go inside the <a href="../configuration/#run_context">fenced client context</a>, one line each:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>description: What the user mentioned in this conversation
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>value:
@@ -1551,8 +1552,13 @@ the request carries the run's user and no session.</p>
 <li><strong>There is one refusal.</strong> A thing that does not exist, one the user may not see and a kind no
   source answers read the same, so the agent cannot reveal which it was. The verdict leads the
   line, so a block cut short never shows the browser's words without it.</li>
-<li><strong>A <code>resolve</code> that raises does not fail the run.</strong> The error is logged on the
-  <code>django_ag_ui.mentions</code> logger and all of that source's references read as refused.</li>
+<li><span id="a-resolve-that-raises"></span><strong>A <code>resolve</code> that raises does not fail the run.</strong> When
+  a call with several references raises, each is asked for again on its own, so one malformed id
+  does not refuse the others. A reference that raises alone reads as refused, in the same words as
+  any other. A source that is down therefore costs at most 20 more calls in a run, each with
+  whatever timeout your lookup has. The error of the first call is logged once on the
+  <code>django_ag_ui.mentions</code> logger; those of the calls that follow are not. A cancelled run asks for
+  nothing more.</li>
 <li><strong>Resolved text is data other people wrote.</strong> It is never placed beside your instructions, its
   whitespace is collapsed so that it stays on its own line, and it cannot close the fence. The
   same holds for the text the browser sent.</li>
