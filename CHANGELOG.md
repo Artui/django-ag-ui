@@ -40,6 +40,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that answered an approval lost the call the same way. Both now keep the stored thread up to the
   call. Posting the whole thread instead of resuming was not affected. **Messages already lost are
   not brought back.**
+- **The model now reads the answer a resume carries, and an approved call runs.** This affected a resume
+  of a run that had ended waiting for a tool the browser runs or for an approval and that no run store
+  showed as waiting: every browser call of a connected client, and every approval on a mount without a
+  `run_store=`. The history it ran on ended before the call, so the model never saw the browser's
+  result, and an approval or a denial ended in `RUN_ERROR`. Where the call was the run's first step, the
+  resume answered `404`. The server now records what a run was left waiting on in its step store
+  and resumes from there. An approval runs only the call that run held, with the arguments the model
+  gave it, whatever the stored thread says. One with `editedArgs` still ends in
+  `RUN_ERROR` on this path. Parked runs, and resumes and forks that answer nothing, are as before.
+  **A run that ended before the upgrade has no such record**: answer it by posting the whole thread. See
+  [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 - **A message a tool enqueued is stored when a later compaction in the same run removes it.** The save
   took a run's messages from what its history still held, so a note enqueued before the compaction was
   missing from the thread after a reload. With `SummarizingCompaction(keep_user_messages=True)` it was

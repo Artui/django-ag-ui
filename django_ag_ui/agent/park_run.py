@@ -35,10 +35,8 @@ class ParkRun(AbstractCapability[Any]):
         self._defs.update((tool_def.name, tool_def) for tool_def in tool_defs)
         return tool_defs
 
-    def waiting(self, output: Any) -> tuple[RunWaiting, ...]:
+    def waiting(self, output: DeferredToolRequests) -> tuple[RunWaiting, ...]:
         """Every deferred call the run parks on, approvals first; empty if it does not park."""
-        if not isinstance(output, DeferredToolRequests):
-            return ()
         calls = [call for call in output.calls if call.tool_name not in self._client_tools]
         return tuple(self._waiting_on(output, call) for call in [*output.approvals, *calls])
 

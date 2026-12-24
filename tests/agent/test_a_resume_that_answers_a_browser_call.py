@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import FunctionToolset, Tool
-from pydantic_ai.messages import ModelMessage, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
@@ -23,7 +23,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user_named,
 )
 
-# The history a step store keeps ends before the call the browser has to answer.
+# The last settled history a step store keeps ends before the call the browser has to answer.
 _COMPACTS = pytest.mark.parametrize(
     "options",
     [{"keep_messages": 1000}, {"keep_user_messages": False}, {"keep_user_messages": True}],
@@ -68,7 +68,14 @@ async def test_a_resume_that_answers_a_browser_call_keeps_the_call_and_the_note(
     assert after[len(before)]["toolCallId"] == "picked"
     assert _said(after[len(before) :]) == ["result", "answer 3"]
     _assert_no_id_twice(after)
-    assert "picked" not in str(thread.seen[-1])  # The model is not told: see docs/concepts.md.
+    told = [
+        (type(p), p.tool_call_id)
+        for m in thread.seen[-1]
+        for p in m.parts
+        if isinstance(p, ToolCallPart | ToolReturnPart)
+    ]
+    assert told[-2:] == [(ToolCallPart, "picked"), (ToolReturnPart, "picked")]
+    assert [call_id for _, call_id in told].count("picked") == 2
 
 
 @_VISIBILITY
@@ -156,11 +163,13 @@ def _look() -> str:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_resume_that_approves_a_call_keeps_it_though_the_run_fails() -> None:
-    # The kept history lacks the call, so the run cannot go on; the row still asks for it.
+async def test_a_resume_that_approves_a_call_keeps_it_and_stores_its_result() -> None:
     async def stream(messages: list[ModelMessage], _info: Any) -> Any:
-        looked = any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
-        name, call_id = ("purge", "c2") if looked else ("look", "c1")
+        results = sum(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
+        if results == 2:
+            yield "purged"
+            return
+        name, call_id = ("purge", "c2") if results else ("look", "c1")
         yield {0: DeltaToolCall(name=name, json_args="{}", tool_call_id=call_id)}
 
     store, user = _ThreadStore(), await _user_named("approver")
@@ -181,5 +190,6 @@ async def test_a_resume_that_approves_a_call_keeps_it_though_the_run_fails() -> 
 
     frames = _frames(await _drain(await view(_post(body), resume_from="first")))
 
-    assert frames[-1]["type"] == "RUN_ERROR"
-    assert _row(store) == before
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert _row(store)[: len(before)] == before
+    assert _said(_row(store)[len(before) :]) == ["result", "purged"]
