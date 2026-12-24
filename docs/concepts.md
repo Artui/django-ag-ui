@@ -651,9 +651,9 @@ folds into one. So when a conversation store is configured, the run reads the
 source thread's stored conversation and gives each earlier message the id that
 row holds for the same message: a tool result by its call, a response that
 called tools by its calls, an answer or reasoning by its text, walked in order
-so a repeated "ok" takes the id of the matching "ok" and not an earlier one. The
-exception is a history whose compaction removed the prompt before that "ok": it can
-take an earlier one's id, and the stored messages after that one are then dropped.
+so a repeated "ok" takes the id of the matching "ok" and not an earlier one. A history that was
+compacted has lost its start, so its last run is looked for from the end instead: see
+[which run a resume continues](#which-run-a-resume-continues).
 An activity is paired by position within its type instead: the row must hold at
 least as many activities of the type as the earlier turns do, the first of them
 pair with the earlier turns' activities in order, and only when every pair holds
@@ -710,12 +710,27 @@ what the run stored beside it, such as a message a tool enqueued, and the answer
 model gets the history as the snapshot holds it, without the call, so to let it read the answer
 post the whole thread in place of a resume.
 
-A run counts as never saved when its history was compacted and the stored conversation holds
-none of its prompts, tool calls or tool results. A run whose history has none of those left is
-told by the text of its answers, or by its reasoning where it has no text. That includes one left
-with only the calls of a private tool, which no thread holds. Where a stored message reads the
-same, such a run counts as saved, and resuming it can still drop stored turns. A run left with
-nothing the thread could hold counts as never saved, so its thread keeps every turn.
+### Which run a resume continues
+
+After a compaction, a resume looks for the end of the resumed run in the stored conversation. One of its prompts, public tool calls or tool results finds the turn, and the
+run's answers are matched within that turn only, from its end. A run whose history has none of those
+left, such as one left with only the calls of a private tool, which no thread holds, is told by what it
+says: its answers and the messages its tools enqueued, or its reasoning where it says nothing.
+
+- **One stored turn says all of it:** the run counts as that turn's, and the turns after it are dropped.
+  If the run was in fact never saved, and an earlier turn happens to say the same, the stored turns
+  after that one are lost.
+- **Several turns do:** nothing says which is the run's, so every stored turn is kept. Resuming an older
+  saved run then keeps the turns after it too.
+- **None does:** the run counts as never saved, and every stored turn is kept.
+
+A sliding window keeps the thread's first prompt, which rules the first turn out for a later run. A run
+left with nothing the thread could hold counts as never saved, too.
+
+An unsaved prompt is stored even where it reads like a stored one. Only a prompt whose id the history
+lost, as when a compaction joins it to the next one, is compared by its text and its files, and one that
+says and shows the same as a prompt stored since counts as that prompt. A prompt a
+compaction joined to another is stored without the files that were sent as bytes.
 
 What the thread shows for a run that was never saved is what its history kept. Where the strategy
 ran between the run's steps, that can leave out the run's own prompt: it was never saved, so it

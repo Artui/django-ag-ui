@@ -50,6 +50,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already kept. An answer the run gave between its steps could be lost, and so could the reasoning and
   text beside a private tool's call, and an app or a file it showed. **Notes and messages already lost
   are not brought back.**
+- **A resume no longer drops stored turns where two answers or prompts read the same.** It happened
+  to a resume of a run whose compaction had removed the run's own prompt, with any strategy, and left no
+  public tool call or result of it. Its "Done." was taken for an earlier turn's "Done.", and every stored message after
+  that one was dropped, up to five turns in one resume. Such a run is now looked for from the end of the
+  thread, and where several stored turns say what it says, every stored turn is kept. Resuming an older
+  saved run then keeps the turns after it as well, where they were dropped before. One case is left: a
+  run that was never saved, left with nothing but words that exactly one earlier turn also said, still
+  counts as that turn, and the turns after it are dropped. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues). **Turns
+  already lost are not brought back.**
+- **An unsaved prompt that only reads like a stored one is stored.** A resume of a compacted run that was
+  never saved could leave out a prompt with the text of one stored since: one with another file, one typed
+  again, or one that ends in `[...]`, as a copy the compaction shortened does. A prompt whose id the
+  history lost is still taken for a stored one when both its text and its files are the same.
 
 ### Documentation
 
