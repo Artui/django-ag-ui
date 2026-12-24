@@ -676,9 +676,10 @@ delivered messages as its `content`. Those entries carry the same metadata as
 ordinary messages, such as the model that gave an answer, its citations or a
 failed tool call's outcome. A completed run stores it as that activity, under
 that id, not as a user message, so a reloaded thread shows it as it was shown
-live and never posts the tool's words back as the user's. A delivery the dump
-does not hold whole, in stream order, leaves every delivery of the run as
-dumped, and a message removed with `dequeue` never streams and is never stored.
+live and never posts the tool's words back as the user's. A delivery the run's
+history does not hold whole, in stream order, leaves every delivery of the run as
+the history has it, unless a [compaction](compaction.md) removed or moved it: a run that
+compacted stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
 `@ag-ui/client` leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
@@ -701,6 +702,13 @@ the thread: a resume of a run that was saved keeps everything up to the end of t
 drops the turns saved after it, and a resume of a run that ended before it was saved, as when
 its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
 the next ordinary turn sends the model the stored turns.
+
+**A resume that answers a call keeps the call.** A run that ends waiting for a tool the
+browser runs, or for an approval, leaves a step snapshot from before that call, unless it
+[parked](detached-runs.md#a-run-that-parks). A resume with the answer keeps the stored thread up to the call and
+what the run stored beside it, such as a message a tool enqueued, and the answer follows. The
+model gets the history as the snapshot holds it, without the call, so to let it read the answer
+post the whole thread in place of a resume.
 
 A run counts as never saved when its history was compacted and the stored conversation holds
 none of its prompts, tool calls or tool results. A run whose history has none of those left is

@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 
-from ag_ui.core import ActivityMessage, Message, TextInputContent, UserMessage
+from ag_ui.core import (
+    ActivityMessage,
+    AssistantMessage,
+    Message,
+    TextInputContent,
+    ToolMessage,
+    UserMessage,
+)
 from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
     STRIPPED_FILE_ACTIVITY_TYPE,
 )
@@ -21,25 +28,59 @@ def full_transcript(
     resubmitted: Collection[str] = (),
     unsaved: Sequence[Message] | None = None,
     named: Collection[str] = (),
+    answered: Collection[str] = (),
 ) -> list[Message]:
-    """The row to a resubmitted prompt, all of it before ``unsaved``, or past its last ``kept``."""
+    """The row to a resubmitted prompt, an ``answered`` call or its last ``kept``, or all of it."""
     positions = {message.id: index for index, message in enumerate(row)}
     cut = next(
         (i for i, m in enumerate(row) if isinstance(m, UserMessage) and m.id in resubmitted), None
     )
     if cut is not None:
-        return list(row[:cut])
+        return [message for message in row[:cut] if not _answers(message, answered)]
+    past = _past_calls(row, answered)
     if unsaved is not None:
-        return [*row, *_added([*kept, *unsaved], row, positions, named)]
+        added = _added([*kept, *unsaved], row, positions, named)
+        return [*(row[:past] if past and not added else row), *added]
     shared = [index for index, message in enumerate(kept) if message.id in positions]
-    if not shared:
-        return list(kept)
-    last = max(shared, key=lambda index: positions[kept[index].id])
-    tail = [message for message in kept[last + 1 :] if message.id not in positions]
-    end = positions[kept[last].id] + 1
-    while end < len(row) and _goes_along(row[end]):
+    last = max(shared, key=lambda index: positions[kept[index].id], default=-1)
+    end = positions[kept[last].id] + 1 if shared else 0
+    while shared and end < len(row) and _goes_along(row[end]):
         end += 1
-    return [*row[:end], *tail]
+    told = [[text] for message in row[end:past] for _, text in _prompts(message)]
+    tail = [
+        message
+        for message in kept[last + 1 :]
+        if message.id not in positions
+        and (message.id in named or [text for _, text in _prompts(message)] not in told)
+    ]
+    return [*row[: max(end, past)], *tail]
+
+
+def _past_calls(row: Sequence[Message], answered: Collection[str]) -> int:
+    """Where the run whose calls are ``answered`` ends in ``row``, or 0 when it holds none."""
+    asked = [
+        index
+        for index, message in enumerate(row)
+        if isinstance(message, AssistantMessage)
+        and any(call.id in answered for call in message.tool_calls or ())
+    ]
+    if not asked:
+        return 0
+    end = asked[-1] + 1
+    while end < len(row) and not _begins_a_turn(row[end], answered):
+        end += 1
+    return end
+
+
+def _begins_a_turn(message: Message, answered: Collection[str]) -> bool:
+    """Whether ``message`` is what a client posted after the ``answered`` calls were made."""
+    if isinstance(message, UserMessage):
+        return not _goes_along(message)
+    return _answers(message, answered)
+
+
+def _answers(message: Message, calls: Collection[str]) -> bool:
+    return isinstance(message, ToolMessage) and message.tool_call_id in calls
 
 
 def _added(

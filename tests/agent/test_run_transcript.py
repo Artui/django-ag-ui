@@ -686,3 +686,14 @@ def test_reasoning_a_dump_lacks_is_not_added_when_no_step_was_cut() -> None:
     dumped = [_calls_message("da1", "c1"), _tool("dt1", "c1")]
 
     assert _ids(transcript.with_streamed_steps(dumped)) == ["a1", "t1"]
+
+
+def test_a_compacted_run_gets_back_only_the_activities_a_thread_stores() -> None:
+    transcript = RunTranscript()
+    transcript.add(_snapshot("chart", "chart", points=[1]))
+    transcript.add(_snapshot("card", "mcp-apps", card=1))
+    transcript.add(_snapshot("patched", "mcp-apps", card=2))
+    transcript.add(ActivityDeltaEvent(message_id="patched", activity_type="mcp-apps", patch=[]))
+
+    assert transcript.with_streamed_steps([]) == []
+    assert [m.id for m in transcript.with_streamed_steps([], compacted=True)] == ["card"]

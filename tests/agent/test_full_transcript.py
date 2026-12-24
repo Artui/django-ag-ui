@@ -254,3 +254,86 @@ def test_every_message_a_tool_sent_in_a_row_follows_the_answer_it_came_with() ->
         "m1",
         "m2",
     ]
+
+
+def _call(message_id: str, *calls: str) -> AssistantMessage:
+    function = FunctionCall(name="pick", arguments="{}")
+    made = [ToolCall(id=call, type="function", function=function) for call in calls]
+    return AssistantMessage(id=message_id, role="assistant", tool_calls=made)
+
+
+def _result(message_id: str, call: str) -> ToolMessage:
+    return ToolMessage(id=message_id, role="tool", tool_call_id=call, content="1")
+
+
+def _note(message_id: str, text: str) -> ActivityMessage:
+    content = {"messages": [{"id": f"{message_id}-1", "role": "user", "content": text}]}
+    return ActivityMessage(
+        id=message_id,
+        role="activity",
+        activity_type=ENQUEUED_MESSAGES_ACTIVITY_TYPE,
+        content=content,
+    )
+
+
+_MARKED = UserMessage(id="t1", role="user", content="sent", metadata={SENT_BY_TOOL_FIELD: True})
+# The turn that called a server's tool and a browser's, and what the server's left beside it.
+_ASKED: list[Message] = [
+    *_ROW,
+    _note("n1", "a note"),
+    _call("a4", "server", "browser"),
+    _result("r1", "server"),
+    ActivityMessage(id="chart", role="activity", activity_type="chart", content={}),
+    _MARKED,
+]
+_LATER: list[Message] = [_result("r2", "browser"), _answer("a5")]
+
+
+@pytest.mark.parametrize("later", [[], _LATER, [_user("u5", "five"), _answer("a5")]])
+def test_a_resume_that_answers_a_call_keeps_the_row_to_what_the_call_left(
+    later: list[Message],
+) -> None:
+    row = [*_ASKED, *later]
+
+    assert _ids(full_transcript(_ROW, row, answered={"browser"})) == _ids(_ASKED)
+    assert _ids(full_transcript(_ROW, row, answered={"elsewhere"})) == _ids(_ROW)
+    assert _ids(full_transcript(_ROW, row, answered={"browser"}, unsaved=[])) == _ids(_ASKED)
+
+
+def test_a_late_answer_does_not_cut_the_turns_the_history_holds() -> None:
+    row: list[Message] = [_user("u0", "zero"), _call("a0", "browser"), *_ROW]
+
+    assert _ids(full_transcript(_ROW, row, answered={"browser"})) == _ids(row)
+
+
+def test_a_late_answer_keeps_the_whole_row_where_a_run_was_never_saved() -> None:
+    kept: list[Message] = [_user("u6", "six")]
+    row = [*_ASKED, *_LATER]
+
+    after = full_transcript([], row, answered={"browser"}, unsaved=kept, named={"u6"})
+
+    assert _ids(after) == [*_ids(row), "u6"]
+
+
+def test_a_note_before_the_answered_call_is_not_added_after_it() -> None:
+    kept: list[Message] = [*_ROW, _user("fresh", "a note"), _user("other", "elsewhere")]
+
+    assert _ids(full_transcript(kept, _ASKED, answered={"browser"})) == [*_ids(_ASKED), "other"]
+    named = full_transcript(kept, _ASKED, answered={"browser"}, named={"fresh"})
+    assert _ids(named) == [*_ids(_ASKED), "fresh", "other"]
+
+
+def test_a_prompt_asked_again_with_an_answer_leaves_one_result() -> None:
+    row: list[Message] = [*_ASKED, _result("r2", "browser"), _user("u5", "five")]
+
+    cut = full_transcript(_ROW, row, resubmitted={"r3", "u5"}, answered={"browser"})
+
+    assert _ids(cut) == _ids(_ASKED)
+
+
+def test_a_row_is_kept_whole_where_nothing_was_unsaved_or_answered() -> None:
+    assert _ids(full_transcript([], _ROW, unsaved=[])) == _ids(_ROW)
+
+
+def test_a_row_the_history_shares_nothing_with_keeps_no_tools_message() -> None:
+    assert _ids(full_transcript([_user("x", "other")], [_MARKED, *_ROW])) == ["x"]

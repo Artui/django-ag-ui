@@ -86,12 +86,14 @@ from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
     IDENTIFIER_TOO_LONG_CODE,
+    answered_calls,
     raise_escaped_cancel,
     without_answered_by,
 )
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
+from django_ag_ui.agent.without_kept_copies import without_kept_copies
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
@@ -482,12 +484,14 @@ class AgentSession:
                         reserved={message.id for message in new_turn},
                         named=named,
                     )
+                    turn = self._run_input.model_copy(update={"messages": new_turn})
                     kept = full_transcript(
                         kept,
                         self._source_messages,
                         resubmitted={message.id for message in new_turn},
                         unsaved=unsaved,
                         named=named,
+                        answered=answered_calls(turn),
                     )
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
@@ -533,11 +537,13 @@ class AgentSession:
             if save is None:
                 return
             posted = {message.id for message in self._posted}
+            made = without_kept_copies(_without_earlier_prompts(result, posted))
             dumped = OutcomeAGUIAdapter.dump_messages(
-                self._for_client(_without_earlier_prompts(result, posted)),
+                self._for_client(made),
                 preserve_file_data=self._config.preserve_file_data,
             )
-            new = strip_binary_content(transcript.with_streamed_steps(dumped))
+            compacted = _is_compacted(result.all_messages())
+            new = strip_binary_content(transcript.with_streamed_steps(dumped, compacted=compacted))
             await save(self._with_offered(self._prior_messages(), new))
 
         return _on_complete
@@ -765,6 +771,16 @@ def _is_earlier(message: ModelMessage, run_id: str) -> bool:
         isinstance(message, ModelRequest)
         and message.run_id != run_id
         and not any(isinstance(part, ToolReturnPart) for part in message.parts)
+    )
+
+
+def _is_compacted(history: Sequence[ModelMessage]) -> bool:
+    """Whether a strategy replaced messages of ``history``; a provider's own is in a response."""
+    return any(
+        isinstance(part, CompactionPart)
+        for message in history
+        if isinstance(message, ModelRequest)
+        for part in message.parts
     )
 
 

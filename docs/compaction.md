@@ -121,8 +121,10 @@ step the run streamed. With step persistence, the two live in two stores:
   stored. The run's own prompt is missing from the thread when the compaction left it out.
   See [Conversation persistence](concepts.md#conversation-persistence) for the threads this
   cannot be told apart from. A run that compacts its own earlier steps still
-  stores every reasoning, tool call and result it streamed, in the order it streamed them,
-  under the ids it streamed them with.
+  stores every answer, reasoning, tool call and result it streamed, and every
+  [message a tool enqueued](concepts.md#conversation-persistence), app and file it showed, in the
+  order it streamed them, under the ids it streamed them with. An answer the compaction removed is
+  stored as it streamed, without its citations or the model that gave it.
 
 `SummarizingCompaction(keep_user_messages=True)` also keeps the newest user messages it
 summarized, as copies after the summary. The copies are for the model: the thread still
