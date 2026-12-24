@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **The mentions guide says how to leave the open conversation out of `#`.** From
+  `@artooi/agents-web-components` 0.59.0 a mention search also sends `thread`, the id of the
+  conversation the person is in, which a source reads as `request.GET.get("thread")`. The key is
+  optional, may name a conversation the server does not know, and is a claim from the browser, used
+  only to leave a row out. The guide's conversations source now does so.
+
 ## [0.124.0] — 2026-12-24
 
 ### Fixed
