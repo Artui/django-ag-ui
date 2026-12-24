@@ -522,6 +522,7 @@ next run.
 
 A wake starts nothing for a thread the mount's conversation store does not hold: one that was
 deleted, that never ran, or whose first run failed before it was saved. Its mail stays queued.
+A mount with no conversation store has nothing to check, so there every thread is woken.
 
 A run a page started wakes its thread the same way when the mount's `inbound_queue=` is
 django-spec-agents' `WakingInboundQueue`, through that queue's `runner` and `timeout`:

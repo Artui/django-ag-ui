@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   started a run with every tool of the mount. A wake now starts nothing for a thread the mount's
   conversation store does not hold, and the message stays queued. That includes a thread that never
   ran and one whose first run failed before it was saved: save a conversation for a thread before
-  you send its first message. See
+  you send its first message. A mount with no conversation store wakes every thread, as before. See
   [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
 
 ### Changed
