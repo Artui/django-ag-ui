@@ -101,6 +101,10 @@ A run store that fails while a run is going ends the run: the open stream closes
 `RUN_ERROR` with the code `error`, its words withheld unless
 [`INCLUDE_DETAIL`](configuration.md#tool_failure) is on, and the run is audited as failed.
 
+A client that leaves while a run's end is being recorded does not undo it: the write is
+waited for, for at most 30 seconds, and the thread is free once it lands. If the store
+has not answered by then, the write is given up and logged, and the lease lapses as above.
+
 ## Reattach and cancel
 
 !!! info "The contract"
