@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   work, or to work settled as stranded, now runs to its first stop where it was cut off, so a
   `settle_stranded_work` sweep can last as long as that reply. See [What a worker finishes before its
   job returns](https://artui.github.io/django-ag-ui/detached-runs/#what-a-worker-finishes-before-its-job-returns).
+- **A named agent's run is no longer offered the tools that write a skill**, which the new floor
+  brings: with `skill_authoring=True` it gets only `list_skills`. A skill write that was waiting for
+  approval in such a run when you upgrade is not made.
 
 ### Fixed
 
