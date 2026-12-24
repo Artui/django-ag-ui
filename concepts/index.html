@@ -2437,6 +2437,22 @@ stored as the streamed activity. The stored copy of a run's messages, and of the
 history it resumes, leaves out every system prompt, while the model's history
 keeps them, so a resume from a step snapshot still hands them to the model. With
 <code>'client'</code>, the stream and the thread both carry an enqueued system prompt.</p>
+<p><strong>A resumed run does not store the compaction summary it hands the model.</strong> A
+<a href="../compaction/">compaction strategy</a> writes a summary, or a note of what it left out,
+into the history a run is resumed from. It is written for the model and can repeat a
+system prompt, so the saved thread leaves it out under either <code>MANAGE_SYSTEM_PROMPT</code>,
+while the model still receives it on that resume. As long as the thread's stored
+conversation exists and the run that compacted it was saved, that costs nothing: the save
+keeps the turns the summary replaced.</p>
+<p>Otherwise a resume can save a thread without them. Stored turns after the newest message
+the two share are dropped, and where they share none, only the messages the compaction kept
+and the turns since are saved. That is so once the stored conversation is deleted, and can
+be so where the run that compacted it ended before it was saved, as when its worker was
+killed. The next ordinary turn runs on those alone: the
+model has neither the summary nor the turns it replaced, and neither does a run resumed
+from that turn. Resuming a run from before that turn still gives the model the summary,
+from its step snapshot. A summary a thread already holds stays in it, and so does a
+compaction the model's provider made, which was streamed to the client.</p>
 <p><strong>A message a host tool sends itself is stored, and the model never reads it.</strong> A tool can
 put a message of its own on the stream: pydantic-ai streams the AG-UI events in a
 <code>ToolReturn</code>'s <code>metadata</code> as they are, after the tool's result.</p>

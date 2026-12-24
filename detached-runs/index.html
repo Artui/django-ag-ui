@@ -2046,6 +2046,9 @@ its queue would otherwise wake forever, and a run that failed does not wake. Nor
 child session's thread that was deleted, or unlinked from its deleted parent, while its run
 was going, since the limits its parent set went with it: its mail waits for the thread's
 next run.</p>
+<p>A wake starts nothing for a thread the mount's conversation store does not hold: one that was
+deleted, that never ran, or whose first run failed before it was saved. Its mail stays queued.
+A mount with no conversation store has nothing to check, so there every thread is woken.</p>
 <p>A run a page started wakes its thread the same way when the mount's <code>inbound_queue=</code> is
 django-spec-agents' <code>WakingInboundQueue</code>, through that queue's <code>runner</code> and <code>timeout</code>:
 detached or not, a resume, or one cut short by its client leaving or a person's stop. So

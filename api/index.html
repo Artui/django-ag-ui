@@ -17224,6 +17224,9 @@ single-endpoint project the moment it set one.</p>
 only when the inner store has it; <code>preflight_identifiers</code> skips one without.
 <code>unlink_parent</code> is offered the same way, only over an
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.UnlinkableConversationStore"><code>UnlinkableConversationStore</code></a>.
+<code>list_by_ids</code> and <code>list_by_title</code> are offered only over a
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.SearchableConversationStore"><code>SearchableConversationStore</code></a>,
+and the inner store is told the scope, so their <code>limit</code> counts this scope alone.
 A <code>thread_id</code> refused there or by <code>save</code> is reported at the length the
 client sent, against the room the prefix leaves.</p>
 <p>The scope is invisible on the wire. Thread ids are echoed back to the client
@@ -17280,7 +17283,8 @@ unaffected: the separator ends the scope.</p>
         <p>This scope's threads only, with storage keys translated back.</p>
 <p><code>limit</code> is applied by the inner store <em>before</em> this filter, so a busy
 sibling scope can crowd out rows. A store needing exact per-scope paging
-should partition at the query rather than by wrapping.</p>
+should partition at the query rather than by wrapping. <code>list_by_title</code>
+has no such gap: its limit counts this scope's threads alone.</p>
 
 
     </div>
@@ -17384,6 +17388,12 @@ is offered only by a subclass that defines a synchronous
 thread's parent link and lineage, keeping a lineage that has a chain. A subclass
 without one is not unlinkable, so a transport never believes a link it cannot clear
 was cleared.</p>
+<p><code>list_by_ids</code> and <code>list_by_title</code> (see
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.SearchableConversationStore"><code>SearchableConversationStore</code></a>)
+are offered the same way, only by a subclass that defines both synchronous hooks,
+<code>_list_by_ids(thread_ids, owner_id)</code> and
+<code>_list_by_title(text, owner_id, limit, thread_id_prefix)</code>. The hooks get the ids
+as a set, and a <code>limit</code> of zero or more.</p>
 <p>Example:</p>
 <div class="language-text highlight"><pre><span></span><code>class MyStore(ModelConversationStore):
     def _fetch(self, thread_id, owner_id):
@@ -17966,10 +17976,14 @@ those instead.</p>
 <code>unlink_parent</code> writes NULL to the thread's parent columns and its lineage,
 and leaves its place in the list alone, as a rename does. A thread that acts through a
 chain keeps its lineage, or its next run would act as the person alone.</p>
+<p>It is a <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.SearchableConversationStore"><code>SearchableConversationStore</code></a>
+too: <code>list_by_ids</code> and <code>list_by_title</code> are one query each, however many threads the
+owner has. A title is matched ignoring case as the database folds it, which on SQLite
+is for ASCII letters alone.</p>
 <p><code>agent_model</code>, your <code>AbstractNamedAgent</code> model, opens a named agent's thread to more
 than its owner. <code>load</code>, and nothing else, then also answers every person in the thread's
 chain and its agent's sponsor, while the policy's <code>sponsor_valid</code> holds and the agent's
-<code>agent_id</code> is this store's <code>scope</code>. A list, <code>exists</code>
+<code>agent_id</code> is this store's <code>scope</code>. Every list, <code>exists</code>
 and every write stay the owner's, so a reader finds the thread by its id. A bot whose user
 row is in the chain under the kind <code>"user"</code> counts as a person here. <code>None</code>, the default,
 opens each thread to its owner alone.</p>
