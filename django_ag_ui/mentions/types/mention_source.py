@@ -38,8 +38,9 @@ class MentionSource:
         [HttpRequest, Sequence[MentionRef]],
         Mapping[tuple[str, str], str] | Awaitable[Mapping[tuple[str, str], str]],
     ]
-    """``resolve(request, refs)``: a short text by ``(kind, id)``, asked once per run. A key
-    left out did not resolve, whether it is missing or not permitted."""
+    """``resolve(request, refs)``: a short text by ``(kind, id)``, asked once per run, and again
+    for each reference alone if a call with several raises. A key left out did not resolve,
+    whether it is missing or not permitted."""
 
 
 __all__ = ["MentionSource"]

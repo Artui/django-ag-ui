@@ -228,10 +228,11 @@ never be told of them.
 The composer sends what was picked on the user message, as `metadata.mentions`. A run collects the
 references of the whole conversation, newest message first and each thing once, and resolves at
 most 20. On a resume or a fork that includes the stored turns the client did not post again. Each
-source is asked **once per run**, inside the run, with the run's own request. A cancel and the run
-timeout reach an `async` `resolve` that is still waiting, and end the run. A `resolve` that is
-`sync` and blocks cannot be interrupted: give a lookup its own timeout. On a queued or headless run
-the request carries the run's user and no session.
+source is asked **once per run**, inside the run, with the run's own request, unless its
+[`resolve` raises](#a-resolve-that-raises). A cancel and the run timeout reach an `async` `resolve`
+that is still waiting, and end the run. A `resolve` that is `sync` and blocks cannot be
+interrupted: give a lookup its own timeout. On a queued or headless run the request carries the
+run's user and no session.
 
 The answers go inside the [fenced client context](configuration.md#run_context), one line each:
 
@@ -249,8 +250,13 @@ value:
 - **There is one refusal.** A thing that does not exist, one the user may not see and a kind no
   source answers read the same, so the agent cannot reveal which it was. The verdict leads the
   line, so a block cut short never shows the browser's words without it.
-- **A `resolve` that raises does not fail the run.** The error is logged on the
-  `django_ag_ui.mentions` logger and all of that source's references read as refused.
+- <span id="a-resolve-that-raises"></span>**A `resolve` that raises does not fail the run.** When
+  a call with several references raises, each is asked for again on its own, so one malformed id
+  does not refuse the others. A reference that raises alone reads as refused, in the same words as
+  any other. A source that is down therefore costs at most 20 more calls in a run, each with
+  whatever timeout your lookup has. The error of the first call is logged once on the
+  `django_ag_ui.mentions` logger; those of the calls that follow are not. A cancelled run asks for
+  nothing more.
 - **Resolved text is data other people wrote.** It is never placed beside your instructions, its
   whitespace is collapsed so that it stays on its own line, and it cannot close the fence. The
   same holds for the text the browser sent.
