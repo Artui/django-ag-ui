@@ -703,12 +703,29 @@ drops the turns saved after it, and a resume of a run that ended before it was s
 its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
 the next ordinary turn sends the model the stored turns.
 
-**A resume that answers a call keeps the call.** A run that ends waiting for a tool the
-browser runs, or for an approval, leaves a step snapshot from before that call, unless it
-[parked](detached-runs.md#a-run-that-parks). A resume with the answer keeps the stored thread up to the call and
-what the run stored beside it, such as a message a tool enqueued, and the answer follows. The
-model gets the history as the snapshot holds it, without the call, so to let it read the answer
-post the whole thread in place of a resume.
+**A resume that answers a call keeps the call, and the model reads the answer.** A run that ends waiting
+for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
+call and its result, and an approved call runs. The stored thread stays as it was up to the call and what the
+run stored beside it, such as a message a tool enqueued, and the answer follows. A resume or a fork that
+answers nothing continues from before the call.
+
+The call and its arguments come from the step store, where the server records what a run was left
+waiting on, never from the stored thread, which holds what a browser posted. A
+[parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any other run:
+
+- **An approval runs only the call that run held for approval, with the arguments the model gave it.** One
+  for any other call, from another thread than the run's own, or with `editedArgs`, runs nothing and
+  ends in `RUN_ERROR`, or in a `404` where the run has no settled step. To let a person edit
+  the arguments, give the mount a `run_store=`.
+- **A result counts only for a call the browser was asked to make.** One for a call held for approval does
+  not reach the model.
+- **Answer every call of the turn in one post.** An approval that leaves another call open runs nothing and
+  ends in `RUN_ERROR`. A browser's result alone goes on, and the model is told the held call was interrupted.
+- **An approval counts once only with a `run_store=`**, which hands a parked run to one answer. Without one,
+  the same approval posted again runs the call again, as posting the whole thread with it does.
+
+A run that ended before 0.125.0 has no such record. Unless it parked, answer it by posting the whole
+thread in place of a resume.
 
 ### Which run a resume continues
 

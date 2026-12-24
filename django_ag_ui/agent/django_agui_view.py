@@ -66,6 +66,7 @@ from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
+from django_ag_ui.agent.held_history import held_history
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
@@ -780,7 +781,7 @@ class DjangoAGUIView:
         self._preflight_identifiers(request, run_input, resume_from)
         if resume_from is None:
             return None, None
-        loaded = await self._load_resume_history(request, resume_from, parked=parked)
+        loaded = await self._load_resume_history(request, run_input, resume_from, parked=parked)
         if loaded is None:
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
         message_history, source_thread_id = loaded
@@ -1089,21 +1090,36 @@ class DjangoAGUIView:
         ]
 
     async def _load_resume_history(
-        self, request: HttpRequest, resume_from: str, *, parked: bool
+        self, request: HttpRequest, run_input: Any, resume_from: str, *, parked: bool
     ) -> tuple[list[Any], str | None] | None:
-        """Load a prior run's snapshot, its interrupted end too if ``parked``, and its thread."""
+        """Load a prior run's snapshot and thread; its open end if ``parked`` or answered here."""
         if self._step_store is None:
             return None
         from pydantic_ai_harness.step_persistence import continue_run  # noqa: PLC0415 - optional dependency
 
         store = self._step_store(request)
+        history = None if parked else await self._answered(request, store, run_input, resume_from)
         try:
-            history = list(
-                await continue_run(store, run_id=resume_from, include_interrupted=parked)
-            )
+            if history is None:
+                history = list(
+                    await continue_run(store, run_id=resume_from, include_interrupted=parked)
+                )
         except LookupError:
             return None
         return history, await self._source_thread_id(store, resume_from)
+
+    async def _answered(
+        self, request: HttpRequest, store: Any, run_input: Any, resume_from: str
+    ) -> list[Any] | None:
+        """The open end of a run that is not parked, if ``run_input`` answers its calls."""
+        if not answered_calls(run_input):
+            return None
+        return held_history(
+            await store.latest_snapshot(run_id=resume_from, include_interrupted=True),
+            run_input,
+            run_id=resume_from,
+            claims=self._owning_store(request) is not None,
+        )
 
     async def _left_open(
         self, request: HttpRequest, run_input: Any, *, parked: bool

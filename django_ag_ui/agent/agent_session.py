@@ -37,7 +37,7 @@ from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.policy.audit.utils import agent_chain, impersonated_subject
 from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
-from pydantic_ai import Agent, CancellationToken, DeferredToolResults
+from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
@@ -72,6 +72,7 @@ from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.placed_run import placed_run
@@ -551,11 +552,11 @@ class AgentSession:
             return None
 
         async def _on_complete(result: Any) -> None:
-            if self._park is not None:
+            if self._park is not None and isinstance(result.output, DeferredToolRequests):
                 self._waiting = self._park.waiting(result.output)
                 if self._waiting:
                     self._ended = RunOutcome.WAITING
-                    await self._snapshot_park(result.all_messages())
+                await self._snapshot_open_end(result.all_messages())
             if save is None:
                 return
             posted = {message.id for message in self._posted}
@@ -570,8 +571,8 @@ class AgentSession:
 
         return _on_complete
 
-    async def _snapshot_park(self, messages: list[ModelMessage]) -> None:
-        """Save the parked history as an interrupted snapshot, which ``StepPersistence`` skips."""
+    async def _snapshot_open_end(self, messages: list[ModelMessage]) -> None:
+        """Save a history ending on open calls as interrupted, which ``StepPersistence`` skips."""
         try:
             from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence  # noqa: PLC0415 - optional dependency
         except ImportError:
@@ -585,7 +586,7 @@ class AgentSession:
             ContinuableSnapshot(
                 run_id=persistence.run_id,
                 step_index=sum(isinstance(m, ModelResponse) for m in messages),
-                messages=messages,
+                messages=mark_waiting(messages, self._waiting),
                 conversation_id=self._run_input.thread_id,
                 parent_run_id=persistence.parent_run_id,
                 agent_name=persistence.agent_name,
