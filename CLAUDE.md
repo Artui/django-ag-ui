@@ -70,7 +70,7 @@ Style, layering, comment length and the like are checks, in `pyproject.toml` and
 ## Decisions that look like mistakes
 
 - **Private Pydantic AI names are imported** (`pydantic_ai.ui._utils`,
-  `pydantic_ai.ui.ag_ui._utils`, `pydantic_ai.ui._adapter`), because no public name offers the
+  `pydantic_ai.ui.ag_ui._utils`, `pydantic_ai.ui._adapter`, `pydantic_ai._cancel`), because no public name offers the
   same thing. `upstream-drift.yml` runs the newest versions each week and is what notices a move.
 - **An `async def consume` on a throttle is refused at construction**: the hook is called
   synchronously, off the event loop.
