@@ -702,6 +702,13 @@ drops the turns saved after it, and a resume of a run that ended before it was s
 its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
 the next ordinary turn sends the model the stored turns.
 
+**A resume that answers a call keeps the call.** A run that ends waiting for a tool the
+browser runs, or for an approval, leaves a step snapshot from before that call, unless it
+[parked](detached-runs.md#a-run-that-parks). A resume with the answer keeps the stored thread up to the call and
+what the run stored beside it, such as a message a tool enqueued, and the answer follows. The
+model gets the history as the snapshot holds it, without the call, so to let it read the answer
+post the whole thread in place of a resume.
+
 A run counts as never saved when its history was compacted and the stored conversation holds
 none of its prompts, tool calls or tool results. A run whose history has none of those left is
 told by the text of its answers, or by its reasoning where it has no text. That includes one left

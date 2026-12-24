@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Resuming a run with the answer to a browser tool call no longer drops the call from the thread.**
+  A run that ended waiting for a tool the browser runs keeps a step snapshot from before that call. A
+  resume of it that posted the result stored the thread as far as the snapshot went, so the result
+  followed without its call, and a message a tool had enqueued before the call was gone too. It
+  happened with or without a compaction, wherever the waiting run had not parked. A resume
+  that answered an approval lost the call the same way. Both now keep the stored thread up to the
+  call. Posting the whole thread instead of resuming was not affected. **Messages already lost are
+  not brought back.**
+
 ## [0.124.0] — 2026-12-24
 
 ### Fixed

@@ -86,6 +86,7 @@ from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
     IDENTIFIER_TOO_LONG_CODE,
+    answered_calls,
     raise_escaped_cancel,
     without_answered_by,
 )
@@ -482,12 +483,14 @@ class AgentSession:
                         reserved={message.id for message in new_turn},
                         named=named,
                     )
+                    turn = self._run_input.model_copy(update={"messages": new_turn})
                     kept = full_transcript(
                         kept,
                         self._source_messages,
                         resubmitted={message.id for message in new_turn},
                         unsaved=unsaved,
                         named=named,
+                        answered=answered_calls(turn),
                     )
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
