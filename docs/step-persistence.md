@@ -222,7 +222,9 @@ stored as posted. The earlier messages keep the ids the source thread's stored
 conversation holds for them, a fork included; see
 [Conversation persistence](concepts.md#conversation-persistence). The snapshot is the
 model's view and the row is the user's: when a compaction has shortened the snapshot,
-the row still keeps every earlier turn (see [Compaction](compaction.md)).
+the row still keeps every turn stored up to the resumed run, and every stored turn when that
+run ended before it was saved (see [Compaction](compaction.md)). With no compaction, a resume
+of a run that was never saved replaces the turns stored since.
 
 The snapshot also keeps the files the model made, and gives them to the new run. A file
 cleaned from the source thread is the exception: neither a resume nor a fork gives it to

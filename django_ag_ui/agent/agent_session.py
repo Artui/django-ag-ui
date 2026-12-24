@@ -81,6 +81,7 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
+from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
     IDENTIFIER_TOO_LONG_CODE,
@@ -467,6 +468,10 @@ class AgentSession:
                     self._for_client(_without_compactions(history)), preserve_file_data=files
                 )
                 if self._source_messages:
+                    unsaved = None
+                    since = unsaved_since(self._message_history, self._source_messages)
+                    if since is not None:
+                        kept, unsaved = self._split_at(kept, history[:since])
                     kept = lend_answered_by(kept, self._source_messages)
                     said = without_tool_messages(self._source_messages)
                     kept = with_stored_joins(kept, said)
@@ -480,9 +485,22 @@ class AgentSession:
                         kept,
                         self._source_messages,
                         resubmitted={message.id for message in new_turn},
+                        unsaved=unsaved,
                     )
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
+
+    def _split_at(
+        self, dumped: list[Message], known: Sequence[ModelMessage]
+    ) -> tuple[list[Message], list[Message]]:
+        """``dumped`` cut after ``known``, so no answer past it takes the id of a stored twin."""
+        files = self._config.preserve_file_data
+        until = len(
+            _dumped_without_server_files(
+                self._for_client(_without_compactions(known)), preserve_file_data=files
+            )
+        )
+        return dumped[:until], dumped[until:]
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""

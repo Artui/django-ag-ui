@@ -205,7 +205,8 @@ async def test_a_resume_whose_row_shares_no_message_with_it_stores_no_summary() 
     await _send(view, _body([*_row(store), _user("u3", "third")], run_id="r3"))
 
     assert _summaries(seen[1]) == []
-    assert _prompts(seen[1]) == ["and now?", "third"]
+    # The row is kept: it could as well hold the turns the summary replaced.
+    assert _prompts(seen[1]) == ["something else", "and now?", "third"]
 
 
 @pytest.mark.django_db(transaction=True)

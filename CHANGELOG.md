@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Resuming a compacted run that was never saved no longer loses stored turns.** Where a run
+  compacted a thread and ended before it was saved, as when its worker was killed, resuming that run
+  saved the thread without turns it still held: all of them after a summary, and those after the
+  first prompt with a sliding window. The save now keeps every stored turn and adds what the run's
+  history kept, then the new turn. A fork of such a run copies them too. The run's own prompt is
+  missing where the compaction left it out, because it was never saved.
+- **What changes beside that:** a resumed run counts as never saved when its history was compacted
+  and the thread holds none of its prompts, tool calls or results. So a thread replaced by another
+  conversation, and turns saved after such a run, are now kept as well, where a resume replaced them.
+  A resume of a compacted run that was saved still drops the turns after it, and a resume with no
+  compaction saves what it did before. **Turns already lost are not brought back.** See
+  [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+
 ## [0.122.0] — 2026-12-24
 
 ### Fixed
