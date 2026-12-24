@@ -165,16 +165,16 @@ async def test_a_live_save_by_a_caller_who_may_not_write_asks_no_model_and_spend
 
 
 @pytest.mark.parametrize(
-    ("answers", "scope", "status", "field"),
+    ("answers", "scope", "status", "said"),
     [
-        ([{}, {}, {}], "personal", 400, "mode"),
-        ([RuntimeError("down")], "personal", 503, None),
-        ([{"/total": TOTAL}], "shared", 400, "scope"),
-        ([{"/total": TOTAL, "/title": "calls"}, RuntimeError("down")], "shared", 503, None),
+        ([{}, {}, {}], "personal", 400, {"field": "mode"}),
+        ([RuntimeError("down")], "personal", 503, {}),
+        ([{"/total": TOTAL}], "shared", 400, {"field": "scope", "reason": "frozen_path"}),
+        ([{"/total": TOTAL, "/title": "calls"}, RuntimeError("down")], "shared", 503, {}),
     ],
 )
 async def test_a_live_save_that_cannot_be_live_is_never_kept_as_something_else(
-    answers: list[Any], scope: str, status: int, field: str | None
+    answers: list[Any], scope: str, status: int, said: dict[str, str]
 ) -> None:
     ana = await person("ana")
     server = serve(compiler=Compiler(*answers).model)
@@ -182,7 +182,8 @@ async def test_a_live_save_that_cannot_be_live_is_never_kept_as_something_else(
 
     response = await send(server, ana, "post", "widgets/", asking(scope=scope))
 
-    assert (response.status_code, read(response, "error").get("field")) == (status, field)
+    body = read(response, "error")
+    assert (response.status_code, body) == (status, {"error": body["error"]} | said)
     assert not await Widget.objects.aexists()
 
 

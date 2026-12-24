@@ -82,7 +82,7 @@ own data again from the chat's own results. The rest are frozen at their saved v
 | The save | Answer |
 | --- | --- |
 | No path and no button could be bound | `400`, `field` is `mode` |
-| The widget is shared and a path stayed frozen | `400`, `field` is `scope` |
+| The widget is shared and a path stayed frozen | `400`, `field` is `scope`, `reason` is `frozen_path` |
 | The model failed or ran out of time, and what was proven is not enough to save | `503` |
 | The surface was not drawn in A2UI 1.0 | `400`, no `field` |
 | The policy's `can_write` refuses | `403` |
@@ -194,12 +194,15 @@ shape of a save's.
 | The move | Answer |
 | --- | --- |
 | To the scope it already has | `200`, and nothing changes |
-| Sharing a live widget with a frozen path | `400`, `field` is `scope` |
-| Sharing one with a button that would answer `unavailable` once shared | `400`, `field` is `scope`, and the message names the button |
-| Taking back one the policy's `keeps_viewer` says nobody would see | `400`, `field` is `scope`; delete it instead |
-| A live widget whose recipe this release cannot read, either way | `400`, `field` is `scope` |
+| Sharing a live widget with a frozen path | `400`, `field` is `scope`, `reason` is `frozen_path` |
+| Sharing one with a button that would answer `unavailable` once shared | `400`, `field` is `scope`, `reason` is `unavailable_button`, and the message names the button |
+| Taking back one the policy's `keeps_viewer` says nobody would see | `400`, `field` is `scope`, `reason` is `no_viewer`; delete it instead |
+| A live widget whose recipe this release cannot read, either way | `400`, `field` is `scope`, no `reason` |
 | The policy's `can_write` refuses, or `allows_shared_snapshot` for a snapshot | `403` |
 | A widget the caller may not see, or one just deleted | `404` |
+
+A page should read `reason` and not the message, which is English and may change. A `400` with no
+`reason` has no code for what went wrong.
 
 To share, `can_write` is asked of the widget as it is and as it would be. To take it back, it is
 asked of the shared widget only. The buttons are checked against the tools of the person who
@@ -210,16 +213,29 @@ Your own code should share through `change_widget_scope`, in
 `django_spec_agents.widgets.change_widget_scope`. A `save(update_fields=["scope"])` asks the policy
 nothing and does not check the buttons.
 
-### Which moves to offer
+### What a row offers
 
-Each row of the list has `scopes`, the scopes this caller may move that widget to:
-`["shared"]`, `["personal"]`, or `[]` where they may not move it. The server
-works it out from the policy, the mode and the frozen paths. It is a hint: the buttons are checked
-only when the widget is shared, so that move may still be a `400`.
+Each row of the list says what this caller may do with that widget, so a page can leave out a button
+that would only be refused:
 
-The list therefore asks the policy about every widget in it: `can_write` up to twice, and
+| Key | What it says |
+| --- | --- |
+| `scopes` | The scopes they may move it to: `["shared"]`, `["personal"]`, or `[]` where they may not move it |
+| `deletable` | `true` where `can_write` lets them delete it, else `false` |
+| `shareRefused` | `"frozen_path"` where they could share this live widget if none of its paths were frozen. Otherwise the key is absent, also for someone who could not share it anyway |
+
+These are hints, and the server checks every request again. The policy may answer differently by
+then, and the buttons are checked only when the widget is shared. A move that `scopes` offers may
+therefore still be a `400`, and a widget with `shareRefused` may have such a button too.
+
+The list therefore asks the policy about every widget in it: `can_write` once or twice, and
 `keeps_viewer` or `allows_shared_snapshot` where they apply. Keep those methods from running a
 query for each widget.
+
+`can_write` is also asked of a widget whose recipe this release cannot read, where `get_recipe()`
+raises `RecipeError`. A policy that lets that error through does not lose its list: the row has
+`deletable: false`. The `DELETE` itself still fails, so catch the error in `can_write` to let
+someone delete such a widget. Any other error of the policy fails the list.
 
 ### What the viewers get
 

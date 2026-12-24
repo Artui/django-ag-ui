@@ -139,6 +139,7 @@ async def test_a_widget_with_a_frozen_path_is_not_shared() -> None:
     assert read(refused, "error") == {
         "error": 'A shared live widget cannot freeze "/title".',
         "field": "scope",
+        "reason": "frozen_path",
     }
     assert await _scope(frozen) == "personal"
 
@@ -160,6 +161,7 @@ async def test_a_button_that_would_stop_working_keeps_the_widget_personal(
 
     body = read(refused, "error")
     assert (refused.status_code, body["field"]) == (400, "scope")
+    assert body["reason"] == "unavailable_button"
     assert 'The button "mark_paid" would stop working once shared' in body["error"]
     assert why in body["error"]
     assert await _scope(widget) == "personal"
@@ -181,6 +183,7 @@ async def test_a_host_refuses_to_take_back_what_nobody_would_see(
 
     body = read(refused, "error")
     assert (refused.status_code, body["field"]) == (400, "scope")
+    assert body["reason"] == "no_viewer"
     assert "delete it instead" in body["error"]
     assert (asked, await _scope(widget)) == ([(ana, "personal")], "shared")
 
@@ -195,7 +198,9 @@ async def test_a_recipe_this_release_cannot_read_is_a_refusal_of_the_scope(
 
     refused = await _move(server, ana, widget, asked)
 
-    assert (refused.status_code, read(refused, "error")["field"]) == (400, "scope")
+    body = read(refused, "error")
+    assert (refused.status_code, body["field"]) == (400, "scope")
+    assert "reason" not in body
 
 
 @pytest.mark.parametrize("scope", ["team", "", None, ["shared"], {"to": "shared"}])

@@ -369,6 +369,8 @@ class AGUIServer:
     ``routine_authoring=True`` offers the runs a person starts django-spec-agents' tools
     that list, create, change and pause the caller's routines, each write waiting for the
     person's approval. A headless run and a child session's thread are never offered them.
+    ``routine_card_text(card)`` words that approval: it gets a django-spec-agents
+    ``RoutineCard`` and returns the text the person reads. It needs ``routine_authoring=True``.
     See [Routines](routines.md).
 
     **Connectors.** ``connectors`` takes a
@@ -455,6 +457,7 @@ class AGUIServer:
         firing_queue: FiringQueue | None = None,
         routine_model: Any = None,
         routine_authoring: bool = False,
+        routine_card_text: Callable[[Any], str] | None = None,
         child_threads: Callable[[], ChildThreads] | None = None,
         connectors: Any = None,
         connector_editor: bool = False,
@@ -491,6 +494,7 @@ class AGUIServer:
             widgets=widgets,
             firing_queue=firing_queue,
             routine_model=routine_model,
+            routine_card_text=routine_card_text,
             service_specs=service_specs,
             skills=skills,
             skill_policy=skill_policy,
@@ -589,8 +593,14 @@ class AGUIServer:
         self._step_store = step_store
         self._deps_factory = deps_factory
         _refuse_authoring_without_a_model(routine_authoring, routine_model)
+        if routine_card_text is not None and not routine_authoring:
+            raise ImproperlyConfigured(
+                "AGUIServer(routine_card_text=) needs routine_authoring=True: it words the cards "
+                "of the agent's routine tools"
+            )
         self._routine_model = routine_model
         self._routine_authoring = routine_authoring
+        self._routine_card_text = routine_card_text
         self._routine_editor = (
             None if routine_model is None else self._mount_routines(routine_model)
         )
@@ -726,6 +736,7 @@ class AGUIServer:
             agent_id=self.id,
             guard=self._routine_guard(),
             on_write=announce_routine_written,
+            card_text=self._routine_card_text,
         )
 
     def _routine_tool_names(self) -> frozenset[str]:

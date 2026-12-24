@@ -1,19 +1,46 @@
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from ag_ui.core import ActivityMessage, ActivitySnapshotEvent, ToolMessage, UserMessage
-from pydantic_ai import Agent, RunContext
-from pydantic_ai.messages import ModelRequest, UserPromptPart
+from django.test import override_settings
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from pydantic_ai import Agent, BinaryImage, FunctionToolset, RunContext
+from pydantic_ai.messages import (
+    Citation,
+    EnqueuedMessagesEvent,
+    FilePart,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    SystemPromptPart,
+    TextContent,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+    WebCitationSource,
+)
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.ui.ag_ui._utils import ENQUEUED_MESSAGES_ACTIVITY_TYPE as UPSTREAM_TYPE
 
+from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter, _dump_settings
+from django_ag_ui.agent.prompt_metadata import stamp_enqueued_content
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
+from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
+from tests.agent.test_resumed_history_through_the_view import _body, _user_named
+from tests.agent.test_resumed_history_through_the_view import _frames as _decoded
 from tests.agent.test_stored_ids_match_the_stream import (
     USER_TURN,
     _after_a_tool_return,
     _assert_unique,
+    _ids,
     _new,
     _run,
     _session,
@@ -153,6 +180,277 @@ async def test_a_delivery_survives_the_next_turn_a_client_posts_without_it() -> 
     assert second[: len(first)] == first
     assert delivery in second
     _assert_unique(store.saved[1])
+
+
+_PNG = BinaryImage(data=b"\x89PNG\r\n\x1a\nfake", media_type="image/png")
+_END = ModelRequest(parts=[UserPromptPart(content="request part")])
+_CITED = TextPart(
+    "handed-on text",
+    citations=[Citation(sources=[WebCitationSource(url="https://example.com/x", title="X")])],
+)
+
+
+async def _helper_answer(*parts: Any) -> list[ModelMessage]:
+    """A second agent's real response, which a model run records a ``model_id`` on."""
+    model = FunctionModel(
+        lambda messages, info: ModelResponse(parts=list(parts)),
+        profile=ModelProfile(supports_image_output=True),
+    )
+    result = await Agent(model, output_type=[str, BinaryImage]).run("help")
+    response = result.all_messages()[-1]
+    assert isinstance(response, ModelResponse)
+    assert response.model_id
+    return [response, _END]
+
+
+def _built(*parts: Any) -> list[ModelMessage]:
+    """A response the host built itself, which carries no ``model_id``."""
+    return [ModelResponse(parts=list(parts)), _END]
+
+
+def _failed_look() -> list[ModelMessage]:
+    call = ToolCallPart("look", {}, tool_call_id="h1")
+    result = ToolReturnPart("look", "no luck", tool_call_id="h1", outcome="failed")
+    return [ModelResponse(parts=[call]), ModelRequest(parts=[result])]
+
+
+def _handing_on(*deliveries: list[ModelMessage]) -> Agent[None, Any]:
+    def nudge(ctx: RunContext[Any]) -> str:
+        for messages in deliveries:
+            ctx.enqueue(*messages)
+        return "ok"
+
+    return _nudging_agent(nudge)
+
+
+def _activity(frame: dict[str, Any]) -> dict[str, Any]:
+    """The message a client holds for a streamed delivery."""
+    return {
+        "id": frame["messageId"],
+        "role": "activity",
+        "activityType": UPSTREAM_TYPE,
+        "content": frame["content"],
+    }
+
+
+def _entries(content: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """Each delivered message's role, or activity type, and its metadata keys."""
+    return [
+        (entry.get("activityType", entry["role"]), sorted(entry.get("metadata") or {}))
+        for entry in content["messages"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("preserve", "parts", "helper", "expected"),
+    [
+        pytest.param(
+            False,
+            [TextPart("handed-on text")],
+            True,
+            [("assistant", ["model_id"]), ("user", [])],
+            id="text-from-a-model",
+        ),
+        pytest.param(
+            True,
+            [TextPart("handed-on text"), FilePart(_PNG)],
+            True,
+            [("assistant", ["model_id"]), ("pydantic_ai_file", []), ("user", [])],
+            id="text-and-a-file",
+        ),
+        pytest.param(
+            False,
+            [_CITED],
+            False,
+            [("assistant", ["citations"]), ("user", [])],
+            id="cited-text",
+        ),
+        pytest.param(
+            False,
+            [TextPart("first"), FilePart(_PNG), TextPart("second")],
+            False,
+            [("assistant", []), ("assistant", []), ("user", [])],
+            id="text-file-text-without-file-data",
+        ),
+        pytest.param(
+            False,
+            None,
+            False,
+            [("assistant", []), ("tool", ["outcome"])],
+            id="failed-tool-result",
+        ),
+    ],
+)
+async def test_a_handed_on_answer_is_stored_as_the_activity_it_streamed(
+    preserve: bool,
+    parts: list[Any] | None,
+    helper: bool,
+    expected: list[tuple[str, list[str]]],
+) -> None:
+    if parts is None:
+        messages = _failed_look()
+    elif helper:
+        messages = await _helper_answer(*parts)
+    else:
+        messages = _built(*parts)
+    store = _Store()
+
+    with override_settings(DJANGO_AG_UI={"PRESERVE_FILE_DATA": preserve}):
+        frames = await _run(_session(_handing_on(messages), store))
+
+    (delivery,) = _deliveries(frames)
+    (conversation,) = store.saved
+    stored = _new(conversation, after=1)
+    assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "assistant"]
+    assert stored[2] == _activity(delivery)
+    assert _entries(delivery["content"]) == expected
+    assert stored[3]["id"] == _ids(frames, "TEXT_MESSAGE_START")[-1]
+    _assert_unique(conversation)
+
+
+async def test_a_note_beside_a_handed_on_answer_stays_an_activity_of_its_own() -> None:
+    answer = await _helper_answer(TextPart("handed-on text"))
+    note: list[Any] = ["just a note"]
+    store = _Store()
+
+    frames = await _run(_session(_handing_on(note, answer), store))
+
+    deliveries = _deliveries(frames)
+    (conversation,) = store.saved
+    stored = _new(conversation, after=1)
+    assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "activity", "assistant"]
+    assert stored[2:4] == [_activity(delivery) for delivery in deliveries]
+    assert stored[4]["id"] == _ids(frames, "TEXT_MESSAGE_START")[-1]
+
+
+async def test_a_handed_on_answer_survives_the_next_turn_from_the_open_tab() -> None:
+    answer = await _helper_answer(TextPart("handed-on text"))
+    store = _Store()
+    frames = await _run(_session(_handing_on(answer), store))
+    first = store.saved[0].messages
+    # The open tab posts the ids it streamed, and ``@ag-ui/client`` leaves activities out.
+    (result,) = [f for f in frames if f["type"] == "TOOL_CALL_RESULT"]
+    (call,) = [f for f in frames if f["type"] == "TOOL_CALL_START"]
+    live = [
+        USER_TURN,
+        {
+            "id": call["parentMessageId"],
+            "role": "assistant",
+            "toolCalls": [
+                {"id": "c1", "type": "function", "function": {"name": "nudge", "arguments": "{}"}}
+            ],
+        },
+        {"id": result["messageId"], "role": "tool", "toolCallId": "c1", "content": "ok"},
+        {"id": _ids(frames, "TEXT_MESSAGE_START")[-1], "role": "assistant", "content": "noted"},
+        {"id": "u2", "role": "user", "content": "and now?"},
+    ]
+
+    await _run(_session(_handing_on(), store, messages=live, stored=first))
+
+    second = store.saved[1].messages
+    (delivery,) = _deliveries(frames)
+    assert "handed-on text" in json.dumps(second)
+    assert _activity(delivery) in second
+    assert [m["id"] for m in second[: len(first)]] == [m["id"] for m in first]
+    _assert_unique(store.saved[1])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_resumed_from_a_snapshot_keeps_one_copy_of_the_delivery() -> None:
+    async def nudge(ctx: RunContext[Any]) -> str:
+        ctx.enqueue(*await _helper_answer(TextPart("handed-on text")))
+        return "ok"
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        last = messages[-1].parts[-1]
+        if isinstance(last, UserPromptPart) and last.content == "go":
+            yield {0: DeltaToolCall(name="nudge", json_args="{}", tool_call_id="c1")}
+        else:
+            yield "noted"
+
+    tools: FunctionToolset[Any] = FunctionToolset()
+    tools.tool(nudge)
+    store = _ThreadStore()
+    user = await _user_named("resumer-of-a-delivery")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream_fn),
+        toolsets=[tools],
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+    )
+    go = {"id": "u1", "role": "user", "content": "go"}
+    ran = await _drain(await view(_post(_body([go], run_id="r1"))))
+    first = list(store.rows["t1"].messages)
+    follow = {"id": "u2", "role": "user", "content": "and now?"}
+
+    await _drain(await view(_post(_body([follow], run_id="r2")), resume_from="r1"))
+
+    row = store.rows["t1"].messages
+    (delivery,) = _deliveries(_decoded(ran))
+    assert _activity(delivery) in row
+    assert row[: len(first)] == first
+    assert json.dumps(row).count("handed-on text") == 1
+
+
+@pytest.mark.parametrize("visibility", ["private", "redacted"])
+async def test_a_delivery_tells_the_client_nothing_hidden_or_of_a_system_prompt(
+    visibility: str,
+) -> None:
+    call = ToolCallPart("look", {"q": "asked"}, tool_call_id="h1", ui_visibility=visibility)
+    result = ToolReturnPart("look", "kept-back", tool_call_id="h1", outcome="failed")
+    delivery_of = [
+        ModelResponse(parts=[call, TextPart("shown")], model_name="helper"),
+        ModelRequest(
+            parts=[result, SystemPromptPart("operator-only"), UserPromptPart("request part")]
+        ),
+    ]
+    store = _Store()
+
+    frames = await _run(_session(_handing_on(delivery_of), store))
+
+    (delivery,) = _deliveries(frames)
+    streamed = json.dumps(delivery["content"])
+    assert "shown" in streamed
+    assert "operator-only" not in streamed
+    assert "kept-back" not in streamed
+    assert ("asked" in streamed) is (visibility == "redacted")
+
+
+async def test_a_delivery_leaves_out_a_tool_the_adapter_keeps_private_by_default() -> None:
+    delivered = [ModelResponse(parts=[ToolCallPart("look", {"q": "asked"}), TextPart("shown")])]
+    adapter = OutcomeAGUIAdapter(
+        Agent(), _session(Agent(), _Store())._run_input, default_ui_visibility="private"
+    )
+
+    async def events() -> Any:
+        yield EnqueuedMessagesEvent(messages=delivered, enqueue_id="e1")
+
+    frames = [event async for event in adapter.transform_stream(events())]
+
+    (delivery,) = [frame for frame in frames if isinstance(frame, ActivitySnapshotEvent)]
+    assert "shown" in json.dumps(delivery.content)
+    assert "asked" not in json.dumps(delivery.content)
+
+
+def test_a_stream_without_a_default_tool_visibility_hands_the_dump_none() -> None:
+    older = SimpleNamespace(ag_ui_version="1.0.0", preserve_file_data=True)
+
+    assert _dump_settings(older) == {"ag_ui_version": "1.0.0", "preserve_file_data": True}
+
+
+def test_the_released_stamping_of_a_delivery_s_content_still_marks_its_user_entries() -> None:
+    marked = UserPromptPart(content=[TextContent(content="woke", metadata={"source": "wake"})])
+    prompts = [ModelRequest(parts=[marked, UserPromptPart("plain")])]
+    plain = {"role": "user", "content": "plain"}
+    answer = {"role": "assistant", "content": "answer"}
+    content = {"messages": [answer, {"role": "user", "content": "woke"}, plain]}
+
+    stamped = stamp_enqueued_content(prompts, content)
+
+    woken = {"role": "user", "content": "woke", "metadata": {"source": "wake"}}
+    assert stamped == {"messages": [answer, woken, plain]}
 
 
 def _delivered(transcript: RunTranscript, message_id: str, *texts: str) -> None:

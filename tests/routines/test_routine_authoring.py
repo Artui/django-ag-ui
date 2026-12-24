@@ -25,7 +25,7 @@ from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
-from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS
+from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS, RoutineCard
 from django_spec_agents.routines.run_agent_spec import run_agent_spec
 from django_spec_mcp import MCPServer
 from pydantic_ai import Agent
@@ -229,6 +229,82 @@ async def test_an_approval_posted_to_the_endpoint_with_its_history_creates_the_r
 
     made = await TeamRoutine.objects.aget()
     assert (made.name, made.requester_id, made.agent_id) == ("morning triage", ann.pk, "helper")
+
+
+async def _written(name: str, ann: Any, **setting: Any) -> tuple[AGUIServer, dict[str, Any]]:
+    """The server and the interrupt of the write ``name`` asks for, on ann's own routine."""
+    made = await sync_to_async(routine)(ann)
+    args = {
+        "create_routine": _DRAFT,
+        "update_routine": {**_DRAFT, "routine_id": str(made.pk)},
+        "pause_routine": {"routine_id": str(made.pk)},
+    }[name]
+    server = _server(_Model((name, args)), **setting)
+    [interrupt] = (await _turn(server, ann))[-1]["outcome"]["interrupts"]
+    return server, interrupt
+
+
+def _french(card: RoutineCard) -> str:
+    """Queries, as a host's hook may, which only works off the event loop."""
+    drafted = "" if card.draft is None else f" : {card.draft.name}"
+    return f"{card.operation} pour {card.routine.requester}{drafted}, {TeamRoutine.objects.count()}"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("create_routine", "create pour ann : morning triage, 1"),
+        ("update_routine", "update pour ann : morning triage, 1"),
+        ("pause_routine", "pause pour ann, 1"),
+    ],
+)
+async def test_a_hosts_function_words_the_card_of_each_write(name: str, text: str) -> None:
+    _, interrupt = await _written(name, await _ann(), routine_card_text=_french)
+    assert interrupt["metadata"]["x-confirm"] == text
+
+
+_DEFAULT_DETAILS = (
+    "run as ann on the agent 'helper'?\nPrompt: Triage the inbox.\n"
+    "Schedule: every Mon, Tue, Wed, Thu, Fri at 08:00, Europe/Paris\n"
+    "Pre-approved tools: none\nEnabled: yes"
+)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("create_routine", f"Create the routine 'morning triage', {_DEFAULT_DETAILS}"),
+        ("update_routine", f"Update the routine 'standup' (id {{pk}}), {_DEFAULT_DETAILS}"),
+        (
+            "pause_routine",
+            "Pause the routine 'standup' (id {pk}), which runs as ann on the agent 'helper'?",
+        ),
+    ],
+)
+async def test_without_a_card_function_each_card_has_the_default_text(name: str, text: str) -> None:
+    _, interrupt = await _written(name, await _ann())
+    pk = (await TeamRoutine.objects.aget()).pk
+    assert interrupt["metadata"]["x-confirm"] == text.format(pk=pk)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_write_approved_on_a_worded_card_is_saved() -> None:
+    ann = await _ann()
+    server, interrupt = await _written("pause_routine", ann, routine_card_text=_french)
+    answer = {"interruptId": interrupt["id"], "status": "resolved", "payload": {"approved": True}}
+    request = _post(ann, "r2", messages=[], resume=[answer])
+    await _events(await _route(server, "resume")(request, resume_from="r1"))
+    assert not (await TeamRoutine.objects.aget()).enabled
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_card_function_that_returns_no_text_asks_nobody_and_writes_nothing() -> None:
+    server = _server(_Model(("create_routine", _DRAFT)), routine_card_text=lambda card: "")
+    events = await _turn(server, await _ann())
+    assert "interrupts" not in json.dumps(events)
+    assert not await TeamRoutine.objects.aexists()
 
 
 def _saving(ann: Any, *, publish: bool) -> ToolRegistry:
@@ -443,6 +519,18 @@ def test_an_answers_server_refuses_the_setting() -> None:
 def test_the_setting_needs_a_routine_model() -> None:
     with pytest.raises(ImproperlyConfigured, match=r"routine_authoring=True\) needs routine_model"):
         _server(_Model(), routine_model=None)
+
+
+def test_the_card_function_needs_the_setting() -> None:
+    with pytest.raises(
+        ImproperlyConfigured, match=r"routine_card_text=\) needs routine_authoring=True"
+    ):
+        _server(_Model(), routine_authoring=False, routine_card_text=_french)
+
+
+def test_the_card_function_is_never_a_dotted_path() -> None:
+    with pytest.raises(ImproperlyConfigured, match="routine_card_text='app.cards.word'"):
+        _server(_Model(), routine_card_text="app.cards.word")
 
 
 def _create_routine() -> str:

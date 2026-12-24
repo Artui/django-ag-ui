@@ -227,6 +227,7 @@ a routine created here runs on this mount's agent.
 **Every write asks.** The three writes wait for the person's approval on a card that says
 what will be saved, whether or not [`TOOL_GUARD`](configuration.md#tool_guard) is enabled
 and whatever it exempts. The mount's `capabilities/` therefore declares `humanInTheLoop`.
+The card is in English; [`routine_card_text=`](#word-the-approval-card) words it yourself.
 
 **Only a run a person started has the tools.** A write needs somebody to ask, so the model
 either has them or is never offered them:
@@ -259,6 +260,71 @@ tools too. A [guide](guides.md) may name them in `tools=`, and is offered only i
 that have them.
 
 `tools/` does not list the four, so their cards are labelled from the tool's name.
+
+### Word the approval card
+
+`routine_card_text=` takes a function that words the card of a create, an update and a pause, in
+the person's language or in your own terms. It gets a django-spec-agents `RoutineCard` and returns
+the text, which the interrupt carries as its `x-confirm`:
+
+```python
+from django_ag_ui import AGUIServer
+from django_spec_agents.routines import RoutineCard
+
+
+def word_card(card: RoutineCard) -> str:
+    routine, draft = card.routine, card.draft
+    whom = " for ".join(str(who) for who in (routine.actor, routine.requester) if who)
+    if draft is None:
+        return f"Stop {routine.name!r}, which runs as {whom}, until you turn it on again?"
+    what = f"Create {draft.name!r}"
+    if card.operation == "update":
+        what = f"Replace {routine.name!r} (id {routine.pk}) with {draft.name!r}"
+    tools = [f"{t.name} (DESTRUCTIVE)" if t.destructive else t.name for t in card.grant or ()]
+    return "\n".join(
+        [
+            f"{what}, running as {whom}?",
+            f"It will be told: {draft.prompt}",
+            f"When: {describe_schedule(draft.schedule)}, {draft.timezone}",
+            f"Without asking you, it may call: {', '.join(tools) or 'nothing'}",
+            f"Turned on: {'yes' if draft.enabled else 'no'}",
+        ]
+    )
+
+
+agent = AGUIServer(
+    registry,
+    id="helper",
+    routine_model=Routine,
+    routine_authoring=True,
+    routine_card_text=word_card,
+)
+```
+
+`describe_schedule` is yours: the schedule is a `WeeklySchedule` or an `IntervalSchedule`.
+
+| `RoutineCard` | |
+| --- | --- |
+| `operation` | `"create"`, `"update"` or `"pause"` |
+| `routine` | The routine as it stands. For a create it is unsaved and holds only whom it runs as |
+| `draft` | What the approval writes, cleaned; `None` for a pause |
+| `grant` | The pre-approved tools, each with a `name` and its `destructive` flag; `None` for a pause |
+| `default_text` | The card without the setting, for a function that only adds to it |
+
+**The card is all the person consents to**, and nothing checks that yours is complete. It must
+still say:
+
+- for an update or a pause, which routine it is: `routine.name`, not only the draft's new name,
+  since the model chose it;
+- whom the routine runs as: `routine.requester`, and `routine.actor` when it runs as a named agent;
+- every pre-approved tool in `grant`, with a destructive one named as such, since a firing calls it
+  without asking;
+- the prompt and the schedule with its timezone, and for an update whether the routine is enabled.
+
+The function is a plain `def`. It is called once per card, off the event loop, so it may query. If
+it raises, or returns anything but a non-empty `str`, the call fails: nobody is asked and nothing
+is written. Left unset, the card has the default text. The setting needs `routine_authoring=True`
+and is refused at construction without it.
 
 ## A firing's thread names its routine
 

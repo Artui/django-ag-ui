@@ -152,36 +152,44 @@ def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, 
     return offered
 
 
-def movable_scopes(
+def row_rights(
     policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractWidget
-) -> list[str]:
-    """The scopes this caller may move ``widget`` to; its buttons are checked only by the move."""
-    sharing = widget.scope != WidgetScope.SHARED
-    if widget.mode == WidgetMode.LIVE:
-        recipe = readable_recipe(widget)
-        if recipe is None or (sharing and recipe.frozen):
-            return []
-    if not policy.can_write(request, widget):
-        return []
+) -> dict[str, Any]:
+    """What a row says this caller may do to ``widget``; its buttons are checked only by a move."""
+    live = widget.mode == WidgetMode.LIVE
+    recipe = readable_recipe(widget)
+    unreadable = live and recipe is None
+    try:
+        writable = bool(policy.can_write(request, widget))
+    except RecipeError:
+        if not unreadable:
+            raise
+        writable = False
+    rights: dict[str, Any] = {"scopes": [], "deletable": writable}
+    if not writable or unreadable:
+        return rights
     moved = copy.copy(widget)
-    moved.scope = WidgetScope.SHARED if sharing else WidgetScope.PERSONAL
-    if not sharing:
-        return [str(moved.scope)] if policy.keeps_viewer(request, moved) else []
-    if not policy.can_write(request, moved):
-        return []
-    if widget.mode == WidgetMode.SNAPSHOT and not policy.allows_shared_snapshot(request, moved):
-        return []
-    return [str(moved.scope)]
+    if widget.scope == WidgetScope.SHARED:
+        moved.scope = WidgetScope.PERSONAL
+        allowed = policy.keeps_viewer(request, moved)
+    else:
+        moved.scope = WidgetScope.SHARED
+        allowed = policy.can_write(request, moved) and (
+            live or policy.allows_shared_snapshot(request, moved)
+        )
+        if allowed and recipe is not None and recipe.frozen:
+            return rights | {"shareRefused": "frozen_path"}
+    return rights | {"scopes": [str(moved.scope)] if allowed else []}
 
 
 __all__ = [
     "blank_widget",
     "is_saver",
     "may_save",
-    "movable_scopes",
     "offered_modes",
     "readable_recipe",
     "refresh_seconds",
+    "row_rights",
     "shown_operations",
     "widget_actions",
     "widget_paths",
