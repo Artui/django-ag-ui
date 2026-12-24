@@ -2396,7 +2396,9 @@ folds into one. So when a conversation store is configured, the run reads the
 source thread's stored conversation and gives each earlier message the id that
 row holds for the same message: a tool result by its call, a response that
 called tools by its calls, an answer or reasoning by its text, walked in order
-so a repeated "ok" takes the id of the matching "ok" and not an earlier one.
+so a repeated "ok" takes the id of the matching "ok" and not an earlier one. The
+exception is a history whose compaction removed the prompt before that "ok": it can
+take an earlier one's id, and the stored messages after that one are then dropped.
 An activity is paired by position within its type instead: the row must hold at
 least as many activities of the type as the earlier turns do, the first of them
 pair with the earlier turns' activities in order, and only when every pair holds

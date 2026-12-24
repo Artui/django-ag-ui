@@ -13633,6 +13633,8 @@ found in the mount whose id is its scope, or, in an unscoped store, its parent's
     <div class="doc doc-contents ">
 
         <p>Start the run and return once it has claimed its thread; it goes on elsewhere.</p>
+<p>Inside a <code>run_to_first_stop</code>, that call waits for the run. Once its <code>timeout</code> has
+passed, a run it started gets a <code>RuntimeError</code> here instead, unless there is a <code>queue</code>.</p>
 
 
     </div>
@@ -13672,6 +13674,8 @@ found in the mount whose id is its scope, or, in an unscoped store, its parent's
     <div class="doc doc-contents ">
 
         <p>Run until it ends; a <code>run_id</code> takes up the claim a queued <code>start</code> made.</p>
+<p>It returns once every run started inside it has ended too: a caller's loop may close
+behind it, which would cancel them.</p>
 
 
     </div>

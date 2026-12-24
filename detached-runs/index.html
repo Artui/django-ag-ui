@@ -924,6 +924,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#what-a-worker-finishes-before-its-job-returns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a worker finishes before its job returns
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-message-no-user-wrote-says-where-it-came-from" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1483,6 +1494,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#what-a-worker-finishes-before-its-job-returns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a worker finishes before its job returns
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-message-no-user-wrote-says-where-it-came-from" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2038,9 +2060,8 @@ child's inbound queue for each: each answer resumes its call with its text.</p>
 <p>After a headless run's end is recorded, the runner calls django-spec-agents'
 <code>wake_thread</code> for its thread when mail arrived during the run, so a message that landed
 after the run's last read starts the thread again; a queued run counts mail from when it
-was enqueued, not from when a worker took it up. A run whose caller waits for its
-result, as a queued worker or <code>start_from_sync</code> does, runs the woken run to its first
-stop before it returns, since its event loop may end with it. Mail that was already
+was enqueued, not from when a worker took it up. On a worker the woken run is finished
+<a href="#what-a-worker-finishes-before-its-job-returns">before the job returns</a>. Mail that was already
 pending when the run started does not wake it again, since a mount that does not read
 its queue would otherwise wake forever, and a run that failed does not wake. Nor does a
 child session's thread that was deleted, or unlinked from its deleted parent, while its run
@@ -2057,6 +2078,36 @@ from the user. The wake follows the end of the page's stream, so it never delays
 wake that fails is logged and leaves the mail for the thread's next run. A page's run wakes
 nothing on a mount whose queue is any other, for an anonymous user, or under WSGI, where
 the event loop ends with the response.</p>
+<h3 id="what-a-worker-finishes-before-its-job-returns">What a worker finishes before its job returns<a class="headerlink" href="#what-a-worker-finishes-before-its-job-returns" title="Permanent link">&para;</a></h3>
+<p>The event loop a queued worker or <code>start_from_sync</code> runs on may close once its call returns,
+and a run still going there would be cancelled. So <code>run_to_first_stop</code> returns only once every
+run started inside it has ended or parked too:</p>
+<ul>
+<li>a wake of its own thread;</li>
+<li>a wake of another thread, such as the asking thread's reply to a child's report, whichever
+  <code>AGUIHeadlessRunner</code> the host's <code>WakingInboundQueue</code> starts it on;</li>
+<li>a child session it started, as from a routine firing on a worker, and the reply to that
+  child's report;</li>
+<li>whatever those runs wake or start in turn.</li>
+</ul>
+<p>A runner with a <code>queue=</code> still enqueues the run, and the job does not wait for that one.</p>
+<p>Each of these runs has its own <code>timeout</code>, and one that is going when the job's <code>timeout</code> passes
+is finished. After that moment, though, only the job's own run may still start one. A <code>start</code> from
+any other raises <code>RuntimeError</code>, which ends two threads that keep waking each other. A refused
+wake is logged, and its message stays queued for the thread's next run.</p>
+<p>So a job may last its own <code>timeout</code> and then as long as the longest run it started. Give the
+worker's own time limit room for both: a job killed there cuts its runs off, as any killed worker
+does. The outcome is still the first run's, but whoever waits for it hears it only when the job
+returns, and until then a work item stays <code>running</code>.</p>
+<p><strong>If you schedule <code>settle_stranded_work</code>, give it a larger <code>timeout</code> than <code>run_work_item</code> has</strong>: that
+one plus the longest <code>timeout</code> of a run the item can start, such as the queue's for a woken thread.
+With the same <code>timeout</code>, an item that finished while a long reply is still being written is marked
+<code>failed</code> and its parent is told so. A task backend that delivers an item again while its job
+waits, a minute or more past <code>run_work_item</code>'s <code>timeout</code>, marks it the same way, whatever <code>timeout</code>
+the sweep has.</p>
+<p>A wake counts only when it is made inside <code>run_to_first_stop</code>, on its event loop. One made
+before or after that call, such as the report of a work item its worker refused to run, or by a
+tool that opens an event loop of its own, is not waited for.</p>
 <h3 id="a-message-no-user-wrote-says-where-it-came-from">A message no user wrote says where it came from<a class="headerlink" href="#a-message-no-user-wrote-says-where-it-came-from" title="Permanent link">&para;</a></h3>
 <p>The wake's own line is no user's words, so <code>wake_thread</code> passes
 <code>prompt_metadata={"origin": "wake"}</code> to a runner that declares
