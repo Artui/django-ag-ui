@@ -472,6 +472,33 @@ async def test_an_answer_to_a_call_under_an_id_answered_before_reaches_the_model
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_parked_call_under_an_id_answered_before_stores_its_answer() -> None:
+    def look() -> str:
+        return "ok"
+
+    def ask() -> str:
+        raise CallDeferred
+
+    thread = _Purges(
+        await _user_named("approver"),
+        ("ask", {}, "c-ask"),
+        toolsets=[FunctionToolset([look, ask])],
+        run_store=DefaultRunStore(),
+    )
+    answer = {**_PICKED, "toolCallId": "c-ask", "content": "blue"}
+    await thread.post("first", _user("u1", "ask"))
+    await thread.post("second", answer, source="first")
+    thread.script = [[("ask", {}, "c-ask")]]
+    await thread.post("third", _user("u3", "again"), source="second")
+
+    again = {**answer, "id": "picked-2", "content": "green"}
+    await thread.post("fourth", again, source="third")
+
+    assert _exchange(thread.seen[-1])[-1] == ("result", "c-ask", "green")
+    assert [m["content"] for m in thread.row if m.get("toolCallId") == "c-ask"] == ["blue", "green"]
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_fork_that_answers_a_browser_call_gives_the_model_the_call() -> None:
     thread = await _held(_BROWSER)
     before = thread.row

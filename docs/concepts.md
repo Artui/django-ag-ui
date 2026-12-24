@@ -699,14 +699,14 @@ into the history a run is resumed from. It is written for the model and can repe
 system prompt, so the saved thread leaves it out under either `MANAGE_SYSTEM_PROMPT`,
 while the model still receives it on that resume. The turns the summary replaced stay in
 the thread: a resume of a run that was saved keeps everything up to the end of that run and
-drops the turns saved after it, and a resume of a run that ended before it was saved, as when
-its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
-the next ordinary turn sends the model the stored turns.
+drops the turns saved after it. Where its history holds a compaction, a resume of a run that
+ended before it was saved, as when its worker was killed, keeps everything the thread holds.
+Either way the new turn follows, and the next ordinary turn sends the model the stored turns.
 
 **Resuming a run that was never saved has two other limits.** Where its history holds no compaction,
 the resume drops the turns saved after the run it had itself continued, so one that branched from an
 older run loses the turns that followed that older run. And a message a tool enqueued in the unsaved run
-is stored as the user's.
+is stored as the user's, or not at all when a compaction in that run removed it first.
 
 **A resume that answers a call keeps the call, and the model reads the answer.** A run that ends waiting
 for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
