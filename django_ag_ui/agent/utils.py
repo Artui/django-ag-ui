@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from collections.abc import AsyncIterator, Callable, Collection, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
 from datetime import timedelta
 from typing import Any, cast
@@ -32,6 +32,9 @@ IDENTIFIER_TOO_LONG_CODE = "identifier_too_long"
 RUN_ERROR_CODES: frozenset[str] = frozenset(
     {ERROR_CODE, TIMED_OUT_CODE, INTERRUPTED_CODE, IDENTIFIER_TOO_LONG_CODE}
 )
+
+# What pydantic-ai-harness starts the metadata it adds to a user's text with.
+_HARNESS_KEYS = "pydantic-ai-harness."
 
 STREAM_END = object()
 """Queued by the pump to say the upstream stream is exhausted.
@@ -296,16 +299,16 @@ async def give_back(store: RunStore, thread_id: str, run_id: str, *, request: Ht
 
 
 def _part_metadata(part: UserPromptPart) -> dict[str, Any] | None:
-    """The metadata of the part's first ``TextContent`` that carries one."""
+    """The first metadata a ``TextContent`` of the part carries, less a compaction's own marks."""
     content = [part.content] if isinstance(part.content, str) else part.content
-    return next(
-        (
-            dict(item.metadata)
-            for item in content
-            if isinstance(item, TextContent) and item.metadata
-        ),
-        None,
-    )
+    held = (item.metadata for item in content if isinstance(item, TextContent))
+    marks = (_without_harness_keys(mark) for mark in held if isinstance(mark, Mapping))
+    return next(filter(None, marks), None)
+
+
+def _without_harness_keys(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """``metadata`` as its author wrote it: a compaction adds a key to a prompt it keeps."""
+    return {key: value for key, value in metadata.items() if not str(key).startswith(_HARNESS_KEYS)}
 
 
 def prompt_marks(messages: Sequence[ModelMessage]) -> list[dict[str, Any] | None]:

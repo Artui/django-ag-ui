@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
-from ag_ui.core import ActivityMessage, Message, UserMessage
+from ag_ui.core import ActivityMessage, Message, TextInputContent, UserMessage
 from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
     STRIPPED_FILE_ACTIVITY_TYPE,
 )
 
 from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
+
+# How pydantic-ai-harness ends a kept user message that it cut to ``keep_user_messages_max_chars``.
+_SHORTENED = "[...]"
 
 
 def full_transcript(
@@ -16,6 +20,7 @@ def full_transcript(
     *,
     resubmitted: Collection[str] = (),
     unsaved: Sequence[Message] | None = None,
+    named: Collection[str] = (),
 ) -> list[Message]:
     """The row to a resubmitted prompt, all of it before ``unsaved``, or past its last ``kept``."""
     positions = {message.id: index for index, message in enumerate(row)}
@@ -25,7 +30,7 @@ def full_transcript(
     if cut is not None:
         return list(row[:cut])
     if unsaved is not None:
-        return [*row, *(m for m in (*kept, *unsaved) if m.id not in positions)]
+        return [*row, *_added([*kept, *unsaved], row, positions, named)]
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     if not shared:
         return list(kept)
@@ -35,6 +40,61 @@ def full_transcript(
     while end < len(row) and _goes_along(row[end]):
         end += 1
     return [*row[:end], *tail]
+
+
+def _added(
+    history: Sequence[Message],
+    row: Sequence[Message],
+    positions: Mapping[str, int],
+    named: Collection[str],
+) -> list[Message]:
+    """What ``row`` lacks of ``history``, where a merge can cost a prompt its ``named`` id."""
+    shared = [index for index, message in enumerate(history) if message.id in positions]
+    last = max(shared, default=-1)
+    end = max((positions[history[index].id] for index in shared), default=-1)
+    later = [text for message in row[end + 1 :] for _, text in _prompts(message)]
+    held = {*positions, *(name for message in row for name, _ in _prompts(message))}
+    out: list[Message] = []
+    for index, message in enumerate(history):
+        if message.id in held:
+            continue
+        if isinstance(message, UserMessage) and message.id not in named:
+            if index < last:
+                continue
+            said = _text(message)
+            stored = next((text for text in later if _is_copy(said, text)), None)
+            if stored is not None:
+                later.remove(stored)
+                continue
+        out.append(message)
+    return out
+
+
+def _prompts(message: Message) -> list[tuple[str, str]]:
+    """The id and text of what ``message`` says as the user: a prompt, or what a tool enqueued."""
+    if isinstance(message, UserMessage):
+        return [(message.id, _text(message))]
+    if not isinstance(message, ActivityMessage):
+        return []
+    if message.activity_type != ENQUEUED_MESSAGES_ACTIVITY_TYPE:
+        return []
+    entries = [entry for entry in message.content.get("messages") or [] if isinstance(entry, dict)]
+    said = [(e.get("id"), e.get("content")) for e in entries if e.get("role") == "user"]
+    return [(name, text) for name, text in said if isinstance(name, str) and isinstance(text, str)]
+
+
+def _text(message: UserMessage) -> str:
+    """What the prompt says, without its files."""
+    if isinstance(message.content, str):
+        return message.content
+    return "".join(part.text for part in message.content if isinstance(part, TextInputContent))
+
+
+def _is_copy(said: str, stored: str) -> bool:
+    """Whether ``said`` is the ``stored`` prompt, whole or as a compaction shortened it."""
+    if said.endswith(_SHORTENED):
+        return stored.startswith(said.removesuffix(_SHORTENED))
+    return said == stored
 
 
 def _goes_along(message: Message) -> bool:

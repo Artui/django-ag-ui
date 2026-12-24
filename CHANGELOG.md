@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`SummarizingCompaction(keep_user_messages=True)` no longer breaks a run or a later resume.** The
+  option is off by default. pydantic-ai-harness marks each user message it keeps with a text where a
+  message can carry metadata, and reading that text as a mapping raised. A run that compacted more
+  than once ended in `RUN_ERROR` after its answer, and resuming a run whose history held a kept
+  message failed outright. A message pinned with the harness's `pin()` failed the same way, with any
+  strategy or none. Metadata that is a mapping still reaches the client, without the key the harness
+  adds to it.
+- **Each prompt is stored once when a run compacts several times with that option.** The kept copies
+  could be taken for messages of the run, so the save would have added earlier prompts, and the run's
+  own, again. A prompt sent twice is still stored twice.
+- **Resuming a compacted run that was never saved no longer repeats a stored prompt.** With any
+  strategy, a prompt left unanswered by a failed run, or a message a tool had enqueued, could be
+  stored again when the next run compacted and ended before it was saved, and that run was then
+  resumed. **Prompts already stored twice stay so.** See
+  [Compaction](https://artui.github.io/django-ag-ui/compaction/#choosing-a-strategy).
+
 ## [0.123.0] — 2026-12-24
 
 ### Fixed
