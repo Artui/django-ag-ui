@@ -560,8 +560,9 @@ returns, and until then a work item stays `running`.
 **If you schedule `settle_stranded_work`, give it a larger `timeout` than `run_work_item` has**: that
 one plus the longest `timeout` of a run the item can start, such as the queue's for a woken thread.
 With the same `timeout`, an item that finished while a long reply is still being written is marked
-`failed` and its parent is told so. A task backend that delivers an item again while its job waits
-marks it the same way, whatever `timeout` the sweep has.
+`failed` and its parent is told so. A task backend that delivers an item again while its job
+waits, a minute or more past `run_work_item`'s `timeout`, marks it the same way, whatever `timeout`
+the sweep has.
 
 A wake counts only when it is made inside `run_to_first_stop`, on its event loop. One made
 before or after that call, such as the report of a work item its worker refused to run, or by a

@@ -84,15 +84,16 @@ def _prompts(message: Message) -> list[tuple[str, str]]:
 
 
 def _text(message: UserMessage) -> str:
-    """What the prompt says, without its files."""
+    """What the prompt says, without its files; one with no text is what its files are."""
     if isinstance(message.content, str):
         return message.content
-    return "".join(part.text for part in message.content if isinstance(part, TextInputContent))
+    text = "".join(part.text for part in message.content if isinstance(part, TextInputContent))
+    return text or "".join(part.model_dump_json() for part in message.content)
 
 
 def _is_copy(said: str, stored: str) -> bool:
-    """Whether ``said`` is the ``stored`` prompt, whole or shortened; one without text never is."""
-    if said and said == stored:
+    """Whether ``said`` is the ``stored`` prompt, whole or as a compaction shortened it."""
+    if said == stored:
         return True
     start = said.removesuffix(_SHORTENED)
     return start not in ("", said) and stored.startswith(start)

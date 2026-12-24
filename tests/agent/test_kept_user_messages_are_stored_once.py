@@ -239,6 +239,25 @@ async def test_a_failed_turns_prompt_is_not_added_again_when_a_later_run_was_nev
     _assert_no_id_twice(after)
 
 
+@pytest.mark.parametrize("keeps", [True, False])
+@pytest.mark.django_db(transaction=True)
+async def test_a_failed_turns_image_is_not_added_again_when_a_later_run_was_never_saved(
+    keeps: bool,
+) -> None:
+    thread = await _two_turns(keep_user_messages=keeps, keep_messages=3)
+    source = {"type": "url", "value": "https://example.com/a.png", "mimeType": "image/png"}
+    image = {"id": "third", "role": "user", "content": [{"type": "image", "source": source}]}
+    await thread.post([*thread.row, image], "third", source="second", fails=True)
+    before = thread.row
+    await thread.turn("fourth", calls=1, killed=True)
+
+    await thread.turn("fifth", source="fourth")
+
+    after = thread.row
+    assert after[: len(before)] == before
+    assert _contents(after[len(before) :], "user") == ["fourth", "fifth"]
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_a_shortened_copy_that_lost_its_id_is_not_added_to_the_whole_prompt() -> None:
     thread = _KeepingThread(await _user_named("keeper"), keep_user_messages_max_chars=60)

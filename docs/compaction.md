@@ -130,8 +130,8 @@ stores each prompt once, under its own id, however often the run compacts. Resum
 that ended before it was saved takes that run's prompt from the copy, cut to
 `keep_user_messages_max_chars` where it was longer.
 
-With any strategy, resuming a run that compacted its own prompt away can lose the thread's last
-stored turn when an earlier answer or prompt reads the same: see
+With any strategy, resuming a run that compacted its own prompt away can drop stored turns, from the
+first one after an earlier answer or prompt that reads the same: see
 [how a resumed run's messages get their stored ids](concepts.md).
 
 Every strategy writes a `CompactionPart` into the history where the messages were. Its
