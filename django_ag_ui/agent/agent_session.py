@@ -8,7 +8,7 @@ import time
 import warnings
 from base64 import b64decode
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from hashlib import sha256
@@ -47,6 +47,7 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     SystemPromptPart,
+    ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.ui._adapter import enqueued_messages_for_client
@@ -474,17 +475,19 @@ class AgentSession:
                     kept = lend_answered_by(kept, self._source_messages)
                     said = without_tool_messages(self._source_messages)
                     kept = with_stored_joins(kept, said)
+                    named = {name for message in history if (name := get_ui_message_id(message))}
                     kept = lend_stored_ids(
                         kept,
                         said,
                         reserved={message.id for message in new_turn},
-                        named={name for message in history if (name := get_ui_message_id(message))},
+                        named=named,
                     )
                     kept = full_transcript(
                         kept,
                         self._source_messages,
                         resubmitted={message.id for message in new_turn},
                         unsaved=unsaved,
+                        named=named,
                     )
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
@@ -529,8 +532,9 @@ class AgentSession:
                     await self._snapshot_park(result.all_messages())
             if save is None:
                 return
+            posted = {message.id for message in self._posted}
             dumped = OutcomeAGUIAdapter.dump_messages(
-                self._for_client(result.new_messages()),
+                self._for_client(_without_earlier_prompts(result, posted)),
                 preserve_file_data=self._config.preserve_file_data,
             )
             new = strip_binary_content(transcript.with_streamed_steps(dumped))
@@ -744,6 +748,24 @@ def _instruction(block: str | _Told) -> Any:
         return await block()
 
     return told
+
+
+def _without_earlier_prompts(result: Any, posted: Collection[str]) -> list[ModelMessage]:
+    """The result's new messages, past the prompts a compaction copied from before the run."""
+    new: list[ModelMessage] = result.new_messages()
+    start = max((i + 1 for i, m in enumerate(new) if get_ui_message_id(m) in posted), default=0)
+    while start < len(new) and _is_earlier(new[start], result.run_id):
+        start += 1
+    return new[start:]
+
+
+def _is_earlier(message: ModelMessage, run_id: str) -> bool:
+    """Whether ``message`` is a request another run made, or a merge of them, and no result."""
+    return (
+        isinstance(message, ModelRequest)
+        and message.run_id != run_id
+        and not any(isinstance(part, ToolReturnPart) for part in message.parts)
+    )
 
 
 def _without_compactions(history: Sequence[ModelMessage]) -> list[ModelMessage]:

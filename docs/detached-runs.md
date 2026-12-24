@@ -511,9 +511,8 @@ child's inbound queue for each: each answer resumes its call with its text.
 After a headless run's end is recorded, the runner calls django-spec-agents'
 `wake_thread` for its thread when mail arrived during the run, so a message that landed
 after the run's last read starts the thread again; a queued run counts mail from when it
-was enqueued, not from when a worker took it up. A run whose caller waits for its
-result, as a queued worker or `start_from_sync` does, runs the woken run to its first
-stop before it returns, since its event loop may end with it. Mail that was already
+was enqueued, not from when a worker took it up. On a worker the woken run is finished
+[before the job returns](#what-a-worker-finishes-before-its-job-returns). Mail that was already
 pending when the run started does not wake it again, since a mount that does not read
 its queue would otherwise wake forever, and a run that failed does not wake. Nor does a
 child session's thread that was deleted, or unlinked from its deleted parent, while its run
@@ -532,6 +531,42 @@ from the user. The wake follows the end of the page's stream, so it never delays
 wake that fails is logged and leaves the mail for the thread's next run. A page's run wakes
 nothing on a mount whose queue is any other, for an anonymous user, or under WSGI, where
 the event loop ends with the response.
+
+### What a worker finishes before its job returns
+
+The event loop a queued worker or `start_from_sync` runs on may close once its call returns,
+and a run still going there would be cancelled. So `run_to_first_stop` returns only once every
+run started inside it has ended or parked too:
+
+- a wake of its own thread;
+- a wake of another thread, such as the asking thread's reply to a child's report, whichever
+  `AGUIHeadlessRunner` the host's `WakingInboundQueue` starts it on;
+- a child session it started, as from a routine firing on a worker, and the reply to that
+  child's report;
+- whatever those runs wake or start in turn.
+
+A runner with a `queue=` still enqueues the run, and the job does not wait for that one.
+
+Each of these runs has its own `timeout`, and one that is going when the job's `timeout` passes
+is finished. After that moment, though, only the job's own run may still start one. A `start` from
+any other raises `RuntimeError`, which ends two threads that keep waking each other. A refused
+wake is logged, and its message stays queued for the thread's next run.
+
+So a job may last its own `timeout` and then as long as the longest run it started. Give the
+worker's own time limit room for both: a job killed there cuts its runs off, as any killed worker
+does. The outcome is still the first run's, but whoever waits for it hears it only when the job
+returns, and until then a work item stays `running`.
+
+**If you schedule `settle_stranded_work`, give it a larger `timeout` than `run_work_item` has**: that
+one plus the longest `timeout` of a run the item can start, such as the queue's for a woken thread.
+With the same `timeout`, an item that finished while a long reply is still being written is marked
+`failed` and its parent is told so. A task backend that delivers an item again while its job
+waits, a minute or more past `run_work_item`'s `timeout`, marks it the same way, whatever `timeout`
+the sweep has.
+
+A wake counts only when it is made inside `run_to_first_stop`, on its event loop. One made
+before or after that call, such as the report of a work item its worker refused to run, or by a
+tool that opens an event loop of its own, is not waited for.
 
 ### A message no user wrote says where it came from
 
