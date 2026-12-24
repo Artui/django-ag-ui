@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.66.0**, in the core dependency and in every extra that names
+  it. A work item's end is now recorded when its own run stops, not when its job returns, so **a host
+  that raised its `settle_stranded_work` `timeout` for 0.124.0 can lower it** to the one
+  `run_work_item` has. Allow for two things. A run that fails before its first step is still recorded
+  only when the job returns, so a sweep in between can tell its parent twice. And the reply to refused
+  work, or to work settled as stranded, now runs to its first stop where it was cut off, so a
+  `settle_stranded_work` sweep can last as long as that reply. See [What a worker finishes before its
+  job returns](https://artui.github.io/django-ag-ui/detached-runs/#what-a-worker-finishes-before-its-job-returns).
+
 ### Documentation
 
 - **The mentions guide says how to leave the open conversation out of `#`.** From
