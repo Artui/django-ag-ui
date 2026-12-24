@@ -74,11 +74,12 @@ store = DefaultConversationStore()
 
 
 async def search_conversations(request, query):
+    open_now = request.GET.get("thread")
     rows = await store.list(request=request)
     return [
         MentionMatch(id=row.thread_id, kind="conversation", label=row.title)
         for row in rows
-        if query.lower() in row.title.lower()
+        if row.thread_id != open_now and query.lower() in row.title.lower()
     ]
 
 
@@ -96,6 +97,10 @@ conversations = MentionSource(
     resolve=resolve_conversations,
 )
 ```
+
+**The conversation the person is in is left out**, by [the `thread` key](#the-thread-key) of the
+search. The id is only compared with the ids of the caller's own rows, so one that is missing,
+unknown or malformed leaves out nothing.
 
 **A conversation resolves to its title, not to what was said in it.** The agent learns which
 conversation the person means, with its id. To read it, the agent needs a tool, and that is yours
@@ -196,7 +201,7 @@ Pass `mentions=[everyone]` in place of the two.
 | `trigger` | The one character that opens the menu: not a letter, a digit, whitespace or `/`, which opens skills. |
 | `label` | What the menu calls it. |
 | `kinds` | The kinds of thing it answers. One source may answer several (people and teams under `@`). |
-| `search(request, query)` | The matches, best first, **already limited to what this user may see**. An empty `query` asks for suggestions. |
+| `search(request, query)` | The matches, best first, **already limited to what this user may see**. An empty `query` asks for suggestions. `request.GET` may name [the open conversation](#the-thread-key). |
 | `resolve(request, refs)` | A short text by `(kind, id)`. Leave a key out when the thing does not exist or the user may not see it. |
 
 A wrong list raises `ImproperlyConfigured` at startup: a trigger the table forbids, an empty
@@ -213,9 +218,17 @@ never be told of them.
 | Request | Answer |
 | --- | --- |
 | `GET mentions/` | The triggers: `[{"name": "people", "trigger": "@", "label": "People"}, ...]` |
-| `GET mentions/?trigger=people&q=an` | The matches: `[{"id": "42", "kind": "person", "label": "ana", "description": "..."}]`, or `404` for a name no source has |
+| `GET mentions/?trigger=people&q=an`, and `&thread=<id>` with a conversation open | The matches: `[{"id": "42", "kind": "person", "label": "ana", "description": "..."}]`, or `404` for a name no source has |
 
 - `trigger` is the source's `name`, never its character.
+- <span id="the-thread-key"></span>`thread` is the id of the conversation the person is in, the
+  `threadId` its runs carry. `@artooi/agents-web-components` sends it from 0.59.0 on, under every
+  trigger, and a source reads it as `request.GET.get("thread")`. It is **optional**: an older
+  component never sends it, and a newer one leaves it out while it knows that nothing has been sent
+  in the conversation. It **may name a conversation the server does not know**, such as a new one
+  in a chat whose own `conversationStore` has no `isUnsent`. It is a **claim from the browser**:
+  use it to leave a row out, never to grant anything, offer anything or say whether a conversation
+  exists.
 - At most 50 matches are sent. A `q` longer than 200 characters matches nothing and is not searched.
 - A match whose kind the source does not declare is left out and logged, since a run could not
   resolve it.
