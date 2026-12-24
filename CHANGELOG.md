@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A message to a deleted child session no longer starts a run.** A child runs with its parent's
+  tools only, and those limits are stored with its conversation, so once that was deleted a wake
+  started a run with every tool of the mount. A wake now starts nothing for a thread the mount's
+  conversation store does not hold, and the message stays queued. That includes a thread that never
+  ran and one whose first run failed before it was saved: save a conversation for a thread before
+  you send its first message. See
+  [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.63.0**, in the core dependency and in every extra that names
+  it, for that rule. A `WakingInboundQueue` you build applies it to the agents named in its
+  `conversations`, so name each mount that serves child sessions.
+
 ## [0.121.0] — 2026-12-24
 
 ### Fixed
