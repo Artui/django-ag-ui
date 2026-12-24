@@ -91,10 +91,11 @@ def _text(message: UserMessage) -> str:
 
 
 def _is_copy(said: str, stored: str) -> bool:
-    """Whether ``said`` is the ``stored`` prompt, whole or as a compaction shortened it."""
-    if said.endswith(_SHORTENED):
-        return stored.startswith(said.removesuffix(_SHORTENED))
-    return said == stored
+    """Whether ``said`` is the ``stored`` prompt, whole or shortened; one without text never is."""
+    if said and said == stored:
+        return True
+    start = said.removesuffix(_SHORTENED)
+    return start not in ("", said) and stored.startswith(start)
 
 
 def _goes_along(message: Message) -> bool:

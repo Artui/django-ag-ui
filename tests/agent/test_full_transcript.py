@@ -164,6 +164,17 @@ def test_a_shortened_prompt_is_the_stored_one_it_starts() -> None:
     assert _after(row, _user("fresh", "a short[...]")) == ["fresh"]
 
 
+def test_a_prompt_that_says_nothing_is_no_copy_of_a_stored_one() -> None:
+    def shown(message_id: str, name: str) -> Message:
+        source = InputContentUrlSource(type="url", value=f"https://example.com/{name}.png")
+        image = ImageInputContent(type="image", source=source)
+        return UserMessage(id=message_id, role="user", content=[image])
+
+    assert _after([shown("u1", "a")], shown("fresh", "b")) == ["fresh"]
+    assert _after([_user("u1", "a question")], _user("fresh", "[...]")) == ["fresh"]
+    assert _after([_user("u1", "[...]")], _user("fresh", "[...]")) == []
+
+
 def test_a_prompt_with_a_file_is_matched_by_its_text() -> None:
     image = ImageInputContent(
         type="image", source=InputContentUrlSource(type="url", value="https://example.com/a.png")

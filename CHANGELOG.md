@@ -13,8 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   child's report woke the thread that asked, through a `WakingInboundQueue`, the reply ran on the
   worker's event loop and was cancelled as the job returned. `AGUIHeadlessRunner.run_to_first_stop`
   now returns only once every run started inside it has ended or parked: a woken thread, a child
-  session, and whatever those start in turn. A host changes nothing, and a runner with a `queue=`
-  still enqueues.
+  session, and whatever those start in turn. A runner with a `queue=` still enqueues.
 - **Such a reply has its whole `timeout`.** A run started while the one that started it was still
   going ended by that one's deadline, so a child that reported late could leave the reply only the
   seconds it had not used itself.
@@ -22,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   long as the runs they started take, so give a worker's own time limit room for that. Once the job
   has run for its `timeout`, a run it started can start no other: `start` raises `RuntimeError`, and
   a wake's message stays queued for the thread's next run. So two threads that wake each other end.
+- **If you schedule `settle_stranded_work`, raise its `timeout`** above `run_work_item`'s by the longest
+  `timeout` of a run the item can start. A work item stays `running` until its job returns, so with
+  the same `timeout` one that finished is marked `failed` while a long reply is still being written.
   See [What a worker finishes before its job
   returns](https://artui.github.io/django-ag-ui/detached-runs/#what-a-worker-finishes-before-its-job-returns).
 - **`SummarizingCompaction(keep_user_messages=True)` no longer breaks a run or a later resume.** The
