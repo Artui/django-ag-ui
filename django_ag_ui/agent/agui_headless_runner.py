@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import uuid
-from collections.abc import Mapping, Sequence
-from datetime import timedelta
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from ag_ui.core import RunAgentInput, UserMessage
@@ -20,6 +23,7 @@ from django_spec_agents.persistence.types.child_lineage_record import ChildLinea
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from django_spec_agents.persistence.utils import owner_id_for
+from pydantic_ai._cancel import provide_run_deadline
 from pydantic_ai.capabilities import AbstractCapability
 
 from django_ag_ui.agent.agui_server import AGUIServer
@@ -102,7 +106,11 @@ class AGUIHeadlessRunner:
         routine_id: str | None = None,
         prompt_metadata: Mapping[str, str] | None = None,
     ) -> HeadlessStart:
-        """Start the run and return once it has claimed its thread; it goes on elsewhere."""
+        """Start the run and return once it has claimed its thread; it goes on elsewhere.
+
+        Inside a ``run_to_first_stop``, that call waits for the run. Once its ``timeout`` has
+        passed, a run it started gets a ``RuntimeError`` here instead, unless there is a ``queue``.
+        """
         if self._queue is not None:
             return await self._enqueue(
                 self._queue,
@@ -122,21 +130,24 @@ class AGUIHeadlessRunner:
         server, request, run_input = self._prepare(
             agent_id, prompt, principal, timeout, thread_id, answers=answers, mark=prompt_metadata
         )
-        await server.start_headless(
-            request,
-            run_input,
-            timeout=timeout,
-            capabilities=capabilities,
-            parent=parent,
-            lineage=lineage,
-            answers=answers,
-            parent_run_id=parent_run_id,
-            routine_id=routine_id,
-            after_finish=await server.waker(
-                request, run_input.thread_id, runner=self, timeout=timeout, lineage=lineage
-            ),
-            outlives_caller=True,
-        )
+        with _further_run() as job:
+            owner = await server.start_headless(
+                request,
+                run_input,
+                timeout=timeout,
+                capabilities=capabilities,
+                parent=parent,
+                lineage=lineage,
+                answers=answers,
+                parent_run_id=parent_run_id,
+                routine_id=routine_id,
+                after_finish=await server.waker(
+                    request, run_input.thread_id, runner=self, timeout=timeout, lineage=lineage
+                ),
+                outlives_caller=True,
+            )
+            if job is not None:
+                job.started.append(owner.start())
         return HeadlessStart(thread_id=run_input.thread_id, run_id=run_input.run_id)
 
     async def run_to_first_stop(
@@ -156,54 +167,59 @@ class AGUIHeadlessRunner:
         routine_id: str | None = None,
         prompt_metadata: Mapping[str, str] | None = None,
     ) -> RunStop:
-        """Run until it ends; a ``run_id`` takes up the claim a queued ``start`` made."""
-        server, request, run_input = self._prepare(
-            agent_id,
-            prompt,
-            principal,
-            timeout,
-            thread_id,
-            run_id,
-            answers=answers,
-            mark=prompt_metadata,
-        )
-        thread, run = run_input.thread_id, run_input.run_id
-        if run_id is not None and not await server.take_up_queued(request, thread, run):
-            return RunStop(thread_id=thread, run_id=run, outcome=RunOutcome.CANCELLED)
-        try:
-            kept = None if run_id is None else await server.queued_mark(request, run)
-            waking = cast("HeadlessRunner", _RunsToFirstStop(self))
-            waker = await server.waker(
-                request, thread, runner=waking, timeout=timeout, kept=kept, lineage=lineage
+        """Run until it ends; a ``run_id`` takes up the claim a queued ``start`` made.
+
+        It returns once every run started inside it has ended too: a caller's loop may close
+        behind it, which would cancel them.
+        """
+        async with _job(timeout):
+            server, request, run_input = self._prepare(
+                agent_id,
+                prompt,
+                principal,
+                timeout,
+                thread_id,
+                run_id,
+                answers=answers,
+                mark=prompt_metadata,
             )
-            stored = None if run_id is None else await server.queued_input(request, run)
-            if stored is not None:
-                owner = await server.start_queued(
-                    request, stored, timeout=timeout, after_finish=waker
+            thread, run = run_input.thread_id, run_input.run_id
+            if run_id is not None and not await server.take_up_queued(request, thread, run):
+                return RunStop(thread_id=thread, run_id=run, outcome=RunOutcome.CANCELLED)
+            try:
+                kept = None if run_id is None else await server.queued_mark(request, run)
+                waking = cast("HeadlessRunner", _RunsToFirstStop(self))
+                waker = await server.waker(
+                    request, thread, runner=waking, timeout=timeout, kept=kept, lineage=lineage
                 )
-            elif not prompt and not answers:
-                raise LookupError(
-                    f"run {run!r} has no prompt, no answers and no kept browser input"
-                )
-            else:
-                owner = await server.start_headless(
-                    request,
-                    run_input,
-                    timeout=timeout,
-                    capabilities=capabilities,
-                    parent=parent,
-                    lineage=lineage,
-                    adopt=run_id is not None,
-                    answers=answers,
-                    parent_run_id=parent_run_id,
-                    routine_id=routine_id,
-                    after_finish=waker,
-                )
-        except BaseException:
-            await server.abandon_queued(request, thread, run)
-            raise
-        outcome = await owner.wait()
-        return RunStop(thread_id=thread, run_id=run, outcome=outcome, waiting=owner.waiting)
+                stored = None if run_id is None else await server.queued_input(request, run)
+                if stored is not None:
+                    owner = await server.start_queued(
+                        request, stored, timeout=timeout, after_finish=waker
+                    )
+                elif not prompt and not answers:
+                    raise LookupError(
+                        f"run {run!r} has no prompt, no answers and no kept browser input"
+                    )
+                else:
+                    owner = await server.start_headless(
+                        request,
+                        run_input,
+                        timeout=timeout,
+                        capabilities=capabilities,
+                        parent=parent,
+                        lineage=lineage,
+                        adopt=run_id is not None,
+                        answers=answers,
+                        parent_run_id=parent_run_id,
+                        routine_id=routine_id,
+                        after_finish=waker,
+                    )
+            except BaseException:
+                await server.abandon_queued(request, thread, run)
+                raise
+            outcome = await owner.wait()
+            return RunStop(thread_id=thread, run_id=run, outcome=outcome, waiting=owner.waiting)
 
     async def cancel(self, thread_id: str, principal: Any) -> bool:
         """Record a cancel for the thread's live run; ``False`` if no run holds it."""
@@ -374,8 +390,70 @@ class _RunsToFirstStop:
     async def start(
         self, agent_id: str, prompt: str, principal: Any, **options: Any
     ) -> HeadlessStart:
-        stop = await self._runner.run_to_first_stop(agent_id, prompt, principal, **options)
+        with _further_run():
+            stop = await self._runner.run_to_first_stop(agent_id, prompt, principal, **options)
         return HeadlessStart(thread_id=stop.thread_id, run_id=stop.run_id)
+
+
+class _Job:
+    """One ``run_to_first_stop`` and the runs started inside it, whichever runner starts them."""
+
+    def __init__(self, timeout: float) -> None:
+        self.loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        self.deadline = self.loop.time() + timeout
+        self.started: list[asyncio.Task[RunOutcome]] = []
+
+
+# Set over the deadline a run would else inherit from the run it is started inside.
+_NO_DEADLINE = datetime.max.replace(tzinfo=UTC)
+
+# The job this code runs in, and whether it is the job's own run rather than one started inside it.
+_JOB: ContextVar[tuple[_Job, bool] | None] = ContextVar("django_ag_ui_headless_job", default=None)
+
+
+def _current_job() -> tuple[_Job, bool] | None:
+    """The job to answer to; ``None`` once it has returned, and on another loop than its own."""
+    current = _JOB.get()
+    if current is None or current[0].loop is not asyncio.get_running_loop():
+        return None
+    return current
+
+
+@asynccontextmanager
+async def _job(timeout: float) -> AsyncGenerator[None]:
+    if _current_job() is not None:
+        yield
+        return
+    job = _Job(timeout)
+    token = _JOB.set((job, True))
+    try:
+        yield
+        while job.started:
+            # Not awaited itself: a started run that is cancelled is not this one's end.
+            await asyncio.wait({job.started.pop()})
+    finally:
+        job.loop = None
+        _JOB.reset(token)
+
+
+@contextmanager
+def _further_run() -> Generator[_Job | None]:
+    """Only the job's own run may start one past its timeout, so mutual wakes end."""
+    current = _current_job()
+    if current is None:
+        yield None
+        return
+    job, own = current
+    if not own and asyncio.get_running_loop().time() >= job.deadline:
+        raise RuntimeError(
+            "this worker's job has run for its timeout=, so a run it started starts no other"
+        )
+    token = _JOB.set((job, False))
+    try:
+        with provide_run_deadline(_NO_DEADLINE):
+            yield job
+    finally:
+        _JOB.reset(token)
 
 
 def _prompt(prompt: str, mark: Mapping[str, str] | None) -> UserMessage:
