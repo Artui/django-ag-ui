@@ -5,11 +5,14 @@ import contextvars
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
+from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync
-from django_service_specs import Unrestricted, adispatch
+from django.utils import timezone
+from django_service_specs import Unrestricted, adispatch, dispatch
 from django_spec_agents.child_sessions.child_sessions_toolset import ChildSessionsToolset
 from django_spec_agents.child_sessions.drain_inbound import DrainInbound
 from django_spec_agents.child_sessions.types.child_session_limits import ChildSessionLimits
@@ -26,6 +29,11 @@ from django_spec_agents.persistence.types.child_lineage_record import ChildLinea
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
+from django_spec_agents.work_items import WorkQueue, WorkRefusedError
+from django_spec_agents.work_items.enqueue_work import enqueue_work
+from django_spec_agents.work_items.run_work_item import run_work_item
+from django_spec_agents.work_items.settle_stranded_work import settle_stranded_work
+from django_spec_agents.work_items.types.work_state import WorkState
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from django_ag_ui import AGUIServer, ToolRegistry
@@ -33,6 +41,8 @@ from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.worker_queue import WorkerQueue
+from tests.agentapp.models import TeamWork
+from tests.agentapp.team import named_agent, person
 from tests.authed_request_factory import authenticated_user
 
 _Says = Callable[[int], Awaitable[Any]]
@@ -54,9 +64,11 @@ class _Runs(DefaultRunStore):
 class _Team:
     """One mount per agent, each with one thread named after it, woken through a host's queue."""
 
-    def __init__(self, *, reads: bool = True, **says: _Says) -> None:
-        self.user = authenticated_user()
-        self.reads = reads
+    def __init__(
+        self, *, reads: bool = True, user: Any = None, work_items: Any = None, **says: _Says
+    ) -> None:
+        self.user = user or authenticated_user()
+        self.reads, self.work_items = reads, work_items
         self.store, self.runs = DefaultConversationStore(), _Runs()
         self.inbox = DefaultInboundQueue()
         self.queue: Any = WakingInboundQueue(
@@ -97,6 +109,7 @@ class _Team:
             config=build_ag_ui_config(heartbeat_seconds=0),
             id=agent,
             inbound_queue=self.queue,
+            work_items=self.work_items,
         )
 
     async def start(self, *args: Any, **options: Any) -> Any:
@@ -371,3 +384,118 @@ async def test_a_start_outside_a_job_returns_while_its_run_goes_on() -> None:
     others = asyncio.all_tasks() - {asyncio.current_task()}
     await asyncio.wait(others, timeout=5)
     assert team.runs.ended == [("t-helper", _DONE)]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_child_and_its_parent_that_ask_and_answer_without_end_stop_with_the_job() -> None:
+    began = time.monotonic()
+
+    async def asks(turn: int) -> Any:
+        if time.monotonic() - began > 8:  # so that a job with no limit fails, not hangs
+            return "never"
+        args = '{"question": "which?"}'
+        return {0: DeltaToolCall(name="ask_parent", json_args=args, tool_call_id=f"q{turn}")}
+
+    async def answers(turn: int) -> str:
+        child, answer = ThreadRef("t-helper", "helper"), {"text": "that one"}
+        await team.queue.enqueue(child, InboundKind.ANSWER, answer, request=team.request)
+        return "answered"
+
+    team = _Team(planner=answers, helper=asks)
+    async_to_sync(team.keep)("planner")
+
+    outcome = team.work("helper", parent="planner", timeout=0.5)
+
+    assert time.monotonic() - began < 6
+    assert outcome is RunOutcome.WAITING
+    assert team.turns["helper"] > 1
+    assert _CUT not in [ended for _, ended in team.runs.ended]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_mail_no_run_reads_wakes_its_thread_once_and_not_after_each_run() -> None:
+    async def tells_itself(turn: int) -> str:
+        if turn == 1:
+            await team.tell("planner")
+        return f"turn {turn}"
+
+    team = _Team(planner=tells_itself, reads=False)
+
+    team.work("planner", timeout=1)
+
+    assert team.turns == {"planner": 2}
+    assert async_to_sync(team.unread)("planner") == 1
+
+
+def _work_for_a_planner(monkeypatch: pytest.MonkeyPatch, reply: _Says) -> tuple[_Team, TeamWork]:
+    """A queued item for the helper, whose report the planner's thread answers with ``reply``."""
+    user = person("ana")
+    named_agent("triage", user)
+    team = _Team(user=user, work_items=TeamWork, planner=reply, helper=_at_once)
+    async_to_sync(team.keep)("planner")
+    kept: Any = SimpleNamespace(enqueue=lambda *args, **options: "q-1")
+    monkeypatch.setattr(TeamWork, "queue", WorkQueue(kept, "work"))
+    asks = ThreadRef("t-planner", "planner")
+    return team, enqueue_work(TeamWork, "triage", "do it", [("user", user.pk)], parent=asks)
+
+
+def _deliver(team: _Team, item: TeamWork) -> Any:
+    spec = run_work_item(TeamWork, team.queue.runner, timeout=5, queue=team.queue)
+    return dispatch(spec, principal=team.user, arguments={"work_item_id": str(item.pk)})
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_work_item_has_ended_while_its_job_waits_for_the_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    async def replies(turn: int) -> str:
+        await asyncio.sleep(0.1)
+        seen.append((await TeamWork.objects.aget()).state)
+        return "thanks"
+
+    team, item = _work_for_a_planner(monkeypatch, replies)
+
+    _deliver(team, item)
+
+    assert seen == [WorkState.DONE]
+    assert team.runs.ended[-1] == ("t-planner", _DONE)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_reply_to_refused_work_is_finished_when_the_job_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    team, item = _work_for_a_planner(monkeypatch, _slowly)
+    TeamWork.objects.update(chain=[["agent", "nobody"], ["user", str(team.user.pk)]])
+
+    with pytest.raises(WorkRefusedError):
+        _deliver(team, item)
+
+    assert team.runs.ended == [("t-planner", _DONE)]
+    assert async_to_sync(team.said)("planner") == "reply 1"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_reply_to_work_settled_as_stranded_is_finished_when_the_sweep_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    team, item = _work_for_a_planner(monkeypatch, _slowly)
+    began = timezone.now() - timedelta(minutes=5)
+    TeamWork.objects.update(state=WorkState.RUNNING, started_at=began)
+
+    assert settle_stranded_work(TeamWork, timeout=5, queue=team.queue) == [item]
+
+    assert team.runs.ended == [("t-planner", _DONE)]
+    assert async_to_sync(team.said)("planner") == "reply 1"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_reply_to_a_message_sent_outside_a_run_is_cut_as_the_senders_loop_closes() -> None:
+    team = _Team(planner=_slowly)
+    async_to_sync(team.keep)("planner")
+
+    async_to_sync(team.tell)("planner")
+
+    assert team.runs.ended == [("t-planner", _CUT)]

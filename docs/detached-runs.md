@@ -547,26 +547,42 @@ run started inside it has ended or parked too:
 
 A runner with a `queue=` still enqueues the run, and the job does not wait for that one.
 
-Each of these runs has its own `timeout`, and one that is going when the job's `timeout` passes
-is finished. After that moment, though, only the job's own run may still start one. A `start` from
-any other raises `RuntimeError`, which ends two threads that keep waking each other. A refused
-wake is logged, and its message stays queued for the thread's next run.
+When an answer is already waiting as a run parks on its question, the wake at that run's end
+resumes the thread, and the resumed run gets the answer but not the rest of the thread's mail,
+such as a child's report. The runner therefore wakes the thread again once the resumed run has
+stopped, unless it failed, and one further run reads everything that is left. If the worker is
+killed during the resumed run, that mail stays held for that run's `timeout` and 30 seconds, and
+then waits for the thread's next run.
 
-So a job may last its own `timeout` and then as long as the longest run it started. Give the
+Each of these runs has its own `timeout`, and one that is going when the job's `timeout` passes is
+finished. After that moment, though, only the job's own run may still start one, and one more for
+the rest of the mail when the first resumed its thread with an answer. A `start` from any other
+raises `RuntimeError`, which ends two threads that keep waking each other. A refused wake is
+logged, and its message stays queued for the thread's next run.
+
+So a job may last its own `timeout` and then as long as the longest run it started, or two of them
+in a row when the first was such a resume. Give the
 worker's own time limit room for both: a job killed there cuts its runs off, as any killed worker
 does. The outcome is still the first run's, but whoever waits for it hears it only when the job
-returns, and until then a work item stays `running`.
+returns.
 
-**If you schedule `settle_stranded_work`, give it a larger `timeout` than `run_work_item` has**: that
-one plus the longest `timeout` of a run the item can start, such as the queue's for a woken thread.
-With the same `timeout`, an item that finished while a long reply is still being written is marked
-`failed` and its parent is told so. A task backend that delivers an item again while its job
-waits, a minute or more past `run_work_item`'s `timeout`, marks it the same way, whatever `timeout`
-the sweep has.
+A work item does not wait for that. Its end is recorded
+[when its own run stops](https://artui.github.io/django-spec-agents/work-items/#when-an-items-end-is-recorded),
+before its parent thread is told, so give `settle_stranded_work` the `timeout` that `run_work_item`
+has: neither the sweep nor a second delivery fails an item whose run has stopped. One end is still
+recorded only when the job returns: that of a run that failed before its first step, as when a link
+of its chain lost access after the worker checked it. A minute past that `timeout`, a sweep or a
+second delivery settles such an item while its job waits for the reply, and its parent is told of
+the failure twice.
 
 A wake counts only when it is made inside `run_to_first_stop`, on its event loop. One made
-before or after that call, such as the report of a work item its worker refused to run, or by a
-tool that opens an event loop of its own, is not waited for.
+before or after that call, as when a task of yours sends a thread a message with
+`async_to_sync(queue.enqueue)(...)`, or by a tool that opens an event loop of its own, is not
+waited for, and its run is cut off if that loop closes.
+
+django-spec-agents itself finishes two replies made outside that call: to a work item its worker
+refused, or could not check, and to one that `settle_stranded_work` settled. So a sweep can last as
+long as the replies it causes.
 
 ### A message no user wrote says where it came from
 
