@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that answered an approval lost the call the same way. Both now keep the stored thread up to the
   call. Posting the whole thread instead of resuming was not affected. **Messages already lost are
   not brought back.**
+- **A message a tool enqueued is stored when a later compaction in the same run removes it.** The save
+  took a run's messages from what its history still held, so a note enqueued before the compaction was
+  missing from the thread after a reload. With `SummarizingCompaction(keep_user_messages=True)` it was
+  stored ahead of the steps it followed, and with two or more notes one could be stored as a message
+  of the user. A run that compacted now stores each delivery once, as it streamed and where it
+  streamed.
+- **So are the run's other messages from before the compaction.** Tool calls and their results were
+  already kept. An answer the run gave between its steps could be lost, and so could the reasoning and
+  text beside a private tool's call, and an app or a file it showed. **Notes and messages already lost
+  are not brought back.**
 
 ### Documentation
 

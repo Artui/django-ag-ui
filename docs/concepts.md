@@ -676,9 +676,10 @@ delivered messages as its `content`. Those entries carry the same metadata as
 ordinary messages, such as the model that gave an answer, its citations or a
 failed tool call's outcome. A completed run stores it as that activity, under
 that id, not as a user message, so a reloaded thread shows it as it was shown
-live and never posts the tool's words back as the user's. A delivery the dump
-does not hold whole, in stream order, leaves every delivery of the run as
-dumped, and a message removed with `dequeue` never streams and is never stored.
+live and never posts the tool's words back as the user's. A delivery the run's
+history does not hold whole, in stream order, leaves every delivery of the run as
+the history has it, unless a [compaction](compaction.md) removed or moved it: a run that
+compacted stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
 `@ag-ui/client` leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
