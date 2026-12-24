@@ -386,6 +386,47 @@ async def test_a_start_outside_a_job_returns_while_its_run_goes_on() -> None:
     assert team.runs.ended == [("t-helper", _DONE)]
 
 
+@pytest.mark.django_db(transaction=True)
+def test_a_child_and_its_parent_that_ask_and_answer_without_end_stop_with_the_job() -> None:
+    began = time.monotonic()
+
+    async def asks(turn: int) -> Any:
+        if time.monotonic() - began > 8:  # so that a job with no limit fails, not hangs
+            return "never"
+        args = '{"question": "which?"}'
+        return {0: DeltaToolCall(name="ask_parent", json_args=args, tool_call_id=f"q{turn}")}
+
+    async def answers(turn: int) -> str:
+        child, answer = ThreadRef("t-helper", "helper"), {"text": "that one"}
+        await team.queue.enqueue(child, InboundKind.ANSWER, answer, request=team.request)
+        return "answered"
+
+    team = _Team(planner=answers, helper=asks)
+    async_to_sync(team.keep)("planner")
+
+    outcome = team.work("helper", parent="planner", timeout=0.5)
+
+    assert time.monotonic() - began < 6
+    assert outcome is RunOutcome.WAITING
+    assert team.turns["helper"] > 1
+    assert _CUT not in [ended for _, ended in team.runs.ended]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_mail_no_run_reads_wakes_its_thread_once_and_not_after_each_run() -> None:
+    async def tells_itself(turn: int) -> str:
+        if turn == 1:
+            await team.tell("planner")
+        return f"turn {turn}"
+
+    team = _Team(planner=tells_itself, reads=False)
+
+    team.work("planner", timeout=1)
+
+    assert team.turns == {"planner": 2}
+    assert async_to_sync(team.unread)("planner") == 1
+
+
 def _work_for_a_planner(monkeypatch: pytest.MonkeyPatch, reply: _Says) -> tuple[_Team, TeamWork]:
     """A queued item for the helper, whose report the planner's thread answers with ``reply``."""
     user = person("ana")

@@ -497,3 +497,15 @@ def test_an_empty_body_still_fails_to_parse_as_json() -> None:
 
     with pytest.raises(json.JSONDecodeError):
         json.loads(request.body)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_on_a_mount_with_no_inbound_queue_ends_with_nothing_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    stop = await AGUIHeadlessRunner(_server()).run_to_first_stop(
+        "helper", "one", authenticated_user(), timeout=5
+    )
+
+    assert stop.outcome is RunOutcome.COMPLETED
+    assert [record.getMessage() for record in caplog.records if record.levelname == "ERROR"] == []

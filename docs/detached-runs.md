@@ -547,12 +547,21 @@ run started inside it has ended or parked too:
 
 A runner with a `queue=` still enqueues the run, and the job does not wait for that one.
 
-Each of these runs has its own `timeout`, and one that is going when the job's `timeout` passes
-is finished. After that moment, though, only the job's own run may still start one. A `start` from
-any other raises `RuntimeError`, which ends two threads that keep waking each other. A refused
-wake is logged, and its message stays queued for the thread's next run.
+When an answer is already waiting as a run parks on its question, the wake at that run's end
+resumes the thread, and the resumed run gets the answer but not the rest of the thread's mail,
+such as a child's report. The runner therefore wakes the thread again once the resumed run has
+stopped, unless it failed, and one further run reads everything that is left. If the worker is
+killed during the resumed run, that mail stays held for that run's `timeout` and 30 seconds, and
+then waits for the thread's next run.
 
-So a job may last its own `timeout` and then as long as the longest run it started. Give the
+Each of these runs has its own `timeout`, and one that is going when the job's `timeout` passes is
+finished. After that moment, though, only the job's own run may still start one, and one more for
+the rest of the mail when the first resumed its thread with an answer. A `start` from any other
+raises `RuntimeError`, which ends two threads that keep waking each other. A refused wake is
+logged, and its message stays queued for the thread's next run.
+
+So a job may last its own `timeout` and then as long as the longest run it started, or two of them
+in a row when the first was such a resume. Give the
 worker's own time limit room for both: a job killed there cuts its runs off, as any killed worker
 does. The outcome is still the first run's, but whoever waits for it hears it only when the job
 returns.

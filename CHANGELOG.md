@@ -18,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `settle_stranded_work` sweep can last as long as that reply. See [What a worker finishes before its
   job returns](https://artui.github.io/django-ag-ui/detached-runs/#what-a-worker-finishes-before-its-job-returns).
 
+### Fixed
+
+- **A thread resumed on a worker by an answer now reads the rest of its mail.** This affected a thread
+  whose run, inside `AGUIHeadlessRunner.run_to_first_stop` or `start_from_sync`, parked on a question
+  that was answered before the run's end was recorded. The wake at that end resumed the thread and kept
+  its other messages from the resumed run, and nothing woke it for them afterwards. So a child's report
+  that was waiting beside the answer went unread until the thread's next run. The thread is now woken
+  once more when the resumed run has stopped, unless that run failed.
+- **Such a thread no longer gets the answer twice** when the resumed run lasts more than 30 seconds.
+- A job can last one run longer for this, also past its own `timeout`. A thread answered in a browser,
+  or after its run had parked, was not affected.
+
 ### Documentation
 
 - **The mentions guide says how to leave the open conversation out of `#`.** From
