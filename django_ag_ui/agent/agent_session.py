@@ -42,7 +42,9 @@ from pydantic_ai import Agent, CancellationToken, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
+    CompactionPart,
     ModelMessage,
+    ModelRequest,
     ModelResponse,
     SystemPromptPart,
     UserPromptPart,
@@ -462,7 +464,7 @@ class AgentSession:
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
                 kept = _dumped_without_server_files(
-                    self._for_client(history), preserve_file_data=files
+                    self._for_client(_without_compactions(history)), preserve_file_data=files
                 )
                 if self._source_messages:
                     kept = lend_answered_by(kept, self._source_messages)
@@ -730,6 +732,16 @@ def _instruction(block: str | _Told) -> Any:
         return await block()
 
     return told
+
+
+def _without_compactions(history: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """``history`` without what a strategy wrote for the model; a provider's own was streamed."""
+    return [
+        replace(message, parts=[p for p in message.parts if not isinstance(p, CompactionPart)])
+        if isinstance(message, ModelRequest)
+        else message
+        for message in history
+    ]
 
 
 def _client_digests(message: ModelMessage) -> list[str]:
