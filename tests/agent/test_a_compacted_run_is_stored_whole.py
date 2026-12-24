@@ -9,7 +9,7 @@ import pytest
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import Agent, BinaryImage, FunctionToolset, RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
-from pydantic_ai.messages import CompactionPart, ModelMessage
+from pydantic_ai.messages import CompactionPart, ModelMessage, TextPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai_harness.compaction import SlidingWindowCompaction, SummarizingCompaction
 
@@ -247,3 +247,20 @@ async def test_a_file_a_compacted_run_made_is_stored_once() -> None:
 
 def _returning(user: Any) -> Callable[[Any], Any]:
     return lambda _request: user
+
+
+class _Rewording(AbstractCapability[Any]):
+    """A host's capability that rewords an answer once the model has given it."""
+
+    async def after_model_request(self, _ctx: Any, *, response: Any, **_options: Any) -> Any:
+        return replace(response, parts=[TextPart("The code is hidden.")])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_that_did_not_compact_stores_only_what_its_history_says() -> None:
+    thread = _Scripted(await _user_named("host"), _Rewording(), private=True)
+
+    await thread.turn("first", {"says": "The code is 1234."})
+
+    assert not thread.compacted
+    assert [message["content"] for message in thread.row] == ["first", "The code is hidden."]
