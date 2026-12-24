@@ -16,6 +16,7 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     RetryPromptPart,  # ty: ignore[deprecated]
+    SystemPromptPart,
     TextPart,
     ThinkingPart,
     ToolCallPart,
@@ -59,6 +60,7 @@ def _result(call: str) -> ToolMessage:
 _ROW: list[Message] = [
     _user("u1"),
     ReasoningMessage(id="r", role="reasoning", content=""),
+    _answer(""),
     _answer(),
 ]
 
@@ -158,8 +160,31 @@ def test_a_prompt_with_no_id_leaves_the_run_to_its_text() -> None:
     assert unsaved_since([_NOTE, _prompt("r2"), _said("r2")], _ROW) is None
 
 
-def test_a_run_nothing_can_tell_is_not_called_unsaved() -> None:
-    thought = ModelResponse(parts=[ThinkingPart("hm")], run_id="r2")
+@pytest.mark.parametrize("part", [TextPart(""), ThinkingPart(""), ThinkingPart("hm")])
+def test_a_run_nothing_can_tell_keeps_the_turns(part: TextPart | ThinkingPart) -> None:
+    assert unsaved_since([_NOTE, ModelResponse(parts=[part], run_id="r2")], _ROW) == 1
 
-    assert unsaved_since([_NOTE, thought], _ROW) is None
-    assert unsaved_since([_NOTE], _ROW) is None
+
+def test_a_history_with_no_run_left_keeps_the_turns() -> None:
+    assert unsaved_since([_NOTE], _ROW) == 1
+
+
+def test_a_run_left_with_its_reasoning_alone_is_told_by_that() -> None:
+    thought = ModelResponse(parts=[ThinkingPart("hm")], run_id="r2")
+    held = ReasoningMessage(id="r2", role="reasoning", content="hm")
+
+    assert unsaved_since([_NOTE, thought], [*_ROW, held]) is None
+
+
+def test_reasoning_that_reads_as_a_stored_one_does_not_make_a_run_with_text_saved() -> None:
+    said = ModelResponse(parts=[ThinkingPart("hm"), TextPart("elsewhere")], run_id="r2")
+    held = ReasoningMessage(id="r2", role="reasoning", content="hm")
+
+    assert unsaved_since([_NOTE, said], [*_ROW, held]) == 1
+
+
+def test_an_enqueued_message_with_no_prompt_does_not_name_a_run() -> None:
+    enqueued = ModelRequest(parts=[SystemPromptPart("be brief")], run_id="r2")
+    set_ui_message_id(enqueued, "s1")
+
+    assert unsaved_since([_NOTE, enqueued, _said("r2")], _ROW) is None

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 
-from ag_ui.core import AssistantMessage, Message, ToolMessage, UserMessage
+from ag_ui.core import AssistantMessage, Message, ReasoningMessage, ToolMessage, UserMessage
 from pydantic_ai.messages import (
     CompactionPart,
     ModelMessage,
@@ -32,12 +32,13 @@ def unsaved_since(history: Sequence[ModelMessage], row: Sequence[Message]) -> in
         run = [message for message in history if message.run_id == run_id]
         dumped = [name for m in OutcomeAGUIAdapter.dump_messages(run) for name in _row_names(m)]
         names = _prompt_ids(run) | {name for name in dumped if name[0] in _CALLS}
-        names = names or {name for name in dumped if name[0] == "text"}
-        if not names or names & held:
-            break
+        for kind in ("text", "thought"):
+            names = names or {name for name in dumped if name[0] == kind}
+        if names & held:
+            return since if since < len(history) else None
         while since and history[since - 1].run_id == run_id:
             since -= 1
-    return since if since < len(history) else None
+    return since
 
 
 def _prompt_ids(run: Sequence[ModelMessage]) -> set[_Name]:
@@ -56,9 +57,12 @@ def _row_names(message: Message) -> Iterator[_Name]:
         yield "prompt", message.id
     elif isinstance(message, ToolMessage):
         yield "result", message.tool_call_id
+    elif isinstance(message, ReasoningMessage) and message.content:
+        yield "thought", message.content
     elif isinstance(message, AssistantMessage):
         yield from (("call", call.id) for call in message.tool_calls or ())
-        yield "text", message.content or ""
+        if message.content:
+            yield "text", message.content
 
 
 __all__ = ["unsaved_since"]

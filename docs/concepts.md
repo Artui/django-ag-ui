@@ -702,11 +702,14 @@ the next ordinary turn sends the model the stored turns.
 
 A run counts as never saved when its history was compacted and the stored conversation holds
 none of its prompts, tool calls or tool results. A run whose history has none of those left is
-told by the text of its answers, and so is one left with only the calls of a private tool, which
-no thread holds. Where a stored answer reads the same, such a run counts as saved, and resuming
-it can still drop stored turns. What the thread shows for such a run is what its history kept. Where the
-strategy ran between the run's steps, that can leave out the run's own prompt: it was never
-saved, so it is not in the thread, and the run's later steps follow the stored turns without it.
+told by the text of its answers, or by its reasoning where it has no text. That includes one left
+with only the calls of a private tool, which no thread holds. Where a stored message reads the
+same, such a run counts as saved, and resuming it can still drop stored turns. A run left with
+nothing the thread could hold counts as never saved, so its thread keeps every turn.
+
+What the thread shows for a run that was never saved is what its history kept. Where the strategy
+ran between the run's steps, that can leave out the run's own prompt: it was never saved, so it
+is not in the thread, and the run's later steps follow the stored turns without it.
 
 Some threads look the same as one whose run was never saved, and keep every stored turn too,
 followed by what the resumed history kept:

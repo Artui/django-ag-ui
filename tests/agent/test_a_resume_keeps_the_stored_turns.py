@@ -16,7 +16,7 @@ from pydantic_ai.messages import (
     TextPart,
     ToolReturnPart,
 )
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai_harness.compaction import (
     CompactOnRequest,
     SlidingWindowCompaction,
@@ -88,6 +88,8 @@ class _Thread:
     def __init__(self, user: Any, capabilities: list[AbstractCapability[Any]]) -> None:
         self.store = _KilledStore()
         self.seen: list[list[ModelMessage]] = []
+        self.peeks: int | None = None
+        self.thinks = False
         self._asks = any(isinstance(c, CompactOnRequest) for c in capabilities)
         self._view = DjangoAGUIView(
             _registry(),
@@ -101,6 +103,14 @@ class _Thread:
 
     async def _stream(self, messages: list[ModelMessage], _info: Any) -> Any:
         self.seen.append(list(messages))
+        if self.peeks is not None:
+            if not self.peeks:
+                raise RuntimeError("the provider failed")
+            if self.thinks:
+                yield {0: DeltaThinkingPart(content=f"hm {self.peeks}")}
+            yield {1: DeltaToolCall(name="_peek", json_args="{}", tool_call_id=f"p{self.peeks}")}
+            self.peeks -= 1
+            return
         returned = any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
         if self._asks and _prompts(messages)[-1:] == ["third"] and not returned:
             yield {0: DeltaToolCall(name="compact_context", json_args="{}", tool_call_id="c")}
@@ -125,11 +135,13 @@ class _Thread:
         run_id = options.get("run_id", prompt)
         self.store.killed = options.get("killed", False)
         source = options.get("source")
+        self.peeks, self.thinks = options.get("fails_after"), options.get("thinks", False)
+        fails = self.peeks is not None
         body = _post(_body(posted, run_id=run_id, thread_id=thread_id))
         answered = await self._view(body, **({"resume_from": source} if source else {}))
         frames = _frames(await _drain(answered))
-        self.store.killed = False
-        assert [frame for frame in frames if frame["type"] == "RUN_ERROR"] == []
+        self.store.killed, self.peeks = False, None
+        assert any(frame["type"] == "RUN_ERROR" for frame in frames) is fails
 
 
 def _compacted(messages: list[ModelMessage]) -> bool:
@@ -279,6 +291,35 @@ async def test_a_saved_run_that_called_a_private_tool_is_not_stored_twice() -> N
     assert thread.row[: len(saved)] == saved
     assert _said(thread.row[len(saved) :])[0] == "new"
     assert "fourth" not in _contents(thread.row, "user")
+
+
+@pytest.mark.parametrize("killed", [True, False])
+@pytest.mark.parametrize("thinks", [True, False])
+@pytest.mark.parametrize("strategy", [SummarizingCompaction, SlidingWindowCompaction])
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_that_failed_with_only_private_calls_left_keeps_the_stored_turns(
+    strategy: Any, thinks: bool, killed: bool
+) -> None:
+    def compacting() -> list[AbstractCapability[Any]]:
+        model = {"model": _summarizer()} if strategy is SummarizingCompaction else {}
+        return [strategy(keep_messages=2, **model), CompactionThreshold(tokens=100)]
+
+    thread = await _two_turns(compacting)
+    await thread.turn("peek", source="second", fails_after=3, thinks=thinks, killed=killed)
+    assert _compacted(thread.seen[-1])
+    assert "peek" not in _prompts(thread.seen[-1])
+    before = thread.row
+    assert _contents(before, "user") == ["first", "second", *([] if killed else ["peek"])]
+
+    await thread.turn("new", source="peek")
+
+    assert thread.row[: len(before)] == before
+    assert _contents(thread.row, "user")[-1] == "new"
+    _assert_no_id_twice(thread.row)
+    _assert_no_summary(thread.row)
+    thoughts = _contents(thread.row, "reasoning")
+    assert len(thoughts) == len(set(thoughts))
+    assert bool(thoughts) is thinks
 
 
 # --- What cannot be told from a run that was never saved, and keeps its turns too ---
