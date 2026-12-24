@@ -71,7 +71,15 @@ def test_a_dumped_message_that_never_streamed_keeps_its_place_and_id() -> None:
 
     merged = merge_streamed([withheld, _said("d2", "two"), _said("d3", "odd")], streamed)
 
-    assert _short(merged) == [("d1", "hm"), ("s1", "one"), ("s2", "two"), ("d3", "odd")]
+    assert _short(merged) == [("s1", "one"), ("d1", "hm"), ("s2", "two"), ("d3", "odd")]
+
+
+def test_reasoning_with_no_streamed_message_after_it_goes_at_the_end() -> None:
+    withheld, streamed = _thought("d2", "hm"), [_said("s1", "one"), _said("s2", "two")]
+
+    merged = merge_streamed([_said("d1", "one"), withheld], streamed)
+
+    assert _short(merged) == [("s1", "one"), ("s2", "two"), ("d2", "hm")]
 
 
 def test_a_repeated_answer_is_the_newest_one_that_reads_the_same() -> None:

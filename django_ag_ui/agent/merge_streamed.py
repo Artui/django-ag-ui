@@ -15,18 +15,21 @@ def merge_streamed(dumped: Sequence[Message], streamed: Sequence[Message]) -> li
     places, told = _placed_texts(dumped, streamed)
     held = {*pairs.values()} | {i for i in told if not _calls(streamed[i])}
     out: list[Message] = []
+    waiting: list[Message] = []
     start = 0
     for index, message in enumerate(dumped):
         at = pairs.get(index, places.get(index, -1))
         if at < start:
-            out.append(message)
+            (waiting if isinstance(message, ReasoningMessage) else out).append(message)
             continue
         out += [_cut(streamed[i], i in told) for i in range(start, at) if i not in held]
+        out += waiting
+        waiting = []
         exact = index in pairs or _flat(streamed[at]) == _flat(message)
         out.append(_as_streamed(message, streamed[at]) if exact else message)
         start = at + (at in held)
     out += [_cut(streamed[i], i in told) for i in range(start, len(streamed)) if i not in held]
-    return out
+    return [*out, *waiting]
 
 
 def _as_streamed(message: Message, streamed: Message) -> Message:

@@ -272,3 +272,34 @@ def test_a_resumed_run_that_fails_does_not_wake_its_thread_for_the_rest() -> Non
 
     assert planner.unread() == ["the report"]
     assert planner.runs.ended == [_PARKED, RunOutcome.ERROR]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_run_started_on_the_runner_during_a_resume_still_wakes_its_own_thread() -> None:
+    other = ThreadRef("t-other", "planner")
+
+    async def asks() -> Any:
+        await planner.tell(InboundKind.ANSWER, "blue")
+        return _calls("ask")
+
+    async def starts_another() -> str:
+        await runner.run_to_first_stop(
+            "planner", "go", planner.user, timeout=5, thread_id=other.thread_id
+        )
+        return "resumed"
+
+    async def asks_elsewhere() -> Any:
+        await planner.queue.enqueue(
+            other, InboundKind.ANSWER, {"text": "green"}, request=planner.request
+        )
+        return _calls("ask")
+
+    planner = _Planner(asks, starts_another, asks_elsewhere)
+    runner = AGUIHeadlessRunner(planner.server)
+
+    async_to_sync(runner.run_to_first_stop)(
+        "planner", "go", planner.user, timeout=5, thread_id=_HERE.thread_id
+    )
+
+    assert async_to_sync(planner.queue.pending)(other, request=planner.request) == []
+    assert planner.read.count("green") == 1

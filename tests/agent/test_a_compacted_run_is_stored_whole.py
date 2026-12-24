@@ -50,7 +50,9 @@ _VISIBILITY = pytest.mark.parametrize("private", [True, False], ids=["private", 
 class _Scripted:
     """A thread whose model plays the steps of each turn, and compacts past a long result."""
 
-    def __init__(self, user: Any, strategy: AbstractCapability[Any], *, private: bool) -> None:
+    def __init__(
+        self, user: Any, strategy: AbstractCapability[Any], *, private: bool, **options: Any
+    ) -> None:
         self.store = _KilledStore()
         self.compacted = False
         self._steps: list[_Step] = []
@@ -64,6 +66,7 @@ class _Scripted:
             get_user=lambda _request: user,
             capabilities=[strategy, CompactionThreshold(tokens=100)],
             toolsets=[FunctionToolset([Tool(self._look, name="look", **visibility)])],
+            **options,
         )
 
     def _look(self, ctx: RunContext[Any], note: str = "", idle: bool = False) -> str:
@@ -111,11 +114,15 @@ def _shown(row: list[dict[str, Any]]) -> list[str]:
 
 
 async def _ran(
-    strategy: Callable[[int], AbstractCapability[Any]], keep: int, private: bool, *steps: _Step
+    strategy: Callable[[int], AbstractCapability[Any]],
+    keep: int,
+    private: bool,
+    *steps: _Step,
+    **options: Any,
 ) -> _Scripted:
     """A thread of two turns and a third that ran ``steps``."""
     user = await _user_named(f"compactor-{keep}")
-    thread = _Scripted(user, strategy(keep), private=private)
+    thread = _Scripted(user, strategy(keep), private=private, **options)
     await thread.turn("first", {"says": "one"})
     await thread.turn("second", {"says": "two"}, source="first")
     before = thread.row
@@ -188,6 +195,28 @@ async def test_a_run_that_compacts_its_own_steps_stores_what_it_would_have_witho
     assert _shown(thread.row) == _shown(whole.row)
 
 
+@_KEEPS
+@_STRATEGIES
+@pytest.mark.django_db(transaction=True)
+async def test_reasoning_the_browser_was_not_sent_is_stored_beside_its_turn(
+    strategy: Any, keep: int
+) -> None:
+    steps = [
+        {"thinks": "first", "says": "one more", "looks": {}},
+        {"thinks": "second", "says": "let me look", "looks": {}},
+        {"thinks": "third", "looks": {}},
+        {"says": "done"},
+    ]
+    config = build_ag_ui_config(forward_reasoning=False)
+    whole = await _ran(_sliding, 1000, False, *steps, config=config)
+
+    thread = await _ran(strategy, keep, False, *steps, config=config)
+
+    stored = _shown(thread.row)
+    assert "reasoning: third" in stored
+    assert stored == [message for message in _shown(whole.row) if message in stored]
+
+
 @_VISIBILITY
 @_KEEPS
 @_STRATEGIES
@@ -203,6 +232,22 @@ async def test_a_resume_of_the_run_adds_no_stored_note_again(
 
     assert thread.row[: len(before)] == before
     assert _shown(thread.row[len(before) :]) == ["user: fourth", "assistant: four"]
+
+
+@_VISIBILITY
+@pytest.mark.django_db(transaction=True)
+async def test_a_note_of_a_run_that_was_never_saved_is_stored_as_the_users(private: bool) -> None:
+    thread = _Scripted(await _user_named("killed"), _sliding(1000), private=private)
+    await thread.turn("first", {"says": "one"})
+    thread.store.killed = True
+    steps = [{"looks": {"note": "a note"}}, {"says": "done"}]
+    await thread.turn("second", *steps, source="first")
+    thread.store.killed = False
+
+    await thread.turn("third", {"says": "three"}, source="second")
+
+    assert "user: a note" in _shown(thread.row)
+    assert "note: a note" not in _shown(thread.row)
 
 
 @_KEEPS

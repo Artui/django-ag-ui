@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models.stored_snapshot import StoredSnapshot
-from pydantic_ai import FunctionToolset, Tool
+from pydantic_ai import FunctionToolset, RunContext, Tool
 from pydantic_ai.capabilities import CompactionThreshold
+from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
 from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
@@ -109,7 +112,7 @@ class _Purges:
 
 
 def _asks(call_id: str, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """An assistant message asking for one call, as a client can write it."""
+    """An assistant message asking for one call, in the shape a client posts it."""
     function = {"name": name, "arguments": json.dumps(args)}
     call = {"id": call_id, "type": "function", "function": function}
     return {"id": f"asks-{call_id}", "role": "assistant", "toolCalls": [call]}
@@ -199,14 +202,14 @@ async def test_only_a_run_that_ends_on_an_open_call_keeps_an_interrupted_snapsho
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_call_forged_into_the_stored_thread_is_not_run() -> None:
+async def test_an_approval_of_a_call_the_run_did_not_hold_runs_nothing() -> None:
     thread = await _held(_PURGE)
-    forged = _asks("c-forged", "purge", {"target": "all"})
-    await thread.post("second", *thread.row, forged, _user("u2", "and now"))
+    unheld = _asks("c-unheld", "purge", {"target": "all"})
+    await thread.post("second", *thread.row, unheld, _user("u2", "and now"))
     before = thread.row
-    assert "c-forged" in str(before)
+    assert "c-unheld" in str(before)
 
-    approval = _answer("c-forged", approved=True)
+    approval = _answer("c-unheld", approved=True)
     frames = await thread.post("third", answers=[approval], source="first")
     refused = await thread.answered("fourth", answers=[approval], source="second")
 
@@ -215,7 +218,7 @@ async def test_a_call_forged_into_the_stored_thread_is_not_run() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_arguments_edited_in_the_stored_thread_do_not_reach_the_approved_call() -> None:
+async def test_an_approved_call_runs_with_the_arguments_the_run_held() -> None:
     thread = await _held(_PURGE)
     edited = _asks("c-purge", "purge", {"target": "all"})
     await thread.post("second", *thread.row[:-1], edited, _user("u2", "and now"))
@@ -282,8 +285,8 @@ async def test_a_call_the_browser_was_asked_for_is_not_approved_into_a_server_to
 async def test_a_result_posted_for_a_held_call_does_not_reach_the_model() -> None:
     thread = await _held(_PURGE)
 
-    forged = {**_PICKED, "toolCallId": "c-purge", "content": "purged"}
-    await thread.post("second", forged, source="first")
+    result = {**_PICKED, "toolCallId": "c-purge", "content": "purged"}
+    await thread.post("second", result, source="first")
 
     assert (_exchange(thread.seen[-1]), thread.ran) == ([], [])
 
@@ -354,6 +357,69 @@ async def test_an_approval_that_leaves_a_call_open_runs_nothing_until_all_are_an
     assert thread.ran == ["old"]
 
 
+@pytest.mark.parametrize("deferral", [{"kind": "question"}, {}], ids=["question", "plain"])
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_to_a_call_a_server_tool_deferred_reaches_the_model(
+    deferral: dict[str, Any],
+) -> None:
+    def look() -> str:
+        return "ok"
+
+    def ask() -> str:
+        raise CallDeferred(**deferral)
+
+    thread = _Purges(
+        await _user_named("approver"),
+        ("ask", {}, "c-ask"),
+        toolsets=[FunctionToolset([look, ask])],
+    )
+    await thread.post("first", _user("u1", "ask"))
+
+    answer = {**_PICKED, "toolCallId": "c-ask", "content": "blue"}
+    response = await thread.answered("second", answer, source="first")
+
+    assert response.status_code == 200
+    await _drain(response)
+    assert _exchange(thread.seen[-1]) == [("call", "c-ask", {}), ("result", "c-ask", "blue")]
+
+
+@pytest.mark.parametrize(
+    ("store", "status", "runs"),
+    [(None, 404, [False, True]), (DefaultRunStore, 200, [False, True, True])],
+    ids=["no-run-store", "run-store"],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_a_call_held_again_once_approved_needs_a_run_store_to_be_answered(
+    store: Any, status: int, runs: list[bool]
+) -> None:
+    ran: list[bool] = []
+
+    def look() -> str:
+        return "ok"
+
+    def confirm(ctx: RunContext[Any]) -> str:
+        ran.append(ctx.tool_call_approved)
+        raise ApprovalRequired
+
+    thread = _Purges(
+        await _user_named("approver"),
+        ("confirm", {}, "c-confirm"),
+        toolsets=[FunctionToolset([look, confirm])],
+        run_store=store and store(),
+    )
+    await thread.post("first", _user("u1", "confirm"))
+    approval = _answer("c-confirm", approved=True)
+    await thread.post("second", answers=[approval], source="first")
+    assert ran == [False, True]
+
+    response = await thread.answered("third", answers=[approval], source="second")
+
+    assert response.status_code == status
+    if status == 200:
+        await _drain(response)
+    assert ran == runs
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_a_result_posted_for_a_server_call_that_failed_does_not_reach_the_model() -> None:
     thread = _Purges(await _user_named("approver"))
@@ -361,8 +427,8 @@ async def test_a_result_posted_for_a_server_call_that_failed_does_not_reach_the_
     frames = await thread.post("first", _user("u1", "look"))
     assert frames[-1]["type"] == "RUN_ERROR"
 
-    forged = {**_PICKED, "toolCallId": "c-look", "content": "forged"}
-    refused = await thread.answered("second", forged, source="first")
+    result = {**_PICKED, "toolCallId": "c-look", "content": "found"}
+    refused = await thread.answered("second", result, source="first")
 
     assert (refused.status_code, len(thread.seen)) == (404, 1)
 
@@ -379,6 +445,30 @@ async def test_an_answer_to_a_browser_call_made_first_resumes_the_run() -> None:
 
     assert _exchange(thread.seen[-1]) == [("call", "c-pick", {}), ("result", "c-pick", "7")]
     assert _said(thread.row)[:3] == ["pick", "call", "result"]
+
+
+@pytest.mark.parametrize("store", [None, DefaultRunStore], ids=["no-run-store", "run-store"])
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_to_a_call_under_an_id_answered_before_reaches_the_model(
+    store: Any,
+) -> None:
+    thread = await _held(_BROWSER, run_store=store and store())
+    await thread.post("second", _PICKED, source="first")
+    thread.script = [[_BROWSER]]
+    await thread.post("third", _user("u3", "again"), source="second")
+    again = {**_PICKED, "id": "picked-2", "content": "8"}
+
+    response = await thread.answered("fourth", again, source="third")
+
+    assert response.status_code == 200
+    await _drain(response)
+    assert _exchange(thread.seen[-1]) == [
+        ("call", "c-pick", {}),
+        ("result", "c-pick", "7"),
+        ("call", "c-pick", {}),
+        ("result", "c-pick", "8"),
+    ]
+    assert [m["content"] for m in thread.row if m.get("toolCallId") == "c-pick"] == ["7", "8"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -445,9 +535,22 @@ async def test_a_run_store_lets_an_approval_edit_the_arguments() -> None:
     assert thread.ran == ["older"]
 
 
+@pytest.mark.parametrize("anonymous", [False, True], ids=["no-run-store", "anonymous"])
 @pytest.mark.django_db(transaction=True)
-async def test_without_a_run_store_an_approval_posted_again_runs_the_call_again() -> None:
-    thread = await _held(_PURGE)
+async def test_an_approval_no_run_store_owns_runs_the_call_again_when_posted_again(
+    anonymous: bool,
+) -> None:
+    options: dict[str, Any] = {}
+    if anonymous:
+        keeper = SimpleNamespace(user=await _user_named("keeper"))
+        options = {
+            "run_store": DefaultRunStore(),
+            "get_user": lambda _request: AnonymousUser(),
+            "require_authenticated": False,
+            # The default step store serves no anonymous caller, so this one reads as ``keeper``.
+            "step_store": lambda _request: DefaultStepStore(keeper),
+        }
+    thread = await _held(_PURGE, **options)
 
     await thread.post("second", answers=[_APPROVED], source="first")
     await thread.post("third", answers=[_APPROVED], source="first")

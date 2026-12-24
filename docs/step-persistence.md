@@ -146,7 +146,8 @@ loads that run's snapshot — owner-scoped, so a `run_id` belonging to another u
 is a clean `404`, never a leak — injects it as the new run's message history, and
 streams the continuation. The client posts a normal `RunAgentInput` carrying
 **only the new turn** and a **fresh `run_id`**; the prior turns come from the
-snapshot:
+snapshot. A resume which answers the calls a run ended on
+[continues from those calls](concepts.md#conversation-persistence):
 
 ```js
 // Continue run "abc" with a new message, as a new run "def".
