@@ -52,7 +52,10 @@
         "pausedReason": { "type": "string" },
         "nextFireAt": { "type": ["string", "null"] },
         "preapprovedTools": { "type": "array", "items": { "$ref": "#/$defs/tool" } },
-        "lastThreadId": { "type": ["string", "null"] }
+        "lastThreadId": { "type": ["string", "null"] },
+        "actor": { "type": "string" },
+        "standingDuty": { "type": "boolean" },
+        "canOpenThread": { "type": "boolean" }
       },
       "additionalProperties": true
     },

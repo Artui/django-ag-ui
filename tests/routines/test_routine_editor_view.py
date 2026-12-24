@@ -32,8 +32,9 @@ from django_ag_ui import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.routines.routine_editor_view import RoutineEditorView
-from tests.routineapp.models import TeamRoutine
-from tests.routineapp.people import WEEKDAYS_AT_8, FakeQueue, person, request_as, routine
+from tests.agentapp.team import named_agent
+from tests.routineapp.models import TeamRoutine, TeamRoutinePolicy
+from tests.routineapp.people import WEEKDAYS_AT_8, FakeQueue, duty, person, request_as, routine
 
 pytestmark = pytest.mark.django_db
 
@@ -930,6 +931,17 @@ def test_the_answers_validate_against_the_contracts_schema(queue: FakeQueue) -> 
     drop = {**draft, "preapprovedTools": ["drop_table"]}
     refused = _call("routine", ann, "put", drop, routine_id=routine_id)
     assert _valid("error", refused)["destructive"] == ["drop_table"]
+
+
+def test_a_standing_duty_whose_threads_are_not_the_callers_validates_against_the_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(TeamRoutinePolicy, "decides_standing_duties", True, raising=False)
+    named_agent("triage", person("ann"), charter_tools=["look"])
+    duty("triage")
+    [entry] = _valid("list", _call("routines", person("bob")))["routines"]
+    said = {key: entry[key] for key in ("actor", "standingDuty", "canOpenThread")}
+    assert said == {"actor": "triage", "standingDuty": True, "canOpenThread": False}
 
 
 def test_a_mount_reads_the_run_times_from_its_step_store() -> None:
