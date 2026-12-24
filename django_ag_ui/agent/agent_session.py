@@ -464,14 +464,13 @@ class AgentSession:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
-                kept = _dumped_without_server_files(
-                    self._for_client(_without_compactions(history)), preserve_file_data=files
-                )
+                kept = self._dumped(history)
                 if self._source_messages:
                     unsaved = None
                     since = unsaved_since(self._message_history, self._source_messages)
                     if since is not None:
-                        kept, unsaved = self._split_at(kept, history[:since])
+                        known = len(self._dumped(history[:since]))
+                        kept, unsaved = kept[:known], kept[known:]
                     kept = lend_answered_by(kept, self._source_messages)
                     said = without_tool_messages(self._source_messages)
                     kept = with_stored_joins(kept, said)
@@ -490,17 +489,12 @@ class AgentSession:
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
-    def _split_at(
-        self, dumped: list[Message], known: Sequence[ModelMessage]
-    ) -> tuple[list[Message], list[Message]]:
-        """``dumped`` cut after ``known``, so no answer past it takes the id of a stored twin."""
-        files = self._config.preserve_file_data
-        until = len(
-            _dumped_without_server_files(
-                self._for_client(_without_compactions(known)), preserve_file_data=files
-            )
+    def _dumped(self, history: Sequence[ModelMessage]) -> list[Message]:
+        """``history`` as the row may hold it."""
+        return _dumped_without_server_files(
+            self._for_client(_without_compactions(history)),
+            preserve_file_data=self._config.preserve_file_data,
         )
-        return dumped[:until], dumped[until:]
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""

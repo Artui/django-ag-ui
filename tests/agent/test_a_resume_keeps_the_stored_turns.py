@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.persistence.types.conversation import Conversation
+from pydantic_ai import FunctionToolset, Tool
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
 from pydantic_ai.messages import (
     CompactionPart,
@@ -76,6 +77,11 @@ _STRATEGIES = pytest.mark.parametrize(
 _BETWEEN_STEPS = pytest.mark.parametrize("capabilities", [_summarizing, _sliding])
 
 
+def _peek() -> str:
+    """Look, which the client is never told."""
+    return "ok " * 200
+
+
 class _Thread:
     """A thread whose every answer is ``done``, and whose ``third`` turn asks for a compaction."""
 
@@ -90,6 +96,7 @@ class _Thread:
             conversation_store=self.store,
             get_user=lambda _request: user,
             capabilities=capabilities,
+            toolsets=[FunctionToolset([Tool(_peek, ui_visibility="private")])],
         )
 
     async def _stream(self, messages: list[ModelMessage], _info: Any) -> Any:
@@ -97,6 +104,10 @@ class _Thread:
         returned = any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
         if self._asks and _prompts(messages)[-1:] == ["third"] and not returned:
             yield {0: DeltaToolCall(name="compact_context", json_args="{}", tool_call_id="c")}
+        elif _prompts(messages)[-1:] == ["peek"] and not returned:
+            yield {0: DeltaToolCall(name="_peek", json_args="{}", tool_call_id="p")}
+        elif returned and not self._asks:
+            yield f"peeked {len(self.seen)}"
         else:
             yield "done"
 
@@ -246,6 +257,28 @@ async def test_a_resume_of_a_saved_compacting_run_still_drops_the_turn_after_it(
     assert _compacted(thread.seen[0])
     assert thread.row[:-2] == saved
     assert _said(thread.row[-2:]) == ["new", "done"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_saved_run_that_called_a_private_tool_is_not_stored_twice() -> None:
+    def summarizing() -> list[AbstractCapability[Any]]:
+        strategy = SummarizingCompaction(model=_summarizer(), keep_messages=2)
+        return [strategy, CompactionThreshold(tokens=100)]
+
+    thread = await _two_turns(summarizing)
+    await thread.turn("peek", source="second")
+    assert _compacted(thread.seen[-1])
+    assert "peek" not in _prompts(thread.seen[-1])
+    saved = thread.row
+    await thread.turn("fourth", source="peek")
+    assert thread.row[: len(saved)] == saved
+    assert _said(thread.row[len(saved) :])[0] == "fourth"
+
+    await thread.turn("new", source="peek")
+
+    assert thread.row[: len(saved)] == saved
+    assert _said(thread.row[len(saved) :])[0] == "new"
+    assert "fourth" not in _contents(thread.row, "user")
 
 
 # --- What cannot be told from a run that was never saved, and keeps its turns too ---

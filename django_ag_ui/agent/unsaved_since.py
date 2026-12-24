@@ -7,15 +7,14 @@ from pydantic_ai.messages import (
     CompactionPart,
     ModelMessage,
     ModelRequest,
-    RetryPromptPart,  # ty: ignore[deprecated]
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.ui._utils import get_ui_message_id
 
+from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
+
 _Name = tuple[str, str]
+_CALLS = frozenset({"call", "result"})
 
 
 def unsaved_since(history: Sequence[ModelMessage], row: Sequence[Message]) -> int | None:
@@ -31,7 +30,9 @@ def unsaved_since(history: Sequence[ModelMessage], row: Sequence[Message]) -> in
     since = len(history)
     while since and (run_id := history[since - 1].run_id) is not None:
         run = [message for message in history if message.run_id == run_id]
-        names = {name for m in run for name in _names(m)} or {t for m in run for t in _texts(m)}
+        dumped = [name for m in OutcomeAGUIAdapter.dump_messages(run) for name in _row_names(m)]
+        names = _prompt_ids(run) | {name for name in dumped if name[0] in _CALLS}
+        names = names or {name for name in dumped if name[0] == "text"}
         if not names or names & held:
             break
         while since and history[since - 1].run_id == run_id:
@@ -39,28 +40,18 @@ def unsaved_since(history: Sequence[ModelMessage], row: Sequence[Message]) -> in
     return since if since < len(history) else None
 
 
-def _names(message: ModelMessage) -> Iterator[_Name]:
-    """What names ``message`` in a row whatever it says: its prompt's id, its calls, its results."""
-    for part in message.parts:
-        if isinstance(part, UserPromptPart):
-            if (prompt := get_ui_message_id(message)) is not None:
-                yield "prompt", prompt
-        elif isinstance(part, ToolCallPart):
-            yield "call", part.tool_call_id
-        elif isinstance(part, ToolReturnPart) or (
-            isinstance(part, RetryPromptPart) and part.tool_name is not None  # ty: ignore[deprecated]
-        ):
-            yield "result", part.tool_call_id
-
-
-def _texts(message: ModelMessage) -> Iterator[_Name]:
-    """What ``message`` says, for a run nothing names: two answers can read the same."""
-    for part in message.parts:
-        if isinstance(part, TextPart):
-            yield "text", part.content
+def _prompt_ids(run: Sequence[ModelMessage]) -> set[_Name]:
+    """The ids the client gave the prompts of ``run``: a dump makes one up where there is none."""
+    return {
+        ("prompt", prompt)
+        for message in run
+        if any(isinstance(part, UserPromptPart) for part in message.parts)
+        and (prompt := get_ui_message_id(message)) is not None
+    }
 
 
 def _row_names(message: Message) -> Iterator[_Name]:
+    """What tells ``message`` in a row; its text comes last, as two answers can read the same."""
     if isinstance(message, UserMessage):
         yield "prompt", message.id
     elif isinstance(message, ToolMessage):

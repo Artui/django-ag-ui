@@ -136,6 +136,28 @@ def test_a_run_left_with_its_text_alone_is_told_by_that() -> None:
     assert unsaved_since([_NOTE, _prompt("r2"), _said("r2", "elsewhere")], _ROW) == 1
 
 
+def test_a_private_tools_call_does_not_name_a_run_whose_row_never_holds_it() -> None:
+    called = ModelResponse(
+        parts=[ToolCallPart("look", {}, "c1", ui_visibility="private")], run_id="r2"
+    )
+    returned = ModelRequest(
+        parts=[ToolReturnPart("look", "ok", "c1", ui_visibility="private")], run_id="r2"
+    )
+
+    assert unsaved_since([_NOTE, called, returned, _said("r2")], _ROW) is None
+    assert unsaved_since([_NOTE, called, returned, _said("r2", "elsewhere")], _ROW) == 1
+
+
+def test_adjacent_texts_are_told_by_the_answer_they_are_stored_as() -> None:
+    said = ModelResponse(parts=[TextPart("do"), TextPart("ne")], run_id="r2")
+
+    assert unsaved_since([_NOTE, said], _ROW) is None
+
+
+def test_a_prompt_with_no_id_leaves_the_run_to_its_text() -> None:
+    assert unsaved_since([_NOTE, _prompt("r2"), _said("r2")], _ROW) is None
+
+
 def test_a_run_nothing_can_tell_is_not_called_unsaved() -> None:
     thought = ModelResponse(parts=[ThinkingPart("hm")], run_id="r2")
 
