@@ -1023,10 +1023,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#which-moves-to-offer" class="md-nav__link">
+  <a href="#what-a-row-offers" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Which moves to offer
+        What a row offers
       
     </span>
   </a>
@@ -1388,10 +1388,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#which-moves-to-offer" class="md-nav__link">
+  <a href="#what-a-row-offers" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Which moves to offer
+        What a row offers
       
     </span>
   </a>
@@ -1725,7 +1725,7 @@ own data again from the chat's own results. The rest are frozen at their saved v
 </tr>
 <tr>
 <td>The widget is shared and a path stayed frozen</td>
-<td><code>400</code>, <code>field</code> is <code>scope</code></td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>, <code>reason</code> is <code>frozen_path</code></td>
 </tr>
 <tr>
 <td>The model failed or ran out of time, and what was proven is not enough to save</td>
@@ -1899,19 +1899,19 @@ shape of a save's.</p>
 </tr>
 <tr>
 <td>Sharing a live widget with a frozen path</td>
-<td><code>400</code>, <code>field</code> is <code>scope</code></td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>, <code>reason</code> is <code>frozen_path</code></td>
 </tr>
 <tr>
 <td>Sharing one with a button that would answer <code>unavailable</code> once shared</td>
-<td><code>400</code>, <code>field</code> is <code>scope</code>, and the message names the button</td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>, <code>reason</code> is <code>unavailable_button</code>, and the message names the button</td>
 </tr>
 <tr>
 <td>Taking back one the policy's <code>keeps_viewer</code> says nobody would see</td>
-<td><code>400</code>, <code>field</code> is <code>scope</code>; delete it instead</td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>, <code>reason</code> is <code>no_viewer</code>; delete it instead</td>
 </tr>
 <tr>
 <td>A live widget whose recipe this release cannot read, either way</td>
-<td><code>400</code>, <code>field</code> is <code>scope</code></td>
+<td><code>400</code>, <code>field</code> is <code>scope</code>, no <code>reason</code></td>
 </tr>
 <tr>
 <td>The policy's <code>can_write</code> refuses, or <code>allows_shared_snapshot</code> for a snapshot</td>
@@ -1923,6 +1923,8 @@ shape of a save's.</p>
 </tr>
 </tbody>
 </table>
+<p>A page should read <code>reason</code> and not the message, which is English and may change. A <code>400</code> with no
+<code>reason</code> has no code for what went wrong.</p>
 <p>To share, <code>can_write</code> is asked of the widget as it is and as it would be. To take it back, it is
 asked of the shared widget only. The buttons are checked against the tools of the person who
 shares. No tool runs and no model is asked, so the mount's <code>throttle</code> does not count a move.
@@ -1930,14 +1932,41 @@ The row is locked on the database the router writes to, even when <code>visible<
 <p>Your own code should share through <code>change_widget_scope</code>, in
 <code>django_spec_agents.widgets.change_widget_scope</code>. A <code>save(update_fields=["scope"])</code> asks the policy
 nothing and does not check the buttons.</p>
-<h3 id="which-moves-to-offer">Which moves to offer<a class="headerlink" href="#which-moves-to-offer" title="Permanent link">&para;</a></h3>
-<p>Each row of the list has <code>scopes</code>, the scopes this caller may move that widget to:
-<code>["shared"]</code>, <code>["personal"]</code>, or <code>[]</code> where they may not move it. The server
-works it out from the policy, the mode and the frozen paths. It is a hint: the buttons are checked
-only when the widget is shared, so that move may still be a <code>400</code>.</p>
-<p>The list therefore asks the policy about every widget in it: <code>can_write</code> up to twice, and
+<h3 id="what-a-row-offers">What a row offers<a class="headerlink" href="#what-a-row-offers" title="Permanent link">&para;</a></h3>
+<p>Each row of the list says what this caller may do with that widget, so a page can leave out a button
+that would only be refused:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scopes</code></td>
+<td>The scopes they may move it to: <code>["shared"]</code>, <code>["personal"]</code>, or <code>[]</code> where they may not move it</td>
+</tr>
+<tr>
+<td><code>deletable</code></td>
+<td><code>true</code> where <code>can_write</code> lets them delete it, else <code>false</code></td>
+</tr>
+<tr>
+<td><code>shareRefused</code></td>
+<td><code>"frozen_path"</code> where they could share this live widget if none of its paths were frozen. Otherwise the key is absent, also for someone who could not share it anyway</td>
+</tr>
+</tbody>
+</table>
+<p>These are hints, and the server checks every request again. The policy may answer differently by
+then, and the buttons are checked only when the widget is shared. A move that <code>scopes</code> offers may
+therefore still be a <code>400</code>, and a widget with <code>shareRefused</code> may have such a button too.</p>
+<p>The list therefore asks the policy about every widget in it: <code>can_write</code> once or twice, and
 <code>keeps_viewer</code> or <code>allows_shared_snapshot</code> where they apply. Keep those methods from running a
 query for each widget.</p>
+<p><code>can_write</code> is also asked of a widget whose recipe this release cannot read, where <code>get_recipe()</code>
+raises <code>RecipeError</code>. A policy that lets that error through does not lose its list: the row has
+<code>deletable: false</code>. The <code>DELETE</code> itself still fails, so catch the error in <code>can_write</code> to let
+someone delete such a widget. Any other error of the policy fails the list.</p>
 <h3 id="what-the-viewers-get">What the viewers get<a class="headerlink" href="#what-the-viewers-get" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>A shared widget is listed, not pinned.</strong> Sharing puts it in the list of everyone your policy's

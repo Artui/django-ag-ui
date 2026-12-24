@@ -12086,6 +12086,8 @@ A firing of one with an <code>actor</code> runs as that named agent, looked up i
 <code>routine_authoring=True</code> offers the runs a person starts django-spec-agents' tools
 that list, create, change and pause the caller's routines, each write waiting for the
 person's approval. A headless run and a child session's thread are never offered them.
+<code>routine_card_text(card)</code> words that approval: it gets a django-spec-agents
+<code>RoutineCard</code> and returns the text the person reads. It needs <code>routine_authoring=True</code>.
 See <a href="../routines/">Routines</a>.</p>
 <p><strong>Connectors.</strong> <code>connectors</code> takes a
 <a class="autorefs autorefs-internal" title="ConnectorMount

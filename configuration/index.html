@@ -2487,6 +2487,10 @@ believes it configured, and a warning would scroll past in a deploy log.</p>
 <td>Lets the agent list, create, change and pause the caller's routines, each write approved by the person; needs <code>routine_model=</code>, off by default (see <a href="../routines/#let-the-agent-write-routines">Let the agent write routines</a>).</td>
 </tr>
 <tr>
+<td><code>routine_card_text=fn</code></td>
+<td><code>(RoutineCard) -&gt; str</code> wording the approval card of the agent's routine tools; needs <code>routine_authoring=True</code> (see <a href="../routines/#word-the-approval-card">Word the approval card</a>).</td>
+</tr>
+<tr>
 <td><code>widgets=WidgetMount(...)</code></td>
 <td>Serves saved widgets at <code>widgets/</code>; needs <code>step_store=</code> (see <a href="../widgets/">Saved widgets</a>).</td>
 </tr>

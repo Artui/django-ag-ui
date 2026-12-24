@@ -690,6 +690,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Let the agent write routines">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#word-the-approval-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Word the approval card
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1283,6 +1300,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Let the agent write routines">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#word-the-approval-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Word the approval card
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1561,7 +1595,8 @@ pins grants through: each person lists and changes only the routines the editor 
 a routine created here runs on this mount's agent.</p>
 <p><strong>Every write asks.</strong> The three writes wait for the person's approval on a card that says
 what will be saved, whether or not <a href="../configuration/#tool_guard"><code>TOOL_GUARD</code></a> is enabled
-and whatever it exempts. The mount's <code>capabilities/</code> therefore declares <code>humanInTheLoop</code>.</p>
+and whatever it exempts. The mount's <code>capabilities/</code> therefore declares <code>humanInTheLoop</code>.
+The card is in English; <a href="#word-the-approval-card"><code>routine_card_text=</code></a> words it yourself.</p>
 <p><strong>Only a run a person started has the tools.</strong> A write needs somebody to ask, so the model
 either has them or is never offered them:</p>
 <table>
@@ -1624,6 +1659,87 @@ out fails the run with <code>ImproperlyConfigured</code>. An agent an <code>agen
 tools too. A <a href="../guides/">guide</a> may name them in <code>tools=</code>, and is offered only in the runs
 that have them.</p>
 <p><code>tools/</code> does not list the four, so their cards are labelled from the tool's name.</p>
+<h3 id="word-the-approval-card">Word the approval card<a class="headerlink" href="#word-the-approval-card" title="Permanent link">&para;</a></h3>
+<p><code>routine_card_text=</code> takes a function that words the card of a create, an update and a pause, in
+the person's language or in your own terms. It gets a django-spec-agents <code>RoutineCard</code> and returns
+the text, which the interrupt carries as its <code>x-confirm</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.routines</span><span class="w"> </span><span class="kn">import</span> <span class="n">RoutineCard</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">word_card</span><span class="p">(</span><span class="n">card</span><span class="p">:</span> <span class="n">RoutineCard</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">routine</span><span class="p">,</span> <span class="n">draft</span> <span class="o">=</span> <span class="n">card</span><span class="o">.</span><span class="n">routine</span><span class="p">,</span> <span class="n">card</span><span class="o">.</span><span class="n">draft</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">whom</span> <span class="o">=</span> <span class="s2">" for "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">who</span><span class="p">)</span> <span class="k">for</span> <span class="n">who</span> <span class="ow">in</span> <span class="p">(</span><span class="n">routine</span><span class="o">.</span><span class="n">actor</span><span class="p">,</span> <span class="n">routine</span><span class="o">.</span><span class="n">requester</span><span class="p">)</span> <span class="k">if</span> <span class="n">who</span><span class="p">)</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="k">if</span> <span class="n">draft</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>        <span class="k">return</span> <span class="sa">f</span><span class="s2">"Stop </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">, which runs as </span><span class="si">{</span><span class="n">whom</span><span class="si">}</span><span class="s2">, until you turn it on again?"</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="n">what</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Create </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="k">if</span> <span class="n">card</span><span class="o">.</span><span class="n">operation</span> <span class="o">==</span> <span class="s2">"update"</span><span class="p">:</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>        <span class="n">what</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Replace </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> (id </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">) with </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>    <span class="n">tools</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> (DESTRUCTIVE)"</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">destructive</span> <span class="k">else</span> <span class="n">t</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">card</span><span class="o">.</span><span class="n">grant</span> <span class="ow">or</span> <span class="p">()]</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>        <span class="p">[</span>
+</span><span id="__span-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">what</span><span class="si">}</span><span class="s2">, running as </span><span class="si">{</span><span class="n">whom</span><span class="si">}</span><span class="s2">?"</span><span class="p">,</span>
+</span><span id="__span-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>            <span class="sa">f</span><span class="s2">"It will be told: </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">prompt</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a>            <span class="sa">f</span><span class="s2">"When: </span><span class="si">{</span><span class="n">describe_schedule</span><span class="p">(</span><span class="n">draft</span><span class="o">.</span><span class="n">schedule</span><span class="p">)</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">timezone</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>            <span class="sa">f</span><span class="s2">"Without asking you, it may call: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tools</span><span class="p">)</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">'nothing'</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>            <span class="sa">f</span><span class="s2">"Turned on: </span><span class="si">{</span><span class="s1">'yes'</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">draft</span><span class="o">.</span><span class="n">enabled</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">'no'</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>        <span class="p">]</span>
+</span><span id="__span-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>    <span class="p">)</span>
+</span><span id="__span-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>
+</span><span id="__span-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a>
+</span><span id="__span-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-4-28"><a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
+</span><span id="__span-4-29"><a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-4-30"><a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a>    <span class="n">routine_card_text</span><span class="o">=</span><span class="n">word_card</span><span class="p">,</span>
+</span><span id="__span-4-31"><a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a><span class="p">)</span>
+</span></code></pre></div>
+<p><code>describe_schedule</code> is yours: the schedule is a <code>WeeklySchedule</code> or an <code>IntervalSchedule</code>.</p>
+<table>
+<thead>
+<tr>
+<th><code>RoutineCard</code></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>operation</code></td>
+<td><code>"create"</code>, <code>"update"</code> or <code>"pause"</code></td>
+</tr>
+<tr>
+<td><code>routine</code></td>
+<td>The routine as it stands. For a create it is unsaved and holds only whom it runs as</td>
+</tr>
+<tr>
+<td><code>draft</code></td>
+<td>What the approval writes, cleaned; <code>None</code> for a pause</td>
+</tr>
+<tr>
+<td><code>grant</code></td>
+<td>The pre-approved tools, each with a <code>name</code> and its <code>destructive</code> flag; <code>None</code> for a pause</td>
+</tr>
+<tr>
+<td><code>default_text</code></td>
+<td>The card without the setting, for a function that only adds to it</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The card is all the person consents to</strong>, and nothing checks that yours is complete. It must
+still say:</p>
+<ul>
+<li>for an update or a pause, which routine it is: <code>routine.name</code>, not only the draft's new name,
+  since the model chose it;</li>
+<li>whom the routine runs as: <code>routine.requester</code>, and <code>routine.actor</code> when it runs as a named agent;</li>
+<li>every pre-approved tool in <code>grant</code>, with a destructive one named as such, since a firing calls it
+  without asking;</li>
+<li>the prompt and the schedule with its timezone, and for an update whether the routine is enabled.</li>
+</ul>
+<p>The function is a plain <code>def</code>. It is called once per card, off the event loop, so it may query. If
+it raises, or returns anything but a non-empty <code>str</code>, the call fails: nobody is asked and nothing
+is written. Left unset, the card has the default text. The setting needs <code>routine_authoring=True</code>
+and is refused at construction without it.</p>
 <h2 id="a-firings-thread-names-its-routine">A firing's thread names its routine<a class="headerlink" href="#a-firings-thread-names-its-routine" title="Permanent link">&para;</a></h2>
 <p>On a mount with <code>routine_model=</code>, each row of <code>GET &lt;mount&gt;threads/</code> carries <code>routine</code>:
 <code>{"id", "name"}</code> when a firing of one of the caller's routines on this mount started the
@@ -1643,18 +1759,18 @@ sends nothing: the panel that made it already has the answer.</p>
 <p>The event comes from those tools, not from the save. A tool of yours that saves a routine
 row itself sends nothing unless it publishes the same event, from the thread that writes,
 once the write commits:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
-</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
-</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>        <span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>        <span class="p">)</span>
 </span></code></pre></div>
 <h2 id="reference">Reference<a class="headerlink" href="#reference" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal" title="RoutineEditorView" href="../api/#django_ag_ui.routines.routine_editor_view.RoutineEditorView"><code>RoutineEditorView</code></a> is on the

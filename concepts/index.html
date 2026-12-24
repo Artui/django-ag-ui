@@ -2419,10 +2419,12 @@ pydantic-ai streams each delivery as an <code>ACTIVITY_SNAPSHOT</code> of type
       module-attribute
   " href="../api/#django_ag_ui.constants.ENQUEUED_MESSAGES_ACTIVITY_TYPE"><code>ENQUEUED_MESSAGES_ACTIVITY_TYPE</code></a>
 (<code>pydantic_ai_enqueued_messages</code>), under the id <code>enqueue</code> returned and with the
-delivered messages as its <code>content</code>. A completed run stores it as that activity,
-under that id, not as a user message, so a reloaded thread shows it as it was
-shown live and never posts the tool's words back as the user's. A delivery the
-dump does not hold whole, in stream order, leaves every delivery of the run as
+delivered messages as its <code>content</code>. Those entries carry the same metadata as
+ordinary messages, such as the model that gave an answer, its citations or a
+failed tool call's outcome. A completed run stores it as that activity, under
+that id, not as a user message, so a reloaded thread shows it as it was shown
+live and never posts the tool's words back as the user's. A delivery the dump
+does not hold whole, in stream order, leaves every delivery of the run as
 dumped, and a message removed with <code>dequeue</code> never streams and is never stored.
 <code>@ag-ui/client</code> leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
