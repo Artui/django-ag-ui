@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.121.0] — 2026-12-24
+
 ### Fixed
 
 - **A client that leaves while a run's end is being recorded no longer leaves the thread running.**
@@ -6651,7 +6653,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.121.0...HEAD
+[0.121.0]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...v0.118.0
