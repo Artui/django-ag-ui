@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.121.0] — 2026-12-24
+
+### Fixed
+
+- **A client that leaves while a run's end is being recorded no longer leaves the thread running.**
+  The disconnect ended that write, so the thread read as `running` until its lease lapsed, although
+  the run had completed or failed. The write now goes on, and the thread keeps the run's own
+  outcome. A run waits for it at most 30 seconds: a run store that never answers no longer holds the
+  run for ever, and giving up is logged on `django_ag_ui.agent`. See
+  [Detached runs](https://artui.github.io/django-ag-ui/detached-runs/).
+- **One bad mention id no longer refuses a source's other references.** Where a `MentionSource`'s
+  `resolve` raised on one malformed id, such as a word or too large a number for an integer column,
+  the agent was told that every reference of that source was not found. When a call with several
+  references raises, each is now asked for on its own, and those that answer are kept; one that
+  raises alone reads `not found or not permitted`. `resolve` can therefore be called more than once
+  in a run: a source that is down costs at most 20 more calls. The failure is logged once for the
+  source, and a cancelled run asks for nothing more. See
+  [What the agent is told](https://artui.github.io/django-ag-ui/mentions/#what-the-agent-is-told).
+- **An enqueued system prompt is no longer saved in the thread in `'server'` mode.** With
+  `MANAGE_SYSTEM_PROMPT` `'server'`, the default, the live stream left out a system prompt a tool
+  enqueued, but the saved thread held it, and `threads/<id>/` and the replay returned it to the
+  thread's owner. The stored copy now follows the stream's rule, and a delivery that holds one
+  beside other messages is saved as the `pydantic_ai_enqueued_messages` activity that streamed. Any
+  other system prompt in a history a run resumes, such as an agent's own, is left out too. The model
+  still receives all of it. **Only new saves change: threads already saved keep the text**, in
+  stored messages with the role `system`. `'client'` mode is unchanged.
+
 ## [0.120.0] — 2026-12-23
 
 ### Added
@@ -6626,7 +6653,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.121.0...HEAD
+[0.121.0]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/Artui/django-ag-ui/compare/v0.117.0...v0.118.0

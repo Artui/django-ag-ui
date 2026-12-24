@@ -42,6 +42,8 @@ _logger = logging.getLogger("django_ag_ui.agent")
 # A lease is renewed three times over, so one slow write never lapses it.
 _WATCH_SECONDS = RUN_LEASE.total_seconds() / 3
 _DELTA_FLUSH_SECONDS = 0.5
+# Past its lease the thread is free anyway, so recording the run's end is not waited for longer.
+_FINISH_SECONDS = RUN_LEASE.total_seconds()
 
 _Delta = TextMessageContentEvent | ToolCallArgsEvent | ReasoningMessageContentEvent
 _DELTAS = (TextMessageContentEvent, ToolCallArgsEvent, ReasoningMessageContentEvent)
@@ -184,7 +186,7 @@ class RunOwner:
             outcome, failure = RunOutcome.ERROR, error
         finally:
             last = await self._wind_down(ended, failure)
-            await discard_tasks(watcher)
+            await _quietly(discard_tasks(watcher), "stopping a run's watcher")
             await self._finish(outcome)
             if self._feed is not None:
                 self._feed.close()
@@ -277,7 +279,12 @@ class RunOwner:
         finish = self._store.finish(
             self._thread_id, self._run_id, outcome, request=self._request, waiting=waiting
         )
-        await _quietly(finish, "recording how a run ended")
+        write = asyncio.ensure_future(finish)
+        if await _settles(write, _FINISH_SECONDS):
+            await _quietly(write, "recording how a run ended")
+        else:
+            write.cancel()
+            _logger.error("django-ag-ui: gave up recording how run %s ended", self._run_id)
 
 
 def _merges(held: _Delta, event: _Delta) -> bool:
@@ -301,6 +308,18 @@ async def _close_quietly(iterator: AsyncIterator[Any], what: str) -> None:
     aclose = getattr(iterator, "aclose", None)
     if aclose is not None:
         await _quietly(aclose(), f"closing a cancelled run's {what}")
+
+
+async def _settles(task: asyncio.Future[Any], seconds: float) -> bool:
+    """Whether ``task`` ends within ``seconds``, which a cancel of the caller does not cut short."""
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + seconds
+    while not task.done() and (left := deadline - clock()) > 0:
+        try:
+            await asyncio.wait({task}, timeout=left)
+        except asyncio.CancelledError:
+            continue
+    return task.done()
 
 
 async def _quietly(awaitable: Awaitable[Any], what: str) -> None:

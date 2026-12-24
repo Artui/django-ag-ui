@@ -47,6 +47,7 @@ from pydantic_ai.messages import (
     SystemPromptPart,
     UserPromptPart,
 )
+from pydantic_ai.ui._adapter import enqueued_messages_for_client
 from pydantic_ai.ui._utils import get_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
@@ -460,7 +461,9 @@ class AgentSession:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
-                kept = _dumped_without_server_files(history, preserve_file_data=files)
+                kept = _dumped_without_server_files(
+                    self._for_client(history), preserve_file_data=files
+                )
                 if self._source_messages:
                     kept = lend_answered_by(kept, self._source_messages)
                     said = without_tool_messages(self._source_messages)
@@ -478,6 +481,11 @@ class AgentSession:
                     )
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
+
+    def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+        """``messages`` as the stored copy may hold them: the rule the live stream applies."""
+        mode = cast("Any", self._config.manage_system_prompt)
+        return enqueued_messages_for_client(messages, manage_system_prompt=mode)
 
     def _with_offered(self, prior: list[Message], new: list[Message]) -> list[Message]:
         """``prior`` then ``new``, with one record of every guide the thread's runs offered."""
@@ -508,7 +516,8 @@ class AgentSession:
             if save is None:
                 return
             dumped = OutcomeAGUIAdapter.dump_messages(
-                result.new_messages(), preserve_file_data=self._config.preserve_file_data
+                self._for_client(result.new_messages()),
+                preserve_file_data=self._config.preserve_file_data,
             )
             new = strip_binary_content(transcript.with_streamed_steps(dumped))
             await save(self._with_offered(self._prior_messages(), new))

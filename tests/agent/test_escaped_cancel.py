@@ -11,6 +11,7 @@ from django_spec_agents import ToolFailureConfig
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.run_end_reason import RunEndReason
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai.toolsets import FunctionToolset
@@ -313,12 +314,122 @@ async def test_a_client_that_leaves_while_a_failed_run_is_saved_still_frees_the_
     await asyncio.wait_for(saving.began.wait(), 4)
 
     body.cancel()
+    await _all_settled()
+
+    assert await _freed(run_store) == (ThreadRunStatus.FAILED, RunEndReason.ERROR)
+    assert audit.errors == [f"run failed: {_AWAY}"]
+
+
+class _HeldFinish:
+    """Holds every write of a run's end until released, and notes the outcomes written."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.began, self.release = asyncio.Event(), asyncio.Event()
+        self.written: list[RunOutcome] = []
+        finish = DefaultRunStore.finish
+
+        async def held(store: Any, thread: str, run: str, outcome: Any, **kwargs: Any) -> bool:
+            self.began.set()
+            await self.release.wait()
+            self.written.append(outcome)
+            return await finish(store, thread, run, outcome, **kwargs)
+
+        monkeypatch.setattr(DefaultRunStore, "finish", held)
+
+
+async def _all_settled() -> None:
     async with asyncio.timeout(4):
         while others := asyncio.all_tasks() - {asyncio.current_task()}:
             await asyncio.wait(others)
 
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("cancels", [1, 2])
+@pytest.mark.parametrize("detach", [False, True])
+@pytest.mark.parametrize(
+    ("fails", "outcome", "end"),
+    [
+        (True, RunOutcome.ERROR, (ThreadRunStatus.FAILED, RunEndReason.ERROR)),
+        (False, RunOutcome.COMPLETED, (ThreadRunStatus.IDLE, None)),
+    ],
+    ids=["failed", "completed"],
+)
+async def test_a_client_that_leaves_while_a_runs_end_is_recorded_does_not_undo_it(
+    fails: bool,
+    outcome: RunOutcome,
+    end: Any,
+    detach: bool,
+    cancels: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def finds() -> str:
+        return "found"
+
+    held = _HeldFinish(monkeypatch)
+    run_store = _FailingLog(RuntimeError(_AWAY)) if fails else DefaultRunStore()
+    body = await _post(_calling(finds, run_store), detach=detach)
+    await asyncio.wait_for(held.began.wait(), 4)
+
+    for _ in range(cancels):
+        body.cancel()
+        await asyncio.sleep(0.02)
+    held.release.set()
+    await _all_settled()
+
+    assert await _freed(run_store) == end
+    assert held.written == [outcome]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_client_that_leaves_while_the_watcher_stops_still_frees_the_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(run_owner_module, "_WATCH_SECONDS", 0.01)
+    renewing, stopping = asyncio.Event(), asyncio.Event()
+
+    async def renew(*args: Any, **kwargs: Any) -> bool:
+        renewing.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopping.set()
+            await asyncio.Event().wait()
+        return True
+
+    async def fails_once_renewing() -> str:
+        await renewing.wait()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(DefaultRunStore, "renew", renew)
+    run_store = DefaultRunStore()
+    body = await _post(_calling(fails_once_renewing, run_store), detach=False)
+    await asyncio.wait_for(stopping.wait(), 4)
+
+    body.cancel()
+    await _all_settled()
+
     assert await _freed(run_store) == (ThreadRunStatus.FAILED, RunEndReason.ERROR)
-    assert audit.errors == [f"run failed: {_AWAY}"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("leaves", [False, True])
+async def test_a_run_store_that_never_records_the_end_does_not_hold_the_run(
+    leaves: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(run_owner_module, "_FINISH_SECONDS", 0.1)
+    held = _HeldFinish(monkeypatch)
+    body = await _post(_calling(_raises, DefaultRunStore()), detach=False)
+    await asyncio.wait_for(held.began.wait(), 4)
+
+    if leaves:
+        body.cancel()
+        await _all_settled()
+    else:
+        assert (await _ended(body))[-1]["type"] == "RUN_ERROR"
+        await _all_settled()
+
+    assert held.written == []
+    assert "gave up recording how run r1 ended" in caplog.text
 
 
 @pytest.mark.django_db(transaction=True)

@@ -681,6 +681,15 @@ dumped, and a message removed with `dequeue` never streams and is never stored.
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
 
+**An enqueued system prompt is neither streamed nor stored in `'server'` mode.**
+With `MANAGE_SYSTEM_PROMPT` `'server'`, the default, a `SystemPromptPart` a tool
+enqueues reaches the model and not the client: it is in neither the event stream,
+the saved thread nor what `threads/<id>/` returns, and the rest of its delivery is
+stored as the streamed activity. The stored copy of a run's messages, and of the
+history it resumes, leaves out every system prompt, while the model's history
+keeps them, so a resume from a step snapshot still hands them to the model. With
+`'client'`, the stream and the thread both carry an enqueued system prompt.
+
 **A message a host tool sends itself is stored, and the model never reads it.** A tool can
 put a message of its own on the stream: pydantic-ai streams the AG-UI events in a
 `ToolReturn`'s `metadata` as they are, after the tool's result.
