@@ -1,11 +1,22 @@
 from __future__ import annotations
 
 import pytest
-from ag_ui.core import AssistantMessage, FunctionCall, Message, ToolCall, ToolMessage, UserMessage
+from ag_ui.core import (
+    ActivityMessage,
+    AssistantMessage,
+    FunctionCall,
+    ImageInputContent,
+    InputContentUrlSource,
+    Message,
+    TextInputContent,
+    ToolCall,
+    ToolMessage,
+    UserMessage,
+)
 
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
-from django_ag_ui.constants import SENT_BY_TOOL_FIELD
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, SENT_BY_TOOL_FIELD
 
 
 def _user(message_id: str, content: str) -> UserMessage:
@@ -117,6 +128,79 @@ def test_a_resubmitted_prompt_ends_the_row_whatever_was_unsaved() -> None:
     cut = full_transcript([], _ROW, resubmitted={"u2"}, unsaved=unsaved)
 
     assert _ids(cut) == ["u1", "a1"]
+
+
+def _after(row: list[Message], *unsaved: Message, named: tuple[str, ...] = ()) -> list[str]:
+    """The ids an unsaved run adds to ``row``."""
+    return _ids(full_transcript([], row, unsaved=unsaved, named=named))[len(row) :]
+
+
+def test_an_unsaved_prompt_that_lost_its_id_is_the_stored_one_that_reads_the_same() -> None:
+    row: list[Message] = [*_ROW, _user("u4", "four")]
+
+    assert _after(row, _user("fresh", "four"), _user("u5", "five")) == ["u5"]
+    # Each stored prompt accounts for one copy, and a prompt with its own id was typed again.
+    assert _after(row, _user("fresh", "four"), _user("more", "four")) == ["more"]
+    assert _after(row, _user("u5", "four"), named=("u5",)) == ["u5"]
+
+
+def test_a_stored_prompt_before_what_the_history_shares_with_the_row_is_no_match() -> None:
+    # "one" came before u3, so the prompt after u3 that reads the same was typed later.
+    assert _after(_ROW, _user("u3", "three"), _user("fresh", "one")) == ["fresh"]
+
+
+def test_an_idless_prompt_before_a_stored_message_was_stored_with_it() -> None:
+    history: list[Message] = [_user("fresh", "said otherwise"), _user("u3", "three")]
+
+    assert _after(_ROW, *history) == []
+    assert _after(_ROW, *history, named=("fresh",)) == ["fresh"]
+
+
+def test_a_shortened_prompt_is_the_stored_one_it_starts() -> None:
+    row: list[Message] = [_user("u1", "a long question")]
+
+    assert _after(row, _user("fresh", "a long[...]")) == []
+    assert _after(row, _user("fresh", "a long")) == ["fresh"]
+    assert _after(row, _user("fresh", "a short[...]")) == ["fresh"]
+
+
+def test_a_prompt_with_a_file_is_matched_by_its_text() -> None:
+    image = ImageInputContent(
+        type="image", source=InputContentUrlSource(type="url", value="https://example.com/a.png")
+    )
+    content = [TextInputContent(type="text", text="look"), image]
+    row: list[Message] = [UserMessage(id="u1", role="user", content=content)]
+
+    assert _after(row, _user("fresh", "look")) == []
+
+
+def _enqueued(entry: object, activity_type: str = ENQUEUED_MESSAGES_ACTIVITY_TYPE) -> Message:
+    return ActivityMessage(
+        id="act", role="activity", activity_type=activity_type, content={"messages": [entry]}
+    )
+
+
+_NOTE = {"id": "n1", "role": "user", "content": "a note"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "added"),
+    [
+        (_enqueued(_NOTE), []),
+        (_enqueued({**_NOTE, "role": "assistant"}), ["fresh"]),
+        (_enqueued({**_NOTE, "content": None}), ["fresh"]),
+        (_enqueued({**_NOTE, "id": ["n1"]}), ["fresh"]),
+        (_enqueued("a note"), ["fresh"]),
+        (_enqueued(_NOTE, "a_card"), ["fresh"]),
+    ],
+)
+def test_an_enqueued_prompt_is_matched_in_its_activity(stored: Message, added: list[str]) -> None:
+    assert _after([stored], _user("fresh", "a no[...]")) == added
+
+
+def test_an_enqueued_prompt_is_matched_by_the_id_of_its_entry() -> None:
+    assert _after([_enqueued(_NOTE)], _user("n1", "a note"), named=("n1",)) == []
+    assert _after([_enqueued(_NOTE)], _user("n2", "a note"), named=("n2",)) == ["n2"]
 
 
 _CALL = ToolCall(id="c1", type="function", function=FunctionCall(name="look", arguments="{}"))
