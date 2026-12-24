@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from ag_ui.core import ActivityMessage, ActivitySnapshotEvent, ToolMessage, UserMessage
-from django.test import override_settings
+from django.test import RequestFactory, override_settings
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import Agent, BinaryImage, FunctionToolset, RunContext
 from pydantic_ai.messages import (
@@ -33,6 +33,7 @@ from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter, _dump_se
 from django_ag_ui.agent.prompt_metadata import stamp_enqueued_content
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
+from django_ag_ui.persistence.threads_view import ThreadsView
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import _body, _user_named
 from tests.agent.test_resumed_history_through_the_view import _frames as _decoded
@@ -432,6 +433,134 @@ async def test_a_delivery_leaves_out_a_tool_the_adapter_keeps_private_by_default
     (delivery,) = [frame for frame in frames if isinstance(frame, ActivitySnapshotEvent)]
     assert "shown" in json.dumps(delivery.content)
     assert "asked" not in json.dumps(delivery.content)
+
+
+async def _read_thread(store: _ThreadStore) -> str:
+    """The body ``GET threads/t1/`` answers."""
+    view = ThreadsView(store, require_authenticated=False, csrf_exempt=True)
+    response = await view(RequestFactory().get("/agent/threads/t1/"), "t1")
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+_STEERING = "operator-only steering"
+
+
+async def test_an_enqueued_system_prompt_is_neither_stored_nor_read_back() -> None:
+    def nudge(ctx: RunContext[Any]) -> str:
+        ctx.enqueue(ModelRequest(parts=[SystemPromptPart(_STEERING)]))
+        return "ok"
+
+    store = _ThreadStore()
+    seen: list[list[Any]] = []
+
+    frames = await _run(_session(_nudging_agent(nudge, seen=seen), store))
+
+    assert _STEERING in str(seen[-1])
+    assert _STEERING not in json.dumps(frames)
+    row = store.rows["t1"].messages
+    assert [m["role"] for m in row] == ["user", "assistant", "tool", "assistant"]
+    assert _STEERING not in json.dumps(row)
+    assert _STEERING not in await _read_thread(store)
+
+
+async def test_an_agent_s_own_system_prompt_in_a_resumed_history_is_not_stored() -> None:
+    history = [
+        ModelRequest(parts=[SystemPromptPart(_STEERING), UserPromptPart("earlier")]),
+        ModelResponse(parts=[TextPart("answered")]),
+    ]
+    seen: list[list[Any]] = []
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        seen.append(messages)
+        yield "noted"
+
+    agent: Agent[None, Any] = Agent(
+        FunctionModel(stream_function=stream_fn), system_prompt=_STEERING
+    )
+    store = _Store()
+
+    await _run(_session(agent, store, message_history=history))
+
+    assert _STEERING in str(seen[0])
+    (conversation,) = store.saved
+    assert "earlier" in [m.get("content") for m in conversation.messages]
+    assert _STEERING not in json.dumps(conversation.messages)
+
+
+@pytest.mark.parametrize(
+    ("mode", "roles"),
+    [("server", ["user", "user"]), ("client", ["user", "system", "user"])],
+)
+async def test_a_delivery_around_a_system_prompt_is_stored_as_the_activity_it_streamed(
+    mode: str, roles: list[str]
+) -> None:
+    def nudge(ctx: RunContext[Any]) -> str:
+        parts = [UserPromptPart("before"), SystemPromptPart(_STEERING), UserPromptPart("after")]
+        ctx.enqueue(ModelRequest(parts=parts))
+        return "ok"
+
+    store = _Store()
+
+    with override_settings(DJANGO_AG_UI={"MANAGE_SYSTEM_PROMPT": mode}):
+        frames = await _run(_session(_nudging_agent(nudge), store))
+
+    (delivery,) = _deliveries(frames)
+    assert [entry["role"] for entry in delivery["content"]["messages"]] == roles
+    (conversation,) = store.saved
+    stored = _new(conversation, after=1)
+    assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "assistant"]
+    assert stored[2] == _activity(delivery)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "row_kept", [pytest.param(True, id="row-kept"), pytest.param(False, id="row-deleted")]
+)
+async def test_a_resume_hands_the_model_an_enqueued_system_prompt_it_does_not_store(
+    row_kept: bool,
+) -> None:
+    def nudge(ctx: RunContext[Any]) -> str:
+        ctx.enqueue(ModelRequest(parts=[SystemPromptPart(_STEERING)]))
+        return "ok"
+
+    seen: list[list[Any]] = []
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        seen.append(messages)
+        last = messages[-1].parts[-1]
+        if isinstance(last, UserPromptPart) and last.content == "go":
+            yield {0: DeltaToolCall(name="nudge", json_args="{}", tool_call_id="c1")}
+        else:
+            yield "noted"
+
+    tools: FunctionToolset[Any] = FunctionToolset()
+    tools.tool(nudge)
+    store = _ThreadStore()
+    user = await _user_named("resumer-of-a-steered-run")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream_fn),
+        toolsets=[tools],
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+    )
+    go = {"id": "u1", "role": "user", "content": "go"}
+    await _drain(await view(_post(_body([go], run_id="r1"))))
+    follow = {"id": "u2", "role": "user", "content": "and now?"}
+    seen.clear()
+    if not row_kept:
+        # With no row to merge into, the whole stored copy is dumped from the snapshot.
+        store.rows.clear()
+
+    await _drain(await view(_post(_body([follow], run_id="r2")), resume_from="r1"))
+
+    assert _STEERING in str(seen[0])
+    row = store.rows["t1"].messages
+    assert "go" in [m.get("content") for m in row]
+    assert _STEERING not in json.dumps(row)
+    assert _STEERING not in await _read_thread(store)
 
 
 def test_a_stream_without_a_default_tool_visibility_hands_the_dump_none() -> None:
