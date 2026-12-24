@@ -47,8 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result, and an approval or a denial ended in `RUN_ERROR`. Where the call was the run's first step, the
   resume answered `404`. The server now records what a run was left waiting on in its step store
   and resumes from there. An approval runs only the call that run held, with the arguments the model
-  gave it, whatever the stored thread says. One with `editedArgs` still ends in
-  `RUN_ERROR` on this path. Parked runs, and resumes and forks that answer nothing, are as before.
+  gave it. One with `editedArgs` still ends in `RUN_ERROR` on this path. A call whose id an earlier
+  turn had answered takes its answer too. Parked runs, and resumes and forks that answer nothing,
+  are otherwise as before.
   **A run that ended before the upgrade has no such record**: answer it by posting the whole thread. See
   [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 - **A message a tool enqueued is stored when a later compaction in the same run removes it.** The save
