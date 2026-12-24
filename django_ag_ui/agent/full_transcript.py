@@ -11,15 +11,21 @@ from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 
 
 def full_transcript(
-    kept: Sequence[Message], row: Sequence[Message], *, resubmitted: Collection[str] = ()
+    kept: Sequence[Message],
+    row: Sequence[Message],
+    *,
+    resubmitted: Collection[str] = (),
+    unsaved: Sequence[Message] | None = None,
 ) -> list[Message]:
-    """The row up to a resubmitted prompt, or past its last in ``kept`` and what goes along."""
+    """The row to a resubmitted prompt, all of it before ``unsaved``, or past its last ``kept``."""
     positions = {message.id: index for index, message in enumerate(row)}
     cut = next(
         (i for i, m in enumerate(row) if isinstance(m, UserMessage) and m.id in resubmitted), None
     )
     if cut is not None:
         return list(row[:cut])
+    if unsaved is not None:
+        return [*row, *(m for m in (*kept, *unsaved) if m.id not in positions)]
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     if not shared:
         return list(kept)

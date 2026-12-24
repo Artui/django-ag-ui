@@ -113,9 +113,14 @@ step the run streamed. With step persistence, the two live in two stores:
 
 - The step store's snapshot holds the compacted history. A resumed or forked run seeds
   the model from it, so the model's next request carries only what the strategy kept.
-- The stored conversation row holds the full transcript. A resume keeps every earlier
-  turn under the id it was first stored under, then adds the new turn, so a reloaded
-  thread shows the whole conversation. A run that compacts its own earlier steps still
+- The stored conversation row holds the full transcript. A resume keeps every turn stored
+  up to the run it resumes, under the id it was first stored under, then adds the new turn,
+  so a reloaded thread shows the whole conversation. Turns stored after that run are
+  dropped. A run that compacted and ended before it was saved, as when its worker was
+  killed, has no place in the row: resuming it keeps every stored turn, whenever it was
+  stored. The run's own prompt is missing from the thread when the compaction left it out.
+  See [Conversation persistence](concepts.md#conversation-persistence) for the threads this
+  cannot be told apart from. A run that compacts its own earlier steps still
   stores every reasoning, tool call and result it streamed, in the order it streamed them,
   under the ids it streamed them with.
 

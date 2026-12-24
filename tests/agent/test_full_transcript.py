@@ -98,6 +98,27 @@ def test_a_new_turn_reusing_an_answers_id_is_not_an_edit() -> None:
     assert _ids(full_transcript(kept, _ROW, resubmitted={"a2"})) == _ids(_ROW)
 
 
+def test_an_unsaved_run_follows_the_whole_row() -> None:
+    kept: list[Message] = [_user("u1", "one"), _answer("older")]
+    unsaved: list[Message] = [_user("u4", "four"), _answer("a4")]
+
+    assert _ids(full_transcript(kept, _ROW, unsaved=unsaved)) == [*_ids(_ROW), "older", "u4", "a4"]
+    assert _ids(full_transcript(kept, _ROW, unsaved=[])) == [*_ids(_ROW), "older"]
+    assert _ids(full_transcript([], _ROW, unsaved=[_ROW[0], *unsaved])) == [
+        *_ids(_ROW),
+        "u4",
+        "a4",
+    ]
+
+
+def test_a_resubmitted_prompt_ends_the_row_whatever_was_unsaved() -> None:
+    unsaved: list[Message] = [_user("u4", "four")]
+
+    cut = full_transcript([], _ROW, resubmitted={"u2"}, unsaved=unsaved)
+
+    assert _ids(cut) == ["u1", "a1"]
+
+
 _CALL = ToolCall(id="c1", type="function", function=FunctionCall(name="look", arguments="{}"))
 
 

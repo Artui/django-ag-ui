@@ -694,19 +694,39 @@ keeps them, so a resume from a step snapshot still hands them to the model. With
 [compaction strategy](compaction.md) writes a summary, or a note of what it left out,
 into the history a run is resumed from. It is written for the model and can repeat a
 system prompt, so the saved thread leaves it out under either `MANAGE_SYSTEM_PROMPT`,
-while the model still receives it on that resume. As long as the thread's stored
-conversation exists and the run that compacted it was saved, that costs nothing: the save
-keeps the turns the summary replaced.
+while the model still receives it on that resume. The turns the summary replaced stay in
+the thread: a resume of a run that was saved keeps everything up to the end of that run and
+drops the turns saved after it, and a resume of a run that ended before it was saved, as when
+its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
+the next ordinary turn sends the model the stored turns.
 
-Otherwise a resume can save a thread without them. Stored turns after the newest message
-the two share are dropped, and where they share none, only the messages the compaction kept
-and the turns since are saved. That is so once the stored conversation is deleted, and can
-be so where the run that compacted it ended before it was saved, as when its worker was
-killed. The next ordinary turn runs on those alone: the
-model has neither the summary nor the turns it replaced, and neither does a run resumed
-from that turn. Resuming a run from before that turn still gives the model the summary,
-from its step snapshot. A summary a thread already holds stays in it, and so does a
-compaction the model's provider made, which was streamed to the client.
+A run counts as never saved when its history was compacted and the stored conversation holds
+none of its prompts, tool calls or tool results. A run whose history has none of those left is
+told by the text of its answers, or by its reasoning where it has no text. That includes one left
+with only the calls of a private tool, which no thread holds. Where a stored message reads the
+same, such a run counts as saved, and resuming it can still drop stored turns. A run left with
+nothing the thread could hold counts as never saved, so its thread keeps every turn.
+
+What the thread shows for a run that was never saved is what its history kept. Where the strategy
+ran between the run's steps, that can leave out the run's own prompt: it was never saved, so it
+is not in the thread, and the run's later steps follow the stored turns without it.
+
+Some threads look the same as one whose run was never saved, and keep every stored turn too,
+followed by what the resumed history kept:
+
+- one whose stored conversation was replaced by another one. After a summary nothing in the
+  history says which conversation it was;
+- one that no longer holds the resumed run and has saved other turns since, whether that run was
+  never saved or a resume of an earlier run cut it from the thread. The later turns stay, although the
+  resumed run never saw them;
+- one where a run resumed from a saved, compacted run was itself never saved, and other turns
+  were saved since. Those stay as well.
+
+Without a compaction, all of these replace what the resumed history does not hold, as before.
+Once the stored conversation is deleted there is nothing to keep: a resume saves only the
+messages the compaction kept and the turns since, and the next ordinary turn runs on those
+alone. A summary a thread already holds stays in it, and so does a compaction the model's
+provider made, which was streamed to the client.
 
 **A message a host tool sends itself is stored, and the model never reads it.** A tool can
 put a message of its own on the stream: pydantic-ai streams the AG-UI events in a

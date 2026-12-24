@@ -81,6 +81,7 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
+from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
     IDENTIFIER_TOO_LONG_CODE,
@@ -463,10 +464,13 @@ class AgentSession:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
-                kept = _dumped_without_server_files(
-                    self._for_client(_without_compactions(history)), preserve_file_data=files
-                )
+                kept = self._dumped(history)
                 if self._source_messages:
+                    unsaved = None
+                    since = unsaved_since(self._message_history, self._source_messages)
+                    if since is not None:
+                        known = len(self._dumped(history[:since]))
+                        kept, unsaved = kept[:known], kept[known:]
                     kept = lend_answered_by(kept, self._source_messages)
                     said = without_tool_messages(self._source_messages)
                     kept = with_stored_joins(kept, said)
@@ -480,9 +484,17 @@ class AgentSession:
                         kept,
                         self._source_messages,
                         resubmitted={message.id for message in new_turn},
+                        unsaved=unsaved,
                     )
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
+
+    def _dumped(self, history: Sequence[ModelMessage]) -> list[Message]:
+        """``history`` as the row may hold it."""
+        return _dumped_without_server_files(
+            self._for_client(_without_compactions(history)),
+            preserve_file_data=self._config.preserve_file_data,
+        )
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
