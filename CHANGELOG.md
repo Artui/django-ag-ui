@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.122.0] — 2026-12-24
+
+### Fixed
+
+- **A message to a deleted child session no longer starts a run.** A child runs with its parent's
+  tools only, and those limits are stored with its conversation, so once that was deleted a wake
+  started a run with every tool of the mount. A wake now starts nothing for a thread the mount's
+  conversation store does not hold, and the message stays queued. That includes a thread that never
+  ran and one whose first run failed before it was saved: save a conversation for a thread before
+  you send its first message. A mount with no conversation store wakes every thread, as before. See
+  [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+- **A resumed run no longer saves the compaction summary in the thread.** Where a thread's stored
+  conversation shared no message with the history a run resumed, because it had been deleted or the
+  run that compacted it ended before it was saved, the resumed run saved the summary a compaction
+  strategy had written for the model. That summary can repeat a system prompt a tool enqueued, which
+  `MANAGE_SYSTEM_PROMPT` `'server'`, the default, keeps from the client. The saved thread now leaves
+  it out in both modes, and so too a strategy's note of what it left out; the model still receives it
+  on that resume. The next ordinary turn of such a thread runs without the summary, so the model does
+  not know the turns it replaced. A resume that does share a message with the stored conversation
+  saves what it did before. **Only new saves change: threads already saved keep the text.** See
+  [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.63.0**, in the core dependency and in every extra that names
+  it, for that rule. A `WakingInboundQueue` you build applies it to the agents named in its
+  `conversations`, so name each mount that serves child sessions.
+
 ## [0.121.0] — 2026-12-24
 
 ### Fixed
@@ -6653,7 +6681,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.121.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.122.0...HEAD
+[0.122.0]: https://github.com/Artui/django-ag-ui/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/Artui/django-ag-ui/compare/v0.118.0...v0.119.0

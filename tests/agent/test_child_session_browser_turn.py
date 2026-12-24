@@ -25,7 +25,7 @@ from django_ag_ui import AGUIServer, ToolRegistry, tool
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.worker_queue import WorkerQueue
-from tests.authed_request_factory import AuthedRequestFactory
+from tests.authed_request_factory import AuthedRequestFactory, authenticated_user
 
 _PARENT = ThreadRef("t-parent", "planner")
 _LINEAGE = ChildLineageRecord(root=_PARENT, depth=1, tools=["lookup", "write"], gated=["write"])
@@ -321,3 +321,52 @@ async def test_a_mount_that_stores_no_conversations_still_takes_an_answer(route:
 
     assert status == 200
     assert calls == ["write k1" if route == "endpoint" else "write k"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
+async def test_a_message_to_a_child_starts_a_run_only_while_its_thread_is_kept(kept: bool) -> None:
+    offered: list[list[str]] = []
+    queue, child = DefaultInboundQueue(), ThreadRef("t-child", "helper")
+    await _seed_child("t-child")
+    server = _server([], offered, step_store=DefaultStepStore, inbound_queue=queue)
+    if not kept:
+        await _delete_child(server)
+    request = server.headless_request(authenticated_user())
+    await queue.enqueue(child, InboundKind.STEER, {"text": "hi"}, request=request)
+    worker = WorkerQueue(AGUIHeadlessRunner(server))
+
+    runner = AGUIHeadlessRunner(server, queue=worker)
+    await server.wake(request, "t-child", after=0, runner=runner, timeout=5)
+    await worker.work()
+
+    assert offered == ([["lookup", "write"]] if kept else [])
+    assert len(worker.enqueued) == (1 if kept else 0)
+    assert [m.kind for m in await queue.pending(child, request=request)] == [InboundKind.STEER]
+
+
+class _HostRunner:
+    """A host's own runner, which needs no conversation store."""
+
+    def __init__(self) -> None:
+        self.started: list[tuple[str, Any]] = []
+
+    async def start(self, agent_id: str, *args: Any, **options: Any) -> None:
+        self.started.append((options["thread_id"], options["lineage"]))
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("stores", [False, True], ids=["no store", "a store"])
+async def test_a_message_wakes_an_unstored_thread_only_on_a_mount_that_stores_none(
+    stores: bool,
+) -> None:
+    queue, thread = DefaultInboundQueue(), ThreadRef("t-new", "helper")
+    store = DefaultConversationStore() if stores else NullConversationStore()
+    server = _server([], [], conversation_store=store, inbound_queue=queue)
+    request = server.headless_request(authenticated_user())
+    await queue.enqueue(thread, InboundKind.STEER, {"text": "hi"}, request=request)
+    runner = _HostRunner()
+
+    await server.wake(request, "t-new", after=0, runner=runner, timeout=5)
+
+    assert runner.started == ([] if stores else [("t-new", None)])

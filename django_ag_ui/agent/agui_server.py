@@ -999,6 +999,7 @@ class AGUIServer:
         thread = ThreadRef(thread_id, self.id)
         if not await queue.pending(thread, request=request, after=after):
             return
+        store = self._conversation_store
         await wake_thread(
             thread,
             request=request,
@@ -1006,7 +1007,7 @@ class AGUIServer:
             runs=self._run_store,
             queue=queue,
             timeout=timeout,
-            conversations=self._conversation_store,
+            conversations=None if isinstance(store, NullConversationStore) else store,
         )
 
     async def waker(
