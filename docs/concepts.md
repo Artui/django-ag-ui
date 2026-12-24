@@ -694,11 +694,14 @@ keeps them, so a resume from a step snapshot still hands them to the model. With
 [compaction strategy](compaction.md) writes a summary, or a note of what it left out,
 into the history a run is resumed from. It is written for the model and can repeat a
 system prompt, so the saved thread leaves it out under either `MANAGE_SYSTEM_PROMPT`,
-while the model still receives it on that resume. As long as the thread's stored
-conversation exists, that costs nothing: it holds the turns the summary replaced.
+while the model still receives it on that resume. Where the thread's stored conversation
+holds the turns the summary replaced, and shares a message with the history the run
+resumes, that costs nothing: the save keeps those turns.
 
-After the stored conversation is deleted, a resume saves only the messages the
-compaction kept and the turns since. The next ordinary turn runs on those alone: the
+Where the two share no message, a resume saves only the messages the compaction kept and
+the turns since, in place of what was stored. That is so once the stored conversation is
+deleted, and can be so where the run that compacted it ended before it was saved, as when
+its worker was killed. The next ordinary turn runs on those alone: the
 model has neither the summary nor the turns it replaced, and neither does a run resumed
 from that turn. Resuming a run from before that turn still gives the model the summary,
 from its step snapshot. A summary a thread already holds stays in it, and so does a

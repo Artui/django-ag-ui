@@ -17,13 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   you send its first message. A mount with no conversation store wakes every thread, as before. See
   [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
 - **A resumed run no longer saves the compaction summary in the thread.** Where a thread's stored
-  conversation had been deleted, a run resumed from its step snapshot saved the summary a compaction
+  conversation shared no message with the history a run resumed, because it had been deleted or the
+  run that compacted it ended before it was saved, the resumed run saved the summary a compaction
   strategy had written for the model. That summary can repeat a system prompt a tool enqueued, which
   `MANAGE_SYSTEM_PROMPT` `'server'`, the default, keeps from the client. The saved thread now leaves
   it out in both modes, and so too a strategy's note of what it left out; the model still receives it
   on that resume. The next ordinary turn of such a thread runs without the summary, so the model does
-  not know the turns it replaced. A resume whose stored conversation still holds the thread saves what
-  it did before. **Only new saves change: threads already saved keep the text.** See
+  not know the turns it replaced. A resume that does share a message with the stored conversation
+  saves what it did before. **Only new saves change: threads already saved keep the text.** See
   [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 
 ### Changed

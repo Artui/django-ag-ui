@@ -202,6 +202,11 @@ async def test_a_resume_whose_row_shares_no_message_with_it_stores_no_summary() 
     assert _activities(_row(store)) == []
     assert _STEERING not in json.dumps(_row(store))
 
+    await _send(view, _body([*_row(store), _user("u3", "third")], run_id="r3"))
+
+    assert _summaries(seen[1]) == []
+    assert _prompts(seen[1]) == ["and now?", "third"]
+
 
 @pytest.mark.django_db(transaction=True)
 async def test_the_next_ordinary_turn_has_the_kept_messages_and_not_the_summarized_turns() -> None:

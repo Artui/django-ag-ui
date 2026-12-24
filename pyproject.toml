@@ -193,6 +193,8 @@ dependencies = [
     # editor reads. Held by ``tests/routines/``.
     # 0.61.0 has ``authoring_toolset(card_text=)`` and the ``code`` of an ``InvalidWidgetError``.
     # Held by ``tests/routines/test_routine_authoring.py`` and ``tests/widgets/``.
+    # 0.63.0's ``wake_thread`` starts nothing for a thread the given store does not hold. Held by
+    # ``tests/agent/test_child_session_browser_turn.py``.
     "django-spec-agents>=0.63.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the
