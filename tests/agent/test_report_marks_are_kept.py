@@ -11,6 +11,7 @@ from django_spec_agents.child_sessions.types.message_origin_key import MESSAGE_O
 from django_spec_agents.child_sessions.types.message_task_key import MESSAGE_TASK_KEY
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
+from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelRequest, TextContent, UserPromptPart
@@ -143,6 +144,12 @@ def _woken(stored: list[dict[str, Any]]) -> list[Any]:
     return [_marks([m])[0] for m in stored if "arrived while it was idle" in str(m["content"])]
 
 
+async def _saved(server: Any, user: Any, thread_id: str) -> None:
+    """A wake starts nothing for a thread the store does not hold."""
+    conversation = Conversation(thread_id, messages=[], owner_id=str(user.pk))
+    await DefaultConversationStore().save(conversation, request=server.headless_request(user))
+
+
 async def _mail(server: Any, user: Any, queue: DefaultInboundQueue, thread_id: str) -> None:
     request = server.headless_request(user)
     await queue.enqueue(
@@ -172,6 +179,7 @@ async def test_a_wake_after_a_run_to_first_stop_stores_its_line_marked() -> None
 async def test_a_wake_through_an_in_process_start_stores_its_line_marked() -> None:
     queue, user = DefaultInboundQueue(), authenticated_user()
     server = child._server(child._Model(), queue)
+    await _saved(server, user, "t-i")
     await _mail(server, user, queue, "t-i")
 
     runner = AGUIHeadlessRunner(server)
@@ -186,6 +194,7 @@ async def test_a_wake_through_a_queued_start_stores_its_line_marked() -> None:
     queue, user = DefaultInboundQueue(), authenticated_user()
     server = child._server(child._Model(), queue)
     worker = WorkerQueue(AGUIHeadlessRunner(server))
+    await _saved(server, user, "t-q")
     await _mail(server, user, queue, "t-q")
 
     runner = AGUIHeadlessRunner(server, queue=worker)
