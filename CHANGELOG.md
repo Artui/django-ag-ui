@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.123.0] — 2026-12-24
+
 ### Fixed
 
 - **Resuming a compacted run that was never saved no longer loses stored turns.** Where a run
@@ -6696,7 +6698,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.122.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.123.0...HEAD
+[0.123.0]: https://github.com/Artui/django-ag-ui/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/Artui/django-ag-ui/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/Artui/django-ag-ui/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/Artui/django-ag-ui/compare/v0.119.0...v0.120.0
