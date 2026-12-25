@@ -77,9 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One order can still lose a new prompt.** When it was posted ahead of a stored one to a run killed before
   the model answered, and the stored one alone was then posted to a second such run, the new one is not
   stored: the thread reads as it does after a saved run that failed.
-- **After a compaction, two killed runs in an earlier turn can still lose the first one's turn.** The first
-  resumed a run before the thread's last one, and the second was sent a later stored prompt, edited or ahead
-  of a new one. The first run's prompt and answer are then not stored.
+- **Two killed runs in an earlier turn can still lose the first one's turn.** The first resumed a run before
+  the thread's last one, and the second was sent a later stored prompt, edited or ahead of a new one. The
+  first run's prompt and answer are then not stored. Where those runs were compacted, the next resume is
+  refused with a `404` instead.
 - **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
   that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
   the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
