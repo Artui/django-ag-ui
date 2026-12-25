@@ -33,6 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
+  at the same moment both ran it, posted or resumed, and one resumed again later ran it again, also after
+  the call had failed or been denied. The request now claims the approval in the step store before its run
+  starts, also through a `ScopedStepStore`, and for an anonymous caller whose step store records them. A run
+  that ends before the call starts gives the approval back, and the claim of a killed worker lapses after
+  the run timeout, or after 30 seconds without one.
+- **Two answers are refused that were taken before**, on such a mount. One for a call that has been
+  answered, or that another request is answering, gets the `404` "no call is held for that answer", which
+  names the call in `calls`; a resume of it used to run the call again. One sent under a `runId` that the
+  store already holds gets the `409` "that run id was used before", and takes no approval; it used to end
+  in `RUN_ERROR`. A step store of your own without django-spec-agents' `ApprovalClaiming` methods still
+  runs two approvals sent at the same moment, and an anonymous caller whose step store records nothing is
+  not checked. See
+  [One approval runs a call once](https://artui.github.io/django-ag-ui/tool-approval/#one-approval-runs-a-call-once).
 - **A skill deleted while an editor request runs is a `404`.** A `PUT` or a `PATCH` that had found the
   skill before another request deleted it ended in a server error.
 - **An answer posted with its earlier prompt no longer drops the call from the thread.** A resume may

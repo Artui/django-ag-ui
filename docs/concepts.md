@@ -746,9 +746,10 @@ other run:
   not reach the model.
 - **Answer every call of the turn in one post.** An approval that leaves another call open runs nothing and
   ends in `RUN_ERROR`. A browser's result alone goes on, and the model is told the held call was interrupted.
-- **A resumed approval counts once only with a `run_store=` and a signed-in user**, since the store hands a
-  parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
-  owns a run, an approval resumed again runs the call again, also after the call was denied or failed.
+- **A resumed approval counts once.** One resumed again after the call ran, failed or was denied gets a
+  `404` that names the call, and of two at the same moment one runs it. An approval whose run ended before
+  the call started can be given again. This takes a step store that [hands an approval to one
+  run](tool-approval.md#one-approval-runs-a-call-once), as `DefaultStepStore` does.
 - **A tool that raises `ApprovalRequired` again once approved is approved again by another resume**, of the
   run that asked again. If an approval posted with the whole thread edited the arguments, the call runs
   with the edited ones. A run that failed or was cut off after the approval holds no call, so approving

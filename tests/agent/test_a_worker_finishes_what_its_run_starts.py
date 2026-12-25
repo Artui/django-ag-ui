@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 from django.utils import timezone
 from django_service_specs import Unrestricted, adispatch, dispatch
 from django_spec_agents.child_sessions.child_sessions_toolset import ChildSessionsToolset
@@ -41,7 +41,7 @@ from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.worker_queue import WorkerQueue
-from tests.agentapp.models import TeamWork
+from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
 from tests.authed_request_factory import authenticated_user
 
@@ -475,6 +475,34 @@ def test_the_reply_to_refused_work_is_finished_when_the_job_returns(
 
     assert team.runs.ended == [("t-planner", _DONE)]
     assert async_to_sync(team.said)("planner") == "reply 1"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_parent_of_work_refused_before_its_first_step_is_told_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[Any] = []
+
+    async def replies(turn: int) -> str:
+        long_ago = timezone.now() - timedelta(minutes=5)
+        await TeamWork.objects.aupdate(started_at=long_ago)
+        swept = await sync_to_async(settle_stranded_work)(TeamWork, timeout=5, queue=team.queue)
+        seen.append(((await TeamWork.objects.aget()).state, swept))
+        return "thanks"
+
+    team, item = _work_for_a_planner(monkeypatch, replies)
+    claim = team.runs.claim
+
+    async def disabled_then_claimed(thread_id: str, *args: Any, **options: Any) -> Any:
+        if thread_id == item.thread_id:
+            await TeamAgent.objects.aupdate(enabled=False)
+        return await claim(thread_id, *args, **options)
+
+    monkeypatch.setattr(team.runs, "claim", disabled_then_claimed)
+
+    _deliver(team, item)
+
+    assert seen == [(WorkState.FAILED, [])]
 
 
 @pytest.mark.django_db(transaction=True)
