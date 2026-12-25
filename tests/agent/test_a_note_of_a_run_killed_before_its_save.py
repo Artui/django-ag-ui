@@ -2,16 +2,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import deepcopy
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-from pydantic_ai import Agent, FunctionToolset, RunContext
+from pydantic_ai import Agent, CallToolsNode, FunctionToolset, RunContext
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
+    EnqueuedMessagesEvent,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -23,17 +26,26 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai_harness import step_persistence
 from pydantic_ai_harness.compaction import SlidingWindowCompaction, SummarizingCompaction
+from pydantic_ai_harness.step_persistence import StepPersistence
 from pydantic_graph import End
 
 from django_ag_ui.agent import agent_session
 from django_ag_ui.agent.agent_session import _is_compacted
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.enqueued_parts import enqueued_parts
+from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 from tests.agent.test_a_resume_keeps_the_stored_turns import _KilledStore, _summarizer
 from tests.agent.test_agui_view import _drain, _post, _registry
+from tests.agent.test_an_approval_of_a_call_that_asks_again import (
+    _ASKED,
+    _MOUNTS,
+    _YES,
+    _Confirms,
+)
 from tests.agent.test_kept_user_messages_are_stored_once import _PICKED
 from tests.agent.test_resumed_history_through_the_view import (
     _PICK,
@@ -47,9 +59,11 @@ from tests.agent.test_resumed_history_through_the_view import (
 )
 
 
-def _copying() -> list[AbstractCapability[Any]]:
+def _copying(keep: int = 2) -> list[AbstractCapability[Any]]:
     """Summarizes before every request, and keeps each user message as a copy."""
-    strategy = SummarizingCompaction(model=_summarizer(), keep_messages=2, keep_user_messages=True)
+    strategy = SummarizingCompaction(
+        model=_summarizer(), keep_messages=keep, keep_user_messages=True
+    )
     return [strategy, CompactionThreshold(tokens=60)]
 
 
@@ -71,7 +85,13 @@ class _DyingStepStore(DefaultStepStore):
 class _Thread:
     """A thread whose tool enqueues notes, on a store that can lose a run's save."""
 
-    def __init__(self, user: Any, capabilities: Sequence[AbstractCapability[Any]] = ()) -> None:
+    def __init__(
+        self,
+        user: Any,
+        capabilities: Sequence[AbstractCapability[Any]] = (),
+        *,
+        persists: bool = True,
+    ) -> None:
         self.store = _KilledStore()
         self.seen: list[list[ModelMessage]] = []
         self._notes: list[Any] = []
@@ -81,7 +101,7 @@ class _Thread:
         self._view = DjangoAGUIView(
             _registry(),
             model=FunctionModel(stream_function=self._stream),
-            step_store=self._step_store,
+            step_store=self._step_store if persists else None,
             conversation_store=self.store,
             get_user=lambda _request: user,
             capabilities=list(capabilities),
@@ -364,12 +384,12 @@ async def test_a_note_merged_with_the_answer_of_a_browser_call_is_stored_as_the_
 class _Late(AbstractCapability[Any]):
     """Enqueues once, from the hook it is told to, as an inbox read there does."""
 
-    def __init__(self, at: str, **options: Any) -> None:
-        self._at, self._options, self._left = at, options, ["a note"]
+    def __init__(self, at: str, *notes: Any, **options: Any) -> None:
+        self._at, self._options, self._left = at, options, list(notes or ["a note"])
 
     def _enqueue(self, ctx: RunContext[Any], at: str) -> None:
-        if at == self._at and ctx.run_id == "m2" and self._left:
-            ctx.enqueue(self._left.pop(), **self._options)
+        while at == self._at and ctx.run_id == "m2" and self._left:
+            ctx.enqueue(self._left.pop(0), **self._options)
 
     async def before_model_request(self, ctx: RunContext[Any], request_context: Any) -> Any:
         self._enqueue(ctx, "before the request")
@@ -378,6 +398,8 @@ class _Late(AbstractCapability[Any]):
     async def after_node_run(self, ctx: RunContext[Any], *, node: Any, result: Any) -> Any:
         if isinstance(result, End):
             self._enqueue(ctx, "at the end")
+        elif isinstance(node, CallToolsNode):
+            self._enqueue(ctx, "after the tools")
         return result
 
 
@@ -502,3 +524,204 @@ def test_a_result_as_old_as_a_note_beside_it_is_not_the_notes() -> None:
     parted = enqueued_parts(ModelRequest(parts=[result, note], metadata=mark))
 
     assert parted == [(None, [result]), ("e1", [note])]
+
+
+@pytest.mark.parametrize(
+    ("notes", "late"),
+    [
+        pytest.param(["a note"], ["another"], id="a-tools-and-a-capabilitys"),
+        pytest.param([], ["a note", "another"], id="two-from-a-capability"),
+        pytest.param(["a note", _ANSWER], [], id="a-tools-beside-an-answer"),
+    ],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_a_note_compacted_in_the_step_that_delivers_it_is_stored_as_the_activity(
+    notes: list[Any], late: list[str]
+) -> None:
+    capabilities = [*([_Late("after the tools", *late)] if late else []), *_copying()]
+    thread = await _thread("copied-at-once", lambda: capabilities)
+    await thread.turn("m1")
+    await thread.turn("m2", source="m1", notes=[notes], killed=True)
+
+    await thread.turn("m3", source="m2")
+
+    assert _is_compacted(thread.seen[-1])
+    assert _contents(thread.row, "user") == ["m1", "m2", "m3"]
+    # The summary replaced the answer a tool handed on, so the activity holds the rest.
+    assert _notes(thread.row) == [
+        (enqueue_id, [entry for entry in entries if entry["role"] == "user"])
+        for enqueue_id, entries in thread.streamed
+    ]
+    assert len(thread.streamed) == 2
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_merged_note_keeps_its_tool_result_and_the_thread_posts_back() -> None:
+    thread = await _thread("merged-result")
+    await thread.turn("m1", notes=[[_LOOKED, "another"]], killed=True)
+    await thread.turn("m2", source="m1", killed=True)
+
+    await thread.turn("m3", source="m2")
+
+    assert _notes(thread.row) == thread.streamed
+    assert [entry["role"] for entry in thread.streamed[0][1]] == ["assistant", "tool", "user"]
+    again = _post(_body([*thread.row, _user("m4", "m4")], run_id="m4", tools=[_PICK]))
+    answer = await thread._view(again)
+    assert answer.status_code == 200
+    await _drain(answer)
+
+
+class _Told(_Confirms):
+    """A call that asks again once approved, beside one whose tool enqueues a note."""
+
+    def __init__(self, user: Any) -> None:
+        killable = _KilledStore()
+        toolsets = [FunctionToolset([self.confirm, self.tell])]
+        super().__init__(user, toolsets=toolsets, conversation_store=killable, **_MOUNTS["both"])
+        self.store = killable
+        self.script = [[("confirm", {"target": "old"}, "c-1"), ("tell", {}, "c-2")]]
+        self.streamed: list[Any] = []
+
+    def tell(self, ctx: RunContext[Any]) -> str:
+        ctx.enqueue("a note")
+        return "told"
+
+    async def turn(self, name: str, *messages: Any, killed: bool, **options: Any) -> None:
+        self.store.killed = killed
+        frames = await self.post(name, *messages, **options)
+        self.streamed += _notes([{**frame, "id": frame.get("messageId")} for frame in frames])
+
+
+@pytest.mark.parametrize(
+    "killed",
+    [pytest.param((True, True, False), id="from-the-first"), (False, True, True)],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_a_note_of_a_resume_that_paused_again_at_once_is_stored_as_the_activity(
+    killed: tuple[bool, bool, bool],
+) -> None:
+    thread = _Told(await _user_named("paused-again"))
+    await thread.turn("first", _ASKED, killed=killed[0])
+    await thread.turn("second", answers=[_YES], source="first", killed=killed[1])
+    await thread.turn("third", answers=[_YES], source="second", killed=killed[2])
+
+    await thread.turn("fourth", _user("u4", "bye"), source="third", killed=False)
+
+    assert thread.ran == ["old", "old"]
+    row = list(thread.row)
+    assert _contents(row, "user") == ["purge it", "bye"]
+    assert _notes(row) == thread.streamed
+    assert len(thread.streamed) == 1
+
+
+class _Again(AbstractCapability[Any]):
+    """Enqueues one part before each request of run ``m2``, as a message of its own."""
+
+    def __init__(self, note: UserPromptPart) -> None:
+        self._note = note
+
+    async def before_model_request(self, ctx: RunContext[Any], request_context: Any) -> Any:
+        if ctx.run_id == "m2":
+            ctx.enqueue(self._note)
+        return request_context
+
+
+_NOTE = UserPromptPart("a note")
+
+
+@pytest.mark.parametrize(
+    ("notes", "capabilities"),
+    [
+        pytest.param([[_NOTE, _NOTE]], list, id="in-one-step"),
+        pytest.param([[_NOTE, _NOTE]], _copying, id="in-one-step-copied"),
+        pytest.param([[_NOTE], [_NOTE]], list, id="in-two-steps"),
+        pytest.param([[]], lambda: [_Again(_NOTE)], id="as-two-messages"),
+    ],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_one_part_enqueued_twice_is_stored_as_both_activities(
+    notes: list[Any], capabilities: Any
+) -> None:
+    thread = await _thread("twice", capabilities)
+    await thread.turn("m1")
+    # A tuple is copied before it is enqueued and a part is not, so both calls get the one object.
+    await thread.turn("m2", source="m1", notes=notes, killed=True)
+
+    await thread.turn("m3", source="m2")
+
+    assert _contents(thread.row, "user") == ["m1", "m2", "m3"]
+    assert _notes(thread.row) == thread.streamed
+    assert len(thread.streamed) == 2
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_handed_on_takes_no_earlier_answer_into_its_activity() -> None:
+    thread = await _thread("never-saved")
+    await thread.turn("m1", killed=True)
+    await thread.turn("m2", source="m1", notes=[[_ANSWER]], killed=True)
+
+    await thread.turn("m3", source="m2")
+
+    assert _notes(thread.row) == thread.streamed
+    assert "Answer 1." in _contents(thread.row, "assistant")
+
+
+async def test_two_copies_of_one_part_are_named_by_their_own_deliveries() -> None:
+    note = UserPromptPart("a note")
+    delivered = [ModelRequest(parts=[note]), ModelRequest(parts=[note])]
+    # What a compaction of the delivering step leaves: a new message and part for each.
+    history = [replace(message, parts=[replace(note)]) for message in delivered]
+    capability = MarkEnqueued()
+
+    for enqueue_id, message in zip(("e1", "e2"), delivered, strict=True):
+        event = EnqueuedMessagesEvent(enqueue_id=enqueue_id, messages=(message,))
+        await capability.on_event(SimpleNamespace(messages=history), event=event)
+
+    assert [name for message in history for name, _ in enqueued_parts(message)] == ["e1", "e2"]
+
+
+@dataclass
+class _Frontier(StepPersistence):
+    """Also snapshots each request before the model is called, as a host may set it to."""
+
+    capture_frontier: bool = True
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_merged_note_is_marked_before_the_request_that_sends_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(step_persistence, "StepPersistence", _Frontier)
+    thread = await _thread("frontier")
+    await thread.turn("m1", notes=[["a note"]], picks=True, killed=True)
+    await thread.turn("m2", source="m1", posted=_PICKED, killed=True, breaks=True)
+
+    await thread.turn("m3", source="m2")
+
+    assert _contents(thread.row, "user") == ["m1", "m3"]
+    assert _notes(thread.row) == thread.streamed
+    assert len(thread.streamed) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_frontier_snapshot_holds_an_unanswered_note_before_it_is_marked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(step_persistence, "StepPersistence", _Frontier)
+    thread = await _thread("frontier-unanswered")
+    await thread.turn("m1")
+    await thread.turn("m2", source="m1", notes=[["a note"]], killed=True, breaks=True)
+
+    await thread.turn("m3", source="m2")
+
+    assert _contents(thread.row, "user") == ["m1", "m2", "a note", "m3"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_without_step_persistence_marks_nothing() -> None:
+    thread = _Thread(await _user_named("unpersisted"), persists=False)
+
+    await thread.turn("m1", notes=[["a note"]])
+
+    assert len(thread.streamed) == 1
+    assert not any(Delivery.KEY in (m.metadata or {}) for m in thread.seen[-1])

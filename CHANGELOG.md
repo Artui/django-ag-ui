@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a resume of a run that was never saved added it to the thread as words of the user. The snapshots now
   carry a mark for it, and the resume stores the same activity, once and in its place, also after a
   compaction that kept the message. Two limits stay: the message is not stored if a compaction in
-  that run removed it, or if the run was killed before the model answered it.
+  that run removed it, or if the run was killed before the model answered it. With a
+  `StepPersistence(capture_frontier=True)` of the host's own, one the model had not answered can
+  still be stored as the user's.
 - **Messages already stored as the user's are not changed**, and the snapshots a run saved before this
   release have no mark, so resuming such a run stores its tools' messages as before.
 - **A tool that raises `ApprovalRequired` again once approved can be approved again with one store.**
