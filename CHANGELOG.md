@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
   with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **An answer whose interrupt id lacks `int-` no longer uses up the parked run.** An entry of `resume[]`
+  that named the call, `c1` in place of `int-c1`, passed every check, and the run it started ended in
+  `RUN_ERROR`. The thread then no longer waited, so the correct answer had nothing to answer. The request
+  now gets a `400` whose `interrupt_ids` lists those ids as they were sent, for an approval, a denial and a
+  cancelled answer, in a resume and in a post of the whole thread. Nothing runs or is queued, not even for
+  a correct answer beside it, and the call stays open. Such an answer never worked, so a client that sends
+  back the interrupt's own `id` sees no change. See [custom
+  clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a

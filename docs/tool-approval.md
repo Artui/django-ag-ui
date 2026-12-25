@@ -204,7 +204,8 @@ component. A bespoke client:
 3. Collects the user's decisions and POSTs a follow-up run with
    `RunAgentInput.resume[]` — one entry per interrupt, keyed by interrupt id,
    `status: "resolved"` (with `payload.approved = true`) to run the tool or
-   `status: "cancelled"` to deny it.
+   `status: "cancelled"` to deny it. The interrupt id is `int-` and then the call's id: send it back
+   as the interrupt's `id` gave it, also where the call's own id starts with `int-`.
 
 **The resumed request carries two things, and the second is easy to miss.** The
 `resume[]` array answers the interrupt; it does not describe the call being
@@ -236,6 +237,7 @@ and `1` count as different values. Expect these answers:
 
 | Answer | When |
 | --- | --- |
+| `400` with `error`, `interrupt_ids` and `thread_id` | An `interruptId` in `resume[]` does not start with `int-`. `interrupt_ids` lists each one as it was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held. A resume and a post of the whole thread both get it, on every mount. |
 | `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
 

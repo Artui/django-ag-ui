@@ -324,6 +324,9 @@ class DjangoAGUIView:
     async def _serve(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
     ) -> HttpResponseBase:
+        unprefixed = _unprefixed(run_input)
+        if unprefixed is not None:
+            return unprefixed
         try:
             parked = await self._resume_parked(request, resume_from, run_input.thread_id)
             ready = await self._ready(request, run_input, resume_from, parked=parked)
@@ -1437,6 +1440,16 @@ def _log_selection(run_input: Any, selection: Any) -> None:
         [guide.name for guide in selection.catalog],
         [f"{w.guide.name}:{w.reason}" for w in selection.withheld],
     )
+
+
+def _unprefixed(run_input: Any) -> HttpResponseBase | None:
+    """A ``400`` for answers Pydantic AI would fail the run on, once its claim used up the park."""
+    sent = [entry.interrupt_id for entry in run_input.resume or ()]
+    ids = [interrupt_id for interrupt_id in sent if not interrupt_id.startswith("int-")]
+    if not ids:
+        return None
+    body = {"error": "an interruptId in resume does not start with 'int-'", "interrupt_ids": ids}
+    return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
 
 
 async def _closed(
