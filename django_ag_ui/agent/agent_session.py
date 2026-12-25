@@ -6,7 +6,6 @@ import json
 import logging
 import time
 import warnings
-from base64 import b64decode
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
@@ -38,7 +37,7 @@ from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.policy.audit.utils import agent_chain, impersonated_subject
 from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
-from pydantic_ai import Agent, CancellationToken, DeferredToolResults
+from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
@@ -61,18 +60,22 @@ from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.event_timestamp import event_timestamp
+from django_ag_ui.agent.file_digest import file_digest
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.guarded_stream import guarded_stream
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
+from django_ag_ui.agent.history_prompts import history_prompts
 from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
+from django_ag_ui.agent.placed_run import placed_run
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.serving_model_id import ServingModelId
@@ -81,17 +84,20 @@ from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
     IDENTIFIER_TOO_LONG_CODE,
+    answered_calls,
     raise_escaped_cancel,
     without_answered_by,
 )
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
+from django_ag_ui.agent.without_kept_copies import without_kept_copies
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
@@ -465,39 +471,60 @@ class AgentSession:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
-                kept = self._dumped(history)
-                if self._source_messages:
-                    unsaved = None
-                    since = unsaved_since(self._message_history, self._source_messages)
-                    if since is not None:
-                        known = len(self._dumped(history[:since]))
-                        kept, unsaved = kept[:known], kept[known:]
-                    kept = lend_answered_by(kept, self._source_messages)
-                    said = without_tool_messages(self._source_messages)
-                    kept = with_stored_joins(kept, said)
-                    named = {name for message in history if (name := get_ui_message_id(message))}
-                    kept = lend_stored_ids(
-                        kept,
-                        said,
-                        reserved={message.id for message in new_turn},
-                        named=named,
-                    )
-                    kept = full_transcript(
-                        kept,
-                        self._source_messages,
-                        resubmitted={message.id for message in new_turn},
-                        unsaved=unsaved,
-                        named=named,
-                    )
+                kept = self._with_stored(self._message_history, history, new_turn)
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
-    def _dumped(self, history: Sequence[ModelMessage]) -> list[Message]:
-        """``history`` as the row may hold it."""
-        return _dumped_without_server_files(
-            self._for_client(_without_compactions(history)),
-            preserve_file_data=self._config.preserve_file_data,
+    def _with_stored(
+        self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]
+    ) -> list[Message]:
+        """``history``, the part kept of the ``whole`` one, with what its thread's row holds."""
+        kept, prompts = self._dumped(history)
+        row = self._source_messages
+        if not row:
+            return kept
+        said = without_tool_messages(row)
+        kept = lend_answered_by(kept, row)
+        named = {name for message in history if (name := get_ui_message_id(message))}
+        unsaved: list[Message] | None = None
+        since = unsaved_since(whole, row)
+        if since is None and _is_compacted(history):
+            earlier, run = self._parted(kept, history, _last_run(history))
+            run = with_stored_joins(run, said)
+            kept, unsaved = placed_run(run, said, earlier=earlier, prompts=prompts)
+        else:
+            if since is not None:
+                kept, unsaved = self._parted(kept, history, since)
+            reserved = {message.id for message in new_turn}
+            kept = with_stored_joins(kept, said)
+            by_id = since is not None
+            kept = lend_stored_ids(kept, said, reserved=reserved, named=named, prompts_by_id=by_id)
+        turn = self._run_input.model_copy(update={"messages": new_turn})
+        return full_transcript(
+            kept,
+            row,
+            resubmitted={message.id for message in new_turn},
+            unsaved=unsaved,
+            named=named,
+            answered=answered_calls(turn),
+            prompts=prompts,
         )
+
+    def _parted(
+        self, dumped: list[Message], history: list[ModelMessage], at: int
+    ) -> tuple[list[Message], list[Message]]:
+        """``dumped`` up to the message ``at`` of the ``history`` it was dumped from, and after."""
+        known = len(self._dumped(history[:at])[0])
+        return dumped[:known], dumped[known:]
+
+    def _dumped(
+        self, history: Sequence[ModelMessage]
+    ) -> tuple[list[Message], dict[str, SaidPrompt]]:
+        """``history`` as the row may hold it, and what each of its prompts says in full."""
+        shown = self._for_client(_without_compactions(history))
+        files = self._config.preserve_file_data
+        dumped = OutcomeAGUIAdapter.dump_messages(shown, preserve_file_data=files)
+        return _without_server_files(shown, dumped), history_prompts(shown, dumped)
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
@@ -525,25 +552,27 @@ class AgentSession:
             return None
 
         async def _on_complete(result: Any) -> None:
-            if self._park is not None:
+            if self._park is not None and isinstance(result.output, DeferredToolRequests):
                 self._waiting = self._park.waiting(result.output)
                 if self._waiting:
                     self._ended = RunOutcome.WAITING
-                    await self._snapshot_park(result.all_messages())
+                await self._snapshot_open_end(result.all_messages())
             if save is None:
                 return
             posted = {message.id for message in self._posted}
+            made = without_kept_copies(_without_earlier_prompts(result, posted))
             dumped = OutcomeAGUIAdapter.dump_messages(
-                self._for_client(_without_earlier_prompts(result, posted)),
+                self._for_client(made),
                 preserve_file_data=self._config.preserve_file_data,
             )
-            new = strip_binary_content(transcript.with_streamed_steps(dumped))
+            compacted = _is_compacted(result.all_messages())
+            new = strip_binary_content(transcript.with_streamed_steps(dumped, compacted=compacted))
             await save(self._with_offered(self._prior_messages(), new))
 
         return _on_complete
 
-    async def _snapshot_park(self, messages: list[ModelMessage]) -> None:
-        """Save the parked history as an interrupted snapshot, which ``StepPersistence`` skips."""
+    async def _snapshot_open_end(self, messages: list[ModelMessage]) -> None:
+        """Save a history ending on open calls as interrupted, which ``StepPersistence`` skips."""
         try:
             from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence  # noqa: PLC0415 - optional dependency
         except ImportError:
@@ -557,7 +586,7 @@ class AgentSession:
             ContinuableSnapshot(
                 run_id=persistence.run_id,
                 step_index=sum(isinstance(m, ModelResponse) for m in messages),
-                messages=messages,
+                messages=mark_waiting(messages, self._waiting),
                 conversation_id=self._run_input.thread_id,
                 parent_run_id=persistence.parent_run_id,
                 agent_name=persistence.agent_name,
@@ -768,6 +797,22 @@ def _is_earlier(message: ModelMessage, run_id: str) -> bool:
     )
 
 
+def _last_run(history: Sequence[ModelMessage]) -> int:
+    """Where the messages of the last run of ``history`` begin."""
+    run_id = history[-1].run_id
+    return next(at for at in range(len(history)) if all(m.run_id == run_id for m in history[at:]))
+
+
+def _is_compacted(history: Sequence[ModelMessage]) -> bool:
+    """Whether a strategy replaced messages of ``history``; a provider's own is in a response."""
+    return any(
+        isinstance(part, CompactionPart)
+        for message in history
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+    )
+
+
 def _without_compactions(history: Sequence[ModelMessage]) -> list[ModelMessage]:
     """``history`` without what a strategy wrote for the model; a provider's own was streamed."""
     return [
@@ -789,24 +834,24 @@ def _client_digests(message: ModelMessage) -> list[str]:
     ]
 
 
-def _dumped_without_server_files(
-    history: Sequence[ModelMessage], *, preserve_file_data: bool = False
+def _without_server_files(
+    history: Sequence[ModelMessage], dumped: Sequence[Message]
 ) -> list[Message]:
-    """``history`` as messages, its prompts keeping only the inline files the client sent."""
+    """``history`` as ``dumped``, its prompts keeping only the inline files the client sent."""
     sent = {
         get_ui_message_id(message): digests
         for message in history
         if (digests := (message.metadata or {}).get(_CLIENT_FILES))
     }
     kept: list[Message] = []
-    for message in OutcomeAGUIAdapter.dump_messages(history, preserve_file_data=preserve_file_data):
+    for message in dumped:
         if message.id not in sent or not isinstance(message.content, list):
             kept += strip_binary_content([message])
             continue
         left = Counter(sent[message.id])
         parts = []
         for part in message.content:
-            digest = _digest(part)
+            digest = file_digest(part)
             if digest is None or left[digest]:
                 left[digest] -= 1
                 parts.append(part)
@@ -819,14 +864,6 @@ def _dumped_without_server_files(
         else message
         for message in kept
     ]
-
-
-def _digest(part: Any) -> str | None:
-    """The digest of the bytes ``part`` holds inline, or ``None`` when it holds none."""
-    source = getattr(part, "source", None)
-    if source is None or source.type != "data":
-        return None
-    return sha256(b64decode(source.value)).hexdigest()
 
 
 __all__ = ["AgentSession"]

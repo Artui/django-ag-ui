@@ -203,14 +203,16 @@ def _greedy_model(offered: list[list[str]]) -> FunctionModel:
     return FunctionModel(stream_function=stream_fn)
 
 
-async def _approve(server: AGUIServer, route: str, *, detach: bool = False) -> tuple[int, str]:
+async def _approve(
+    server: AGUIServer, route: str, *, detach: bool = False, key: str = "k1"
+) -> tuple[int, str]:
     """Approve the child's parked ``write``; the main endpoint is posted the call it answers."""
     view = next(p for p in server.urls[0] if p.name == route).callback
     at = {"resume_from": "r-browser"} if route == "resume" else {}
     call = {
         "id": "c1",
         "type": "function",
-        "function": {"name": "write", "arguments": '{"key": "k1"}'},
+        "function": {"name": "write", "arguments": json.dumps({"key": key})},
     }
     body = json.loads(_body("t-child"))
     body["messages"] = [] if at else [*body["messages"], _assistant(call)]
@@ -317,10 +319,9 @@ async def test_a_mount_that_stores_no_conversations_still_takes_an_answer(route:
     )
     assert '"type":"interrupt"' in await _turn(server, "t-child")
 
-    status, _ = await _approve(server, route)
+    status, _ = await _approve(server, route, key="k")
 
-    assert status == 200
-    assert calls == ["write k1" if route == "endpoint" else "write k"]
+    assert (status, calls) == (200, ["write k"])
 
 
 @pytest.mark.django_db(transaction=True)

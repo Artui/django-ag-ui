@@ -33,6 +33,9 @@ RUN_ERROR_CODES: frozenset[str] = frozenset(
     {ERROR_CODE, TIMED_OUT_CODE, INTERRUPTED_CODE, IDENTIFIER_TOO_LONG_CODE}
 )
 
+WAITING_MARK = "django_ag_ui_waiting"
+"""The metadata key under which a run's last response names the calls it was left waiting on."""
+
 # What pydantic-ai-harness starts the metadata it adds to a user's text with.
 _HARNESS_KEYS = "pydantic-ai-harness."
 
@@ -341,6 +344,7 @@ __all__ = [
     "run_error_message",
     "STREAM_END",
     "TIMED_OUT_CODE",
+    "WAITING_MARK",
     "a2ui_validator",
     "posted_a2ui_catalog",
     "usable_a2ui_catalog",

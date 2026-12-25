@@ -121,8 +121,10 @@ step the run streamed. With step persistence, the two live in two stores:
   stored. The run's own prompt is missing from the thread when the compaction left it out.
   See [Conversation persistence](concepts.md#conversation-persistence) for the threads this
   cannot be told apart from. A run that compacts its own earlier steps still
-  stores every reasoning, tool call and result it streamed, in the order it streamed them,
-  under the ids it streamed them with.
+  stores every answer, reasoning, tool call and result it streamed, and every
+  [message a tool enqueued](concepts.md#conversation-persistence), app and file it showed, in the
+  order it streamed them, under the ids it streamed them with. An answer the compaction removed is
+  stored as it streamed, without its citations or the model that gave it.
 
 `SummarizingCompaction(keep_user_messages=True)` also keeps the newest user messages it
 summarized, as copies after the summary. The copies are for the model: the thread still
@@ -130,9 +132,11 @@ stores each prompt once, under its own id, however often the run compacts. Resum
 that ended before it was saved takes that run's prompt from the copy, cut to
 `keep_user_messages_max_chars` where it was longer.
 
-With any strategy, resuming a run that compacted its own prompt away can drop stored turns, from the
-first one after an earlier answer or prompt that reads the same: see
-[how a resumed run's messages get their stored ids](concepts.md).
+Resuming a run that compacted its own prompt away keeps every stored turn up to the end of that run,
+also where two turns were answered with the same words. A run left with no prompt, no public tool call
+and no result can be told only by its answers. Where several stored turns gave the same ones, nothing
+says which is its own, and every stored turn stays, those after the run too. See
+[which run a resume continues](concepts.md#which-run-a-resume-continues).
 
 Every strategy writes a `CompactionPart` into the history where the messages were. Its
 `kind` is `"summary"` from a strategy that summarizes (`SummarizingCompaction`, or

@@ -44,7 +44,7 @@ from django_ag_ui.agent.agent_session import (
     AgentSession,
     _client_digests,
     _ClientFilesAdapter,
-    _dumped_without_server_files,
+    _without_server_files,
 )
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.render_untrusted_context import SENTINEL
@@ -1622,8 +1622,9 @@ def test_a_message_loaded_from_an_enqueued_activity_is_not_marked_as_a_client_fi
         [],
         None,
     ]
+    dumped = OutcomeAGUIAdapter.dump_messages(loaded)
     kept = json.dumps(
-        [message.model_dump(by_alias=True) for message in _dumped_without_server_files(loaded)]
+        [message.model_dump(by_alias=True) for message in _without_server_files(loaded, dumped)]
     )
     assert "aGkK" in kept
     assert "Ym9v" not in kept

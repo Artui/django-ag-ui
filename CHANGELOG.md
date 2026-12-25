@@ -7,6 +7,109 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.125.0] — 2026-12-25
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.66.0**, in the core dependency and in every extra that names
+  it. A work item's end is now recorded when its own run stops, not when its job returns, so **a host
+  that raised its `settle_stranded_work` `timeout` for 0.124.0 can lower it** to the one
+  `run_work_item` has. Allow for two things. A run that fails before its first step is still recorded
+  only when the job returns, so a sweep in between can tell its parent twice. And the reply to refused
+  work, or to work settled as stranded, now runs to its first stop where it was cut off, so a
+  `settle_stranded_work` sweep can last as long as that reply. See [What a worker finishes before its
+  job returns](https://artui.github.io/django-ag-ui/detached-runs/#what-a-worker-finishes-before-its-job-returns).
+- **A named agent's run is no longer offered the tools that write a skill**, which the new floor
+  brings: with `skill_authoring=True` it gets only `list_skills`. A skill write that was waiting for
+  approval in such a run when you upgrade is not made.
+
+### Fixed
+
+- **A thread resumed on a worker by an answer now reads the rest of its mail.** This affected a thread
+  whose run, inside `AGUIHeadlessRunner.run_to_first_stop` or `start_from_sync`, parked on a question
+  that was answered before the run's end was recorded. The wake at that end resumed the thread and kept
+  its other messages from the resumed run, and nothing woke it for them afterwards. So a child's report
+  that was waiting beside the answer went unread until the thread's next run. The thread is now woken
+  once more when the resumed run has stopped, unless that run failed.
+- **Such a thread no longer gets the answer twice** when the resumed run lasts more than 30 seconds.
+- A job can last one run longer for this, also past its own `timeout`. A thread answered in a browser,
+  or after its run had parked, was not affected.
+- **Resuming a run with the answer to a browser tool call no longer drops the call from the thread.**
+  A run that ended waiting for a tool the browser runs keeps a step snapshot from before that call. A
+  resume of it that posted the result stored the thread as far as the snapshot went, so the result
+  followed without its call, and a message a tool had enqueued before the call was gone too. It
+  happened with or without a compaction, wherever the waiting run had not parked. A resume
+  that answered an approval lost the call the same way. Both now keep the stored thread up to the
+  call. Posting the whole thread instead of resuming was not affected. **Messages already lost are
+  not brought back.**
+- **The model now reads the answer a resume carries, and an approved call runs.** This affected a resume
+  of a run that had ended waiting for a tool the browser runs or for an approval and that no run store
+  showed as waiting: every browser call of a connected client, and every approval on a mount without a
+  `run_store=`. The history it ran on ended before the call, so the model never saw the browser's
+  result, and an approval or a denial ended in `RUN_ERROR`. Where the call was the run's first step, the
+  resume answered `404`. The server now records what a run was left waiting on in its step store
+  and resumes from there. An approval runs only the call that run held, with the arguments the model
+  gave it. One with `editedArgs` still ends in `RUN_ERROR` on this path. A call whose id an earlier
+  turn had answered takes its answer too. Parked runs, and resumes and forks that answer nothing,
+  are otherwise as before.
+  **A run that ended before the upgrade has no such record**: answer its browser calls, or deny a held
+  one, by posting the whole thread. An approval of such a run is covered by the next entry. See
+  [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+- **An approval posted with the whole thread runs only a call the server recorded as held.** The call's
+  id, tool and arguments are now compared with what the mount's step store or run store holds for that
+  user and thread. An approval of anything else runs nothing, leaves the thread as it was and answers
+  `404` with the calls it could not match; `editedArgs` still works. What a host will notice:
+    - An approval counts once. Sent again after the call has run, it answers `404`, where the call
+      used to run a second time.
+    - An approval sent while the thread has a run in progress answers `409` with that run's id, on a
+      mount with a `run_store=`.
+    - **Where approvals are checked, a tool that raises `ApprovalRequired` again once approved can be
+      approved again only with both a `step_store=` and a `run_store=`, by a signed-in user.** With one
+      of the two, the second approval answers `404`; it used to run the call.
+    - **A call held before the upgrade on a mount with a step store and no run store can no longer be
+      approved**, so the person has to ask again. The same goes for an anonymous caller whose step
+      store records them. A run parked in a run store is not affected.
+    - An anonymous visitor whose step store keeps a record for each browser session now gets the session
+      cookie with the answer to the first run. Without a conversation store it was never sent, so the
+      next request could not reach that run's record.
+    - **Mounts that keep no record of the caller work as before, without the check**: those with no store
+      or only a `conversation_store=`, and anonymous callers unless the step store records them. See
+      [Which approvals are
+      checked](https://artui.github.io/django-ag-ui/tool-approval/#which-approvals-are-checked) for
+      how to turn it on.
+- **A message a tool enqueued is stored when a later compaction in the same run removes it.** The save
+  took a run's messages from what its history still held, so a note enqueued before the compaction was
+  missing from the thread after a reload. With `SummarizingCompaction(keep_user_messages=True)` it was
+  stored ahead of the steps it followed, and with two or more notes one could be stored as a message
+  of the user. A run that compacted now stores each delivery once, as it streamed and where it
+  streamed.
+- **So are the run's other messages from before the compaction.** Tool calls and their results were
+  already kept. An answer the run gave between its steps could be lost, and so could the reasoning and
+  text beside a private tool's call, and an app or a file it showed. **Notes and messages already lost
+  are not brought back.**
+- **A resume no longer drops stored turns where two answers or prompts read the same.** It happened
+  to a resume of a run whose compaction had removed the run's own prompt, with any strategy, and left no
+  public tool call or result of it. Its "Done." was taken for an earlier turn's "Done.", and every stored message after
+  that one was dropped, up to five turns in one resume. Such a run is now looked for from the end of the
+  thread, and where several stored turns say what it says, every stored turn is kept. Resuming an older
+  saved run then keeps the turns after it as well, where they were dropped before. One case is left: a
+  run that was never saved, left with nothing but words that exactly one earlier turn also said, still
+  counts as that turn, and the turns after it are dropped. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues). **Turns
+  already lost are not brought back.**
+- **An unsaved prompt that only reads like a stored one is stored.** A resume of a compacted run that was
+  never saved could leave out a prompt with the text of one stored since: one with another file, one typed
+  again, or one that ends in `[...]`, as a copy the compaction shortened does. A prompt whose id the
+  history lost is still taken for a stored one when both its text and its files are the same.
+
+### Documentation
+
+- **The mentions guide says how to leave the open conversation out of `#`.** From
+  `@artooi/agents-web-components` 0.59.0 a mention search also sends `thread`, the id of the
+  conversation the person is in, which a source reads as `request.GET.get("thread")`. The key is
+  optional, may name a conversation the server does not know, and is a claim from the browser, used
+  only to leave a row out. The guide's conversations source now does so.
+
 ## [0.124.0] — 2026-12-24
 
 ### Fixed
@@ -6735,7 +6838,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...HEAD
+[0.125.0]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/Artui/django-ag-ui/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/Artui/django-ag-ui/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/Artui/django-ag-ui/compare/v0.121.0...v0.122.0

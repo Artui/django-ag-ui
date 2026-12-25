@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, TypeGuard, TypeVar
 
 from ag_ui.core import (
@@ -31,6 +31,7 @@ from ag_ui.core import (
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
+from django_ag_ui.agent.merge_streamed import merge_streamed
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
 from django_ag_ui.agent.view_stamp import view_stamp
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, MCP_APPS_ACTIVITY_TYPE
@@ -98,9 +99,9 @@ class RunTranscript:
         # Kept apart from the drafts, whose keys are not ids the stream announced.
         self._call_parents: list[tuple[str, str | None]] = []
         self._reasoning: dict[str, list[str]] = {}
-        self._reasoning_slots: dict[str, int] = {}
         self._activities: dict[str, _Activity] = {}
         self._view_slots: dict[str, int] = {}
+        self._order: list[tuple[str, str]] = []
 
     async def observe(self, stream: AsyncIterator[BaseEvent]) -> AsyncIterator[BaseEvent]:
         """Pass ``stream`` through unchanged, recording every event."""
@@ -133,11 +134,13 @@ class RunTranscript:
                 type="function",
                 function=FunctionCall(name=pending.name, arguments="".join(pending.args)),
             )
-            self._draft_for(pending.parent_message_id or event.tool_call_id).tool_calls.append(
-                call,
-            )
+            draft = self._draft_for(pending.parent_message_id or event.tool_call_id)
+            if not draft.tool_calls:
+                self._order.append(("calls", draft.message_id))
+            draft.tool_calls.append(call)
         elif isinstance(event, ToolCallResultEvent):
             self._items.append(_tool_message(event))
+            self._order.append(("result", event.message_id))
         elif isinstance(event, ReasoningStartEvent):
             self._reasoning_for(event.message_id)
         elif isinstance(event, ReasoningMessageContentEvent):
@@ -252,9 +255,11 @@ class RunTranscript:
         stamp = view_stamp(message.activity_type, self._activities[streamed].content or {})
         return {"content": {**message.content, **stamp}} if stamp else {}
 
-    def with_streamed_steps(self, messages: Sequence[Message]) -> list[Message]:
+    def with_streamed_steps(
+        self, messages: Sequence[Message], *, compacted: bool = False
+    ) -> list[Message]:
         """``messages`` under streamed ids, with what the run streamed and its dump lacks."""
-        return self._with_sent(self._with_cut_steps(messages))
+        return self._with_sent(self._with_cut_messages(messages, compacted=compacted))
 
     def _with_sent(self, messages: list[Message]) -> list[Message]:
         """``messages`` with each host tool's message after the streamed one it followed."""
@@ -278,48 +283,85 @@ class RunTranscript:
             out += [message, *followed.pop(message.id, [])]
         return out
 
-    def _with_cut_steps(self, messages: Sequence[Message]) -> list[Message]:
-        """``messages`` under streamed ids, with the streamed steps a compaction cut from them."""
-        lent = self.with_streamed_ids(messages)
-        streamed = [message for message in self._steps() if _step_key(message) is not None]
-        keys = {_step_key(message) for message in lent}
-        if all(_step_key(message) in keys for message in streamed if _is_call_step(message)):
-            return lent
-        out: list[Message] = []
-        start = 0
-        for message in lent:
-            key = _step_key(message)
-            found = next(
-                (i for i in range(start, len(streamed)) if _step_key(streamed[i]) == key), None
-            )
-            if found is None:
-                out.append(message)
-                continue
-            out.extend(streamed[start:found])
-            out.append(message.model_copy(update={"id": streamed[found].id}))
-            start = found + 1
-        return [*out, *streamed[start:]]
+    def _with_cut_messages(self, messages: Sequence[Message], *, compacted: bool) -> list[Message]:
+        """``messages`` under streamed ids, with the streamed ones a compaction cut from them."""
+        streamed = self._streamed()
+        keys = {(), *(_call_key(message) for message in messages)}
+        if not compacted and all(_call_key(message) in keys for message in streamed):
+            return self.with_streamed_ids(messages)
+        return merge_streamed(self.with_streamed_ids(self._without_deliveries(messages)), streamed)
 
-    def _steps(self) -> list[Message]:
-        """The streamed reasoning, tool calls and results, in the order they streamed."""
-        thoughts: dict[int, list[Message]] = {}
-        for message_id, deltas in self._reasoning.items():
-            if content := "".join(deltas):
-                thoughts.setdefault(self._reasoning_slots[message_id], []).append(
-                    ReasoningMessage(id=message_id, role="reasoning", content=content)
-                )
-        out: list[Message] = []
-        for slot in range(len(self._items) + 1):
-            out.extend(thoughts.get(slot, []))
-            if slot == len(self._items) or isinstance(self._items[slot], _Sent):
-                continue
-            if (message := _message(self._items[slot])) is not None:
-                out.append(message)
-        return out
+    def _without_deliveries(self, messages: Sequence[Message]) -> list[Message]:
+        """``messages`` without each enqueued delivery the stream showed, whole or in part."""
+        out = list(messages)
+        texts = []
+        for delivery in self._deliveries().values():
+            wanted = [_without_id(message) for message in delivery]
+            while (at := _run_at(out, wanted, 0)) is not None:
+                del out[at : at + len(wanted)]
+            texts += [said.get("content") for said in wanted if said.get("role") == "user"]
+        return [m for m in out if m.role != "user" or _without_id(m).get("content") not in texts]
+
+    def _deliveries(self) -> dict[str, list[Any]]:
+        """The messages of each enqueued delivery whose content is known, by its activity's id."""
+        return {
+            message_id: activity.content["messages"]
+            for message_id, activity in self._activities.items()
+            if activity.activity_type == ENQUEUED_MESSAGES_ACTIVITY_TYPE
+            and activity.content
+            and activity.content.get("messages")
+        }
+
+    def _streamed(self) -> list[Message]:
+        """What the run streamed and stores, in stream order, a tool's own messages aside."""
+        parted = self._parted_by_a_delivery()
+        drafts = {item.message_id: item for item in self._items if isinstance(item, _Draft)}
+        out: list[Message | None] = []
+        for kind, key in self._order:
+            if kind == "text":
+                draft = drafts[key]
+                out.append(_message(replace(draft, tool_calls=[]) if key in parted else draft))
+            elif kind == "calls" and key in parted:
+                calls = drafts[key].tool_calls
+                out.append(AssistantMessage(id="", role="assistant", tool_calls=calls))
+            elif kind == "reasoning" and (content := "".join(self._reasoning[key])):
+                out.append(ReasoningMessage(id=key, role="reasoning", content=content))
+            elif kind == "activity":
+                out.append(self._stored_activity(key))
+            elif kind == "result":
+                out += [m for m in self._items if isinstance(m, ToolMessage) and m.id == key]
+        return [message for message in out if message is not None]
+
+    def _parted_by_a_delivery(self) -> set[str]:
+        """The messages whose text came before a delivery, and their calls, if any, after it."""
+        deliveries = self._deliveries()
+        parted: set[str] = set()
+        before: set[str] = set()
+        for kind, key in self._order:
+            if kind == "activity" and key in deliveries:
+                parted |= before
+            elif kind == "text":
+                before.add(key)
+            elif kind == "calls":
+                before.discard(key)
+        return parted
+
+    def _stored_activity(self, message_id: str) -> ActivityMessage | None:
+        """The activity as last streamed, if a run stores its type and its content is known."""
+        activity = self._activities[message_id]
+        kinds = (*_SHOWN, ENQUEUED_MESSAGES_ACTIVITY_TYPE)
+        if activity.activity_type not in kinds or not activity.content:
+            return None
+        return ActivityMessage(
+            id=message_id,
+            role="activity",
+            activity_type=activity.activity_type,
+            content=activity.content,
+        )
 
     def _reasoning_for(self, message_id: str) -> list[str]:
         if message_id not in self._reasoning:
-            self._reasoning_slots[message_id] = len(self._items)
+            self._order.append(("reasoning", message_id))
             self._reasoning[message_id] = []
         return self._reasoning[message_id]
 
@@ -329,6 +371,7 @@ class RunTranscript:
         if known is None and event.activity_type in _SHOWN:
             self._view_slots[event.message_id] = len(self._items)
         if known is None:
+            self._order.append(("activity", event.message_id))
             self._activities[event.message_id] = _Activity(event.activity_type, event.content)
         elif event.replace is not False:
             known.content = event.content
@@ -380,6 +423,7 @@ class RunTranscript:
                 return item
         draft = _Draft(message_id=message_id)
         self._items.append(draft)
+        self._order.append(("text", message_id))
         return draft
 
 
@@ -403,20 +447,13 @@ def _message(item: _Draft | _Sent | ToolMessage) -> Message | None:
     )
 
 
-def _is_call_step(message: Message) -> bool:
-    """Whether ``message`` is a tool call or its result, which a compaction can cut."""
-    return not isinstance(message, ReasoningMessage)
-
-
-def _step_key(message: Message) -> tuple[str, object] | None:
-    """What a streamed step and its dumped copy share; text has no key a split keeps."""
-    if isinstance(message, ReasoningMessage):
-        return "reasoning", message.content.replace("\n", "")
+def _call_key(message: Message) -> tuple[str, ...]:
+    """What a streamed call or result shares with its dumped copy; nothing for another message."""
     if isinstance(message, ToolMessage):
         return "tool", message.tool_call_id
     if isinstance(message, AssistantMessage) and message.tool_calls:
-        return "calls", tuple(call.id for call in message.tool_calls)
-    return None
+        return "calls", *(call.id for call in message.tool_calls)
+    return ()
 
 
 def _is_text_draft(item: _Draft | _Sent | ToolMessage) -> TypeGuard[_Draft]:

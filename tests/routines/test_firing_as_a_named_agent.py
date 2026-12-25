@@ -237,15 +237,19 @@ async def test_a_persons_own_parked_call_is_still_theirs_to_approve(
     assert did == [()]
 
 
-@pytest.mark.parametrize("known", [AnonymousUser, lambda: person("ann")], ids=["anonymous", "ann"])
-async def test_an_answer_on_a_thread_the_server_never_kept_runs_as_whoever_posted_it(
-    known: Any,
+@pytest.mark.parametrize(
+    ("known", "status", "ran"),
+    [(AnonymousUser, 200, [()]), (lambda: person("ann"), 404, [])],
+    ids=["anonymous", "ann"],
+)
+async def test_an_answer_on_a_thread_the_server_never_kept_runs_only_where_it_keeps_no_record(
+    known: Any, status: int, ran: list[Any]
 ) -> None:
     did: list[Any] = []
     mount = _wiping_mount(did, require_authenticated=False)
     user = await sync_to_async(known)()
-    assert await _approve(mount, user, "c1", "r1", "endpoint") == 200
-    assert did == [()]
+    assert await _approve(mount, user, "c1", "r1", "endpoint") == status
+    assert did == ran
 
 
 def _queued_mount(did: list[Any], **options: Any) -> tuple[TeamMount, WorkerQueue]:
@@ -308,8 +312,8 @@ async def test_only_an_answer_to_a_call_still_parked_is_refused_on_a_deleted_thr
 
     assert await _approve(mount, ann, "t1", "r2") == 200
     await _forget(mount, ann)
-    assert await _approve(mount, ann, "t1", "r2", "endpoint") == 200
-    assert did == [(), ()]
+    assert await _approve(mount, ann, "t1", "r2", "endpoint") == 404
+    assert did == [()]
 
 
 @pytest.mark.parametrize("route", ["resume", "endpoint"])

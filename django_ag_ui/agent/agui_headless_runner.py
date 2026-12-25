@@ -3,9 +3,10 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import uuid
-from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from copy import copy
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -71,6 +72,7 @@ class AGUIHeadlessRunner:
         self._index = index
         self._spec_name = spec_name
         self._queued_lease = queued_lease
+        self._inbox_held = False
         self._servers: dict[str, AGUIServer] = {}
         for server in servers:
             server.check_headless()
@@ -188,10 +190,17 @@ class AGUIHeadlessRunner:
                 return RunStop(thread_id=thread, run_id=run, outcome=RunOutcome.CANCELLED)
             try:
                 kept = None if run_id is None else await server.queued_mark(request, run)
-                waking = cast("HeadlessRunner", _RunsToFirstStop(self))
+                waking = _RunsToFirstStop(self)
                 waker = await server.waker(
-                    request, thread, runner=waking, timeout=timeout, kept=kept, lineage=lineage
+                    request,
+                    thread,
+                    runner=cast("HeadlessRunner", waking),
+                    timeout=timeout,
+                    kept=kept,
+                    lineage=lineage,
                 )
+                # A wake now would find the inbox held: the wake that holds it wakes again.
+                waker = None if waker is None or self._inbox_held else waking.until_read(waker)
                 stored = None if run_id is None else await server.queued_input(request, run)
                 if stored is not None:
                     owner = await server.start_queued(
@@ -380,19 +389,46 @@ class AGUIHeadlessRunner:
 
 
 class _RunsToFirstStop:
-    """Wakes by running to the first stop, for a run whose loop may end once it returns."""
+    """Wakes by running to the first stop, for a run whose loop may end once it returns.
+    ``wake_thread`` holds the inbox of a thread it resumes with answers until ``start`` returns, so
+    that run reads no other mail, and the thread is woken again once the inbox is free."""
 
     accepts_prompt_metadata = True
+    start_lasts_the_run = True
 
     def __init__(self, runner: AGUIHeadlessRunner) -> None:
         self._runner = runner
+        self._resumed: RunOutcome | None = None
 
     async def start(
         self, agent_id: str, prompt: str, principal: Any, **options: Any
     ) -> HeadlessStart:
+        runner = copy(self._runner)
+        runner._inbox_held = "answers" in options
         with _further_run():
-            stop = await self._runner.run_to_first_stop(agent_id, prompt, principal, **options)
+            stop = await runner.run_to_first_stop(agent_id, prompt, principal, **options)
+        self._resumed = stop.outcome if runner._inbox_held else None
         return HeadlessStart(thread_id=stop.thread_id, run_id=stop.run_id)
+
+    def until_read(
+        self, waker: Callable[[RunOutcome], Awaitable[None]]
+    ) -> Callable[[RunOutcome], Awaitable[None]]:
+        """``waker``, called again after each resume it made, with how the resumed run ended."""
+
+        async def wake(outcome: RunOutcome) -> None:
+            await waker(outcome)
+            if (ended := self._take_resumed()) is not None:
+                await waker(ended)
+            while (ended := self._take_resumed()) is not None:
+                # Not the job's own any more, so a thread answered each time it asks still ends.
+                with _further_run():
+                    await waker(ended)
+
+        return wake
+
+    def _take_resumed(self) -> RunOutcome | None:
+        resumed, self._resumed = self._resumed, None
+        return resumed
 
 
 class _Job:

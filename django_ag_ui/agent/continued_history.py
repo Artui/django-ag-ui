@@ -50,7 +50,7 @@ def continued_history(
         if isinstance(message, ModelRequest)
         for part in message.parts
         if _is_tool_result(part)
-    }
+    } - {call.tool_call_id for call in pending_tool_calls(kept)}
     resubmitted = [
         message
         for message in new_turn

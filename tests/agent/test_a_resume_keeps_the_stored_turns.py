@@ -407,6 +407,25 @@ async def test_without_a_compaction_a_turn_after_the_unsaved_run_is_replaced() -
     assert _said(thread.row[len(before) :]) == ["third", "done", "new", "done"]
 
 
+@pytest.mark.parametrize(
+    ("capabilities", "kept"),
+    [(list, False), (_summarizing, True), (_sliding, True)],
+    ids=["uncompacted", "summarized", "slid"],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_resuming_an_unsaved_branch_drops_later_turns_unless_it_compacted(
+    capabilities: _Capabilities, kept: bool
+) -> None:
+    thread = await _two_turns(capabilities)
+    await thread.turn("third", source="first", killed=True)
+    assert "second" in _said(thread.row)
+
+    await thread.turn("new", source="third")
+
+    assert "first" in _said(thread.row)
+    assert ("second" in _said(thread.row)) is kept
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_without_a_compaction_another_conversations_row_is_replaced() -> None:
     thread = await _two_turns(list)

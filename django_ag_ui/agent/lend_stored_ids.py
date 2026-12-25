@@ -22,6 +22,7 @@ def lend_stored_ids(
     *,
     reserved: Collection[str] = (),
     named: Collection[str] = (),
+    prompts_by_id: bool = False,
 ) -> list[Message]:
     """``messages`` under their ``stored`` ids, but no reply to a ``named`` prompt that has none."""
     rows: dict[str, list[tuple[object, str, int]]] = {}
@@ -42,7 +43,7 @@ def lend_stored_ids(
         if isinstance(message, ActivityMessage):
             lent = activities.get(position)
         elif isinstance(message, UserMessage):
-            lent = _user_match(rows, cursors, message, held)
+            lent = _user_match(rows, cursors, message, held, by_content=not prompts_by_id)
             lacked = lent is None and message.id not in held
             strayed = lacked and (strayed or message.id in named)
         elif (keyed := _kind_and_key(message)) is None or (strayed and keyed[0] not in _ANCHORED):
@@ -126,11 +127,13 @@ def _user_match(
     cursors: Counter[str],
     message: UserMessage,
     held: set[str],
+    *,
+    by_content: bool,
 ) -> str | None:
     """A fresh-id prompt matched by content; one under a stored id keeps it and its place."""
     if message.id in held:
         return _next_match(rows, cursors, "user", message.id, by_id=True, anchors=True)
-    return _next_match(rows, cursors, "user", _prompt_key(message))
+    return _next_match(rows, cursors, "user", _prompt_key(message)) if by_content else None
 
 
 def _prompt_key(message: UserMessage) -> str:

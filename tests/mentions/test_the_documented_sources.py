@@ -33,8 +33,8 @@ def _documented(module: str = "mentions") -> dict[str, Any]:
     return defined
 
 
-def _request(user: Any) -> Any:
-    request = AuthedAsyncRequestFactory().get("/")
+def _request(user: Any, **search: str) -> Any:
+    request = AuthedAsyncRequestFactory().get("/", search)
     request.user = user
     return request
 
@@ -66,9 +66,12 @@ async def test_the_conversations_source_resolves_to_the_title_of_the_callers_own
 
     (match,) = await conversations.search(_request(ana), "QUARTER")
     resolved = await conversations.resolve(_request(ana), [_ref("conversation", "t-bob")])
+    inside = await conversations.search(_request(ana, thread="t-ana"), "quarter")
+    unknown = await conversations.search(_request(ana, thread="t-new"), "quarter")
 
     assert (match.id, match.label) == ("t-ana", "Quarterly numbers")
     assert resolved == {("conversation", "t-ana"): "Quarterly numbers"}
+    assert (inside, [m.id for m in unknown]) == ([], ["t-ana"])
 
 
 def test_the_agents_source_and_people_and_agents_under_one_trigger(

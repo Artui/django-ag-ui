@@ -651,9 +651,9 @@ folds into one. So when a conversation store is configured, the run reads the
 source thread's stored conversation and gives each earlier message the id that
 row holds for the same message: a tool result by its call, a response that
 called tools by its calls, an answer or reasoning by its text, walked in order
-so a repeated "ok" takes the id of the matching "ok" and not an earlier one. The
-exception is a history whose compaction removed the prompt before that "ok": it can
-take an earlier one's id, and the stored messages after that one are then dropped.
+so a repeated "ok" takes the id of the matching "ok" and not an earlier one. A history that was
+compacted has lost its start, so its last run is looked for from the end instead: see
+[which run a resume continues](#which-run-a-resume-continues).
 An activity is paired by position within its type instead: the row must hold at
 least as many activities of the type as the earlier turns do, the first of them
 pair with the earlier turns' activities in order, and only when every pair holds
@@ -676,9 +676,10 @@ delivered messages as its `content`. Those entries carry the same metadata as
 ordinary messages, such as the model that gave an answer, its citations or a
 failed tool call's outcome. A completed run stores it as that activity, under
 that id, not as a user message, so a reloaded thread shows it as it was shown
-live and never posts the tool's words back as the user's. A delivery the dump
-does not hold whole, in stream order, leaves every delivery of the run as
-dumped, and a message removed with `dequeue` never streams and is never stored.
+live and never posts the tool's words back as the user's. A delivery the run's
+history does not hold whole, in stream order, leaves every delivery of the run as
+the history has it, unless a [compaction](compaction.md) removed or moved it: a run that
+compacted stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
 `@ag-ui/client` leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
@@ -698,16 +699,67 @@ into the history a run is resumed from. It is written for the model and can repe
 system prompt, so the saved thread leaves it out under either `MANAGE_SYSTEM_PROMPT`,
 while the model still receives it on that resume. The turns the summary replaced stay in
 the thread: a resume of a run that was saved keeps everything up to the end of that run and
-drops the turns saved after it, and a resume of a run that ended before it was saved, as when
-its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
-the next ordinary turn sends the model the stored turns.
+drops the turns saved after it. Where its history holds a compaction, a resume of a run that
+ended before it was saved, as when its worker was killed, keeps everything the thread holds.
+Either way the new turn follows, and the next ordinary turn sends the model the stored turns.
 
-A run counts as never saved when its history was compacted and the stored conversation holds
-none of its prompts, tool calls or tool results. A run whose history has none of those left is
-told by the text of its answers, or by its reasoning where it has no text. That includes one left
-with only the calls of a private tool, which no thread holds. Where a stored message reads the
-same, such a run counts as saved, and resuming it can still drop stored turns. A run left with
-nothing the thread could hold counts as never saved, so its thread keeps every turn.
+**Resuming a run that was never saved has two other limits.** Where its history holds no compaction,
+the resume drops the turns saved after the run it had itself continued, so one that branched from an
+older run loses the turns that followed that older run. And a message a tool enqueued in the unsaved run
+is stored as the user's, or not at all when a compaction in that run removed it first.
+
+**A resume that answers a call keeps the call, and the model reads the answer.** A run that ends waiting
+for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
+call and its result, and an approved call runs. The stored thread stays as it was up to the call and what the
+run stored beside it, such as a message a tool enqueued, and the answer follows. A resume or a fork that
+answers nothing continues from before the call.
+
+The call and its arguments come from the step store, where the server records what a run was left
+waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
+other run:
+
+- **An approval runs only the call that run held for approval, with the arguments the model gave it.** One
+  for any other call, from another thread than the run's own, or with `editedArgs`, runs nothing and
+  ends in `RUN_ERROR`, or in a `404` where the run has no settled step. To let a person edit
+  the arguments, give the mount a `run_store=`.
+- **A result counts for any open call that is not held for approval.** One for a call held for approval does
+  not reach the model.
+- **Answer every call of the turn in one post.** An approval that leaves another call open runs nothing and
+  ends in `RUN_ERROR`. A browser's result alone goes on, and the model is told the held call was interrupted.
+- **A resumed approval counts once only with a `run_store=` and a signed-in user**, since the store hands a
+  parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
+  owns a run, an approval resumed again runs the call again.
+- **A tool that raises `ApprovalRequired` again once approved cannot be answered by a second resume**, which
+  answers `404` and runs nothing. With a `run_store=` beside the step store and a signed-in user the run
+  parks instead, and can be answered again.
+
+A run that ended before 0.125.0 has no such record. Unless it parked, answer its browser calls, or deny
+a held one, by posting the whole thread in place of a resume. A call it held for approval can no longer
+be approved: the approval gets a `404`, and the person has to ask again. An approval posted with the
+whole thread is compared with the same record, [on the mounts that keep
+one](tool-approval.md#which-approvals-are-checked).
+
+### Which run a resume continues
+
+After a compaction, a resume looks for the end of the resumed run in the stored conversation. One of its prompts, public tool calls or tool results finds the turn, and the
+run's answers are matched within that turn only, from its end. A run whose history has none of those
+left, such as one left with only the calls of a private tool, which no thread holds, is told by what it
+says: its answers and the messages its tools enqueued, or its reasoning where it says nothing.
+
+- **One stored turn says all of it:** the run counts as that turn's, and the turns after it are dropped.
+  If the run was in fact never saved, and an earlier turn happens to say the same, the stored turns
+  after that one are lost.
+- **Several turns do:** nothing says which is the run's, so every stored turn is kept. Resuming an older
+  saved run then keeps the turns after it too.
+- **None does:** the run counts as never saved, and every stored turn is kept.
+
+A sliding window keeps the thread's first prompt, which rules the first turn out for a later run. A run
+left with nothing the thread could hold counts as never saved, too.
+
+An unsaved prompt is stored even where it reads like a stored one. Only a prompt whose id the history
+lost, as when a compaction joins it to the next one, is compared by its text and its files, and one that
+says and shows the same as a prompt stored since counts as that prompt. A prompt a
+compaction joined to another is stored without the files that were sent as bytes.
 
 What the thread shows for a run that was never saved is what its history kept. Where the strategy
 ran between the run's steps, that can leave out the run's own prompt: it was never saved, so it
