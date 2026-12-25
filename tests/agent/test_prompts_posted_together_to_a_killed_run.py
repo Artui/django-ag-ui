@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any
 
 import pytest
+from pydantic_ai import FunctionToolset, RunContext
+from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
+from pydantic_ai.models.function import DeltaToolCall
 
+from django_ag_ui.agent import django_agui_view
+from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _shape
 from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import _KEEPS, _two_turns
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
@@ -16,7 +23,14 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _Thread,
 )
 from tests.agent.test_a_resume_keeps_the_stored_turns import _said
-from tests.agent.test_resumed_history_through_the_view import _row, _user
+from tests.agent.test_agui_view import _drain, _post, _registry
+from tests.agent.test_resumed_history_through_the_view import (
+    _assert_no_id_twice,
+    _body,
+    _row,
+    _user,
+    _user_named,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -187,3 +201,290 @@ async def test_a_prompt_never_takes_the_metadata_of_the_one_it_was_joined_to(
     carried = {m["id"]: m.get("metadata") for m in killed.row if m["role"] == "user"}
     assert carried["m5"] is None
     assert carried["m3"] == {"host": "of m3"}
+
+
+_FIRST_EDIT = _user("m1", "m1 edited")
+
+
+@_KEEPS
+@_STRATEGIES
+@pytest.mark.parametrize(
+    ("posts", "said"),
+    [
+        ([[_FIRST_EDIT, _NEW]], ["m1 edited", "new"]),
+        ([[_user("m1", "m1"), _EDIT, _NEW]], ["m1", "Answer 1.", "m2 edited", "new"]),
+        ([[_FIRST_EDIT, _SAME, _NEW]], ["m1 edited", "m2", "new"]),
+        ([[_SAME, _FIRST_EDIT, _NEW]], ["m2", "m1 edited", "new"]),
+        ([[_SAME, _NEW]], ["m1", "Answer 1.", "m2", "Answer 2.", "new"]),
+        ([[_user("m1", "m1"), _NEW]], ["m1", "Answer 1.", "m2", "Answer 2.", "new"]),
+        ([[_FIRST_EDIT, _NEW], [_user("m3", "new edited")]], ["m1 edited", "new edited"]),
+        ([[_EDIT, _NEW], [_FIRST_EDIT, _user("m5", "m5")]], ["m1 edited", "m5"]),
+        (
+            [[_NEW], [_user("m3", "new edited"), _user("m5", "m5")]],
+            ["m1", "Answer 1.", "m2", "Answer 2.", "new edited", "m5"],
+        ),
+        ([[_EDIT, _FIRST_EDIT, _NEW]], ["m2 edited", "m1 edited", "new"]),
+        (
+            [[_NEW], [_user("m5", "m5")], [_user("m5", "m5 edited"), _user("m6", "m6")]],
+            ["m1", "Answer 1.", "m2", "Answer 2.", "new", "Answer 3.", "m5 edited", "m6"],
+        ),
+    ],
+    ids=[
+        "the-first",
+        "the-second",
+        "the-first-then-a-stored-one",
+        "the-first-after-a-stored-one",
+        "none",
+        "none-of-an-earlier-one",
+        "then-the-new-one-alone",
+        "twice",
+        "one-of-another-run",
+        "both-the-later-one-first",
+        "the-last-of-three-runs",
+    ],
+)
+async def test_an_edited_prompt_posted_before_a_new_one_cuts_the_thread_at_it(
+    posts: Any, said: list[str], strategy: Any, keep: int | None
+) -> None:
+    saved, killed = await _posted_together(posts, strategy, keep, notes=[])
+
+    answers = [f"Answer {len(posts) + 2}.", "m4", f"Answer {len(posts) + 3}."]
+    assert _said(saved.row) == [*said, *answers]
+    assert _said(killed.row) == [*said, *answers]
+    assert _asked(killed) == _asked(saved)
+
+
+@_STRATEGIES
+@pytest.mark.parametrize("fails", [False, True], ids=["answered", "unanswered"])
+async def test_an_old_answer_a_compaction_kept_without_its_edited_prompt_is_not_stored(
+    fails: bool, strategy: Any
+) -> None:
+    script = {"notes": [()], "fails": fails}
+    saved, killed = await _posted_together([[_EDIT, _NEW]], strategy, 4, **script)
+
+    assert "Answer 2." not in _said(killed.row)
+    assert _said(killed.row) == _said(saved.row)
+
+
+async def test_an_edit_sent_to_a_killed_run_of_an_earlier_turn_is_stored_as_a_saved_one() -> None:
+    rows = []
+    for killed in (False, True):
+        thread = await _two_turns(f"editor-{killed}", keep=None)
+        await thread.turn("m3", source="m2", posted=[_NEW, _SAME], notes=[], fails=True)
+        posted = [_user("m1", "m1"), _EDIT, _user("m4", "m4")]
+        await thread.turn("m4", source="m1", posted=posted, notes=[], killed=killed)
+        await thread.turn("m5", source="m4", notes=[])
+        rows.append(_said(thread.row))
+
+    said = ["m1", "Answer 1.", "m2 edited", "m4", "Answer 4.", "m5", "Answer 5."]
+    assert rows == [said, said]
+
+
+@pytest.mark.parametrize("keep", [1, 3, None])
+async def test_a_prompt_ahead_of_the_one_a_killed_run_edited_keeps_its_place(
+    keep: int | None,
+) -> None:
+    thread = await _two_turns("editor", keep=keep)
+    await thread.turn("m3", source="m2", posted=[_EDIT, _NEW], notes=[()], killed=True)
+
+    posted = [_user("m1", "m1"), _user("m4", "m4")]
+    await thread.turn("m4", source="m3", posted=posted, notes=[])
+
+    said = ["m1", "Answer 1.", "m2 edited", "new", "call", "result", "Answer 4."]
+    assert _said(thread.row) == [*said, "m4", "Answer 5."]
+
+
+@pytest.mark.parametrize("keep", [1, 3, None])
+async def test_a_saved_run_edits_the_prompt_of_a_killed_one(keep: int | None) -> None:
+    thread = await _two_turns("editor", keep=keep)
+    await thread.turn("m3", source="m2", notes=[], killed=True)
+
+    posted = [_user("m3", "m3 edited"), _user("m4", "m4")]
+    await thread.turn("m4", source="m3", posted=posted, notes=[])
+
+    said = ["m1", "Answer 1.", "m2", "Answer 2.", "m3 edited", "m4", "Answer 4."]
+    assert _said(thread.row) == said
+
+
+@pytest.mark.parametrize(("keep", "notes"), [(1, []), (3, []), (3, [()]), (None, []), (None, [()])])
+async def test_what_a_saved_edit_removed_stays_out_after_a_killed_run(
+    notes: Any, keep: int | None
+) -> None:
+    thread = await _two_turns("editor", keep=keep)
+    await thread.turn("m3", source="m2", posted=[_FIRST_EDIT, _NEW], notes=notes)
+
+    await thread.turn("m5", source="m3", posted=[_NEW], notes=[], killed=True)
+    await thread.turn("m4", source="m5", notes=[])
+
+    assert _said(thread.row)[:2] == ["m1 edited", "new"]
+    assert [m["role"] for m in thread.row] == ["user", "user", "assistant", "user", "assistant"]
+
+
+@_KEEPS
+@_STRATEGIES
+@pytest.mark.parametrize(
+    ("failed", "said"),
+    [
+        ([_SAME, _user("m0", "m0")], ["m1", "Answer 1.", "m2", "Answer 2.", "m0"]),
+        ([_FIRST_EDIT, _EDIT, _user("m0", "m0")], ["m1 edited", "m2 edited", "m0"]),
+        ([_FIRST_EDIT, _SAME, _user("m0", "m0")], ["m1 edited", "m2", "m0"]),
+    ],
+    ids=["none-edited", "both-edited", "one-edited"],
+)
+async def test_a_prompt_is_stored_once_where_the_failed_run_before_the_killed_one_was_saved(
+    failed: Any, said: list[str], strategy: Any, keep: int | None
+) -> None:
+    rows = []
+    for killed in (False, True):
+        thread = await _two_turns(f"poster-{killed}", strategy, keep)
+        await thread.turn("m0", source="m2", posted=failed, notes=[], fails=True)
+        await thread.turn("m3", source="m0", notes=[], killed=killed)
+        await thread.turn("m4", source="m3", notes=[])
+        rows.append(_said(thread.row))
+
+    stored = [*said, "m3", "Answer 4.", "m4", "Answer 5."]
+    assert rows == [stored, stored]
+
+
+async def test_a_saved_run_whose_prompts_were_joined_to_the_next_is_not_taken_for_a_cut_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found: list[Any] = []
+
+    async def spy(*args: Any, **options: Any) -> Any:
+        found.append(await unsaved_runs(*args, **options))
+        return found[-1]
+
+    monkeypatch.setattr(django_agui_view, "unsaved_runs", spy)
+    thread = await _two_turns("poster", keep=None)
+    await thread.turn("m0", source="m2", notes=[], fails=True)
+    await thread.turn("m3", source="m0", notes=[], killed=True)
+    await thread.turn("m4", source="m3", notes=[])
+
+    assert [run.run_id for run in found[-1]] == ["m3"]
+
+
+_RESULT = {"id": "blue-1", "role": "tool", "toolCallId": "c-ask", "content": "blue"}
+
+
+def _ask() -> str:
+    raise CallDeferred(kind="question")
+
+
+def _held(ctx: RunContext[Any]) -> str:
+    if not ctx.tool_call_approved:
+        raise ApprovalRequired
+    return "done"
+
+
+_held.__name__ = "_ask"
+
+
+class _Asker(_Thread):
+    """A thread whose second run asks the person a question and waits for the answer."""
+
+    def __init__(self, user: Any, keep: int | None, ask: Any = _ask) -> None:
+        super().__init__(user, _sliding(keep or 1))
+        self._asks = False
+        options = {**self.options, "toolsets": [FunctionToolset([self._look, ask])]}
+        if keep is None:
+            options["capabilities"] = []
+        self._view = DjangoAGUIView(_registry(), **options, get_user=lambda _request: user)
+
+    async def _stream(self, messages: Any, info: Any) -> Any:
+        if self._asks:
+            self._asks = False
+            self.seen.append(list(messages))
+            yield {0: DeltaToolCall("_ask", "{}", tool_call_id="c-ask")}
+            return
+        async for delta in super()._stream(messages, info):
+            yield delta
+
+    async def waits(self) -> None:
+        await self.turn("m1", notes=[])
+        self._asks = True
+        await self.turn("m2", source="m1", notes=[])
+
+    async def answered(self, posted: list[dict[str, Any]], **script: Any) -> None:
+        await self.waits()
+        await self.turn("m3", source="m2", posted=posted, **script)
+        await self.turn("m4", source="m3", notes=[])
+
+
+@pytest.mark.parametrize("keep", [1, 3, None])
+@pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+@pytest.mark.parametrize(
+    ("posted", "said"),
+    [
+        ([_FIRST_EDIT, _RESULT, _NEW], ["m1 edited", "Answer 1.", "m2", "call", "result", "new"]),
+        ([_FIRST_EDIT, _NEW, _RESULT], ["m1 edited", "Answer 1.", "m2", "call", "new", "result"]),
+        ([_FIRST_EDIT, _RESULT], ["m1 edited", "Answer 1.", "m2", "call", "result"]),
+        ([_EDIT, _RESULT, _NEW], ["m1", "Answer 1.", "m2 edited", "call", "result", "new"]),
+        ([_SAME, _RESULT, _NEW], ["m1", "Answer 1.", "m2", "call", "result", "new"]),
+        ([_RESULT, _EDIT], ["m1", "Answer 1.", "m2 edited"]),
+    ],
+    ids=["then-new", "new-then", "alone", "of-the-call", "unedited", "asked-again"],
+)
+async def test_a_prompt_edited_beside_a_result_keeps_the_call_it_answers(
+    posted: Any, said: list[str], killed: bool, keep: int | None
+) -> None:
+    asker = _Asker(await _user_named("asker"), keep)
+
+    await asker.answered(posted, notes=[], killed=killed)
+
+    assert _said(asker.row) == [*said, "Answer 3.", "m4", "Answer 4."]
+    _assert_no_id_twice(asker.row)
+
+
+@pytest.mark.parametrize("posted", [[_FIRST_EDIT, _RESULT, _NEW], [_FIRST_EDIT, _RESULT]])
+async def test_the_answered_call_stays_after_a_compaction_dropped_its_result(posted: Any) -> None:
+    asker = _Asker(await _user_named("asker"), 1)
+
+    await asker.answered(posted, notes=[()], killed=True)
+
+    assert "blue" not in str(asker.seen[-1])
+    assert _said(asker.row)[:4] == ["m1 edited", "Answer 1.", "m2", "call"]
+
+
+async def test_an_edit_after_an_answer_cuts_the_call_in_a_compacted_killed_run_too() -> None:
+    asker = _Asker(await _user_named("asker"), 3)
+
+    await asker.answered([_RESULT, _EDIT], notes=[()], killed=True)
+
+    said = ["m1", "Answer 1.", "m2 edited", "call", "result", "Answer 4.", "m4", "Answer 5."]
+    assert _said(asker.row) == said
+
+
+async def test_an_edit_stored_in_its_place_is_no_edit_when_it_is_posted_again() -> None:
+    asker = _Asker(await _user_named("asker"), None)
+    await asker.answered([_FIRST_EDIT, _RESULT], notes=[])
+    before = asker.row
+
+    await asker.turn("m5", source="m4", posted=[_FIRST_EDIT, _user("m5", "m5")], notes=[])
+
+    assert asker.row[: len(before)] == before
+    assert _said(asker.row[len(before) :]) == ["m5", "Answer 5."]
+
+
+async def test_a_prompt_edited_beside_an_approval_keeps_the_call_it_answers() -> None:
+    asker = _Asker(await _user_named("asker"), None, _held)
+    await asker.waits()
+    approval = {"interruptId": "int-c-ask", "status": "resolved", "payload": {"approved": True}}
+    body = json.loads(_body([_FIRST_EDIT, _NEW], run_id="m3"))
+    asker.begins(notes=[])
+
+    answer = await asker._view(
+        _post(json.dumps({**body, "resume": [approval]}).encode()), resume_from="m2"
+    )
+    await _drain(answer)
+
+    said = ["m1 edited", "Answer 1.", "m2", "call", "new", "result", "Answer 3."]
+    assert _said(asker.row) == said
+
+
+async def test_notes_of_a_killed_run_that_edited_a_prompt_are_stored() -> None:
+    script = {"notes": [["a note", "another"]]}
+    saved, killed = await _posted_together([[_EDIT, _NEW]], keep=None, **script)
+
+    assert "a note" in str(killed.row)
+    assert _shape(killed.row) == _shape(saved.row)
