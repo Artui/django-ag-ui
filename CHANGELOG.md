@@ -50,8 +50,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gave it. One with `editedArgs` still ends in `RUN_ERROR` on this path. A call whose id an earlier
   turn had answered takes its answer too. Parked runs, and resumes and forks that answer nothing,
   are otherwise as before.
-  **A run that ended before the upgrade has no such record**: answer it by posting the whole thread. See
+  **A run that ended before the upgrade has no such record**: answer its browser calls, or deny a held
+  one, by posting the whole thread. An approval of such a run is covered by the next entry. See
   [Conversation persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+- **An approval posted with the whole thread runs only a call the server recorded as held.** The call's
+  id, tool and arguments are now compared with what the mount's step store or run store holds for that
+  user and thread. An approval of anything else runs nothing, leaves the thread as it was and answers
+  `404` with the calls it could not match; `editedArgs` still works. What a host will notice:
+    - An approval counts once. Sent again after the call has run, it answers `404`, where the call
+      used to run a second time.
+    - An approval sent while the thread has a run in progress answers `409` with that run's id, on a
+      mount with a `run_store=`.
+    - **A call held before the upgrade on a mount with a step store and no run store can no longer be
+      approved**, so the person has to ask again. The same goes for an anonymous caller whose step
+      store records them. A run parked in a run store is not affected.
+    - An anonymous visitor whose step store keeps a record for each browser session now gets the session
+      cookie with the answer to the first run. Without a conversation store it was never sent, so the
+      next request could not reach that run's record.
+    - **Mounts that keep no record of the caller work as before, without the check**: those with no store
+      or only a `conversation_store=`, and anonymous callers unless the step store records them. See
+      [Which approvals are
+      checked](https://artui.github.io/django-ag-ui/tool-approval/#which-approvals-are-checked) for
+      how to turn it on.
 - **A message a tool enqueued is stored when a later compaction in the same run removes it.** The save
   took a run's messages from what its history still held, so a note enqueued before the compaction was
   missing from the thread after a reload. With `SummarizingCompaction(keep_user_messages=True)` it was

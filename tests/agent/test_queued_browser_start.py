@@ -784,3 +784,34 @@ async def test_a_queued_fork_refused_on_the_worker_gives_its_claim_back() -> Non
     assert (queued.status_code, claimed.status) == (200, ThreadRunStatus.RUNNING)
     assert (model.prompts, await _state("t2")) == ([], None)
     assert "r2" not in runs.finished
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "not-held"])
+@pytest.mark.django_db(transaction=True)
+async def test_a_whole_thread_approval_is_queued_only_for_a_call_the_thread_holds(
+    held: bool,
+) -> None:
+    calls = _Calls("delete_thing", _DELETE_ARGS)
+    server, queue, stop = await _parked_on_queue(calls)
+    [waiting] = stop.waiting
+    arguments = _DELETE_ARGS if held else '{"target": "widget-2"}'
+    call = {
+        "id": waiting.tool_call_id,
+        "type": "function",
+        "function": {"name": "delete_thing", "arguments": arguments},
+    }
+    asks = {"id": "a1", "role": "assistant", "toolCalls": [call]}
+    body = json.loads(_turn("r-answer", stop.thread_id, [_user("u1", "go"), asks], detach=True))
+
+    response = await _route(server, "endpoint")(
+        _post(json.dumps({**body, "resume": _APPROVED}).encode())
+    )
+
+    state = await _state(stop.thread_id)
+    if held:
+        assert (response.status_code, len(queue.enqueued)) == (200, 1)
+        await queue.work()
+        assert calls.ran == ["widget-1"]
+    else:
+        assert (response.status_code, queue.enqueued, calls.ran) == (404, [], [])
+        assert (state.status, state.last_run_id) == (ThreadRunStatus.WAITING, stop.run_id)

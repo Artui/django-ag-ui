@@ -62,16 +62,21 @@ from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.approved_calls import approved_calls
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
+from django_ag_ui.agent.held_approvals import held_approvals
 from django_ag_ui.agent.held_history import held_history
+from django_ag_ui.agent.keeps_runs import keeps_runs
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.open_calls import open_calls
 from django_ag_ui.agent.park_run import ParkRun
+from django_ag_ui.agent.parked_approvals import parked_approvals
 from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.run_owner import RunOwner
@@ -80,6 +85,7 @@ from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.widget_tools import WidgetTools
+from django_ag_ui.agent.unheld_approvals import unheld_approvals
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
     a2ui_validator,
@@ -88,6 +94,7 @@ from django_ag_ui.agent.utils import (
     give_back,
     is_permission_refusal,
     left_open,
+    parked_run,
     posted_a2ui_catalog,
     without_answered_by,
 )
@@ -317,6 +324,12 @@ class DjangoAGUIView:
         unanswered = await self._left_open(request, run_input, parked=parked)
         if unanswered is not None:
             return unanswered
+        answers_run = resume_from if parked else None
+        if resume_from is None:
+            held = await self._approved_run(request, ready.run_input)
+            if isinstance(held, HttpResponseBase):
+                return held
+            answers_run = held
         refuses = ready.refusal is not None
         detached = not refuses and self._detaches(request, ready.run_input)
         if detached and self._queued is not None:
@@ -336,9 +349,10 @@ class DjangoAGUIView:
         )
         if not refuses:
             await self._wake_after(owner, request, run_input.thread_id)
-            refused = await self._claim(owner, request, run_input, resume_from if parked else None)
+            refused = await self._claim(owner, request, run_input, answers_run)
             if refused is not None:
                 return refused
+        await self._know_visitor(request, run_input.run_id)
         response = StreamingHttpResponse(
             session.stream(owner, detached=detached),
             content_type="text/event-stream",
@@ -1134,6 +1148,37 @@ class DjangoAGUIView:
             return None
         body = {"error": "the answer leaves parked calls open", "unanswered": list(unanswered)}
         return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
+
+    async def _know_visitor(self, request: HttpRequest, run_id: str) -> None:
+        """Have a step store that keys a visitor by session open it while its cookie can be set."""
+        if self._step_store is not None and owner_id_for(request) is None:
+            await self._step_store(request).get_run(run_id=run_id)
+
+    async def _approved_run(
+        self, request: HttpRequest, run_input: Any
+    ) -> str | HttpResponseBase | None:
+        """The parked run a whole thread's approvals answer, or the refusal of one not held."""
+        approved, runs = approved_calls(run_input), self._owning_store(request)
+        steps = None if self._step_store is None else self._step_store(request)
+        if not approved or (runs is None and steps is None):
+            return None
+        thread_id, held = run_input.thread_id, []
+        state = None if runs is None else await runs.get(thread_id, request=request)
+        if runs is None:
+            held = await held_approvals(steps, thread_id, approved)
+        elif state is not None:
+            if state.active_run_id is not None:
+                return _busy(thread_id, state.active_run_id)
+            held = await parked_approvals(runs, steps, state, request=request)
+        unheld = unheld_approvals(approved, open_calls(run_input), held)
+        if not unheld:
+            return parked_run(state)
+        if owner_id_for(request) is None and not await keeps_runs(
+            steps, run_id=run_input.run_id, thread_id=thread_id
+        ):
+            return None
+        body = {"error": "no call is held for that approval", "calls": unheld}
+        return JsonResponse({**body, "thread_id": thread_id}, status=404)
 
     async def _resume_parked(
         self, request: HttpRequest, resume_from: str | None, thread_id: str
