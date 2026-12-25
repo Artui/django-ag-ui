@@ -11,7 +11,8 @@ CONNECTORS_NEED_CONNECT_EVENT_NAME = "ag_ui.connectors_need_connect"
 """``name`` of the ``CUSTOM`` event a run sends when connectors left it for want of a credential.
 
 The value is ``{"connectors": [...]}``, each entry the object a connector tool call's
-``CONNECTOR_FIELD`` carries. The page offers Connect for each; it is never stored with the thread.
+``CONNECTOR_FIELD`` carries, less ``canAlwaysAllow``. The page offers Connect for each; it
+is never stored with the thread.
 """
 
 

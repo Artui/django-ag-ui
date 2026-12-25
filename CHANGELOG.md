@@ -26,8 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `can_always_allow` for that tool, and `false` for a caller `can_write` refuses. An approval card can
   now leave out an "Always allow" that the save would answer with a `403`. The policy is asked once a run
   for each tool offered from a connector the caller may edit, off the event loop, so a `can_always_allow`
-  that queries adds that many queries to a run. If it raises, the error is logged, the key is left out
-  and the run goes on. A connector's view and `ag_ui.connectors_need_connect` do not carry the key. See
+  that queries adds that many queries to a run. A widget's own requests do not ask for it. If it raises,
+  the error is logged, the key is left out and the run goes on. A connector's view and
+  `ag_ui.connectors_need_connect` do not carry the key. See
   [where a call came from](https://artui.github.io/django-ag-ui/connectors/#in-a-run).
 
 ### Fixed
