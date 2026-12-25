@@ -42,6 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a correct answer beside it, and the call stays open. Such an answer never worked, so a client that sends
   back the interrupt's own `id` sees no change. See [custom
   clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **An invalid answer no longer uses up the parked run.** An entry of `resume[]` with no payload, with an
+  `approved` that is not `true` or `false`, with `editedArgs` that is not an object or a `reason` that is
+  not text, and two different answers for one interrupt id, passed every check, and the run they started
+  ended in `RUN_ERROR`. On a mount with a `run_store=` the correct answer then had nothing to answer. Such
+  a request now gets a `400` whose `interrupt_ids` lists those ids, in a resume and in a post of the whole
+  thread. Nothing runs or is queued, not even for a correct answer beside it, and the call stays open. A
+  mount with only a `step_store=` answers the same `400` in place of the stream that ended in `RUN_ERROR`.
+  The same answer sent twice is still taken once. See [custom
+  clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 - **With only a `run_store=`, a denial of a call that ran is refused too.** While the thread did not wait,
   such a denial was taken, and the model was told that a call which ran had been denied. A denial, or a
   cancelled answer, posted with the whole thread now gets the `404` "no call is held for that answer", with

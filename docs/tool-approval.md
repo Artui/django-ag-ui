@@ -238,6 +238,7 @@ and `1` count as different values. Expect these answers:
 | Answer | When |
 | --- | --- |
 | `400` with `error`, `interrupt_ids` and `thread_id` | An `interruptId` in `resume[]` does not start with `int-`. `interrupt_ids` lists each one as it was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held. A resume and a post of the whole thread both get it, on every mount. |
+| `400` with `error`, `interrupt_ids` and `thread_id` | An answer in `resume[]` is not valid, or one `interruptId` has two different answers. A `resolved` answer needs a `payload` whose `approved` is `true` or `false`; `editedArgs`, if sent, is an object, and `reason` is text. `interrupt_ids` lists each such id once, and `error` does not repeat what was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held, so the correct answer still works. A resume and a post of the whole thread both get it, on every mount. The same answer sent twice is taken once. |
 | `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
 
