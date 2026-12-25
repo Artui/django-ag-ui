@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
+- **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
+  that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
+  the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
+  stay.
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
