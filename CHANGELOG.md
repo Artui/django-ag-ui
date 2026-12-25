@@ -33,6 +33,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A resume brings back every prompt with its image, its id and its `metadata`.** Once a resume of an
+  earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its
+  inline files, under an id the server made, or leave out one that was only an image. That was so for all
+  but the last of several prompts sent in one turn, a prompt to which a capability adds one of its own, a
+  prompt whose run failed before any reply, once the whole thread was posted, and a prompt sent after a run
+  that failed after a tool call. A run now records each posted prompt on its own: its id, digests of its
+  text and its files, and its `metadata`. The record stays in the run's snapshot and needs no migration.
+- **A prompt that a capability adds is no longer stored by a resume.** It could be stored under the id of
+  the prompt it was added to.
+- **Runs recorded before this release come back as they did.** What their record lacks is not brought back,
+  and threads already stored are not changed. See [bytes reach the model,
+  not the row](https://artui.github.io/django-ag-ui/concepts/#bytes-reach-the-model-not-the-row).
 - **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
   at the same moment both ran it, posted or resumed, and one resumed again later ran it again, also after
   the call had failed or been denied. The request now claims the approval in the step store before its run

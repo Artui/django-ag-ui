@@ -799,7 +799,8 @@ left with nothing the thread could hold counts as never saved, too.
 An unsaved prompt is stored even where it reads like a stored one. Only a prompt whose id the history
 lost, as when a compaction joins it to the next one, is compared by its text and its files, and one that
 says and shows the same as a prompt stored since counts as that prompt. A prompt a
-compaction joined to another is stored without the files that were sent as bytes.
+compaction joined to another keeps its id and the files that were sent as bytes, unless its run was
+recorded before 0.130.0.
 
 What the thread shows for a run that was never saved is what its history kept, the [messages its tools
 enqueued](#conversation-persistence), and what the person typed. Where a compaction left the run's own
@@ -1133,19 +1134,19 @@ queued message carried. So resuming a run whose prompt was a pasted image keeps 
 image, even after a resume of an earlier run in the same thread has cut that turn
 from the row.
 
+Each prompt is recorded on its own, with its id, a digest of its text, the digests of its
+files and its `metadata`. So a resume also brings back whole each of several prompts sent in
+one turn, a prompt sent after a run that failed, before any reply or after a tool call, and a
+prompt to which a capability adds one of its own. The added prompt is the server's, and is
+not stored. The record is part of the run's snapshot: the model, the stream and the stored
+thread never hold it.
+
 Once the row has lost such a file, a resume cannot bring it back from:
 
 - a run recorded before 0.109.0, which has no digests;
-- several prompts sent in one turn, of which only the last keeps its inline
-  files, and an earlier one that was only a file is left out of the thread;
-- a prompt that resumed a run the model never finished answering, such as one
-  that failed after a tool call;
-- a prompt to which a capability adds a prompt of its own: the client's image is
-  lost;
-- an image prompt whose run failed before any reply, when the next turn posts the
-  whole thread: the two prompts load as one request, and once a resume of an earlier
-  run has cut them from the row, resuming that turn brings the first back with only
-  its text, under a new id, or not at all if it was only the image.
+- a run recorded before 0.130.0, in those same cases: only the last prompt of a request was
+  recorded, and none that followed a failed run or that a capability added to. The others
+  come back with only their text, under a new id, or not at all if they were only a file.
 
 With or without files, when a host's capability folds the history into a summary
 and the replies are word for word the same, a resume can match the wrong reply
