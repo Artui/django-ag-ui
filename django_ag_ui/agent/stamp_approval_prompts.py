@@ -1,24 +1,51 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 
-from ag_ui.core import BaseEvent, Interrupt, RunFinishedEvent, ToolCallStartEvent
+from ag_ui.core import (
+    AssistantMessage,
+    BaseEvent,
+    Interrupt,
+    Message,
+    RunFinishedEvent,
+    ToolCallStartEvent,
+)
 from django_spec_agents import X_CONFIRM_KEY
+from pydantic_ai.messages import ModelMessage, ToolCallPart
 
 
 async def stamp_approval_prompts(
     stream: AsyncIterator[BaseEvent],
     *,
     prompts: Mapping[str, str],
+    history: Sequence[ModelMessage] = (),
+    posted: Sequence[Message] = (),
 ) -> AsyncIterator[BaseEvent]:
-    """Forward ``stream``, adding a human-readable prompt to each approval interrupt."""
-    names: dict[str, str] = {}
+    """Add a prompt to each approval; a call asking again has no TOOL_CALL_START in ``stream``."""
+    names = _earlier_names(history, posted)
     async for event in stream:
         if isinstance(event, ToolCallStartEvent):
             names[event.tool_call_id] = event.tool_call_name
         elif isinstance(event, RunFinishedEvent):
             event = _stamped(event, names=names, prompts=prompts)
         yield event
+
+
+def _earlier_names(history: Sequence[ModelMessage], posted: Sequence[Message]) -> dict[str, str]:
+    """The tool each earlier call names, by call id; ``history`` outweighs ``posted``."""
+    names = {
+        call.id: call.function.name
+        for message in posted
+        if isinstance(message, AssistantMessage)
+        for call in message.tool_calls or ()
+    }
+    for message in history:
+        names.update(
+            (part.tool_call_id, part.tool_name)
+            for part in message.parts
+            if isinstance(part, ToolCallPart)
+        )
+    return names
 
 
 def _stamped(

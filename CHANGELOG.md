@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A call that asks again is asked with its `APPROVAL_PROMPTS` phrase.** When a tool raised
+  `ApprovalRequired` again once approved, the second approval request carried no phrase, after a
+  post of the whole thread and after a resume. It now carries the one the first request did. A
+  phrase the tool gave itself still wins, and a tool with no entry still gets none.
+
 ## [0.126.0] — 2026-12-25
 
 ### Fixed
