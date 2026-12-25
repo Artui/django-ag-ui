@@ -780,13 +780,15 @@ typed. Where a compaction left the run's own prompt out of that history, the mou
 resume can still store it:
 
 - **With a `run_store=` and a signed-in user, it is stored in its place**, before what is left of the
-  run, as the [run's log](detached-runs.md) holds it. So is the prompt of each unsaved run that
-  one had resumed. The log of a run that was not [queued](detached-runs.md) leaves out the files a
-  client sent as bytes: the prompt is stored without them, and one that was only such a file is not
-  stored. A linked file stays.
+  run, as the [run's log](detached-runs.md) holds it. So is the prompt of each unsaved run in the
+  same thread that one had resumed. The log of a run that was not [queued](detached-runs.md) leaves
+  out the files a client sent as bytes: the prompt is stored without them, and one that was only such
+  a file is not stored. A linked file stays.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored**,
   and the run's later steps follow the stored turns without it. A step store keeps no other copy: the
   run's last complete snapshot replaces the ones before it, and its run and event records hold no text.
+  Give the mount a `run_store=` to keep a signed-in user's prompts for as long as the run's log is
+  kept.
 
 A run that was saved, and that a resume of an earlier run then cut from the thread, gets its prompt back
 in the same way when it is resumed itself.
@@ -794,7 +796,7 @@ in the same way when it is resumed itself.
 Where the thread has no stored conversation, the prompt is stored only if the log shows no end of the
 run. A run that ended may have been saved in a conversation deleted since, which stays deleted. The model
 reads the compacted history in every case. A thread that lost a prompt before 0.127.0 does not get it
-back.
+back. A prompt sent again under its stored id to a run that was killed keeps its stored text.
 
 Some threads look the same as one whose run was never saved, and keep every stored turn too,
 followed by what the resumed history kept:

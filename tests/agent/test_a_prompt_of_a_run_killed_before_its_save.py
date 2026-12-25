@@ -113,6 +113,7 @@ class _Thread:
         self.seen: list[list[ModelMessage]] = []
         self._notes: list[Sequence[str]] = []
         self._called = 0
+        self._fails = False
         self.options: dict[str, Any] = {
             "model": FunctionModel(stream_function=self._stream),
             "conversation_store": self.store,
@@ -131,6 +132,8 @@ class _Thread:
 
     async def _stream(self, messages: list[ModelMessage], _info: Any) -> Any:
         self.seen.append(list(messages))
+        if self._fails and not self._notes:
+            raise RuntimeError("provider down")
         if self._notes:
             self._called += 1
             yield {0: DeltaToolCall("_look", "{}", tool_call_id=f"c{self._called}")}
@@ -141,14 +144,15 @@ class _Thread:
     def row(self) -> list[dict[str, Any]]:
         return list(_row(self.store))
 
-    def begins(self, *, killed: bool = False, notes: Any = ((),)) -> None:
-        """Script the next run: ``notes`` has what each of its calls enqueues."""
-        self._notes = list(notes)
+    def begins(self, *, killed: bool = False, fails: bool = False, notes: Any = ((),)) -> None:
+        """Script the next run's calls by what each enqueues; ``fails`` raises after the last."""
+        self._notes, self._fails = list(notes), fails
         self.store.killed = self.runs.killed = killed
 
     async def turn(self, name: str, content: Any = None, **options: Any) -> None:
         """Run the message ``name`` as run ``name``."""
-        self.begins(**{key: options[key] for key in ("killed", "notes") if key in options})
+        scripted = ("killed", "fails", "notes")
+        self.begins(**{key: options[key] for key in scripted if key in options})
         posted = options.get("posted", [{**_user(name, ""), "content": content or name}])
         source = options.get("source")
         body = _body(posted, run_id=name, thread_id=options.get("thread_id", "t1"))
@@ -605,3 +609,118 @@ async def test_a_prompt_a_worker_ran_is_stored_whole(content: Any) -> None:
         await queue.work()
 
     assert _asked(thread) == [("m1", "m1"), ("m2", content), ("m3", "m3")]
+
+
+def _beside(thread: _Thread, name: str) -> list[dict[str, Any]]:
+    """What a client posts when it sends its whole thread and the message ``name``."""
+    return [*thread.row, _user(name, name)]
+
+
+@_LOSING
+async def test_a_killed_runs_prompt_posted_beside_a_stored_one_is_stored(strategy: Any) -> None:
+    threads = []
+    for killed in (False, True):
+        thread = await _thread(f"retyper-{killed}", strategy())
+        await thread.turn("m1", notes=[])
+        await thread.turn("m2", posted=_beside(thread, "m2"), notes=[], fails=True)
+        posted = _beside(thread, "m3")
+        await thread.turn("m3", posted=posted, killed=killed, notes=[(), ()])
+        await thread.turn("m4", source="m3", notes=[])
+        threads.append(thread)
+    saved, killed = threads
+
+    assert _asked(killed) == [(name, name) for name in ("m1", "m2", "m3", "m4")]
+    # The killed run's compaction removed its first call, so the rows match up to its prompt.
+    assert _shape(killed.row)[:4] == _shape(saved.row)[:4]
+
+
+@_LOSING
+async def test_a_queued_prompt_posted_beside_a_stored_one_is_stored(strategy: Any) -> None:
+    thread = await _thread("queued-retyper", strategy())
+    late = SimpleNamespace(enqueue=lambda *args, **options: queue.enqueue(*args, **options))
+    server = _server(_Model(), late, **thread.options)
+    queue = WorkerQueue(AGUIHeadlessRunner(server))
+    for name, source, script in [
+        ("m1", None, {"notes": []}),
+        ("m2", None, {"notes": [], "fails": True}),
+        ("m3", None, {"killed": True, "notes": [(), ()]}),
+        ("m4", "m3", {"notes": []}),
+    ]:
+        alone = name in ("m1", "m4")
+        posted = [_user(name, name)] if alone else _beside(thread, name)
+        thread.begins(**script)
+        request = _queued_post(_queued_body(name, messages=posted, tools=[]))
+        resumes = {"resume_from": source} if source else {}
+        response = await _route(server, "resume" if source else "endpoint")(request, **resumes)
+        assert response.status_code == 200
+        await queue.work()
+
+    assert _asked(thread) == [(name, name) for name in ("m1", "m2", "m3", "m4")]
+
+
+@pytest.mark.parametrize(
+    "strategy", [lambda: _sliding(2), lambda: _summarizing(5)], ids=["sliding", "summarizing"]
+)
+async def test_the_walk_passes_a_run_that_was_posted_a_stored_prompt(strategy: Any) -> None:
+    thread = await _thread("returner", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", killed=True)
+    await thread.turn("m3", source="m2", posted=[_user("m1", "m1"), _user("m3", "m3")], killed=True)
+
+    await thread.turn("m4", source="m3", notes=[])
+
+    assert _ids(thread) == ["m1", "m2", "m3", "m4"]
+
+
+@_STRATEGIES
+async def test_a_prompt_two_unsaved_runs_posted_is_stored_once(strategy: Any) -> None:
+    thread = await _thread("repeater", strategy())
+    await thread.turn("m1", killed=True)
+    await thread.turn("m2", source="m1", posted=[_user("m1", "m1"), _user("m2", "m2")], killed=True)
+
+    await thread.turn("m3", source="m2", notes=[])
+
+    assert _ids(thread) == ["m1", "m2", "m3"]
+
+
+@_LOSING
+async def test_the_walk_passes_a_run_that_was_posted_no_prompt(strategy: Any) -> None:
+    thread = await _thread("continuer", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", killed=True)
+    await thread.turn("m3", source="m2", posted=[], killed=True)
+
+    await thread.turn("m4", source="m3", notes=[])
+
+    assert _ids(thread) == ["m1", "m2", "m4"]
+
+
+@_LOSING
+async def test_an_unsaved_run_that_answers_like_a_stored_turn_drops_no_later_turn(
+    strategy: Any,
+) -> None:
+    thread = await _thread("echoed", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1")
+    before = thread.row
+    # Killed after its tool returned; the count then restarts, to answer as the first run did.
+    await thread.turn("m3", source="m2", killed=True, fails=True)
+    thread.seen.clear()
+    await thread.turn("m4", source="m3", posted=[], notes=[], killed=True)
+
+    await thread.turn("m5", source="m4", notes=[])
+
+    assert thread.row[: len(before)] == before
+    assert _ids(thread) == ["m1", "m2", "m3", "m5"]
+
+
+@_LOSING
+async def test_a_prompt_sent_again_to_a_killed_run_keeps_its_stored_text(strategy: Any) -> None:
+    thread = await _thread("editor", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("m3", source="m2", posted=[_user("m2", "edited")], killed=True)
+
+    await thread.turn("m4", source="m3", notes=[])
+
+    assert _asked(thread) == [("m1", "m1"), ("m2", "m2"), ("m4", "m4")]
