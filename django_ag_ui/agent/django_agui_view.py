@@ -58,6 +58,7 @@ from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.utils import AuthorizePredicate, aauthorize, auth_error_response
 from pydantic import ValidationError
 from pydantic_ai import Agent, DeferredToolResults
+from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui._adapter import pending_tool_calls
@@ -328,9 +329,9 @@ class DjangoAGUIView:
     async def _serve(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
     ) -> HttpResponseBase:
-        unprefixed = _unprefixed(run_input)
-        if unprefixed is not None:
-            return unprefixed
+        refused = _unprefixed(run_input) or self._invalid_answers(run_input)
+        if refused is not None:
+            return refused
         try:
             parked = await self._resume_parked(request, resume_from, run_input.thread_id)
             ready = await self._ready(request, run_input, resume_from, parked=parked)
@@ -1182,6 +1183,26 @@ class DjangoAGUIView:
             return None
         claims = self._owning_store(request) is not None
         return await held_history(store, run_input, run_id=resume_from, claims=claims)
+
+    def _invalid_answers(self, run_input: Any) -> HttpResponseBase | None:
+        """A ``400`` for answers no run can take; of two unlike, Pydantic AI 2.69 runs the last."""
+        answers: dict[str, Any] = {}
+        ids: list[str] = []
+        for entry in run_input.resume or ():
+            alone = run_input.model_copy(update={"resume": [entry]})
+            interrupt_id = entry.interrupt_id
+            try:
+                answer = AGUIAdapter(self._agent(), alone).deferred_tool_results
+            except UserError:
+                ids.append(interrupt_id)
+                continue
+            if answers.setdefault(interrupt_id, answer) != answer:
+                ids.append(interrupt_id)
+        if not ids:
+            return None
+        error = "an answer in resume is not valid, or an interruptId has two different answers"
+        body = {"error": error, "interrupt_ids": list(dict.fromkeys(ids))}
+        return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
 
     async def _left_open(
         self, request: HttpRequest, run_input: Any, *, parked: bool

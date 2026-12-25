@@ -196,12 +196,15 @@ async def test_an_approval_of_the_held_call_posted_as_another_runs_nothing(
 
 
 @pytest.mark.parametrize("approved", ["true", 1])
-async def test_an_approval_spelled_another_way_is_checked_too(approved: Any) -> None:
+async def test_an_approval_spelled_another_way_is_not_an_answer(approved: Any) -> None:
     thread = await _thread("steps")
     answers = [_answer("c-other", approved=approved)]
 
     other = _asks("c-other", "purge", {"target": "all"})
-    await _refused(thread, _POSTED[0], other, answers=answers, calls=["c-other"])
+    response = await thread.answered("refused", _POSTED[0], other, answers=answers)
+
+    assert (response.status_code, thread.ran) == (400, [])
+    assert json.loads(response.content)["interrupt_ids"] == ["int-c-other"]
 
 
 @_each_record
