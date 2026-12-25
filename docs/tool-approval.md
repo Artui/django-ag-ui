@@ -242,6 +242,10 @@ and `1` count as different values. Expect these answers:
 To change the arguments, leave the posted call as it was and put the new ones in the answer's
 `payload.editedArgs`. A denial is not checked, since it runs nothing.
 
+On a mount with only a `step_store=`, new arguments are taken this way and not by a resume: one that
+carries `editedArgs` [runs nothing](concepts.md#conversation-persistence), for a first approval and for
+one of a call that asked again.
+
 An approval posted this way counts once: after the call has run, the same approval gets the
 `404`. A step store alone does not stop approvals sent at the same moment, or [a resume that
 approves the call again](concepts.md#conversation-persistence); a `run_store=` does, for a

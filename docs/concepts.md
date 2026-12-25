@@ -731,8 +731,9 @@ other run:
 
 - **An approval runs only the call that run held for approval, with the arguments it was held with.** One
   for any other call, from another thread than the run's own, or with `editedArgs`, runs nothing and
-  ends in `RUN_ERROR`, or in a `404` where the run has no settled step. To let a person edit
-  the arguments, give the mount a `run_store=`.
+  ends in `RUN_ERROR`, or in a `404` where the run has no settled step. That holds for a
+  first approval and for one of a call that asked again. To let a person edit the arguments, post the
+  [whole thread](tool-approval.md#custom-clients) instead, or give the mount a `run_store=`.
 - **A result counts for any open call that is not held for approval.** One for a call held for approval does
   not reach the model.
 - **Answer every call of the turn in one post.** An approval that leaves another call open runs nothing and

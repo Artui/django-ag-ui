@@ -34,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answered `404` unless the mount had both stores, and for an anonymous caller. The call now runs, or the
   model reads the denial, and a call that waits for a result once approved takes it. A resume of a run
   that failed or was cut off after the approval still runs nothing. As for a first approval by a
-  resume, `editedArgs` still need a `run_store=` and a signed-in user. See [Conversation
+  resume, `editedArgs` still need a `run_store=` and a signed-in user: with only a `step_store=`, post the
+  whole thread to change the arguments. See [Conversation
   persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 - **Such a call keeps the arguments an earlier approval edited.** With both stores, a second approval
   used to run the arguments the model had given, though the person was asked about the edited ones, by a
