@@ -179,19 +179,6 @@ async def test_a_denial_of_a_call_that_ran_is_refused(mount: str, denial: dict[s
     await _refused(thread, *_POSTED, answers=[denial])
 
 
-@_each_denial
-async def test_a_denial_of_a_call_that_ran_is_taken_with_only_a_run_store(
-    denial: dict[str, Any],
-) -> None:
-    thread = await _thread("runs")
-    await thread.post("second", *_POSTED, answers=[_APPROVED])
-
-    frames = await _taken(thread, "third", *_POSTED, answers=[denial])
-
-    assert (frames[-1]["type"], thread.ran) == ("RUN_FINISHED", ["old"])
-    assert _exchange(thread.seen[-1])[-1][:2] == ("result", "c-purge")
-
-
 async def test_a_waiting_thread_refuses_a_denial_of_another_call_with_only_a_run_store() -> None:
     thread = await _thread("runs")
     other = {"interruptId": "int-c-other", "status": "cancelled"}

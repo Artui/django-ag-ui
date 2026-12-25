@@ -204,7 +204,8 @@ component. A bespoke client:
 3. Collects the user's decisions and POSTs a follow-up run with
    `RunAgentInput.resume[]` — one entry per interrupt, keyed by interrupt id,
    `status: "resolved"` (with `payload.approved = true`) to run the tool or
-   `status: "cancelled"` to deny it.
+   `status: "cancelled"` to deny it. The interrupt id is `int-` and then the call's id: send it back
+   as the interrupt's `id` gave it, also where the call's own id starts with `int-`.
 
 **The resumed request carries two things, and the second is easy to miss.** The
 `resume[]` array answers the interrupt; it does not describe the call being
@@ -236,6 +237,7 @@ and `1` count as different values. Expect these answers:
 
 | Answer | When |
 | --- | --- |
+| `400` with `error`, `interrupt_ids` and `thread_id` | An `interruptId` in `resume[]` does not start with `int-`. `interrupt_ids` lists each one as it was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held. A resume and a post of the whole thread both get it, on every mount. |
 | `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
 
@@ -249,9 +251,12 @@ To change the arguments, leave the posted call as it was and put the new ones in
 - At any other time (the thread is idle, its last run failed, or it has had no run), and on a mount
   with only a `step_store=`, the step store decides. It is a call that the last step snapshot of the
   thread's newest run holds a result for, other than a denial, and does not leave pending.
-- With only a `run_store=`, no denial is refused while the thread does not wait, not even one of a
-  call that has run. The run store records a run that was stopped or timed out as it records one that
-  finished, so it cannot show that the call is not open.
+- With only a `run_store=`, at any time the thread does not wait, the log of the thread's last run decides,
+  and then the log of each run its `parentRunId` leads back to: an answer's run names the run it answers.
+  A denial is refused where the newest of those logs that names the call ends on a result for it, other than
+  a denial or one that says the call was interrupted. So a call left open by a run that was stopped or timed out can still
+  be denied. A denial of a call that ran is still taken where no log can show it: once the log is pruned, or
+  when the thread went on with a run that does not name the one that ran the call.
 
 Any other denial is taken. A denial's arguments are not compared, since it runs nothing.
 
