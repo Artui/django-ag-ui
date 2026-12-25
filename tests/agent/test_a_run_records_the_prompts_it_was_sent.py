@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from ag_ui.core import Message
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic import TypeAdapter
 from pydantic_ai.capabilities import AbstractCapability
@@ -29,6 +30,7 @@ from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import (
     _OTHER_PNG,
     _PNG,
     _captioned,
+    _KilledStore,
     _post,
     _prompt,
     _row,
@@ -132,6 +134,30 @@ async def test_a_prompt_from_before_the_record_keeps_what_it_had_once_joined_to_
         [{"type": "text", "text": "first"}],
     ]
     assert not any("metadata" in message for message in row[1:3])
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("failures", [0, 1], ids=["answered", "after-a-failed-prompt"])
+async def test_prompts_a_killed_run_had_before_the_record_come_back_by_what_its_log_holds(
+    monkeypatch: pytest.MonkeyPatch, failures: int
+) -> None:
+    store = _KilledStore()
+    steps = ["a", *[_DOWN] * failures, *"bc"]
+    view = _view(await _user_named("killed"), store, *steps, run_store=DefaultRunStore())
+    one, first, last = _prompt("u1", "one"), _prompt("u2", "first"), _prompt("u3", "last")
+    failed = [_prompt("u0", "failed")][:failures]
+    with monkeypatch.context() as before:
+        _as_before_the_record(before)
+        await _run(view, "r1", one)
+        for prompt in failed:
+            assert "RUN_ERROR" in await _run(view, "r0", prompt, source="r1")
+        store.killed = True
+        await _run(view, "r2", first, last, source="r0" if failed else "r1")
+    store.killed = False
+    await _run(view, "r3", four := _prompt("u4", "four"), source="r2")
+
+    said = [(prompt["id"], prompt["content"]) for prompt in _users(store)]
+    assert said == [(sent["id"], sent["content"]) for sent in (one, *failed, first, last, four)]
 
 
 @pytest.mark.django_db(transaction=True)
