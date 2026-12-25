@@ -29,6 +29,14 @@ class ReservingPolicy:
     def scope(self) -> Any:
         return getattr(self.policy, "scope", None)
 
+    @property
+    def place(self) -> Any:
+        return getattr(self.policy, "place", None)
+
+    @property
+    def name_taken(self) -> Any:
+        return getattr(self.policy, "name_taken", None)
+
     def visible(self, request: HttpRequest) -> Iterable[Any]:
         return self.policy.visible(request)
 
