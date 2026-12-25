@@ -892,6 +892,7 @@ def _apart(
 ) -> list[ModelMessage]:
     """``message``, split after each of its ``own`` prompts, less any other that was ``posted``."""
     left = set(own)
+    marks = {key: mark for key, mark in (message.metadata or {}).items() if key != _CLIENT_METADATA}
     out: list[ModelMessage] = []
     parts: list[Any] = []
     for part in message.parts[:-1]:
@@ -904,7 +905,7 @@ def _apart(
         name = next((name for name in alike if name in left), None)
         if name is not None:
             left.remove(name)
-            split = replace(message, parts=parts, metadata=None)
+            split = replace(message, parts=parts, metadata=marks)
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
