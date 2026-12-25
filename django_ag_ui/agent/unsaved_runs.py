@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -53,7 +54,9 @@ async def unsaved_runs(
         same = prompts and all(said.get(prompt.id) == _text(prompt) for prompt in prompts)
         run = _of_run(history, at)
         if same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted):
-            cut_by_a_prompt_asked_again = not (run or compacted)
+            cut_by_a_prompt_asked_again = not (
+                run or compacted or _is_joined(prompts[-1], history, found)
+            )
             if cut_by_a_prompt_asked_again:
                 found.append(UnsavedRun(at, ()))
             break
@@ -94,6 +97,19 @@ def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
     stored = {message.content for message in row if isinstance(message, AssistantMessage)}
     told = any(text and text in stored for text in texts)
     return bool(texts) and not told
+
+
+def _is_joined(
+    prompt: UserMessage, history: Sequence[ModelMessage], later: Sequence[UnsavedRun]
+) -> bool:
+    """Whether the first request of the ``later`` runs holds ``prompt`` ahead of their own."""
+    ids = {run.run_id for run in later}
+    first = next((message for message in history if message.run_id in ids), None)
+    if first is None:
+        return False
+    dumped = [m for m in OutcomeAGUIAdapter.dump_messages([first]) if isinstance(m, UserMessage)]
+    own = Counter(_text(one) for run in later for one in run.prompts)
+    return _text(prompt) in Counter(_text(one) for one in dumped) - own
 
 
 def _of_run(history: Sequence[ModelMessage], run_id: str) -> list[ModelMessage]:

@@ -7,7 +7,15 @@ import logging
 import time
 import warnings
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from hashlib import sha256
@@ -244,9 +252,13 @@ class AgentSession:
         self._message_history = message_history
         self._source_messages = source_messages
         self._posts = tuple(unsaved_runs)
-        left = {message.run_id for message in message_history or ()}
-        self._row, self._unsaved_runs = _replayed(source_messages or [], self._posts, left)
-        self._cut = not left.issuperset(self._unsaved_ids())
+        history = message_history or []
+        replayed = _replayed(source_messages or [], self._posts, history)
+        self._row, self._unsaved_runs, self._kept_history = replayed
+        left = {message.run_id for message in self._kept_history}
+        self._cut = len(self._kept_history) < len(history) or not left.issuperset(
+            self._unsaved_ids()
+        )
         self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
@@ -494,13 +506,16 @@ class AgentSession:
                 self._prior = with_stored_activities(self._posted, self._stored_messages)
             else:
                 files = self._config.preserve_file_data
-                whole = self._with_own_ids(self._message_history)
+                whole = self._with_own_ids(self._kept_history)
                 posted = self._run_input.messages
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
+                if edited := self._edited_ahead(history, new_turn):
+                    posted = edited
+                    history, _ = continued_history(whole, posted, preserve_file_data=files)
                 again = _prompts_run_past(self._dumped(history)[0], new_turn)
                 new_turn = [message for message in new_turn if message.id not in again]
                 self._row = _to_a_later_prompt(self._row, new_turn, self._dumped(whole)[0])
-                if self._posts and (self._cut or _is_compacted(whole)):
+                if self._cut or _is_compacted(whole):
                     resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
@@ -554,6 +569,16 @@ class AgentSession:
         )
         return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
 
+    def _edited_ahead(
+        self, history: list[ModelMessage], new_turn: list[Message]
+    ) -> list[UserMessage]:
+        """The first prompt of the thread ``new_turn`` edits, unless the run answers a call."""
+        if pending_tool_calls(history):
+            return []
+        said = _said_texts([*self._dumped(history)[0], *self._row])
+        edited = {m.id: m for m in new_turn if isinstance(m, UserMessage) and _is_edit(m, said)}
+        return [edited[name] for name in said if name in edited][:1]
+
     def _unsaved_ids(self) -> set[str]:
         return {run.run_id for run in self._posts}
 
@@ -562,17 +587,19 @@ class AgentSession:
         return {prompt.id: prompt for run in self._unsaved_runs for prompt in run.prompts}
 
     def _with_own_ids(self, history: Sequence[ModelMessage]) -> list[ModelMessage]:
-        """``history``, each prompt of an unsaved run apart from the one it was joined to."""
+        """``history``, each prompt of an unsaved run apart from what it was joined to."""
         posted = [prompt for run in self._posts for prompt in run.prompts]
         ids = {prompt.id for prompt in posted}
         row = {message.id for message in self._row}
         added = {run.run_id: row.union(p.id for p in run.prompts) for run in self._unsaved_runs}
         named = {name for message in history if (name := get_ui_message_id(message))}
+        whole_row = self._cut or _is_compacted(history)
         out: list[ModelMessage] = []
         for message in history:
-            if get_ui_message_id(message) in ids:
+            post = get_ui_message_id(message)
+            if post in ids or post and message.run_id in added:
                 own = added.get(message.run_id or "", ids) - named
-                split = _apart(message, posted, own)
+                split = _apart(message, posted, own, alone=whole_row)
                 named |= {name for one in split if (name := get_ui_message_id(one))}
                 out += split
             else:
@@ -876,15 +903,38 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     return posted
 
 
+def _said_texts(messages: Iterable[Message]) -> dict[str, str]:
+    return {m.id: said_prompts(m)[0].text for m in messages if isinstance(m, UserMessage)}
+
+
+def _is_edit(prompt: UserMessage, said: Mapping[str, str]) -> bool:
+    """Whether the thread, whose prompts read as ``said`` by id, holds ``prompt`` otherwise."""
+    text = said_prompts(prompt)[0].text
+    return said.get(prompt.id, text) != text
+
+
 def _replayed(
-    row: list[Message], runs: Sequence[UnsavedRun], left: Collection[str | None]
-) -> tuple[list[Message], tuple[UnsavedRun, ...]]:
-    """``row`` and the prompts ``runs`` add, cut at one a post ends on or that has no answer."""
+    row: list[Message], runs: Sequence[UnsavedRun], history: list[ModelMessage]
+) -> tuple[list[Message], tuple[UnsavedRun, ...], list[ModelMessage]]:
+    """``row``, what ``runs`` add and ``history``, cut at each prompt a run edited or ends on."""
+    left = {message.run_id for message in history}
+    answering = _answering(runs, row, history)
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     held: dict[str, str | None] = {message.id: None for message in row}
+    said = _said_texts(row)
     unanswered = {m.id for m in takewhile(lambda m: isinstance(m, UserMessage), reversed(row))}
+    order = [run.run_id for run in runs]
+    dropped: set[str | None] = set()
+    edge: str | None = None
     for run in runs:
-        for name in [prompt.id for prompt in run.prompts[-1:] if prompt.id in held]:
+        asked = () if run.run_id in answering else run.prompts
+        edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
+        if (first := next((name for name in held if name in edited), None)) is not None:
+            by = held[first]
+            dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
+            edge = edge if by else first
+            held = dict(takewhile(lambda item, first=first: item[0] != first, held.items()))
+        for name in [prompt.id for prompt in asked[-1:] if prompt.id in held]:
             after = list(held)[list(held).index(name) :]
             if held[name] is None or not any(held[later] in left for later in after):
                 held = {kept: by for kept, by in held.items() if kept not in after}
@@ -894,18 +944,69 @@ def _replayed(
                 del held[name]
         for prompt in run.prompts:
             held.setdefault(prompt.id, run.run_id)
+        said.update(_said_texts(run.prompts))
     kept = takewhile(lambda m: not isinstance(m, UserMessage) or held.get(m.id, "") is None, row)
-    added = [
+    added = tuple(
         UnsavedRun(run.run_id, tuple(latest[name] for name in held if held[name] == run.run_id))
         for run in runs
-    ]
-    return [_as_posted(message, latest.get(message.id)) for message in kept], tuple(added)
+    )
+    told = [_as_posted(message, latest.get(message.id)) for message in kept]
+    history = [message for message in history if message.run_id not in dropped]
+    return told, added, _less_cut(history, told, edge, order) if runs else history
+
+
+def _answering(
+    runs: Sequence[UnsavedRun], row: Sequence[Message], history: Sequence[ModelMessage]
+) -> set[str]:
+    """Which ``runs`` answered an open call, whose result a compaction may have dropped."""
+    posts = {m.run_id: m for m in history if m.run_id and get_ui_message_id(m)}
+    found = {
+        run_id
+        for run_id, post in posts.items()
+        if any(isinstance(part, ToolReturnPart) for part in post.parts)
+    }
+    if runs and runs[0].run_id not in posts and _open_calls(row):
+        found.add(runs[0].run_id)
+    return found
+
+
+def _open_calls(row: Sequence[Message]) -> set[str]:
+    calls = [m.tool_calls or () for m in row if isinstance(m, AssistantMessage)]
+    answered = {m.tool_call_id for m in row if isinstance(m, ToolMessage)}
+    return {call.id for made in calls for call in made} - answered
+
+
+def _less_cut(
+    history: list[ModelMessage],
+    row: Sequence[Message],
+    edge: str | None,
+    unsaved: Collection[str],
+) -> list[ModelMessage]:
+    """``history`` less what the ``row``, cut at the prompt ``edge``, holds or no longer does."""
+    said = _said_texts(row)
+    cut = _is_compacted(history)
+    kept: list[ModelMessage] = []
+    for message in history:
+        name = get_ui_message_id(message)
+        if message.run_id in unsaved:
+            kept.append(message)
+            continue
+        if name and (name == edge or name in said and _reads_otherwise(message, said[name])):
+            cut = True
+        if not cut or name in said:
+            kept.append(message)
+    return kept
+
+
+def _reads_otherwise(message: ModelMessage, text: str) -> bool:
+    dumped = OutcomeAGUIAdapter.dump_messages([message])
+    return said_prompts(dumped[-1])[0].text != text
 
 
 def _apart(
-    message: ModelMessage, posted: Sequence[UserMessage], own: set[str]
+    message: ModelMessage, posted: Sequence[UserMessage], own: set[str], *, alone: bool
 ) -> list[ModelMessage]:
-    """``message``, split after each of its ``own`` prompts, less any other that was ``posted``."""
+    """``message`` split after its ``own`` prompts, less others ``posted``, or all if ``alone``."""
     left = set(own)
     marks = {key: mark for key, mark in (message.metadata or {}).items() if key != _CLIENT_METADATA}
     out: list[ModelMessage] = []
@@ -924,7 +1025,7 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif alike:
+        elif alike or alone:
             parts.pop()
     return [*out, replace(message, parts=[*parts, message.parts[-1]])]
 
