@@ -175,7 +175,7 @@ connectors panel offers exactly that.
 
 **Neither can a shared credential.** `sharedCredential` (default `false`) is set at create:
 your `can_write` sees it on the unsaved connector, so a host that forbids shared keys
-refuses the create with a `403`. A `PUT` that changes it is a `400` on `sharedCredential`,
+refuses the create with a `403`. A `PUT` that differs from what the list sent is a `400` on `sharedCredential`,
 because the stored credentials belong to the old scope; remove and add again.
 
 **The test** connects as the caller, through the connector's URL policy and within its call
@@ -242,6 +242,11 @@ any connector the caller **sees**: a member authorizes a team connector they can
 and the credential saved is theirs. On a connector with a shared credential the credential
 is the connector's, saved under `user=None`, and only a caller `can_write` admits may
 connect or sign it out: anyone else is a `403` on each step.
+
+**Shared is what `credential_holder()` says.** It answers `SHARED` when `shared_credential` is
+set, and a model that overrides it decides for itself. The check above, the `sharedCredential` in
+both lists and in a call's `metadata`, and the value a `PUT` may echo all follow the method, so
+they agree with where the credential is kept.
 
 - `GET authorize/` redirects to `flow.begin(...)`. When `begin` returns `None` it is a `400`
   saying to post the credential.
