@@ -132,7 +132,7 @@ class _Thread:
 
     async def _stream(self, messages: list[ModelMessage], _info: Any) -> Any:
         self.seen.append(list(messages))
-        if self._fails:
+        if self._fails and not self._notes:
             raise RuntimeError("provider down")
         if self._notes:
             self._called += 1
@@ -145,7 +145,7 @@ class _Thread:
         return list(_row(self.store))
 
     def begins(self, *, killed: bool = False, fails: bool = False, notes: Any = ((),)) -> None:
-        """Script the next run: ``notes`` has what each of its calls enqueues."""
+        """Script the next run's calls by what each enqueues; ``fails`` raises after the last."""
         self._notes, self._fails = list(notes), fails
         self.store.killed = self.runs.killed = killed
 
@@ -622,7 +622,7 @@ async def test_a_killed_runs_prompt_posted_beside_a_stored_one_is_stored(strateg
     for killed in (False, True):
         thread = await _thread(f"retyper-{killed}", strategy())
         await thread.turn("m1", notes=[])
-        await thread.turn("m2", posted=_beside(thread, "m2"), fails=True)
+        await thread.turn("m2", posted=_beside(thread, "m2"), notes=[], fails=True)
         posted = _beside(thread, "m3")
         await thread.turn("m3", posted=posted, killed=killed, notes=[(), ()])
         await thread.turn("m4", source="m3", notes=[])
@@ -642,7 +642,7 @@ async def test_a_queued_prompt_posted_beside_a_stored_one_is_stored(strategy: An
     queue = WorkerQueue(AGUIHeadlessRunner(server))
     for name, source, script in [
         ("m1", None, {"notes": []}),
-        ("m2", None, {"fails": True}),
+        ("m2", None, {"notes": [], "fails": True}),
         ("m3", None, {"killed": True, "notes": [(), ()]}),
         ("m4", "m3", {"notes": []}),
     ]:
@@ -693,3 +693,22 @@ async def test_the_walk_passes_a_run_that_was_posted_no_prompt(strategy: Any) ->
     await thread.turn("m4", source="m3", notes=[])
 
     assert _ids(thread) == ["m1", "m2", "m4"]
+
+
+@_LOSING
+async def test_an_unsaved_run_that_answers_like_a_stored_turn_drops_no_later_turn(
+    strategy: Any,
+) -> None:
+    thread = await _thread("echoed", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1")
+    before = thread.row
+    # Killed after its tool returned; the count then restarts, to answer as the first run did.
+    await thread.turn("m3", source="m2", killed=True, fails=True)
+    thread.seen.clear()
+    await thread.turn("m4", source="m3", posted=[], notes=[], killed=True)
+
+    await thread.turn("m5", source="m4", notes=[])
+
+    assert thread.row[: len(before)] == before
+    assert _ids(thread) == ["m1", "m2", "m3", "m5"]
