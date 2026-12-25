@@ -241,15 +241,22 @@ the thread uses:
 Give each activity an id that nothing else in the thread uses, and have a subagent's tool calls
 name only the subagent's own messages. Then none of these can happen.
 
-Two more cases need no activity, only a message id used twice:
+Four more cases need no activity, only a message id used twice:
 
 - **A tool result under the id of the message that holds an open call.** A replay can put the
   messages in a different order, leave out the open call, or show the call or the result twice.
 - **A subagent's text under the id of a message that another agent's tool call opened.** A client
   that watched the run accepts it. A client that replays it can refuse the whole replay, with an
   error that the text's `subagentRunId` does not match the message's opener.
+- **A tool call that names the thread's last message as its parent, when that message has no text and
+  holds a call with no answer yet.** If the same run also answers a call from before that message, then
+  once the run is saved a replay shows the message with the new call and without the one it held.
+- **Text a run adds to a message of an earlier turn.** A client that watched the run adds the new text
+  to the message. A replay shows only the new text, without what the message held before, whether or
+  not the run is saved.
 
-Give each tool result and each agent's message an id of its own, and neither can happen.
+Give each tool result and each agent's message an id of its own, and have a run write text and start
+calls only in its own messages. Then none of these can happen.
 
 ### How a reader follows a run
 

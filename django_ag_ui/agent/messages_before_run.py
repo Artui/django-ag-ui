@@ -69,13 +69,14 @@ def _own(
     echoed: Sequence[dict[str, Any]],
     makes: Mapping[str, str],
 ) -> set[Any]:
-    """Ids of the stored messages this run wrote: those after its new turn or from its first."""
+    """Stored ids after the run's new turn or from its first, less texts: the fold finds its own."""
     turn = {m.get("id") for m in echoed} - {None}
     made = {e.event.get(makes.get(str(e.event.get("type")), "")) for e in log} - {None}
     ids = [m.get("id") for m in stored]
     after_turn = max((i + 1 for i, k in enumerate(ids) if k in turn), default=len(ids))
     first_made = min((i for i, k in enumerate(ids) if k in made), default=len(ids))
-    return {*ids[min(after_turn, first_made) :]}
+    spoke = {m.get("id") for m in stored if m["role"] == "assistant" and m.get("content")}
+    return {*ids[min(after_turn, first_made) :]} - spoke
 
 
 def _undrawn(
