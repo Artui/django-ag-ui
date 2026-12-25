@@ -87,9 +87,11 @@ from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.agent.uncalled_results import uncalled_results
 from django_ag_ui.agent.unheld_approvals import unheld_approvals
+from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
     a2ui_validator,
@@ -432,7 +434,7 @@ class DjangoAGUIView:
         prepared = await self._prepare_run(request, run_input, resume_from, parked=parked)
         if isinstance(prepared, HttpResponseBase):
             return prepared
-        message_history, source_messages = prepared
+        message_history, source_messages, unsaved = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
         if await self._lost_its_chain(stored, run_input.thread_id) or (
             stored is None and await self._answers_a_lost_thread(request, run_input, parked)
@@ -458,6 +460,7 @@ class DjangoAGUIView:
             "a2ui": a2ui,
             "message_history": message_history,
             "source_messages": source_messages,
+            "unsaved": unsaved,
             "stored_messages": stored_messages,
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
@@ -570,6 +573,7 @@ class DjangoAGUIView:
         a2ui: Sequence[Any] = (),
         message_history: list[Any] | None = None,
         source_messages: list[Message] | None = None,
+        unsaved: Sequence[UnsavedRun] = (),
         stored_messages: list[Message] | None = None,
         timeout: float | None = None,
         capabilities: Sequence[Any] = (),
@@ -612,6 +616,7 @@ class DjangoAGUIView:
             conversation_store=self._conversation_store,
             message_history=message_history,
             source_messages=source_messages,
+            unsaved_runs=unsaved,
             stored_messages=stored_messages,
             timeout=timeout,
             deferred_tool_results=deferred_tool_results,
@@ -809,11 +814,11 @@ class DjangoAGUIView:
         resume_from: str | None,
         *,
         parked: bool,
-    ) -> tuple[list[Any] | None, list[Message] | None] | HttpResponseBase:
+    ) -> tuple[list[Any] | None, list[Message] | None, list[UnsavedRun]] | HttpResponseBase:
         """Refuse ids the stores cannot hold, then load what a resume seeds the run with."""
         self._preflight_identifiers(request, run_input, resume_from)
         if resume_from is None:
-            return None, None
+            return None, None, []
         loaded = await self._load_resume_history(request, run_input, resume_from, parked=parked)
         if loaded is None:
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
@@ -829,7 +834,20 @@ class DjangoAGUIView:
                 },
                 status=409,
             )
-        return message_history, await self._source_messages(request, source_thread_id)
+        row = await self._source_messages(request, source_thread_id)
+        runs, unsaved = self._owning_store(request), []
+        if runs is not None and source_thread_id is not None:
+            assert self._step_store is not None
+            unsaved = await unsaved_runs(
+                runs,
+                self._step_store(request),
+                resume_from,
+                history=message_history,
+                row=row,
+                thread_id=source_thread_id,
+                request=request,
+            )
+        return message_history, row, unsaved
 
     def _preflight_identifiers(
         self, request: HttpRequest, run_input: Any, resume_from: str | None

@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `404`. Both now get the `404` an approval posted with the whole thread gets, "no call is held for that
   approval", with the calls in `calls`. Nothing runs or is queued, and the run stays parked for a later
   answer. Results, denials and approvals of held calls work as before, also mixed in one resume.
+- **A prompt typed in a run that was killed before its save is stored by the resume, also after a
+  compaction.** A resume rebuilds such a run from its last step snapshot, and where a compaction in that
+  run had left the prompt out, the thread was stored without the person's own message. On a mount with a
+  `run_store=`, for a signed-in user, the resume now takes it from the run's log and stores it once, in its
+  place, and so for each unsaved run that one had resumed. A run that a later resume cut from the thread
+  gets its prompt back the same way. The model still reads the compacted history.
+  Only a resume of a compacted run its thread does not hold reads the log.
+- **Some prompts are still lost, and none lost before is brought back.** With only a `step_store=`, for
+  an anonymous caller, or once the log is pruned, nothing holds the prompt. A file sent as bytes is stored
+  only if the run was queued. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ## [0.126.0] — 2026-12-25
 
