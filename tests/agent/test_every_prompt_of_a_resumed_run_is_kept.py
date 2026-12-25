@@ -8,7 +8,7 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import ModelRequestNode, RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import BinaryContent, UserPromptPart
+from pydantic_ai.messages import BinaryContent, ModelRequest, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -253,6 +253,68 @@ async def test_an_edit_sent_beside_a_new_prompt_does_not_give_one_id_to_two_prom
     texts = ["one", "two", *("six" for _ in also), "two, edited", "three"]
     assert [message["content"] for message in kept] == texts
     assert len({message["id"] for message in kept}) == len(texts)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("unanswered", [_captioned("three"), [_image()]], ids=["text", "image"])
+async def test_a_failed_prompt_that_a_later_edit_cut_does_not_come_back(unanswered: Any) -> None:
+    store = _KilledStore()
+    steps, runs = ["a", "b", _DOWN, "c", "d"], DefaultRunStore()
+    view = _view(await _user_named("editor"), store, *steps, run_store=runs)
+    one, four = _prompt("u1", "one"), _prompt("u4", _captioned("four"))
+    edited = _prompt("u2", _captioned("two, edited"))
+    await _run(view, "r1", one)
+    store.killed = True
+    await _run(view, "r2", _prompt("u2", "two"), source="r1")
+    assert "RUN_ERROR" in await _run(view, "r3", _prompt("u3", unanswered), source="r2")
+    await _run(view, "r4", edited, four, source="r3")
+    store.killed = False
+    await _run(view, "r5", five := _prompt("u5", "five"), source="r4")
+
+    assert _users(store) == [one, edited, four, five]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("before", [[], [_prompt("u0", "zero")]], ids=["first-turn", "later-turn"])
+async def test_a_prompt_sent_beside_a_killed_edit_and_again_keeps_those_before_the_edit(
+    before: list[Any],
+) -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("again"), store, *"abcd")
+    one, three = _prompt("u1", _captioned("one")), _prompt("u3", "three")
+    if before:
+        await _run(view, "r0", *before)
+    await _run(view, "r1", one, _prompt("u2", "two"), source="r0" if before else None)
+    store.killed = True
+    await _run(view, "r2", three, _prompt("u2", "two, edited"), source="r1")
+    store.killed = False
+    await _run(view, "r3", three, source="r2")
+
+    assert _users(store) == [*before, one, three]
+
+
+class _AddsARequest(AbstractCapability[Any]):
+    """Adds a prompt of the server's own, in a request of its own."""
+
+    async def before_model_request(self, ctx: Any, request_context: Any) -> Any:
+        request_context.messages.append(ModelRequest([UserPromptPart("Today is a Monday.")]))
+        return request_context
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_request_a_host_added_is_not_taken_for_the_one_a_later_branch_holds() -> None:
+    store = _ThreadStore()
+    view = _view(await _user_named("dated"), store, *"abcd", capabilities=[_AddsARequest()])
+    two = _prompt("u2", _captioned("two"))
+    await _run(view, "r1", _prompt("u1", "one"))
+    await _run(view, "r2", two, source="r1")
+    saved = [message["content"] for message in _users(store)]
+    await _run(view, "r3", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r4", _prompt("u5", "five"), source="r2")
+
+    kept = _users(store)
+    assert two in kept
+    assert [message["content"] for message in kept] == [*saved, "five", "Today is a Monday."]
 
 
 @pytest.mark.django_db(transaction=True)

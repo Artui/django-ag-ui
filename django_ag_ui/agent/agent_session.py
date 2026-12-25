@@ -575,10 +575,12 @@ class AgentSession:
         turn = self._run_input.model_copy(update={"messages": new_turn})
         asked = self._asked_prompts()
         lost = {name: prompt for name, prompt in asked.items() if name not in named}
+        past = whole[len(history) :]
         transcript = full_transcript(
             kept,
             row,
             resubmitted={message.id for message in new_turn},
+            joined={get_ui_message_id(m) for m in past if m.run_id == past[0].run_id},
             unsaved=unsaved,
             named=named,
             answered=answered_calls(turn),
