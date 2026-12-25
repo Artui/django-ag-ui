@@ -32,6 +32,7 @@ from django_ag_ui.connectors.utils import (
 
 _logger = logging.getLogger("django_ag_ui.connectors")
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
+_ENTRY_FIELDS = ["name", "enabled", "approved_tools", "allowed_tools", "always_allowed_tools"]
 
 
 class ConnectorEditorView:
@@ -209,10 +210,7 @@ class ConnectorEditorView:
         connector.allowed_tools = sorted(t["name"] for t in tools if t["allowed"])
         connector.always_allowed_tools = sorted(t["name"] for t in tools if t["alwaysAllowed"])
         _save(connector, ["name", "approved_tools", "allowed_tools", "always_allowed_tools"])
-        try:
-            connector.refresh_from_db(fields=["enabled"])
-        except type(connector).DoesNotExist:
-            raise _gone() from None
+        _read_again(connector, ["enabled"])
 
     def _toggle(self, request: HttpRequest, connector: Any) -> None:
         enabled = json_object(request).get("enabled")
@@ -222,6 +220,7 @@ class ConnectorEditorView:
             )
         connector.enabled = enabled
         _save_fields(connector, ["enabled"])
+        _read_again(connector, _ENTRY_FIELDS)
 
     def _listing(
         self, request: HttpRequest, connector: Any, tools: list[ToolDefinition]
@@ -344,6 +343,9 @@ def _save(connector: Any, only: list[str] | None = None) -> None:
     try:
         connector.full_clean()
     except ValidationError as error:
+        # A deleted row is checked as a new one, so its URL may be refused: that is a 404.
+        if only is not None and not _is_stored(connector):
+            raise _gone() from None
         field, messages = next(iter(error.message_dict.items()))
         raise ConnectorRequestError(" ".join(messages), field=field) from None
     if only is None:
@@ -354,14 +356,30 @@ def _save(connector: Any, only: list[str] | None = None) -> None:
 
 def _save_fields(connector: Any, fields: list[str]) -> None:
     """A plain `save()` would undo a turn-off, or re-insert a row deleted since it was read."""
-    using = router.db_for_write(type(connector), instance=connector)
     try:
-        with transaction.atomic(using=using):
+        with transaction.atomic(using=_write_database(connector)):
             connector.save(update_fields=[*fields, "updated_at"])
     except (DatabaseError, ConnectorUrlRefusedError):
-        if type(connector)._base_manager.using(using).filter(pk=connector.pk).exists():
+        if _is_stored(connector):
             raise
         raise _gone() from None
+
+
+def _read_again(connector: Any, fields: list[str]) -> None:
+    """From the database just written, for the answer: a replica may not have the write yet."""
+    try:
+        connector.refresh_from_db(using=_write_database(connector), fields=fields)
+    except type(connector).DoesNotExist:
+        raise _gone() from None
+
+
+def _is_stored(connector: Any) -> bool:
+    rows = type(connector)._base_manager.using(_write_database(connector))
+    return rows.filter(pk=connector.pk).exists()
+
+
+def _write_database(connector: Any) -> str:
+    return router.db_for_write(type(connector), instance=connector)
 
 
 def _gone() -> ConnectorRequestError:

@@ -31,6 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
   with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **The connectors editor answers a `PATCH` with what is stored.** It saved `enabled` and built its
+  answer from the row it had read before, so after a `PUT` in between it showed the old name and tool
+  lists. It now reads the row again after the save, from the database it wrote, as a `PUT` now does
+  too. A connector removed before that read answers `404`, "not found".
+- **A `PUT` on a removed connector whose URL is now refused answers `404`.** A connector removed
+  while the `PUT` ran was validated as a new one, so where the URL policy had come to refuse its URL
+  the answer was a `400` on `url`.
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
