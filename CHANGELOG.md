@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
   with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A replay keeps the text of an earlier message a new call names.** When a run answered a call of an
+  earlier turn and then started a call whose `parentMessageId` was a later message with text, the saved
+  run replayed that message with the call and without its text. The stored thread always had the text.
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
