@@ -130,6 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `django-spec-agents` floor is 0.69.0**, in the core dependency and in every extra that names
+  it. That release lets one run claim an approval, and tells a parent of a refused work item once.
 - **The skill editor's `PATCH` takes exactly one of `scope` and `enabled`.** A body with neither was
   already a `400`, and no longer says `"field": "enabled"`. One with both is now a `400`, where `scope`
   used to be ignored.
