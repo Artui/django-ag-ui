@@ -519,7 +519,13 @@ class AgentSession:
             else:
                 files = self._config.preserve_file_data
                 split = prompts_apart(self._kept_history)
-                whole = self._with_own_ids([m for m in split if m.run_id not in self._dropped])
+                stored = {message.id for message in self._row}
+                split = [
+                    message
+                    for message in split
+                    if message.run_id not in self._dropped or get_ui_message_id(message) in stored
+                ]
+                whole = self._with_own_ids(split)
                 posted = self._run_input.messages
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
                 if edited := self._edited_ahead(history, new_turn):

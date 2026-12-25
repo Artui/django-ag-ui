@@ -428,3 +428,34 @@ async def test_a_prompt_nothing_tells_from_what_a_host_added_is_not_dropped() ->
         [{"type": "text", "text": "THREE"}],
         "Today is a Monday.",
     ]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_edit_takes_out_the_turns_of_killed_runs_that_posted_the_whole_thread() -> None:
+    store, runs = _KilledStore(), DefaultRunStore()
+    view = _view(await _user_named("whole"), store, *"abcd", run_store=runs)
+    await _run(view, "r1", _prompt("u1", _captioned("one")))
+    store.killed = True
+    await _run(view, "r2", *_row(store), _prompt("u2", "two"))
+    await _run(view, "r3", _prompt("u2", "two, edited"), source="r2")
+    store.killed = False
+    await _run(view, "r4", edited := _prompt("u1", _captioned("one, edited")), source="r3")
+
+    assert _users(store) == [edited]
+    assert [message["role"] for message in _row(store)] == ["user", "assistant"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_edit_that_was_saved_stays_after_a_killed_run_where_a_host_adds_a_prompt() -> None:
+    store, runs = _KilledStore(), DefaultRunStore()
+    host = [_AddsAPrompt()]
+    view = _view(await _user_named("host"), store, *"abcd", capabilities=host, run_store=runs)
+    edited, two, three = _prompt("u1", [_image()]), _prompt("u2", "two"), _prompt("u3", "three")
+    await _run(view, "r1", _prompt("u1", "first"))
+    await _run(view, "r2", edited, source="r1")
+    store.killed = True
+    await _run(view, "r3", two, source="r2")
+    store.killed = False
+    await _run(view, "r4", three, source="r3")
+
+    assert _users(store) == [edited, two, three]
