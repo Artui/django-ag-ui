@@ -304,7 +304,12 @@ class AgentSession:
         subagents = inject_subagent_events(events)
         events = subagents
         if self._config.approval_prompts:
-            events = stamp_approval_prompts(events, prompts=self._config.approval_prompts)
+            events = stamp_approval_prompts(
+                events,
+                prompts=self._config.approval_prompts,
+                history=self._message_history or (),
+                posted=self._run_input.messages,
+            )
         if self._connector_calls is not None:
             events = stamp_connector_calls(
                 events, self._connector_calls, self._connector_views, self._connector_needs_connect
