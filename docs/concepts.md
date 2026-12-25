@@ -733,8 +733,11 @@ other run:
   answers `404` and runs nothing. With a `run_store=` and a signed-in user the run parks instead, and can
   be answered again.
 
-A run that ended before 0.125.0 has no such record. Unless it parked, answer it by posting the whole
-thread in place of a resume.
+A run that ended before 0.125.0 has no such record. Unless it parked, answer its browser calls, or deny
+a held one, by posting the whole thread in place of a resume. A call it held for approval can no longer
+be approved: the approval gets a `404`, and the person has to ask again. An approval posted with the
+whole thread is compared with the same record, [on the mounts that keep
+one](tool-approval.md#which-approvals-are-checked).
 
 ### Which run a resume continues
 
