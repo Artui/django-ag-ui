@@ -136,6 +136,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never saw, where it dropped them before. With a `run_store=` and a signed-in user they are dropped as
   before. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A resume stores what a tool enqueued in a run that was killed before its save.** A message sent with
+  `RunContext.enqueue` was lost from the thread when a compaction in that run removed it, or when the run
+  was killed before the model answered it, although the person had seen it. With a `run_store=` and a
+  signed-in user it is now stored as the activity it streamed as, in its place and once, as the run's log
+  holds it. A resume of an unsaved run now reads that run's whole log, where it read its start.
+- **Without the run's log, such a message is still not stored.** That is so with only a `step_store=`, for
+  an anonymous caller, or once the log is pruned. See [conversation
+  persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 
 ### Changed
 

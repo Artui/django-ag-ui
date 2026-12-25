@@ -713,15 +713,26 @@ Either way the new turn follows, and the next ordinary turn sends the model the 
 the resume drops the turns saved after the run it had itself continued, so one that branched from an
 older run loses the turns that followed that older run. One whose prompt was posted
 [again](#which-run-a-resume-continues) to an earlier run keeps them, on a mount that logs its runs, as does
-one that was killed before the model answered. And a message a tool enqueued in the unsaved run
-is not stored if a compaction in that run removed it, or if the run was killed before the model answered it.
-Any other is stored as the activity it streamed as, in its place, with what a compaction kept of it.
-A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers is
-marked, so with one, a tool's message that the model had not answered can be stored as the user's.
+one that was killed before the model answered. And a message a tool enqueued in the unsaved run is stored
+from what the mount kept of it:
+
+- **With a `run_store=` and a signed-in user, it is stored as the activity it streamed as**, whole, in its
+  place and once, as the [run's log](detached-runs.md) holds it. That is so where a compaction in that run
+  removed it, and where the run was killed before the model answered it. A file that a tool enqueued as
+  bytes is left out, as when a run saves itself. A tool call that the compaction removed is not stored,
+  and the message then follows what is left of the run before it. The model is not sent a message its
+  history lacks.
+- **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
+  those two cases. Any other is stored as that activity, with what a compaction kept of it. A
+  `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers
+  is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
+
+A resume of a run that was killed before 0.130.0 stores such a message too, if the log still holds it. A
+thread that a resume already stored without it does not get it back.
 
 The step snapshots of a run say which messages its tools enqueued, in the messages' metadata, which no
-provider is sent. The snapshots of a run made before 0.126.0 do not, so a resume of an unsaved one still
-stores such a message as the user's. A thread that already holds one as the user's is not changed.
+provider is sent. The snapshots of a run made before 0.126.0 do not, so without the run's log, a resume of
+an unsaved one still stores such a message as the user's. A thread that already holds one as the user's is not changed.
 
 **A resume that answers a call keeps the call, and the model reads the answer.** A run that ends waiting
 for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
