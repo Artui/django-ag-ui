@@ -192,6 +192,16 @@ async def test_a_denial_of_a_call_that_ran_is_taken_with_only_a_run_store(
     assert _exchange(thread.seen[-1])[-1][:2] == ("result", "c-purge")
 
 
+async def test_a_waiting_thread_refuses_a_denial_of_another_call_with_only_a_run_store() -> None:
+    thread = await _thread("runs")
+    other = {"interruptId": "int-c-other", "status": "cancelled"}
+
+    await _refused(thread, *_POSTED, answers=[_APPROVED, other], calls=["c-other"])
+
+    await thread.post("second", *_POSTED, answers=[_APPROVED])
+    assert thread.ran == ["old"]
+
+
 @pytest.mark.parametrize("mount", ["steps", "both"])
 async def test_a_prompt_posted_with_a_refused_denial_is_neither_read_nor_stored(mount: str) -> None:
     thread = await _thread(mount)
