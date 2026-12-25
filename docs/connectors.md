@@ -74,7 +74,8 @@ interrupt carry the connector under the `connector` metadata key
 ```json
 {"type": "TOOL_CALL_START", "toolCallId": "c1", "toolCallName": "linear__search",
  "metadata": {"connector": {"id": "7", "name": "Linear", "host": "mcp.linear.app",
-                            "editable": false, "sharedCredential": false}}}
+                            "editable": true, "sharedCredential": false,
+                            "canAlwaysAllow": false}}}
 ```
 
 The interrupt in `RUN_FINISHED`'s outcome carries the same object in its `metadata`, so
@@ -82,6 +83,15 @@ an approval card can say whose server is asking without a second lookup. `editab
 the caller's `can_write` for that connector: "your connector" only when it is true, a
 shared connector otherwise, whose card offers no "Always allow". `sharedCredential` says
 the call connects with the connector's one credential rather than the caller's.
+
+`canAlwaysAllow` is about the call's own tool: whether the caller may always allow it, so a
+card offers "Always allow" only where the save would be taken. It is `false` for a caller
+`can_write` refuses, and otherwise the policy's `can_always_allow`, asked with the server's
+own tool name (`search`, not `linear__search`). A run asks once for each tool it offers from a
+connector the caller may edit, before the model first sees the tools and off the event loop,
+so a policy that queries per tool makes that many queries. If the policy raises, the error is
+logged and the key is left out. Calls streamed by an earlier version have no key either; read
+a missing key as unknown, and the save still decides.
 
 **When connectors change.** The page refetches its list on the `ag_ui.connectors_changed`
 CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`), `{"id", "name"}`. No tool this package
@@ -115,7 +125,7 @@ An async tool runs these through `sync_to_async(..., thread_sensitive=True)`.
 credential (a per-member connector they never connected, or a shared one whose keyless
 connection failed) offers no tools, so no call names it. The run says so once, after
 `RUN_STARTED` and before `RUN_FINISHED`, with the `ag_ui.connectors_need_connect` CUSTOM
-event (`CONNECTORS_NEED_CONNECT_EVENT_NAME`), each entry the `connector` object above:
+event (`CONNECTORS_NEED_CONNECT_EVENT_NAME`), each entry the `connector` object above without `canAlwaysAllow`:
 
 ```json
 {"type": "CUSTOM", "name": "ag_ui.connectors_need_connect",

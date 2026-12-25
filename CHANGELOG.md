@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A connector call says whether the caller may always allow its tool.** The `connector` metadata of a
+  `TOOL_CALL_START` and of its approval interrupt carries `canAlwaysAllow`: the policy's
+  `can_always_allow` for that tool, and `false` for a caller `can_write` refuses. An approval card can
+  now leave out an "Always allow" that the save would answer with a `403`. The policy is asked once a run
+  for each tool offered from a connector the caller may edit, off the event loop, so a `can_always_allow`
+  that queries adds that many queries to a run. If it raises, the error is logged, the key is left out
+  and the run goes on. A connector's view and `ag_ui.connectors_need_connect` do not carry the key. See
+  [where a call came from](https://artui.github.io/django-ag-ui/connectors/#in-a-run).
+
 ### Fixed
 
 - **An answer posted with its earlier prompt no longer drops the call from the thread.** A resume may
