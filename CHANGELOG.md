@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call, as one served directly and a queued resume already did. Where another answer has taken that run
   in the meantime, the approval is refused and nothing is queued: with a `404`, or a `409` while the
   thread has a run in progress.
+- **A posted tool result with no call before it answers `400`, not a server error.** A thread cut in
+  the wrong place raised `ValueError` out of the request, and on a mount with a `firing_queue=` a
+  detached start answered `200` for a run that then failed in the worker. The `400` names the calls in
+  `calls`, beside `error` and `thread_id`, and nothing is claimed, saved, queued or streamed. A resume
+  may still send a result without its call, as before.
 
 ## [0.125.0] — 2026-12-25
 

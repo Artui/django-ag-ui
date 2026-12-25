@@ -88,6 +88,7 @@ from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.widget_tools import WidgetTools
+from django_ag_ui.agent.uncalled_results import uncalled_results
 from django_ag_ui.agent.unheld_approvals import unheld_approvals
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
@@ -325,6 +326,11 @@ class DjangoAGUIView:
             return JsonResponse({"error": str(error), "code": IDENTIFIER_TOO_LONG_CODE}, status=400)
         if isinstance(ready, HttpResponseBase):
             return ready
+        uncalled = uncalled_results(ready.run_input, resumes=resume_from is not None)
+        if uncalled:
+            body = {"error": "no message before those tool results makes their calls"}
+            body = {**body, "calls": uncalled}
+            return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
         unanswered = await self._left_open(request, run_input, parked=parked)
         if unanswered is not None:
             return unanswered
@@ -1139,8 +1145,8 @@ class DjangoAGUIView:
     async def _answered(
         self, request: HttpRequest, store: Any, run_input: Any, resume_from: str
     ) -> list[Any] | None:
-        """The open end of a run that is not parked, if ``run_input`` answers its calls."""
-        if not answered_calls(run_input):
+        """The open end of a run not parked, if ``run_input`` loads and answers its calls."""
+        if not answered_calls(run_input) or uncalled_results(run_input, resumes=True):
             return None
         return held_history(
             await store.latest_snapshot(run_id=resume_from, include_interrupted=True),
