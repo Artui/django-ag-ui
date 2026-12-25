@@ -712,6 +712,8 @@ the resume drops the turns saved after the run it had itself continued, so one t
 older run loses the turns that followed that older run. And a message a tool enqueued in the unsaved run
 is not stored if a compaction in that run removed it, or if the run was killed before the model answered it.
 Any other is stored as the activity it streamed as, in its place, with what a compaction kept of it.
+A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers is
+marked, so with one, a tool's message that the model had not answered can be stored as the user's.
 
 The step snapshots of a run say which messages its tools enqueued, in the messages' metadata, which no
 provider is sent. The snapshots of a run made before 0.126.0 do not, so a resume of an unsaved one still
