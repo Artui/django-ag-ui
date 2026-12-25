@@ -41,13 +41,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only if the run was queued. A prompt sent again under its stored id to a run that was killed keeps its
   stored text. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-
 - **A resume that answers a call but names an earlier run no longer uses up the parked run.** On a mount
   with a `run_store=` and a `step_store=`, a resume of a run that had ended, sent while the thread waited
   on a later one, was taken with its approval, denial or result: it ended in `RUN_ERROR` or left the
   answer out, and the correct resume then got a `404`. It now gets that `404`, "no resumable run", itself.
   Nothing runs or is queued, and the call stays open. A resume of an earlier run that answers no waiting
   call goes on from that run as before.
+- **A denial of a call that is not open no longer uses up the parked run.** An answer that approved a held
+  call and denied, or cancelled, one that had already run was taken, in a resume and in a post of the whole
+  thread. It ended in `RUN_ERROR`, and the held call could not be answered any more, or the model was told
+  that the call that ran had been denied. A denial now gets the `404` an approval gets, with the calls in
+  `calls`, where the server's record shows that the call is not open; nothing runs or is queued, and the
+  held call stays open. That includes a denial on its own, posted with the whole thread. A denial of an open
+  call is taken as before, and so is one the record cannot tell about. See [which denials are
+  refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+
+### Changed
+
+- **The `error` of that `404` reads "no call is held for that answer"**, since it now names denials too. It
+  read "no call is held for that approval".
 
 ## [0.126.0] — 2026-12-25
 

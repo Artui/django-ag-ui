@@ -150,7 +150,7 @@ async def _refused(
     assert (thread.ran, await thread.parked()) == (ran, parked)
     assert response is not None and response.status_code == 404
     assert json.loads(response.content) == {
-        "error": "no call is held for that approval",
+        "error": "no call is held for that answer",
         "calls": unheld,
         "thread_id": "t1",
     }
