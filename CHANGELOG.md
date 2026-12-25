@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept the first image in the thread, although the model read the new one.
 - **A prompt that two killed runs left in the thread is cut where it is sent again.** Edited in the first of them
   and sent again after the second, it was moved to the end, and the prompts that had followed it stayed.
+- **A thread whose every run was killed is stored with every prompt under its own id, too.** Such a thread holds
+  nothing yet, and 0.129.0 covers only one that already holds a turn. It needs a `run_store=` and a signed-in user.
 - **An edit that is only an image stays where a capability adds a prompt of its own.** After a later run was
   killed, a resume could store the prompt from before the edit, on a mount with a `run_store=`.
 - **A prompt that a capability adds is no longer stored by a resume.** It could be stored under the id of
@@ -110,7 +112,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held a stored prompt and a new one, a resume of its killed run could store one of them under an id the server
   made, keep the old text of an edited one, or lose the new one. Each is now stored once, with the text it was
   sent, where a run that saves itself stores it: a new prompt posted ahead of a stored one goes before it.
-  That is so too in a thread whose every run was killed, which holds nothing yet.
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
