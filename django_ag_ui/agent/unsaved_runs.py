@@ -15,6 +15,7 @@ from django_ag_ui.agent.is_copied_prompt import is_copied_prompt
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.said_prompts import said_prompts
+from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.utils import is_queued_input
 
@@ -56,6 +57,8 @@ async def unsaved_runs(
             cut_by_a_prompt_asked_again = not (run or compacted)
             if cut_by_a_prompt_asked_again:
                 found.append(UnsavedRun(at, ()))
+            elif same and at == run_id:
+                found.append(SavedRun(at, prompts))
             break
         found.append(UnsavedRun(at, prompts))
         record = await steps.get_run(run_id=at)

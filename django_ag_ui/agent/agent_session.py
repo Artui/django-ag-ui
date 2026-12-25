@@ -81,7 +81,7 @@ from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
-from django_ag_ui.agent.placed_run import placed_run
+from django_ag_ui.agent.proven_run import proven_run
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.said_prompts import said_prompts
@@ -92,6 +92,7 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.unsaved_since import unsaved_since
@@ -243,7 +244,9 @@ class AgentSession:
         self._act = act
         self._message_history = message_history
         self._source_messages = source_messages
-        self._posts = tuple(unsaved_runs)
+        saved = [run for run in unsaved_runs if isinstance(run, SavedRun)]
+        self._saved_prompts = {prompt.id for run in saved for prompt in run.prompts}
+        self._posts = tuple(run for run in unsaved_runs if run not in saved)
         left = {message.run_id for message in message_history or ()}
         self._row, self._unsaved_runs = _replayed(source_messages or [], self._posts, left)
         self._cut = not left.issuperset(self._unsaved_ids())
@@ -531,7 +534,8 @@ class AgentSession:
         if since is None and _is_compacted(history):
             earlier, run = self._parted(kept, history, _last_run(history))
             run = with_stored_joins(run, said)
-            kept, unsaved = placed_run(run, said, earlier=earlier, prompts=prompts)
+            posted = self._saved_prompts
+            kept, unsaved = proven_run(run, said, earlier=earlier, prompts=prompts, posted=posted)
         else:
             if since is not None:
                 kept, unsaved = self._parted(kept, history, since)

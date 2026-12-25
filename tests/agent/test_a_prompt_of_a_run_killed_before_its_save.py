@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from ag_ui.core import AssistantMessage, Message, UserMessage
+from ag_ui.core import AssistantMessage, FunctionCall, Message, ToolCall, UserMessage
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
@@ -29,7 +29,9 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    SystemPromptPart,
     TextPart,
+    ToolCallPart,
 )
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai_harness.compaction import SlidingWindowCompaction, SummarizingCompaction
@@ -39,6 +41,7 @@ from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from django_ag_ui.agent.unsaved_since import unsaved_since
@@ -343,6 +346,31 @@ async def test_a_run_that_answers_like_a_stored_turn_is_told_by_its_log() -> Non
     history = _left_with("Done.", "m2")
     assert unsaved_since(history, row) is None
     assert unsaved_since(history, row, unsaved={"m2"}) == 1
+
+
+async def test_a_run_counts_as_saved_only_where_the_thread_holds_its_prompt_as_posted() -> None:
+    thread = await _thread("proven", _sliding())
+    await thread.turn("m1", notes=[])
+    owner = SimpleNamespace(user=thread.user)
+    called = ModelResponse(parts=[ToolCallPart("look", {}, tool_call_id="c1")], run_id="m1")
+    unanswered = ModelRequest(parts=[SystemPromptPart("go on")])
+    call = ToolCall(id="c1", function=FunctionCall(name="look", arguments="{}"))
+    for text, saved in (("m1", ["m1"]), ("edited since", [])):
+        row: list[Message] = [
+            UserMessage(id="m1", content=text),
+            AssistantMessage(id="a1", content="Done.", tool_calls=[call]),
+        ]
+        found = await unsaved_runs(
+            thread.runs,
+            DefaultStepStore(owner),
+            "m1",
+            history=[*_left_with("Done.", "m1"), called, unanswered],
+            row=row,
+            thread_id="t1",
+            request=owner,
+        )
+        assert [run.run_id for run in found if isinstance(run, SavedRun)] == saved
+        assert len(found) == len(saved)
 
 
 async def test_a_run_cut_from_its_thread_is_found_however_soon_it_ended() -> None:

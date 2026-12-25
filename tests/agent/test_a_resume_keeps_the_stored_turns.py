@@ -285,12 +285,13 @@ async def test_a_saved_run_that_called_a_private_tool_is_not_stored_twice() -> N
     await thread.turn("fourth", source="peek")
     assert thread.row[: len(saved)] == saved
     assert _said(thread.row[len(saved) :])[0] == "fourth"
+    before = thread.row
 
     await thread.turn("new", source="peek")
 
-    assert thread.row[: len(saved)] == saved
-    assert _said(thread.row[len(saved) :])[0] == "new"
-    assert "fourth" not in _contents(thread.row, "user")
+    # Only what it says is left of the run, which tells no turn for sure.
+    assert thread.row[: len(before)] == before
+    assert _said(thread.row[len(before) :])[0] == "new"
 
 
 @pytest.mark.parametrize("killed", [True, False])

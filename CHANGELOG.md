@@ -127,6 +127,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tell: when it does not hold the resumed run and that run's history was compacted, or when it holds nothing of
   that history and the prompt or a later one was answered. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A resume no longer drops stored turns because a run's words match an earlier one.** After a compaction
+  that left a run with no prompt, public tool call or tool result, a resume found the run's turn by what it
+  said. A run that was never saved could so count as an earlier turn that said the same, and the turns after
+  that one were lost. They now stay, unless the run's log shows which turn is the run's.
+- **An older saved run told only by its words keeps the turns after it.** That is so with only a
+  `step_store=`, for an anonymous caller, or once the log is pruned: the thread keeps turns the resumed run
+  never saw, where it dropped them before. With a `run_store=` and a signed-in user they are dropped as
+  before. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ### Changed
 

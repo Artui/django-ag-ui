@@ -704,7 +704,7 @@ into the history a run is resumed from. It is written for the model and can repe
 system prompt, so the saved thread leaves it out under either `MANAGE_SYSTEM_PROMPT`,
 while the model still receives it on that resume. The turns the summary replaced stay in
 the thread: a resume of a run that was saved keeps everything up to the end of that run and
-drops the turns saved after it. Where its history holds a compaction, a resume of a run that
+drops the turns saved after it, if [something proves](#which-run-a-resume-continues) where the run ended. Where its history holds a compaction, a resume of a run that
 ended before it was saved, as when its worker was killed, keeps everything the thread holds, up to a
 stored prompt that run was sent [with new text](#which-run-a-resume-continues).
 Either way the new turn follows, and the next ordinary turn sends the model the stored turns.
@@ -763,16 +763,22 @@ one](tool-approval.md#which-approvals-are-checked).
 ### Which run a resume continues
 
 After a compaction, a resume looks for the end of the resumed run in the stored conversation. One of its prompts, public tool calls or tool results finds the turn, and the
-run's answers are matched within that turn only, from its end. A run whose history has none of those
-left, such as one left with only the calls of a private tool, which no thread holds, is told by what it
-says: its answers and the messages its tools enqueued, or its reasoning where it says nothing.
+run's answers are matched within that turn only, from its end. The turns after it are dropped.
 
-- **One stored turn says all of it:** the run counts as that turn's, and the turns after it are dropped.
-  If the run was in fact never saved, and an earlier turn happens to say the same, the stored turns
-  after that one are lost, unless the run's log shows that the thread lacks its prompt.
-- **Several turns do:** nothing says which is the run's, so every stored turn is kept. Resuming an older
-  saved run then keeps the turns after it too.
-- **None does:** the run counts as never saved, and every stored turn is kept.
+A run whose history has none of those left, such as one left with only the calls of a private tool, which no
+thread holds, is told by what it says: its answers and the messages its tools enqueued, or its reasoning
+where it says nothing. An earlier turn can say the same, so that proves nothing, and the mount decides:
+
+- **With a `run_store=` and a signed-in user**, the [run's log](detached-runs.md) names the prompts the run
+  was posted. Where one stored turn says all of it and is the turn of such a prompt, the run is that
+  turn's, and the turns after it are dropped.
+- **With only a `step_store=`, for an anonymous caller, or once the log is pruned**, every stored turn is
+  kept. That is so for a run that was never saved, whose own prompt and repeated answer are not stored. It
+  is so for an older saved run too: the thread keeps the turns after it, although the resumed run never saw
+  them, and the new turn follows them.
+
+Where several turns say all of it, every stored turn is kept on either mount. Where none does, the run counts
+as never saved, and every stored turn is kept.
 
 A sliding window keeps the thread's first prompt, which rules the first turn out for a later run. A run
 left with nothing the thread could hold counts as never saved, too.
