@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A resume no longer saves a tool result it dropped.** A resume may post a result for a call the run
+  it resumes is not waiting on. The run left the result out, but the save wrote it into the thread, and
+  where no message there makes the call, the stored thread posted back with a new prompt answered `400`,
+  or raised `ValueError` before 0.126.0. The save now leaves it out too. A result that answers a call the
+  resumed run holds is saved as before, and the results inside stored activities and sub-agent messages
+  stay.
+- **A thread that already holds such a result is not changed.** Posted back whole, it still answers
+  `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
+  thread's last run.
+
 ## [0.126.0] — 2026-12-25
 
 ### Fixed

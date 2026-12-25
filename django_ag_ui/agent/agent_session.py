@@ -49,7 +49,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.ui._adapter import enqueued_messages_for_client
+from pydantic_ai.ui._adapter import enqueued_messages_for_client, pending_tool_calls
 from pydantic_ai.ui._utils import get_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
@@ -99,6 +99,7 @@ from django_ag_ui.agent.utils import (
 from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
+from django_ag_ui.agent.without_dropped_results import without_dropped_results
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
@@ -477,6 +478,12 @@ class AgentSession:
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
                 kept = with_deliveries(self._with_stored(self._message_history, history, new_turn))
+                pending = {call.tool_call_id for call in pending_tool_calls(history)}
+                row = self._source_messages or ()
+                saved = without_dropped_results(new_turn, pending=pending, kept=kept, row=row)
+                if len(saved) < len(new_turn):
+                    new_turn = saved
+                    kept = with_deliveries(self._with_stored(self._message_history, history, saved))
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
