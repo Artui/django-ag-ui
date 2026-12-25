@@ -7,16 +7,18 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.ui._adapter import pending_tool_calls
 
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.ended_by_itself import ended_by_itself
 from django_ag_ui.agent.utils import WAITING_MARK
 
 
-def held_history(
-    snapshot: Any, run_input: RunAgentInput, *, run_id: str, claims: bool
+async def held_history(
+    steps: Any, run_input: RunAgentInput, *, run_id: str, claims: bool
 ) -> list[ModelMessage] | None:
     """The run's open end, as its snapshot holds it, if ``run_input`` answers its calls."""
+    snapshot = await steps.latest_snapshot(run_id=run_id, include_interrupted=True)
     history: list[ModelMessage] = [] if snapshot is None else list(snapshot.messages)
     last = next((m for m in reversed(history) if isinstance(m, ModelResponse)), None)
-    if last is None or last.run_id != run_id:
+    if last is None or (last.run_id != run_id and not await ended_by_itself(steps, run_id)):
         return None
     waiting = (last.metadata or {}).get(WAITING_MARK)
     if waiting is None or (claims and waiting):

@@ -727,7 +727,7 @@ The call and its arguments come from the step store, where the server records wh
 waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
 other run:
 
-- **An approval runs only the call that run held for approval, with the arguments the model gave it.** One
+- **An approval runs only the call that run held for approval, with the arguments it was held with.** One
   for any other call, from another thread than the run's own, or with `editedArgs`, runs nothing and
   ends in `RUN_ERROR`, or in a `404` where the run has no settled step. To let a person edit
   the arguments, give the mount a `run_store=`.
@@ -738,10 +738,10 @@ other run:
 - **A resumed approval counts once only with a `run_store=` and a signed-in user**, since the store hands a
   parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
   owns a run, an approval resumed again runs the call again.
-- **A tool that raises `ApprovalRequired` again once approved cannot be answered by a second resume**, which
-  answers `404` and runs nothing. Post the approval with the whole thread instead, which works on any
-  mount. With a `run_store=` beside the step store and a signed-in user the run parks, and a second
-  resume can answer it too.
+- **A tool that raises `ApprovalRequired` again once approved is approved again by another resume**, of the
+  run that asked again. If an approval posted with the whole thread edited the arguments, the call runs
+  with the edited ones. A run that failed or was cut off after the approval holds no call, so approving
+  it by a resume runs nothing.
 
 A run that ended before 0.125.0 has no such record. Unless it parked, answer its browser calls, or deny
 a held one, by posting the whole thread in place of a resume. A call it held for approval can no longer
