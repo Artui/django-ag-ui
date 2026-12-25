@@ -827,6 +827,9 @@ leaves out the answer of an unedited prompt too, but if its run was killed after
 stays.
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
+After a compaction, two killed runs can lose a turn: where the first resumed a run before the thread's last one,
+and the second was sent a later stored prompt, edited or ahead of a new one, the first run's prompt and answer
+are not stored.
 
 A prompt the thread stores after the resumed run can be posted again too, such as one that got no answer because
 the provider failed. A post of the whole thread and a new prompt to an earlier run is accepted, the model reads
