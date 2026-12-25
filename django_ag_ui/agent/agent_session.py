@@ -500,7 +500,7 @@ class AgentSession:
                 again = _prompts_run_past(self._dumped(history)[0], new_turn)
                 new_turn = [message for message in new_turn if message.id not in again]
                 if self._posts and (self._cut or _is_compacted(whole)):
-                    resubmitted = {message.id for message in [*new_turn, *self._row]}
+                    resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
                 kept = with_deliveries(self._with_stored(whole, history, new_turn))
@@ -866,16 +866,12 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     return posted
 
 
-def _ids(run: UnsavedRun) -> set[str]:
-    return {prompt.id for prompt in run.prompts}
-
-
 def _replayed(
     row: list[Message], runs: Sequence[UnsavedRun], left: Collection[str | None]
 ) -> tuple[list[Message], tuple[UnsavedRun, ...]]:
     """``row`` and the prompts ``runs`` add to it, cut where a post ends on a prompt held before."""
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
-    held: dict[str, str | None] = {m.id: None for m in row if isinstance(m, UserMessage)}
+    held: dict[str, str | None] = {message.id: None for message in row}
     for run in runs:
         for name in [prompt.id for prompt in run.prompts[-1:] if prompt.id in held]:
             after = list(held)[list(held).index(name) :]
@@ -908,7 +904,7 @@ def _apart(
         name = next((name for name in alike if name in left), None)
         if name is not None:
             left.remove(name)
-            split = replace(message, parts=parts)
+            split = replace(message, parts=parts, metadata=None)
             set_ui_message_id(split, name)
             out.append(split)
             parts = []

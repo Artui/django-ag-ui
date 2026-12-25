@@ -174,3 +174,16 @@ async def test_a_thread_already_stored_with_a_made_up_id_is_not_changed() -> Non
     await thread.turn("m4", source="m3", notes=[])
 
     assert thread.row[: len(stored)] == stored
+
+
+@pytest.mark.parametrize("keep", [1, 3, None])
+async def test_a_prompt_never_takes_the_metadata_of_the_one_it_was_joined_to(
+    keep: int | None,
+) -> None:
+    last = {**_NEW, "metadata": {"host": "of m3"}}
+
+    _, killed = await _posted_together([[_user("m5", "m5"), last]], keep=keep, notes=[])
+
+    carried = {m["id"]: m.get("metadata") for m in killed.row if m["role"] == "user"}
+    assert carried["m5"] is None
+    assert carried["m3"] == {"host": "of m3"}
