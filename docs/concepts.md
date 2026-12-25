@@ -721,7 +721,8 @@ from what the mount kept of it:
   removed it, and where the run was killed before the model answered it. A file that a tool enqueued as
   bytes is left out, as when a run saves itself. A tool call that the compaction removed is not stored,
   and the message then follows what is left of the run before it. The model is not sent a message its
-  history lacks.
+  history lacks. Where a prompt sent again to a later run [cut the thread](#which-run-a-resume-continues) at the
+  run or before it, the message is dropped with the run's other steps.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. Any other is stored as that activity, with what a compaction kept of it. A
   `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers
@@ -800,8 +801,8 @@ lost, as when a compaction joins it to the next one, is compared by its text and
 says and shows the same as a prompt stored since counts as that prompt. A prompt a
 compaction joined to another is stored without the files that were sent as bytes.
 
-What the thread shows for a run that was never saved is what its history kept, and what the person
-typed. Where a compaction left the run's own prompt out of that history, the mount decides whether the
+What the thread shows for a run that was never saved is what its history kept, the [messages its tools
+enqueued](#conversation-persistence), and what the person typed. Where a compaction left the run's own prompt out of that history, the mount decides whether the
 resume can still store it:
 
 - **With a `run_store=` and a signed-in user, it is stored in its place**, before what is left of the

@@ -196,7 +196,23 @@ async def test_the_notes_of_a_run_killed_twice_are_each_stored_in_their_own_turn
     assert _notes(thread.row) == [*await thread.sent("m2"), *await thread.sent("m3")]
 
 
-async def test_the_log_of_a_thread_never_saved_nor_compacted_gives_only_notes() -> None:
+@pytest.mark.parametrize("options", [{}, {"capabilities": []}], ids=["compacts", "whole"])
+async def test_a_note_follows_its_result_where_the_next_run_was_killed_too(
+    options: Any,
+) -> None:
+    # The second run's prompt is joined to the result, in one request.
+    thread = await _killed("joined", _sliding(4), **options)
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", **_unanswered())
+    await thread.turn("m3", source="m2", **_unanswered([["a second"]]))
+
+    await thread.turn("m4", source="m3", notes=[])
+
+    steps = ["m2", "call", "result", "a note", "m3", "call", "result", "a second"]
+    assert thread.told()[2:-1] == [*steps, "m4"]
+
+
+async def test_the_log_of_a_thread_never_saved_nor_compacted_gives_every_killed_run() -> None:
     thread = await _killed("unstored", _sliding(), capabilities=[])
     await thread.turn("m1", killed=True, notes=[])
     await thread.turn("m2", source="m1", **_unanswered())
@@ -212,7 +228,7 @@ async def test_the_log_of_a_thread_never_saved_nor_compacted_gives_only_notes() 
         request=owner,
     )
 
-    assert [run.run_id for run in found] == ["m2"]
+    assert [run.run_id for run in found] == ["m1", "m2"]
 
 
 async def test_an_unanswered_note_a_frontier_snapshot_holds_is_stored_as_the_activity(

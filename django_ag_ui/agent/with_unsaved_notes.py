@@ -4,7 +4,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage
-from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.ui._utils import get_ui_message_id, set_ui_message_id
 
 from django_ag_ui.agent.enqueued_parts import enqueued_parts
@@ -26,7 +26,7 @@ def with_unsaved_notes(
         lost = {note.id: note for note in run.notes if note.id not in held}
         if asked_again:
             continue
-        out = _without_copies(out, run, lost)
+        out = [one for message in _without_copies(out, run, lost) for one in _apart(message, run)]
         asked = [at for at, message in enumerate(out) if get_ui_message_id(message) in own]
         begun = (at for at, message in enumerate(out) if _is_of(message, runs[index:]))
         start = asked[-1] + 1 if asked else next(begun, len(out))
@@ -72,6 +72,19 @@ def _without_copies(
             metadata[Delivery.KEY] = {name: mark[name] for name in mark if name not in lost}
             out.append(replace(message, parts=parts, metadata=metadata))
     return out
+
+
+def _apart(message: ModelMessage, run: NotedRun) -> list[ModelMessage]:
+    """``message``, after the results of ``run`` that the prompt of the next run was joined to."""
+    if message.run_id == run.run_id or isinstance(message, ModelResponse):
+        return [message]
+    ran = {step.tool_call_id for step in run.steps if isinstance(step, ToolMessage)}
+    own = [part for part in message.parts if getattr(part, "tool_call_id", None) in ran]
+    rest = [part for part in message.parts if part not in own]
+    if not own:
+        return [message]
+    after = [replace(message, parts=rest)] if rest else []
+    return [ModelRequest(parts=own, run_id=run.run_id), *after]
 
 
 def _sent(

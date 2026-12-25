@@ -17,7 +17,6 @@ from django_ag_ui.agent.logged_run import logged_run
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.said_prompts import said_prompts
-from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.utils import is_queued_input
@@ -39,7 +38,6 @@ async def unsaved_runs(
     request: HttpRequest,
 ) -> list[UnsavedRun]:
     kept, compacted = row or (), is_compacted(history)
-    only_noted = not (row or compacted)
     if _is_told(_last_run(history), kept, compacted=compacted):
         return []
     said = {m.id: _text(m) for m in kept if isinstance(m, UserMessage)}
@@ -73,7 +71,7 @@ async def unsaved_runs(
         found.append(logged_run(UnsavedRun(at, prompts), events))
         record = await steps.get_run(run_id=at)
         at = None if record is None else record.parent_run_id
-    return [run for run in found[::-1] if not only_noted or isinstance(run, NotedRun)]
+    return found[::-1]
 
 
 def _last_run(history: Sequence[ModelMessage]) -> Sequence[ModelMessage]:

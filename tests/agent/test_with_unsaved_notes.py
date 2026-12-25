@@ -145,6 +145,25 @@ def test_a_run_posted_no_prompt_has_its_notes_before_the_runs_since() -> None:
     assert _told(with_unsaved_notes(history, runs[:1], [])) == ["before", "later", "ok", "n1"]
 
 
+def test_a_result_the_next_run_took_over_whole_has_the_note_after_it() -> None:
+    history = [_prompt("run"), _calls("c1"), _returns("c1", run="later"), _text("done", "later")]
+    run = _run("run", _asked("c1"), _answered("c1"), _note("n1"))
+
+    out = with_unsaved_notes(history, [run], [])
+
+    assert _told(out) == ["run", "c1", "c1", "n1", "done"]
+    assert all(message.parts for message in out)
+
+
+def test_a_call_whose_result_a_later_run_streamed_stays_with_its_text() -> None:
+    asked = ModelResponse(parts=[TextPart("wait"), *_calls("c1").parts], run_id="before")
+    run = _run("run", _answered("c1"), _note("n1"), asks=False)
+
+    out = with_unsaved_notes([_prompt("before"), asked, _returns("c1")], [run], [])
+
+    assert out[1] == asked
+
+
 def test_what_the_history_kept_of_a_note_is_replaced_by_the_whole_one() -> None:
     lost, held = UserPromptPart("a note"), UserPromptPart("held")
     step = _returns("c1", lost, held)

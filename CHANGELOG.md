@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held a stored prompt and a new one, a resume of its killed run could store one of them under an id the server
   made, keep the old text of an edited one, or lose the new one. Each is now stored once, with the text it was
   sent, where a run that saves itself stores it: a new prompt posted ahead of a stored one goes before it.
+  That is so too in a thread whose every run was killed, which holds nothing yet.
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
@@ -163,7 +164,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RunContext.enqueue` was lost from the thread when a compaction in that run removed it, or when the run
   was killed before the model answered it, although the person had seen it. With a `run_store=` and a
   signed-in user it is now stored as the activity it streamed as, in its place and once, as the run's log
-  holds it. A resume of an unsaved run now reads that run's whole log, where it read its start.
+  holds it, also when that run is resumed again. Where a prompt sent again to a later killed run cut the thread
+  at the run or before it, the message is dropped with the run's other steps. A resume of an unsaved run now
+  reads that run's whole log, where it read its start.
 - **Without the run's log, such a message is still not stored.** That is so with only a `step_store=`, for
   an anonymous caller, or once the log is pruned. See [conversation
   persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).

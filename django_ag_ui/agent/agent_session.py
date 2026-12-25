@@ -259,8 +259,9 @@ class AgentSession:
         self._posts = tuple(run for run in unsaved_runs if run not in saved)
         history = message_history or []
         replayed = _replayed(source_messages or [], self._posts, history)
-        self._row, self._unsaved_runs, self._kept_history = replayed
-        self._noted = [run for run in unsaved_runs if isinstance(run, NotedRun)]
+        self._row, self._unsaved_runs, self._kept_history, cut = replayed
+        noted = [run for run in unsaved_runs if isinstance(run, NotedRun)]
+        self._noted = [run for run in noted if run.run_id not in cut]
         left = {message.run_id for message in self._kept_history}
         self._cut = len(self._kept_history) < len(history) or not left.issuperset(
             self._unsaved_ids()
@@ -926,16 +927,16 @@ def _is_edit(prompt: UserMessage, said: Mapping[str, str]) -> bool:
 
 def _replayed(
     row: list[Message], runs: Sequence[UnsavedRun], history: list[ModelMessage]
-) -> tuple[list[Message], tuple[UnsavedRun, ...], list[ModelMessage]]:
-    """``row``, what ``runs`` add and ``history``, cut at each prompt a run edited or ends on."""
-    left = {message.run_id for message in history}
+) -> tuple[list[Message], tuple[UnsavedRun, ...], list[ModelMessage], set[str]]:
+    """``row``, what ``runs`` add, ``history`` and the runs cut at a prompt a later one sent."""
+    left = {message.run_id for message in history if message.run_id}
     answering = _answering(runs, row, history)
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     held: dict[str, str | None] = {message.id: None for message in row}
     said = _said_texts(row)
     unanswered = {m.id for m in takewhile(lambda m: isinstance(m, UserMessage), reversed(row))}
     order = [run.run_id for run in runs]
-    dropped: set[str | None] = set()
+    dropped: set[str] = set()
     edge: str | None = None
     for run in runs:
         asked = () if run.run_id in answering else run.prompts
@@ -948,6 +949,8 @@ def _replayed(
         for name in [prompt.id for prompt in asked[-1:] if prompt.id in held]:
             after = list(held)[list(held).index(name) :]
             if held[name] is None or not any(held[later] in left for later in after):
+                begun = order.index(by) if (by := held[name]) else 0
+                dropped.update(set(order[begun : order.index(run.run_id)]) - left)
                 held = {kept: by for kept, by in held.items() if kept not in after}
         posted = {prompt.id for prompt in run.prompts}
         for name in posted & unanswered:
@@ -963,7 +966,8 @@ def _replayed(
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
     history = [message for message in history if message.run_id not in dropped]
-    return told, added, _less_cut(history, told, edge, order) if runs else history
+    kept_history = _less_cut(history, told, edge, order) if runs else history
+    return told, added, kept_history, dropped
 
 
 def _answering(
@@ -993,13 +997,15 @@ def _less_cut(
     edge: str | None,
     unsaved: Collection[str],
 ) -> list[ModelMessage]:
-    """``history`` less what the ``row``, cut at the prompt ``edge``, holds or no longer does."""
     said = _said_texts(row)
     cut = _is_compacted(history)
     kept: list[ModelMessage] = []
+    run_id: str | None = None
     for message in history:
         name = get_ui_message_id(message)
-        if message.run_id in unsaved:
+        # A request that no model answered names no run, and follows the steps of its run.
+        run_id = message.run_id or run_id
+        if run_id in unsaved:
             kept.append(message)
             continue
         if name and (name == edge or name in said and _reads_otherwise(message, said[name])):
