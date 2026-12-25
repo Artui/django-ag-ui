@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only if the run was queued. A prompt sent again under its stored id to a run that was killed keeps its
   stored text. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
+  back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
+  before it writes. A `PATCH` that turned the connector off in that time was undone, and a
+  connector removed in that time was inserted again, after its credentials were revoked. A `PUT` now
+  writes only the name, the tool lists and `updated_at`, and answers with the `enabled` that is
+  stored. A `PUT` or `PATCH` on a row removed since it was read answers `404`, "not found"; the
+  `PATCH` raised before. A connector model that sets another field in `save()` or `clean()` no
+  longer has it written by a `PUT`.
 
 ### Security
 
