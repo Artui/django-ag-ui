@@ -154,6 +154,13 @@ is a `404`. Errors are `{"error": ...}`, with `"field"` naming the key that brok
 | `DELETE connectors/<id>/` | `204`; revokes every credential it holds (each member's and the shared one), then deletes |
 | `POST connectors/<id>/test/` | the server's tools against the approved snapshot |
 
+A `PUT` leaves `enabled` alone: only a `PATCH` turns a connector off or on. A `PUT` or `PATCH`
+on a connector that was removed while the request ran is a `404`.
+
+A create records the signed-in user in the connector's `created_by`, before `can_write` is
+asked, unless your `new_connector` already set one; an anonymous create leaves it empty. It is
+for your own code: no answer carries it. Connectors added before 0.128.0 stay empty.
+
 An entry is:
 
 ```json
