@@ -551,11 +551,7 @@ class AgentSession:
             prompts=prompts,
             lost=lost.values(),
         )
-        held = {message.id for message in row}
-        return [
-            m if m.id in held else lost.get(m.id) or _as_posted(m, asked.get(m.id))
-            for m in transcript
-        ]
+        return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
 
     def _unsaved_ids(self) -> set[str]:
         return {run.run_id for run in self._posts}
