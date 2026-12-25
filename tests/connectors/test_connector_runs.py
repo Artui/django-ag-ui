@@ -104,6 +104,7 @@ async def test_a_connector_tool_call_names_its_connector(monkeypatch: pytest.Mon
         "host": "linear.example",
         "editable": True,
         "sharedCredential": False,
+        "canAlwaysAllow": True,
     }
     start = next(frame for frame in frames if frame["type"] == "TOOL_CALL_START")
     assert start["toolCallName"] == "linear___lookup"

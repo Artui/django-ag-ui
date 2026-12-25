@@ -572,7 +572,9 @@ def test_the_view_activity_carries_the_tool_calls_connector_and_its_domains_on_t
     activity = next(frame for frame in frames if frame["type"] == "ACTIVITY_SNAPSHOT")
     content = activity["content"]
     assert content["serverId"] == f"connector-{start['metadata']['connector']['id']}"
-    assert content["connector"] == start["metadata"]["connector"]
+    called = dict(start["metadata"]["connector"])
+    assert called.pop("canAlwaysAllow") is True
+    assert content["connector"] == called
     assert set(content["connector"]) == {"id", "name", "host", "editable", "sharedCredential"}
     assert content["connectDomains"] == [f"https://cdn.{content['connector']['id']}.example"]
 
