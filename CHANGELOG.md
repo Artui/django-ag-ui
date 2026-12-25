@@ -50,7 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thread. Nothing runs or is queued, not even for a correct answer beside it, and the call stays open. A
   mount with only a `step_store=` answers the same `400` in place of the stream that ended in `RUN_ERROR`.
   An invalid answer for a call that is not held gets it too, where it got a `404`.
-  The same answer sent twice is still taken once. See [custom
+  The same answer sent twice is still taken once. A plain approval beside one whose `editedArgs` equal
+  the arguments the call is held with was taken as one answer; it is now two. See [custom
   clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 - **With only a `run_store=`, a denial of a call that ran is refused too.** While the thread did not wait,
   such a denial was taken, and the model was told that a call which ran had been denied. A denial, or a
