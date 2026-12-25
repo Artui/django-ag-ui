@@ -822,14 +822,21 @@ prompt posted ahead of the last one keeps its place and its answer, if its text 
 edited, it replaces the stored one and drops what followed it, as when it is sent alone. Only a post that also
 answers the call the run waits on keeps the call: the new text is then stored in the old one's place, and what
 followed it stays. If that run was killed, and a compaction dropped the answer from its history, this is so
-too where the edited prompt was posted last, after the answer. A post of the whole thread that resumes no run
-leaves out the answer of an unedited prompt too, but if its run was killed after a compaction, that answer
-stays.
+too where a stored prompt was posted last, after the answer, edited or not, and the call is stored without its
+result, as before 0.129.0. A post of the whole thread that resumes no run leaves out the answer of an unedited
+prompt too, but if its run was killed after a compaction, that answer stays.
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
-Two killed runs can lose a turn: where the first resumed a run before the thread's last one, and the second was
-sent a later stored prompt, edited or ahead of a new one, the first run's prompt and answer are not stored. Where
-those runs were compacted, the next resume is refused with a `404` instead.
+The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its
+new prompt and what followed it may not be stored in these cases.
+
+- It was sent a later stored prompt ahead of the new one, and the next run, which was saved, was sent that stored
+  prompt again, edited or as its last. One killed run is enough here.
+- The next run was killed too, and was sent a later stored prompt unedited, ahead of a new one.
+- The next run was killed too, and was sent a later stored prompt edited, where the first had got no answer.
+
+Where the killed run was compacted, the next run ends in `RUN_ERROR` when it is sent such a prompt, and a resume of
+that one gets a `404`.
 
 A prompt the thread stores after the resumed run can be posted again too, such as one that got no answer because
 the provider failed. A post of the whole thread and a new prompt to an earlier run is accepted, the model reads
@@ -849,9 +856,9 @@ then killed. After a compaction the answered prompt keeps its old answer and goe
 new prompt ahead of it is not stored.
 
 A killed run is taken for a saved one where the run before its prompt failed after a tool call, because the
-tool's result and that prompt are then one request. A stored prompt edited in such a killed run keeps its old
-text. Of two prompts sent to killed runs after such a failure, the first gets an id the server made, or is
-stored twice when two runs had failed before the kill.
+tool's result and that prompt are then one request. A stored prompt edited in such a killed run can keep its old
+text or its old answer. A prompt ahead of the last one in that run's post, or the prompt of a run that failed just
+before it, can get an id the server made or be stored twice. One killed run is enough.
 
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.
