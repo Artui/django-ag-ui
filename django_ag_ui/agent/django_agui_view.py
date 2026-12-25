@@ -102,6 +102,7 @@ from django_ag_ui.agent.utils import (
     posted_a2ui_catalog,
     without_answered_by,
 )
+from django_ag_ui.agent.waiting_approvals import waiting_approvals
 from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_held_arguments import with_held_arguments
@@ -334,12 +335,14 @@ class DjangoAGUIView:
         unanswered = await self._left_open(request, run_input, parked=parked)
         if unanswered is not None:
             return unanswered
-        answers_run = resume_from if parked else None
-        if resume_from is None:
-            checked = await self._approved_run(request, ready.run_input)
+        answers_run = None
+        if parked or resume_from is None:
+            history = ready.options["message_history"]
+            checked = await self._approved_run(request, ready.run_input, history)
             if isinstance(checked, HttpResponseBase):
                 return checked
-            answers_run, answered = checked
+            approved_run, answered = checked
+            answers_run = resume_from or approved_run
             ready = replace(ready, run_input=answered)
         ready = replace(ready, run_input=_naming(ready.run_input, answers_run))
         refuses = ready.refusal is not None
@@ -1171,9 +1174,9 @@ class DjangoAGUIView:
             await self._step_store(request).get_run(run_id=run_id)
 
     async def _approved_run(
-        self, request: HttpRequest, run_input: Any
+        self, request: HttpRequest, run_input: Any, history: list[Any] | None
     ) -> tuple[str | None, Any] | HttpResponseBase:
-        """The parked run the approvals answer and the input as held, or a refusal."""
+        """The parked run approved and its input, or a refusal; ``history`` is a resume's own."""
         approved, runs = approved_calls(run_input), self._owning_store(request)
         steps = None if self._step_store is None else self._step_store(request)
         if not approved or (runs is None and steps is None):
@@ -1185,8 +1188,11 @@ class DjangoAGUIView:
         elif state is not None:
             if state.active_run_id is not None:
                 return _busy(thread_id, state.active_run_id)
-            held = await parked_approvals(runs, steps, state, request=request)
-        posted = open_calls(run_input)
+            if history is None:
+                held = await parked_approvals(runs, steps, state, request=request)
+            else:
+                held = waiting_approvals(history, state)
+        posted = open_calls(run_input) if history is None else []
         meant = as_last_held(posted, held)
         unheld = unheld_approvals(approved, meant, held)
         if not unheld:

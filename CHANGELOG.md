@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A thread that already holds such a result is not changed.** Posted back whole, it still answers
   `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
   thread's last run.
+- **A resume of a parked run approves only calls that run holds for approval.** A resume that approved
+  a call waiting for its result ran the tool again, and one that approved a call that had already run,
+  beside one still held, ended in `RUN_ERROR` and used up the parked run, so a correct answer then got a
+  `404`. Both now get the `404` an approval posted with the whole thread gets, "no call is held for that
+  approval", with the calls in `calls`. Nothing runs or is queued, and the run stays parked for a later
+  answer. Results, denials and approvals of held calls work as before, also mixed in one resume.
 
 ## [0.126.0] — 2026-12-25
 
