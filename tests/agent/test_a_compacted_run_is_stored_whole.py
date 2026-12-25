@@ -236,7 +236,7 @@ async def test_a_resume_of_the_run_adds_no_stored_note_again(
 
 @_VISIBILITY
 @pytest.mark.django_db(transaction=True)
-async def test_a_note_of_a_run_that_was_never_saved_is_stored_as_the_users(private: bool) -> None:
+async def test_a_note_of_a_run_that_was_never_saved_is_stored_as_a_note(private: bool) -> None:
     thread = _Scripted(await _user_named("killed"), _sliding(1000), private=private)
     await thread.turn("first", {"says": "one"})
     thread.store.killed = True
@@ -246,8 +246,8 @@ async def test_a_note_of_a_run_that_was_never_saved_is_stored_as_the_users(priva
 
     await thread.turn("third", {"says": "three"}, source="second")
 
-    assert "user: a note" in _shown(thread.row)
-    assert "note: a note" not in _shown(thread.row)
+    assert _shown(thread.row).count("note: a note") == 1
+    assert "user: a note" not in _shown(thread.row)
 
 
 @_KEEPS

@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.126.0] — 2026-12-25
+
+### Fixed
+
+- **Resuming a run that was killed before its save no longer stores a tool's message as the user's.**
+  A tool can hand the model a message with `RunContext.enqueue`. A run that saves itself stores it as
+  the activity it streamed as, but the step snapshots of a run did not tell it from a typed prompt, so
+  a resume of a run that was never saved added it to the thread as words of the user. The snapshots now
+  carry a mark for it, and the resume stores the same activity, once and in its place, also after a
+  compaction that kept the message. Two limits stay: the message is not stored if a compaction in
+  that run removed it, or if the run was killed before the model answered it. With a
+  `StepPersistence(capture_frontier=True)` of the host's own, one the model had not answered can
+  still be stored as the user's.
+- **Messages already stored as the user's are not changed**, and the snapshots a run saved before this
+  release have no mark, so resuming such a run stores its tools' messages as before.
+- **A tool that raises `ApprovalRequired` again once approved can be approved again with one store.**
+  Since 0.125.0 the second approval, posted with the whole thread, answered `404` on a mount with only
+  a `step_store=` or only a `run_store=`, and for an anonymous caller whose step store records them, so
+  the call could only be denied. The server now reads from either store that the call is held again. A
+  call that ran, or failed, once approved is still refused. On a mount with only a `run_store=`, a call
+  already held a second time when you upgrade still answers `404`, since the log 0.125.0 kept does not
+  name the run before: it can only be denied, or asked for again. See [Custom
+  clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **A resume can approve such a call again with only a `step_store=`.** Resuming the run that asked again
+  answered `404` unless the mount had both stores, and for an anonymous caller. The call now runs, or the
+  model reads the denial, and a call that waits for a result once approved takes it. A resume of a run
+  that failed or was cut off after the approval still runs nothing. As for a first approval by a
+  resume, `editedArgs` still need a `run_store=` and a signed-in user: with only a `step_store=`, post the
+  whole thread to change the arguments. See [Conversation
+  persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+- **Such a call keeps the arguments an earlier approval edited.** With both stores, a second approval
+  used to run the arguments the model had given, though the person was asked about the edited ones, by a
+  resume as well. The call is now held with the edited arguments, and an approval without `editedArgs`
+  runs those. A call already waiting again when you upgrade, after an edit, may still run with the
+  arguments the model gave: to be sure of them, deny it and ask again.
+- **A queued approval posted with the whole thread runs only while the thread still waits for it.** On a
+  mount with a `firing_queue=`, a detached start that approves a call now claims the run that holds the
+  call, as one served directly and a queued resume already did. Where another answer has taken that run
+  in the meantime, the approval is refused and nothing is queued: with a `404`, or a `409` while the
+  thread has a run in progress.
+- **A posted tool result with no call before it answers `400`, not a server error.** A thread cut in
+  the wrong place raised `ValueError` out of the request, and on a mount with a `firing_queue=` a
+  detached start answered `200` for a run that then failed in the worker. The `400` names the calls in
+  `calls`, beside `error` and `thread_id`, and nothing is claimed, saved, queued or streamed. A resume
+  may still send a result without its call, as before.
+
 ## [0.125.0] — 2026-12-25
 
 ### Changed
@@ -6838,7 +6884,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...HEAD
+[0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/Artui/django-ag-ui/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/Artui/django-ag-ui/compare/v0.122.0...v0.123.0

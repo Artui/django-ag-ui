@@ -47,10 +47,11 @@ class QueuedBrowserStart:
         thread_id: str,
         run_id: str,
         stored: StoredBrowserInput,
+        *,
+        resumes: str | None,
     ) -> None:
-        """Claim the thread for ``run_id``, keep ``stored`` and enqueue it; busy raises."""
+        """Claim ``run_id``'s thread, as parked on ``resumes`` if given, and enqueue ``stored``."""
         mark = await self._inbox_mark(request, thread_id)
-        resumes = stored.resume_from if stored.resume_parked else None
         claim = await claim_thread(
             self._runs, thread_id, run_id, request=request, lease=self._lease, resumes=resumes
         )

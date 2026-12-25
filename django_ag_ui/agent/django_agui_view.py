@@ -5,7 +5,7 @@ import json
 import logging
 import warnings
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from ag_ui.core import Message
@@ -63,12 +63,15 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.approved_calls import approved_calls
+from django_ag_ui.agent.as_last_held import as_last_held
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
+from django_ag_ui.agent.edited_arguments import edited_arguments
 from django_ag_ui.agent.held_approvals import held_approvals
 from django_ag_ui.agent.held_history import held_history
+from django_ag_ui.agent.keep_edited_arguments import KeepEditedArguments
 from django_ag_ui.agent.keeps_runs import keeps_runs
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
@@ -85,6 +88,7 @@ from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.widget_tools import WidgetTools
+from django_ag_ui.agent.uncalled_results import uncalled_results
 from django_ag_ui.agent.unheld_approvals import unheld_approvals
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
@@ -100,6 +104,7 @@ from django_ag_ui.agent.utils import (
 )
 from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
+from django_ag_ui.agent.with_held_arguments import with_held_arguments
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
@@ -321,25 +326,32 @@ class DjangoAGUIView:
             return JsonResponse({"error": str(error), "code": IDENTIFIER_TOO_LONG_CODE}, status=400)
         if isinstance(ready, HttpResponseBase):
             return ready
+        uncalled = uncalled_results(ready.run_input, resumes=resume_from is not None)
+        if uncalled:
+            body = {"error": "no message before those tool results makes their calls"}
+            body = {**body, "calls": uncalled}
+            return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
         unanswered = await self._left_open(request, run_input, parked=parked)
         if unanswered is not None:
             return unanswered
         answers_run = resume_from if parked else None
         if resume_from is None:
-            held = await self._approved_run(request, ready.run_input)
-            if isinstance(held, HttpResponseBase):
-                return held
-            answers_run = held
+            checked = await self._approved_run(request, ready.run_input)
+            if isinstance(checked, HttpResponseBase):
+                return checked
+            answers_run, answered = checked
+            ready = replace(ready, run_input=answered)
+        ready = replace(ready, run_input=_naming(ready.run_input, answers_run))
         refuses = ready.refusal is not None
         detached = not refuses and self._detaches(request, ready.run_input)
         if detached and self._queued is not None:
-            body = json.loads(request.body)
+            body = {**json.loads(request.body), **_answering(ready.run_input, answers_run)}
             # Kept for the worker: by then the claim has made the thread running, not waiting.
             answers = parked or (
                 resume_from is None and await self._answers_a_lost_thread(request, run_input, False)
             )
             stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=answers)
-            return await self._enqueue(request, run_input, stored)
+            return await self._enqueue(request, run_input, stored, answers_run)
         hidden = await self._hidden_guides(request)
         session = self._session(
             request, ready.run_input, detached=detached, hidden_guides=hidden, **ready.options
@@ -463,12 +475,16 @@ class DjangoAGUIView:
         return await sync_to_async(hidden, thread_sensitive=True)()
 
     async def _enqueue(
-        self, request: HttpRequest, run_input: Any, stored: StoredBrowserInput
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        stored: StoredBrowserInput,
+        resumes: str | None,
     ) -> HttpResponseBase:
         assert self._queued is not None
         thread_id, run_id = run_input.thread_id, run_input.run_id
         try:
-            await self._queued.enqueue(request, thread_id, run_id, stored)
+            await self._queued.enqueue(request, thread_id, run_id, stored, resumes=resumes)
         except RunIdReusedError:
             return _reused(run_id)
         except RunNotParkedError as error:
@@ -1046,8 +1062,12 @@ class DjangoAGUIView:
     def _run_capabilities(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
     ) -> list[Any]:
-        """The run-bound capabilities: step persistence, keyed on *this* run."""
-        return self._step_persistence_capabilities(request, run_input, resume_from)
+        """The run-bound capabilities: step persistence, keyed on *this* run, and what it edits."""
+        edited = edited_arguments(run_input.resume or ())
+        return [
+            *self._step_persistence_capabilities(request, run_input, resume_from),
+            *([KeepEditedArguments(edited)] if edited else []),
+        ]
 
     def _run_model(self, request: HttpRequest) -> Any:
         """This request's model, or ``None`` to use the endpoint's own."""
@@ -1125,15 +1145,11 @@ class DjangoAGUIView:
     async def _answered(
         self, request: HttpRequest, store: Any, run_input: Any, resume_from: str
     ) -> list[Any] | None:
-        """The open end of a run that is not parked, if ``run_input`` answers its calls."""
-        if not answered_calls(run_input):
+        """The open end of a run not parked, if ``run_input`` loads and answers its calls."""
+        if not answered_calls(run_input) or uncalled_results(run_input, resumes=True):
             return None
-        return held_history(
-            await store.latest_snapshot(run_id=resume_from, include_interrupted=True),
-            run_input,
-            run_id=resume_from,
-            claims=self._owning_store(request) is not None,
-        )
+        claims = self._owning_store(request) is not None
+        return await held_history(store, run_input, run_id=resume_from, claims=claims)
 
     async def _left_open(
         self, request: HttpRequest, run_input: Any, *, parked: bool
@@ -1156,12 +1172,12 @@ class DjangoAGUIView:
 
     async def _approved_run(
         self, request: HttpRequest, run_input: Any
-    ) -> str | HttpResponseBase | None:
-        """The parked run a whole thread's approvals answer, or the refusal of one not held."""
+    ) -> tuple[str | None, Any] | HttpResponseBase:
+        """The parked run the approvals answer and the input as held, or a refusal."""
         approved, runs = approved_calls(run_input), self._owning_store(request)
         steps = None if self._step_store is None else self._step_store(request)
         if not approved or (runs is None and steps is None):
-            return None
+            return None, run_input
         thread_id, held = run_input.thread_id, []
         state = None if runs is None else await runs.get(thread_id, request=request)
         if runs is None:
@@ -1170,13 +1186,15 @@ class DjangoAGUIView:
             if state.active_run_id is not None:
                 return _busy(thread_id, state.active_run_id)
             held = await parked_approvals(runs, steps, state, request=request)
-        unheld = unheld_approvals(approved, open_calls(run_input), held)
+        posted = open_calls(run_input)
+        meant = as_last_held(posted, held)
+        unheld = unheld_approvals(approved, meant, held)
         if not unheld:
-            return parked_run(state)
+            return parked_run(state), with_held_arguments(run_input, posted, meant)
         if owner_id_for(request) is None and not await keeps_runs(
             steps, run_id=run_input.run_id, thread_id=thread_id
         ):
-            return None
+            return None, run_input
         body = {"error": "no call is held for that approval", "calls": unheld}
         return JsonResponse({**body, "thread_id": thread_id}, status=404)
 
@@ -1378,6 +1396,21 @@ def _log_selection(run_input: Any, selection: Any) -> None:
         [guide.name for guide in selection.catalog],
         [f"{w.guide.name}:{w.reason}" for w in selection.withheld],
     )
+
+
+def _naming(run_input: Any, answers_run: str | None) -> Any:
+    """``run_input`` naming the run it answers, whose log holds a call its tool asks about again."""
+    if answers_run is None:
+        return run_input
+    return run_input.model_copy(update={"parent_run_id": answers_run})
+
+
+def _answering(run_input: Any, answers_run: str | None) -> dict[str, Any]:
+    """The answers a worker runs in place of the posted ones, and the run they answer."""
+    if answers_run is None:
+        return {}
+    entries = [entry.model_dump(mode="json", by_alias=True) for entry in run_input.resume or ()]
+    return {"resume": entries, "parentRunId": answers_run}
 
 
 def _reused(run_id: str) -> HttpResponseBase:

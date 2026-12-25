@@ -786,6 +786,64 @@ async def test_a_queued_fork_refused_on_the_worker_gives_its_claim_back() -> Non
     assert "r2" not in runs.finished
 
 
+async def _approve_whole_thread(
+    server: AGUIServer, stop: Any, run_id: str, *, arguments: str = _DELETE_ARGS
+) -> Any:
+    """Post the approval of ``stop``'s parked call with the thread it is in."""
+    [waiting] = stop.waiting
+    call = {
+        "id": waiting.tool_call_id,
+        "type": "function",
+        "function": {"name": "delete_thing", "arguments": arguments},
+    }
+    asks = {"id": "a1", "role": "assistant", "toolCalls": [call]}
+    body = json.loads(_turn(run_id, stop.thread_id, [_user("u1", "go"), asks], detach=True))
+    return await _route(server, "endpoint")(
+        _post(json.dumps({**body, "resume": _APPROVED}).encode())
+    )
+
+
+@pytest.mark.parametrize(
+    ("finishes", "status", "answer"),
+    [
+        (True, 404, {"error": "no resumable run"}),
+        (False, 409, {"error": "the thread has a run in progress", "run_id": "r-inner"}),
+    ],
+    ids=["run-already", "still-queued"],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_a_queued_approval_another_one_overtook_is_refused_and_enqueues_nothing(
+    monkeypatch: pytest.MonkeyPatch, finishes: bool, status: int, answer: dict[str, Any]
+) -> None:
+    calls = _Calls("delete_thing", _DELETE_ARGS)
+    server, queue, stop = await _parked_on_queue(calls)
+
+    async def inner(store: Any, thread_id: str, request: Any) -> None:
+        await _approve_whole_thread(server, stop, "r-inner")
+        if finishes:
+            await queue.work()
+
+    _interleaved(monkeypatch, "r-outer", inner)
+    response = await _approve_whole_thread(server, stop, "r-outer")
+    await queue.work()
+
+    assert (response.status_code, len(queue.enqueued), calls.ran) == (status, 1, ["widget-1"])
+    assert answer.items() <= json.loads(response.content).items()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_queued_start_that_answers_nothing_claims_a_thread_that_waits() -> None:
+    calls = _Calls("delete_thing", _DELETE_ARGS)
+    server, queue, stop = await _parked_on_queue(calls)
+
+    turn = _turn("r-next", stop.thread_id, _AGAIN, detach=True)
+    response = await _route(server, "endpoint")(_post(turn))
+    [result] = await queue.work()
+
+    assert (response.status_code, len(queue.enqueued), calls.ran) == (200, 1, [])
+    assert result.service_result.run_id == "r-next"
+
+
 @pytest.mark.parametrize("held", [True, False], ids=["held", "not-held"])
 @pytest.mark.django_db(transaction=True)
 async def test_a_whole_thread_approval_is_queued_only_for_a_call_the_thread_holds(
@@ -793,19 +851,9 @@ async def test_a_whole_thread_approval_is_queued_only_for_a_call_the_thread_hold
 ) -> None:
     calls = _Calls("delete_thing", _DELETE_ARGS)
     server, queue, stop = await _parked_on_queue(calls)
-    [waiting] = stop.waiting
     arguments = _DELETE_ARGS if held else '{"target": "widget-2"}'
-    call = {
-        "id": waiting.tool_call_id,
-        "type": "function",
-        "function": {"name": "delete_thing", "arguments": arguments},
-    }
-    asks = {"id": "a1", "role": "assistant", "toolCalls": [call]}
-    body = json.loads(_turn("r-answer", stop.thread_id, [_user("u1", "go"), asks], detach=True))
 
-    response = await _route(server, "endpoint")(
-        _post(json.dumps({**body, "resume": _APPROVED}).encode())
-    )
+    response = await _approve_whole_thread(server, stop, "r-answer", arguments=arguments)
 
     state = await _state(stop.thread_id)
     if held:

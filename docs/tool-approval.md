@@ -242,15 +242,20 @@ and `1` count as different values. Expect these answers:
 To change the arguments, leave the posted call as it was and put the new ones in the answer's
 `payload.editedArgs`. A denial is not checked, since it runs nothing.
 
+On a mount with only a `step_store=`, new arguments are taken this way and not by a resume: one that
+carries `editedArgs` [runs nothing](concepts.md#conversation-persistence), for a first approval and for
+one of a call that asked again.
+
 An approval posted this way counts once: after the call has run, the same approval gets the
 `404`. A step store alone does not stop approvals sent at the same moment, or [a resume that
 approves the call again](concepts.md#conversation-persistence); a `run_store=` does, for a
 signed-in user.
 
-**A tool that raises `ApprovalRequired` again once approved** can, where approvals are checked,
-be approved again only if the mount has both a `step_store=` and a `run_store=` and the user is
-signed in. Where only one of them keeps the record, the second approval gets the `404`, and the
-call can only be denied.
+**A tool can raise `ApprovalRequired` again once approved.** The call is then held again, and is
+approved again the same way. If an earlier approval edited its arguments, it is held with the
+edited ones where approvals are checked: the interrupt's `message` shows them, and an approval
+without `editedArgs` runs them. Post the call as the server streamed it or with the edited
+arguments; any other arguments get the `404`. Once the tool has run, or failed, so does another approval.
 
 A denial arrives at the model as an ordinary **tool return** whose
 `ToolReturnPart.outcome` is `"denied"` — not an error, and not a stopped run. Read
@@ -321,7 +326,10 @@ To turn the check on:
 
 A record counts only while the store keeps it. A mount with a run store and no step store
 reads the held call from the run's log, so pruning that log ends the check's proof, and the
-approval gets a `404`.
+approval gets a `404`. For a call held again after an approval, that takes the log of the run
+that made the call and of each run that approved it since. On such a mount, a call that 0.125.0
+left held a second time still gets the `404`, since the log it kept of the run that approved the
+call does not name the run before it: the call can only be denied, or asked for again.
 
 **A call held before 0.125.0 on a mount with a step store and no run store can no longer be
 approved**, nor can one held for an anonymous caller whose step store records them: the older

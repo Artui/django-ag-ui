@@ -169,6 +169,10 @@ instance. On each POST it:
    `code` is `identifier_too_long`. A resume that a store refuses with
    `IdentifierTooLongError` while it reads the source run's thread is the same
    `400`.
+   It also refuses a posted tool result whose call no earlier message makes, with
+   a `400` naming those calls in `calls`, beside `error` and `thread_id`: nothing
+   is claimed, saved, queued or streamed. A resume may send a result without its
+   call.
 3. Takes **this endpoint's** `Agent` — built once, on the first request, and
    reused by every run thereafter (via the factory or `build_agent`). See
    [One agent, many runs](#one-agent-many-runs).
@@ -706,7 +710,14 @@ Either way the new turn follows, and the next ordinary turn sends the model the 
 **Resuming a run that was never saved has two other limits.** Where its history holds no compaction,
 the resume drops the turns saved after the run it had itself continued, so one that branched from an
 older run loses the turns that followed that older run. And a message a tool enqueued in the unsaved run
-is stored as the user's, or not at all when a compaction in that run removed it first.
+is not stored if a compaction in that run removed it, or if the run was killed before the model answered it.
+Any other is stored as the activity it streamed as, in its place, with what a compaction kept of it.
+A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers is
+marked, so with one, a tool's message that the model had not answered can be stored as the user's.
+
+The step snapshots of a run say which messages its tools enqueued, in the messages' metadata, which no
+provider is sent. The snapshots of a run made before 0.126.0 do not, so a resume of an unsaved one still
+stores such a message as the user's. A thread that already holds one as the user's is not changed.
 
 **A resume that answers a call keeps the call, and the model reads the answer.** A run that ends waiting
 for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
@@ -718,20 +729,22 @@ The call and its arguments come from the step store, where the server records wh
 waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
 other run:
 
-- **An approval runs only the call that run held for approval, with the arguments the model gave it.** One
+- **An approval runs only the call that run held for approval, with the arguments it was held with.** One
   for any other call, from another thread than the run's own, or with `editedArgs`, runs nothing and
-  ends in `RUN_ERROR`, or in a `404` where the run has no settled step. To let a person edit
-  the arguments, give the mount a `run_store=`.
+  ends in `RUN_ERROR`, or in a `404` where the run has no settled step. That holds for a
+  first approval and for one of a call that asked again. To let a person edit the arguments, post the
+  [whole thread](tool-approval.md#custom-clients) instead, or give the mount a `run_store=`.
 - **A result counts for any open call that is not held for approval.** One for a call held for approval does
   not reach the model.
 - **Answer every call of the turn in one post.** An approval that leaves another call open runs nothing and
   ends in `RUN_ERROR`. A browser's result alone goes on, and the model is told the held call was interrupted.
 - **A resumed approval counts once only with a `run_store=` and a signed-in user**, since the store hands a
   parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
-  owns a run, an approval resumed again runs the call again.
-- **A tool that raises `ApprovalRequired` again once approved cannot be answered by a second resume**, which
-  answers `404` and runs nothing. With a `run_store=` beside the step store and a signed-in user the run
-  parks instead, and can be answered again.
+  owns a run, an approval resumed again runs the call again, also after the call was denied or failed.
+- **A tool that raises `ApprovalRequired` again once approved is approved again by another resume**, of the
+  run that asked again. If an approval posted with the whole thread edited the arguments, the call runs
+  with the edited ones. A run that failed or was cut off after the approval holds no call, so approving
+  it by a resume runs nothing.
 
 A run that ended before 0.125.0 has no such record. Unless it parked, answer its browser calls, or deny
 a held one, by posting the whole thread in place of a resume. A call it held for approval can no longer

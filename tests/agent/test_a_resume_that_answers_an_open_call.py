@@ -383,15 +383,9 @@ async def test_an_answer_to_a_call_a_server_tool_deferred_reaches_the_model(
     assert _exchange(thread.seen[-1]) == [("call", "c-ask", {}), ("result", "c-ask", "blue")]
 
 
-@pytest.mark.parametrize(
-    ("store", "status", "runs"),
-    [(None, 404, [False, True]), (DefaultRunStore, 200, [False, True, True])],
-    ids=["no-run-store", "run-store"],
-)
+@pytest.mark.parametrize("store", [None, DefaultRunStore], ids=["no-run-store", "run-store"])
 @pytest.mark.django_db(transaction=True)
-async def test_a_call_held_again_once_approved_needs_a_run_store_to_be_answered(
-    store: Any, status: int, runs: list[bool]
-) -> None:
+async def test_a_call_held_again_once_approved_is_answered_by_another_resume(store: Any) -> None:
     ran: list[bool] = []
 
     def look() -> str:
@@ -414,10 +408,9 @@ async def test_a_call_held_again_once_approved_needs_a_run_store_to_be_answered(
 
     response = await thread.answered("third", answers=[approval], source="second")
 
-    assert response.status_code == status
-    if status == 200:
-        await _drain(response)
-    assert ran == runs
+    assert response.status_code == 200
+    await _drain(response)
+    assert ran == [False, True, True]
 
 
 @pytest.mark.django_db(transaction=True)
