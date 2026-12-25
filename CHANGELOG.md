@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stored text. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
+- **A resume that answers a call but names an earlier run no longer uses up the parked run.** On a mount
+  with a `run_store=` and a `step_store=`, a resume of a run that had ended, sent while the thread waited
+  on a later one, was taken with its approval, denial or result: it ended in `RUN_ERROR` or left the
+  answer out, and the correct resume then got a `404`. It now gets that `404`, "no resumable run", itself.
+  Nothing runs or is queued, and the call stays open. A resume of an earlier run that answers no waiting
+  call goes on from that run as before.
+
 ## [0.126.0] — 2026-12-25
 
 ### Fixed

@@ -305,6 +305,13 @@ arguments and the approval as the request states them, and the same approval sen
 runs the call again. The tool still runs as the acting user, with the permissions it checks
 itself.
 
+**A resume that answers a call has to name the run the thread waits on**, which is the thread's last
+run: the one that asked, or that asked again. While a thread waits, a resume of any other run that
+carries a `resume[]` entry, or a result for a waiting call, gets the `404` "no resumable run". Nothing
+runs or is queued, and the call stays open for a resume of the right run. A resume of an earlier run
+that answers no waiting call goes on from that run, and the thread then no longer waits. This needs a
+`run_store=` and a signed-in user.
+
 **A resume of a [parked run](detached-runs.md#a-run-that-parks) is checked before it starts.** Each
 call it approves has to be one that run is waiting to have approved. One that waits for a result, has
 already run, or was never held gets the same `404`, which names those calls in `calls`: nothing runs,

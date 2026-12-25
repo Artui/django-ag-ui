@@ -346,6 +346,8 @@ class DjangoAGUIView:
             approved_run, answered = checked
             answers_run = resume_from or approved_run
             ready = replace(ready, run_input=answered)
+        elif await self._answers_a_park(request, run_input):
+            return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
         ready = replace(ready, run_input=_naming(ready.run_input, answers_run))
         refuses = ready.refusal is not None
         detached = not refuses and self._detaches(request, ready.run_input)
@@ -1185,6 +1187,13 @@ class DjangoAGUIView:
             return None
         body = {"error": "the answer leaves parked calls open", "unanswered": list(unanswered)}
         return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
+
+    async def _answers_a_park(self, request: HttpRequest, run_input: Any) -> bool:
+        """Whether ``run_input`` answers a call while its thread waits, which only a park takes."""
+        runs = self._owning_store(request)
+        state = None if runs is None else await runs.get(run_input.thread_id, request=request)
+        waiting = set() if state is None else {call.tool_call_id for call in state.waiting}
+        return bool(waiting and (run_input.resume or waiting & answered_calls(run_input)))
 
     async def _know_visitor(self, request: HttpRequest, run_id: str) -> None:
         """Have a step store that keys a visitor by session open it while its cookie can be set."""
