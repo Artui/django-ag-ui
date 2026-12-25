@@ -17,7 +17,7 @@ from django_spec_agents.connectors import credential_user
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
-from django_ag_ui.connectors.utils import ConnectorRequestError, find
+from django_ag_ui.connectors.utils import ConnectorRequestError, credential_is_shared, find
 
 _logger = logging.getLogger("django_ag_ui.connectors")
 
@@ -38,9 +38,9 @@ class ConnectorAuthorizationView:
     """``connectors/<id>/authorize/`` (``DELETE`` signs out) and ``connectors/<id>/callback/``,
     over the mount's `AuthorizationFlow`, for any connector the caller sees.
 
-    The credential is the caller's, or the connector's own under ``user=None`` when it has
-    ``shared_credential``, which only a caller ``can_write`` admits may set or clear (else
-    ``403``). See the [Connectors](connectors.md) page for each step's wire.
+    The credential is the caller's, or the connector's own under ``user=None`` when its
+    ``credential_holder()`` is ``SHARED``, which only a caller ``can_write`` admits may set or
+    clear (else ``403``). See the [Connectors](connectors.md) page for each step's wire.
     """
 
     def __init__(
@@ -114,7 +114,7 @@ class ConnectorAuthorizationView:
 def _connector(mount: ConnectorMount, request: HttpRequest, connector_id: str) -> Any:
     """The visible connector, or a ``403`` on a shared credential ``can_write`` refuses."""
     connector = find(list(mount.policy.visible(request)), connector_id)
-    if connector.shared_credential and not mount.policy.can_write(request, connector):
+    if credential_is_shared(connector) and not mount.policy.can_write(request, connector):
         raise ConnectorRequestError("Only an editor connects a shared credential.", status=403)
     return connector
 

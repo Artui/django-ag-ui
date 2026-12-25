@@ -21,6 +21,7 @@ from pydantic_ai.tools import ToolDefinition
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import (
     ConnectorRequestError,
+    credential_is_shared,
     editor_entry,
     find,
     json_object,
@@ -168,7 +169,9 @@ class ConnectorEditorView:
             raise ConnectorRequestError(
                 "A connector's URL cannot change: remove it and add it again.", field="url"
             )
-        if "sharedCredential" in body and body["sharedCredential"] != connector.shared_credential:
+        if "sharedCredential" in body and body["sharedCredential"] != credential_is_shared(
+            connector
+        ):
             raise ConnectorRequestError(
                 "Whether a connector's credential is shared cannot change: remove it and add it"
                 " again.",

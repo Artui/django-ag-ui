@@ -42,6 +42,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stored text. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
+### Security
+
+- **Only an editor changes a credential everyone uses, however the host says it is shared.** Setting
+  or removing a connector's credential on `authorize/` and `callback/` now follows
+  `credential_holder()`: when it answers `SHARED`, a caller the policy's `can_write` refuses gets a
+  `403` on each step, and the stored credential stays as it is. **If your connector model overrides
+  `credential_holder()`, upgrade.** A connector held by the requester or by a named agent works as
+  before.
+- **`sharedCredential` follows `credential_holder()` too**, in both connector lists and in a tool call's
+  `metadata`, so a client no longer offers such a connector's sign-in to someone who may not use it. A
+  `PUT` compares its `sharedCredential` with the same value, so echoing the listed one saves.
+
 ## [0.126.0] — 2026-12-25
 
 ### Fixed
