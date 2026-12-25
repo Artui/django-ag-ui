@@ -818,8 +818,13 @@ followed it. Where the run it was sent to was killed before its save, the mount 
 
 Where a post holds several prompts, they are stored where a run that saves itself stores them. The last one is
 asked again: the thread is cut at it, and it goes after a new prompt that was posted ahead of it. A stored
-prompt posted ahead of the last one keeps its place and its answer, with the new text if it was edited. A post
-of the whole thread leaves that answer out, but if its run was killed after a compaction, the answer stays.
+prompt posted ahead of the last one keeps its place and its answer, if its text is the stored one. If it was
+edited, it replaces the stored one and drops what followed it, as when it is sent alone. Only a post that also
+answers the call the run waits on keeps the call: the new text is then stored in the old one's place, and what
+followed it stays. If that run was killed, and a compaction dropped the answer from its history, this is so
+too where the edited prompt was posted last, after the answer. A post of the whole thread that resumes no run
+leaves out the answer of an unedited prompt too, but if its run was killed after a compaction, that answer
+stays.
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 
@@ -839,6 +844,11 @@ Post the new prompt alone there, or resume a run the thread holds.
 One post can still lose a prompt: an answered one posted between two new ones, to a run older than it that is
 then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
 new prompt ahead of it is not stored.
+
+A killed run is taken for a saved one where the run before its prompt failed after a tool call, because the
+tool's result and that prompt are then one request. A stored prompt edited in such a killed run keeps its old
+text. Of two prompts sent to killed runs after such a failure, the first gets an id the server made, or is
+stored twice when two runs had failed before the kill.
 
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.
