@@ -135,17 +135,19 @@ def test_a_put_takes_the_listed_value_and_refuses_the_other(
 
 @pytest.mark.parametrize("holder", [CredentialHolder.REQUESTER, CredentialHolder.AGENT])
 @pytest.mark.parametrize("flag", [False, True])
-def test_a_member_still_connects_one_that_is_not_shared(
+def test_a_member_connects_and_signs_out_only_their_own_where_it_is_not_shared(
     monkeypatch: pytest.MonkeyPatch, holder: CredentialHolder, flag: bool
 ) -> None:
     _hold(monkeypatch, holder)
     acme = Tenant.objects.create(name="acme")
-    ann = member("ann", acme)
+    ann, boss = member("ann", acme), member("boss", acme, admin=True)
     team = connector(acme, "Team Docs", shared_credential=flag)
     store = MemoryStore()
+    others = {(team.pk, None): "team-key", (team.pk, boss.pk): "boss-key"}
+    store.held = dict(others)
     assert _available(ann, store)["sharedCredential"] is False
     assert _authorize(ann, team, store, callback=False, method="post").status_code == 200
-    assert store.held == {(team.pk, ann.pk): f"token-for-{team.pk}"}
+    assert store.held == {**others, (team.pk, ann.pk): f"token-for-{team.pk}"}
     assert _available(ann, store)["authorized"] is True
     assert _authorize(ann, team, store, callback=False, method="delete").status_code == 204
-    assert store.held == {}
+    assert store.held == others
