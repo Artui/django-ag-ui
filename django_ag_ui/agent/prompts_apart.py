@@ -63,7 +63,8 @@ def _of_prompt(message: ModelMessage, parts: list[Any], prompt: ClientPrompt) ->
     """The request that ends on ``prompt``, marked as one it was posted in alone."""
     metadata = {k: v for k, v in (message.metadata or {}).items() if k != ClientPrompt.KEY}
     metadata |= {CLIENT_FILES_KEY: prompt.files, CLIENT_METADATA_KEY: prompt.metadata}
-    request = replace(message, parts=parts, metadata=metadata)
+    run_id = prompt.run_id or message.run_id
+    request = replace(message, parts=parts, metadata=metadata, run_id=run_id)
     set_ui_message_id(request, prompt.id)
     return request
 

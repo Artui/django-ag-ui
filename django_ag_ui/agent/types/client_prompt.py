@@ -19,6 +19,8 @@ class ClientPrompt:
     text: str
     files: list[str]
     metadata: Mapping[str, Any] | None = None
+    # The run it was posted to: a request that joins two runs' prompts names only the later one.
+    run_id: str | None = None
 
     @classmethod
     def of(

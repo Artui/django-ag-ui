@@ -20,8 +20,13 @@ class MarkClientPrompts(AbstractCapability[Any]):
 
     async def before_run(self, ctx: RunContext[Any]) -> None:
         # Before the merge, which keeps the parts themselves.
-        pairs = [pair for message in ctx.messages for pair in client_prompts_of(message)]
-        self._held = {id(part): (part, prompt) for part, prompt in pairs if prompt is not None}
+        for message in ctx.messages:
+            if record := (message.metadata or {}).get(ClientPrompt.KEY):
+                named = [{**one, "run_id": one.get("run_id") or ctx.run_id} for one in record]
+                message.metadata = {**(message.metadata or {}), ClientPrompt.KEY: named}
+            for part, prompt in client_prompts_of(message):
+                if prompt is not None:
+                    self._held[id(part)] = part, prompt
 
     async def before_node_run(self, ctx: RunContext[Any], *, node: Any) -> Any:
         request = [node.request] if isinstance(node, ModelRequestNode) else []

@@ -264,6 +264,7 @@ class AgentSession:
         history = message_history or []
         replayed = _replayed(source_messages or [], self._posts, history)
         self._row, self._unsaved_runs, self._kept_history, cut = replayed
+        self._dropped = cut
         noted = [run for run in unsaved_runs if isinstance(run, NotedRun)]
         self._noted = [run for run in noted if run.run_id not in cut]
         left = {message.run_id for message in self._kept_history}
@@ -517,7 +518,8 @@ class AgentSession:
                 self._prior = with_stored_activities(self._posted, self._stored_messages)
             else:
                 files = self._config.preserve_file_data
-                whole = self._with_own_ids(prompts_apart(self._kept_history))
+                split = prompts_apart(self._kept_history)
+                whole = self._with_own_ids([m for m in split if m.run_id not in self._dropped])
                 posted = self._run_input.messages
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
                 if edited := self._edited_ahead(history, new_turn):
