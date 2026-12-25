@@ -12,10 +12,12 @@ from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.logged_start import logged_start
+from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
+from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.utils import is_queued_input
 
-_IDS = frozenset({"prompt", "call", "result"})
+_STEPS = frozenset({"call", "result"})
 _ENDS = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 # A queued start keeps the posted input ahead of the run's own first event.
 _TO_ITS_START = 2
@@ -31,8 +33,11 @@ async def unsaved_runs(
     thread_id: str,
     request: HttpRequest,
 ) -> list[UnsavedRun]:
-    last = [message for message in history if message.run_id == history[-1].run_id]
-    if not is_compacted(history) or held_by(last, row or ()) & _IDS:
+    held = held_by(_of_run(history, history[-1].run_id), row or ())
+    said = _texts(row or ())
+    asked = _texts(OutcomeAGUIAdapter.dump_messages(history))
+    edited = any(said.get(name, text) != text for name, text in asked.items())
+    if held & _STEPS or not edited and ("prompt" in held or not is_compacted(history)):
         return []
     stored = {message.id for message in row or ()}
     found: list[UnsavedRun] = []
@@ -48,6 +53,10 @@ async def unsaved_runs(
             break
         prompts = _posted_prompts(events[0], started)
         lacked = tuple(prompt for prompt in prompts if prompt.id not in stored)
+        if prompts and said.get(prompts[-1].id, text := _text(prompts[-1])) != text:
+            if not held_by(_of_run(history, at), row or ()) & _STEPS:
+                found.append(UnsavedRun(at, (*lacked, prompts[-1])))
+            break
         if prompts and not lacked:
             break
         found.append(UnsavedRun(at, lacked))
@@ -56,14 +65,28 @@ async def unsaved_runs(
     return _each_prompt_once(found[::-1])
 
 
+def _of_run(history: Sequence[ModelMessage], run_id: str | None) -> list[ModelMessage]:
+    return [message for message in history if message.run_id == run_id]
+
+
+def _text(prompt: UserMessage) -> str:
+    return said_prompts(prompt)[0].text
+
+
+def _texts(messages: Sequence[Message]) -> dict[str, str]:
+    """What each prompt in ``messages`` says, by its id."""
+    return {m.id: _text(m) for m in messages if isinstance(m, UserMessage)}
+
+
 def _each_prompt_once(runs: list[UnsavedRun]) -> list[UnsavedRun]:
-    """``runs``, oldest first, each prompt left to the first of them that posted it."""
+    """``runs``, oldest first, each prompt left to the first that posted it, as last edited."""
+    latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     claimed: set[str] = set()
     out: list[UnsavedRun] = []
     for run in runs:
         own = tuple(prompt for prompt in run.prompts if prompt.id not in claimed)
         claimed.update(prompt.id for prompt in own)
-        out.append(UnsavedRun(run.run_id, own))
+        out.append(UnsavedRun(run.run_id, tuple(latest[prompt.id] for prompt in own)))
     return out
 
 

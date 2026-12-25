@@ -147,7 +147,8 @@ class AgentSession:
     the source thread's stored conversation, if there is one, and the snapshot's
     messages are stored under the ids it holds for them rather than fresh ones.
     ``unsaved_runs`` are the runs in it that ``source_messages`` lacks: a prompt of theirs
-    that a compaction dropped is stored in its place, and the model is not sent it.
+    that a compaction dropped is stored in its place, and the model is not sent it. One that
+    ``source_messages`` holds was edited: it replaces the stored one and what followed that.
 
     The session trusts ``run_input``. A caller that fills it from a client's post must
     first take out its ``pydantic_ai_file`` and ``pydantic_ai_uploaded_file``
@@ -493,13 +494,13 @@ class AgentSession:
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
                 again = _prompts_run_past(self._dumped(history)[0], new_turn)
                 new_turn = [message for message in new_turn if message.id not in again]
-                if self._unsaved_runs:
+                if self._unsaved_runs and _is_compacted(whole):
                     resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
                 kept = with_deliveries(self._with_stored(whole, history, new_turn))
                 pending = {call.tool_call_id for call in pending_tool_calls(history)}
-                row = _uncalled(self._source_messages or ())
+                row = _uncalled(self._row())
                 saved = without_dropped_results(new_turn, pending=pending, kept=kept, row=row)
                 if len(saved) < len(new_turn):
                     new_turn = saved
@@ -513,7 +514,7 @@ class AgentSession:
     ) -> list[Message]:
         """``history``, the part kept of the ``whole`` one, with what its thread's row holds."""
         kept, prompts = self._dumped(history)
-        row = self._source_messages or []
+        row = self._row()
         if not row and not self._unsaved_runs:
             return kept
         said = without_tool_messages(row)
@@ -545,7 +546,19 @@ class AgentSession:
             prompts=prompts,
             lost=lost.values(),
         )
-        return [lost.get(message.id, message) for message in transcript]
+        edited = {prompt.id: prompt for prompt in self._edited_prompts()}
+        return [lost.get(m.id) or _as_posted(m, edited.get(m.id)) for m in transcript]
+
+    def _row(self) -> list[Message]:
+        """The source thread's stored messages, up to a prompt that an unsaved run edited."""
+        edited = {prompt.id for prompt in self._edited_prompts()}
+        row = self._source_messages or []
+        return row[: next((at for at, m in enumerate(row) if m.id in edited), len(row))]
+
+    def _edited_prompts(self) -> list[UserMessage]:
+        """The prompts of unsaved runs that the thread stores with other text."""
+        stored = {message.id for message in self._source_messages or ()}
+        return [p for run in self._unsaved_runs for p in run.prompts if p.id in stored]
 
     def _lost_prompts(self) -> dict[str, UserMessage]:
         """The prompts of unsaved runs that the history lost, by id."""

@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Threads already stored without the call are not changed.** Posted back whole, such a thread still
   answers `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
   thread's last run.
+- **A prompt edited in a run that was killed before its save is stored with its new text.** When a stored
+  prompt was sent again under its id with new text and that run was killed, resuming it stored the old
+  text, with or without a compaction. Where a compaction had left the prompt out of the run's history, the
+  old answer stayed too, followed by the edited run's steps. On a mount with a `run_store=`, for a signed-in
+  user, the resume now takes the prompt from the run's log: it replaces the stored one and what followed
+  it, and the run's steps come after it, as when a run saves itself. A resume reads the log for this only
+  when its history says a stored prompt otherwise than the thread does, or was compacted.
+- **With only a `step_store=`, for an anonymous caller, or once the log is pruned, such a prompt still keeps
+  its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
+  with the old text are not changed. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A call that asks again is asked with its `APPROVAL_PROMPTS` phrase.** When a tool raised
   `ApprovalRequired` again once approved, the second approval request carried no phrase, after a
   post of the whole thread and after a resume. It now carries the one the first request did. A
