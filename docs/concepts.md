@@ -705,7 +705,8 @@ system prompt, so the saved thread leaves it out under either `MANAGE_SYSTEM_PRO
 while the model still receives it on that resume. The turns the summary replaced stay in
 the thread: a resume of a run that was saved keeps everything up to the end of that run and
 drops the turns saved after it. Where its history holds a compaction, a resume of a run that
-ended before it was saved, as when its worker was killed, keeps everything the thread holds.
+ended before it was saved, as when its worker was killed, keeps everything the thread holds, up to a
+stored prompt that run was sent [with new text](#which-run-a-resume-continues).
 Either way the new turn follows, and the next ordinary turn sends the model the stored turns.
 
 **Resuming a run that was never saved has two other limits.** Where its history holds no compaction,
@@ -725,6 +726,10 @@ for a tool the browser runs, or for an approval, is resumed from the call it end
 call and its result, and an approved call runs. The stored thread stays as it was up to the call and what the
 run stored beside it, such as a message a tool enqueued, and the answer follows. A resume or a fork that
 answers nothing continues from before the call.
+
+A stored prompt posted again before the answer keeps its place, with the call after it, and takes the new
+text if it was edited. One posted after the answer is asked again: the thread is cut at it, and the answer
+is not stored, since its call is gone.
 
 The call and its arguments come from the step store, where the server records what a run was left
 waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
@@ -796,7 +801,20 @@ in the same way when it is resumed itself.
 Where the thread has no stored conversation, the prompt is stored only if the log shows no end of the
 run. A run that ended may have been saved in a conversation deleted since, which stays deleted. The model
 reads the compacted history in every case. A thread that lost a prompt before 0.127.0 does not get it
-back. A prompt sent again under its stored id to a run that was killed keeps its stored text.
+back.
+
+A stored prompt sent again with new text, as when a person edits their message, replaces the stored one and
+drops what followed it. Where the run it was sent to was killed before its save, the mount decides again:
+
+- **With a `run_store=` and a signed-in user, the resume stores the new text**, as the run's log holds it,
+  then what the run did, also when no compaction ran. A later run of the same thread that was killed too
+  does not change that.
+- **With only a `step_store=`, for an anonymous caller, or once the log is pruned, the prompt keeps its stored
+  text**, and where a compaction left the prompt out of the run's history, its old answer stays too.
+
+This covers the last prompt of a post: one edited in a post that ends on a new prompt is not stored under its
+id with the new text. One sent again with the same text is stored once, in its place. A thread stored with the old text before
+0.129.0 is not changed.
 
 Some threads look the same as one whose run was never saved, and keep every stored turn too,
 followed by what the resumed history kept:
