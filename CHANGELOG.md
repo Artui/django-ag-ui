@@ -53,6 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run store cannot always show that a call ran.** Once its log is pruned, or when the thread went on with
   a run whose `parentRunId` does not lead back to the one that ran the call, the denial is still taken. See
   [which denials are refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **The connectors editor answers a `PATCH` with what is stored.** It saved `enabled` and built its
+  answer from the row it had read before, so after a `PUT` in between it showed the old name and tool
+  lists. It now reads the row again after the save, from the database it wrote, as a `PUT` now does
+  too. A connector removed before that read answers `404`, "not found".
+- **A `PUT` on a removed connector whose URL is now refused answers `404`.** A connector removed
+  while the `PUT` ran was validated as a new one, so where the URL policy had come to refuse its URL
+  the answer was a `400` on `url`.
 
 ### Changed
 
