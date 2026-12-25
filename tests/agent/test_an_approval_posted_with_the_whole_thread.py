@@ -46,7 +46,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 _HELD = _asks("c-purge", "purge", {"target": "old"})
 _POSTED = [_user("u1", "purge it"), _HELD]
 _WIPE_CALL = ("c-wipe", "purge", {"target": "logs"})
-_NOT_HELD = "no call is held for that approval"
+_NOT_HELD = "no call is held for that answer"
 
 _MOUNTS: dict[str, dict[str, Any]] = {
     "steps": {"run_store": None},

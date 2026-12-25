@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
-  it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
-  the skill was read, and signing out of a connector while its token refreshes is no longer undone.
-  Read its Breaking notes if your own code calls `update_skill`, `enable_skill` or `disable_skill`, or
-  changes the `url` or `shared_credential` of a saved connector.
-
 ### Fixed
 
 - **An answer posted with its earlier prompt no longer drops the call from the thread.** A resume may
@@ -39,6 +31,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
   with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
+  back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
+  before it writes. A `PATCH` that turned the connector off in that time was undone, and a
+  connector removed in that time was inserted again, after its credentials were revoked. A `PUT` now
+  writes only the name, the tool lists and `updated_at`, and answers with the `enabled` that is
+  stored. A `PUT` or `PATCH` on a row removed since it was read answers `404`, "not found"; the
+  `PATCH` raised before. A connector model that sets another field in `save()` or `clean()` no
+  longer has it written by a `PUT`.
+- **A connector added in the editor records who added it.** Nothing set `created_by`, so a team
+  connector kept no trace of it. A `POST connectors/` now sets it to the signed-in user before
+  `can_write` is asked, so a policy can read it there. A value your `new_connector` sets is kept,
+  and an anonymous create leaves it empty. No answer carries it. Connectors added earlier stay
+  empty.
+- **A resume that answers a call but names an earlier run no longer uses up the parked run.** On a mount
+  with a `run_store=` and a `step_store=`, a resume of a run that had ended, sent while the thread waited
+  on a later one, was taken with its approval, denial or result: it ended in `RUN_ERROR` or left the
+  answer out, and the correct resume then got a `404`. It now gets that `404`, "no resumable run", itself.
+  Nothing runs or is queued, and the call stays open. A resume of an earlier run that answers no waiting
+  call goes on from that run as before.
+- **A denial of a call that is not open no longer uses up the parked run.** An answer that approved a held
+  call and denied, or cancelled, one that had already run was taken, in a resume and in a post of the whole
+  thread. It ended in `RUN_ERROR`, and the held call could not be answered any more, or the model was told
+  that the call that ran had been denied. A denial now gets the `404` an approval gets, with the calls in
+  `calls`, where the server's record shows that the call is not open; nothing runs or is queued, and the
+  held call stays open. That includes a denial on its own, posted with the whole thread. A denial of an open
+  call is taken as before, and so is one the record cannot tell about. See [which denials are
+  refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
+  it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
+  the skill was read, and signing out of a connector while its token refreshes is no longer undone.
+  Read its Breaking notes if your own code calls `update_skill`, `enable_skill` or `disable_skill`, or
+  changes the `url` or `shared_credential` of a saved connector.
+- **The `error` of that `404` reads "no call is held for that answer"**, since it now names denials too. It
+  read "no call is held for that approval".
+
+### Security
+
+- **Only an editor changes a credential everyone uses, however the host says it is shared.** Setting
+  or removing a connector's credential on `authorize/` and `callback/` now follows
+  `credential_holder()`: when it answers `SHARED`, a caller the policy's `can_write` refuses gets a
+  `403` on each step, and the stored credential stays as it is. **If your connector model overrides
+  `credential_holder()`, upgrade.** A connector held by the requester or by a named agent works as
+  before.
+- **`sharedCredential` follows `credential_holder()` too**, in both connector lists and in a tool call's
+  `metadata`, so a client no longer offers such a connector's sign-in to someone who may not use it. A
+  `PUT` compares its `sharedCredential` with the same value, so echoing the listed one saves.
+
+## [0.127.0] — 2026-12-25
+
+### Fixed
+
 - **A call that asks again is asked with its `APPROVAL_PROMPTS` phrase.** When a tool raised
   `ApprovalRequired` again once approved, the second approval request carried no phrase, after a
   post of the whole thread and after a resume. It now carries the one the first request did. A
@@ -71,18 +117,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only if the run was queued. A prompt sent again under its stored id to a run that was killed keeps its
   stored text. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-
-### Security
-
-- **Only an editor changes a credential everyone uses, however the host says it is shared.** Setting
-  or removing a connector's credential on `authorize/` and `callback/` now follows
-  `credential_holder()`: when it answers `SHARED`, a caller the policy's `can_write` refuses gets a
-  `403` on each step, and the stored credential stays as it is. **If your connector model overrides
-  `credential_holder()`, upgrade.** A connector held by the requester or by a named agent works as
-  before.
-- **`sharedCredential` follows `credential_holder()` too**, in both connector lists and in a tool call's
-  `metadata`, so a client no longer offers such a connector's sign-in to someone who may not use it. A
-  `PUT` compares its `sharedCredential` with the same value, so echoing the listed one saves.
 
 ## [0.126.0] — 2026-12-25
 
@@ -6961,7 +6995,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...HEAD
+[0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
 [0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/Artui/django-ag-ui/compare/v0.123.0...v0.124.0
