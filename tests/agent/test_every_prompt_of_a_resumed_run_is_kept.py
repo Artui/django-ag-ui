@@ -459,3 +459,24 @@ async def test_an_edit_that_was_saved_stays_after_a_killed_run_where_a_host_adds
     await _run(view, "r4", three, source="r3")
 
     assert _users(store) == [edited, two, three]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("killed", "beside"),
+    [(False, []), (True, []), (True, [_prompt("u3", "three")])],
+    ids=["saved", "killed", "killed-with-two"],
+)
+async def test_a_prompt_sent_again_with_another_image_beside_a_new_one_shows_that_image(
+    killed: bool, beside: list[Any]
+) -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("swapper"), store, *"abc")
+    one, swapped = _prompt("u1", "one"), _prompt("u2", _captioned("two", _OTHER_PNG))
+    await _run(view, "r1", one)
+    store.killed = killed
+    await _run(view, "r2", _prompt("u2", _captioned("two")), *beside, source="r1")
+    store.killed = False
+    await _run(view, "r3", swapped, four := _prompt("u4", "four"), source="r2")
+
+    assert _users(store) == [one, swapped, *beside, four]

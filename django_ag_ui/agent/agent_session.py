@@ -912,10 +912,12 @@ def _to_a_later_prompt(
 
 
 def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
-    """``stored``, or the prompt ``posted`` under its id where that one's text was edited."""
-    if posted is None or said_prompts(posted)[0].text == said_prompts(stored)[0].text:
+    """``stored``, or ``posted`` where its text differs, or its files, which a log can lack."""
+    if posted is None:
         return stored
-    return posted
+    sent, held = said_prompts(posted)[0], said_prompts(stored)[0]
+    same = sent.text == held.text and (not sent.files or sent.files == held.files)
+    return stored if same else posted
 
 
 def _said_texts(messages: Iterable[Message]) -> dict[str, str]:
