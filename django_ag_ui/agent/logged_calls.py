@@ -14,9 +14,9 @@ from django_ag_ui.agent.edited_arguments import edited_arguments
 
 
 async def logged_calls(
-    runs: RunStore, run_id: str, calls: Collection[str], *, request: HttpRequest
+    runs: RunStore, run_id: str, calls: Collection[str], *, thread_id: str, request: HttpRequest
 ) -> list[ToolCallPart]:
-    """``calls`` as streamed by ``run_id`` or a run it answers, then as edited, the newest last."""
+    """``calls`` as streamed then edited, newest last; a client can name any run as a parent."""
     held: list[ToolCallPart] = []
     edits: list[tuple[str, dict[str, Any]]] = []
     at: str | None = run_id
@@ -24,11 +24,11 @@ async def logged_calls(
     while wanted and at is not None and at not in read:
         read.add(at)
         events = [entry.event for entry in await runs.read(at, request=request)]
+        started = _started_with(events)
+        if started is None or started.thread_id != thread_id:
+            break
         streamed = _streamed(events)
         held += [streamed[call] for call in streamed if call in wanted]
-        started = _started_with(events)
-        if started is None:
-            break
         wanted = (wanted - streamed.keys()) & approved_calls(started)
         edited = edited_arguments(started.resume or ())
         edits += [(call, edited[call]) for call in edited if call in wanted]

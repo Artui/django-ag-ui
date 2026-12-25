@@ -11,7 +11,11 @@ from django.core.exceptions import PermissionDenied
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredRunEvent
+from django_spec_agents.contrib.store.models.stored_run import StoredRun
 from django_spec_agents.contrib.store.models.stored_run_log import StoredRunLog
+from django_spec_agents.contrib.store.models.stored_snapshot import StoredSnapshot
+from django_spec_agents.contrib.store.models.stored_step_event import StoredStepEvent
+from django_spec_agents.contrib.store.models.stored_tool_effect import StoredToolEffect
 from pydantic_ai import FunctionToolset, RunContext
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
 from pydantic_ai.messages import ModelMessage
@@ -252,6 +256,63 @@ async def test_the_run_a_client_names_as_the_parent_is_no_record() -> None:
     await thread.post("second", *_posted(), answers=[_YES], parentRunId="elsewhere")
     started = await StoredRunEvent.objects.aget(event__runId="second", event__type="RUN_STARTED")
     assert started.event["input"]["parentRunId"] == "first"
+
+    await thread.post("third", *_posted(), answers=[_YES])
+
+    assert thread.ran == ["old", "old"]
+
+
+async def test_a_log_of_a_run_on_another_thread_proves_nothing() -> None:
+    thread = await _asked_again("runs")
+    thread.script = [[("confirm", {"target": "all"}, "c-1")]]
+    await thread.post("elsewhere", _ASKED, thread_id="t8")
+    started = await StoredRunEvent.objects.aget(event__runId="second", event__type="RUN_STARTED")
+    # As a release that logged the client's parentRunId could have kept it.
+    started.event["input"]["parentRunId"] = "elsewhere"
+    await started.asave()
+
+    await _refused(thread, *_posted("all"), answers=[_YES], calls=["c-1"])
+
+    started.event["input"]["parentRunId"] = "first"
+    await started.asave()
+    await thread.post("third", *_posted(), answers=[_YES])
+    assert thread.ran == ["old", "old"]
+
+
+@_each_record
+async def test_edited_arguments_sent_as_null_keep_the_arguments_of_the_call(mount: str) -> None:
+    thread = await _asked_again(mount, _answer("c-1", approved=True, editedArgs=None))
+
+    await thread.post("third", *_posted(), answers=[_YES])
+
+    assert thread.ran == ["old", "old"]
+
+
+async def test_a_completed_run_with_no_snapshot_is_passed_over() -> None:
+    thread = _Confirms(await _user_named("approver"), asks=1, **_MOUNTS["steps"])
+    await thread.post("first", _ASKED)
+    await thread.post("chat", _ASKED, _user("u2", "hello"))
+    await StoredSnapshot.objects.filter(run_id="chat").adelete()
+
+    await thread.post("second", *_posted(), answers=[_YES])
+
+    assert thread.ran == ["old"]
+
+
+async def test_a_call_held_again_outlives_the_step_records_of_the_run_that_made_it() -> None:
+    thread = await _asked_again("steps")
+    for model in (StoredRun, StoredSnapshot, StoredStepEvent, StoredToolEffect):
+        await model.objects.filter(run_id="first").adelete()
+
+    await thread.post("third", *_posted(), answers=[_YES])
+
+    assert thread.ran == ["old", "old"]
+
+
+async def test_a_call_held_again_is_proven_by_its_snapshot_once_the_logs_are_pruned() -> None:
+    thread = await _asked_again("both")
+    await StoredRunLog.objects.all().adelete()
+    await StoredRunEvent.objects.all().adelete()
 
     await thread.post("third", *_posted(), answers=[_YES])
 

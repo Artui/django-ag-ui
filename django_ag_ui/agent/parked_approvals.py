@@ -24,12 +24,13 @@ async def parked_approvals(
     if steps is not None:
         snapshot = await steps.latest_snapshot(run_id=run_id, include_interrupted=True)
     if snapshot is None:
-        return await logged_calls(runs, run_id, held, request=request)
+        return await logged_calls(runs, run_id, held, thread_id=state.thread_id, request=request)
     kept = [call for call in pending_tool_calls(snapshot.messages) if call.tool_call_id in held]
     responses = [m for m in snapshot.messages if isinstance(m, ModelResponse)]
     if all(response.run_id == run_id for response in responses[-1:]):
         return kept
-    return [*await logged_calls(runs, run_id, held, request=request), *kept]
+    logged = await logged_calls(runs, run_id, held, thread_id=state.thread_id, request=request)
+    return [*logged, *kept]
 
 
 __all__ = ["parked_approvals"]

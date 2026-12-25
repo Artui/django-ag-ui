@@ -323,7 +323,9 @@ To turn the check on:
 A record counts only while the store keeps it. A mount with a run store and no step store
 reads the held call from the run's log, so pruning that log ends the check's proof, and the
 approval gets a `404`. For a call held again after an approval, that takes the log of the run
-that made the call and of each run that approved it since.
+that made the call and of each run that approved it since. On such a mount, a call that 0.125.0
+left held a second time still gets the `404`, since the log it kept of the run that approved the
+call does not name the run before it: the call can only be denied, or asked for again.
 
 **A call held before 0.125.0 on a mount with a step store and no run store can no longer be
 approved**, nor can one held for an anonymous caller whose step store records them: the older

@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `step_store=` or only a `run_store=`, and for an anonymous caller whose step store records them, so
   the call could only be denied. The server now reads from either store that the call is held again. A
   call that ran, or failed, once approved is still refused. A second approval by a resume still needs
-  both stores. See [Custom
+  both stores. On a mount with only a `run_store=`, a call already held a second time when you upgrade
+  still answers `404`, since the log 0.125.0 kept does not name the run before: it can only be denied,
+  or asked for again. See [Custom
   clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 - **Such a call keeps the arguments an earlier approval edited.** With both stores, a second approval
   used to run the arguments the model had given, though the person was asked about the edited ones, by a

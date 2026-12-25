@@ -169,6 +169,10 @@ instance. On each POST it:
    `code` is `identifier_too_long`. A resume that a store refuses with
    `IdentifierTooLongError` while it reads the source run's thread is the same
    `400`.
+   It also refuses a posted tool result whose call no earlier message makes, with
+   a `400` naming those calls in `calls`, beside `error` and `thread_id`: nothing
+   is claimed, saved, queued or streamed. A resume may send a result without its
+   call.
 3. Takes **this endpoint's** `Agent` — built once, on the first request, and
    reused by every run thereafter (via the factory or `build_agent`). See
    [One agent, many runs](#one-agent-many-runs).
