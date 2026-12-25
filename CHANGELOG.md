@@ -57,7 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   posted before a new prompt. If its text was edited, the new text is stored in that place only where the
   post answers the call: with no answer in the post, an edited prompt still replaces the stored one and
   what followed it. A prompt that is really asked again still cuts the thread at it, and a result posted
-  with it no longer stays without the call that was cut.
+  with it no longer stays without the call that was cut. Where that run was killed and a compaction dropped
+  the answer from its history, the call still stays, without its result, as in 0.128.0.
 - **Threads already stored without the call are not changed.** Posted back whole, such a thread still
   answers `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
   thread's last run.
@@ -69,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, and the run's steps come after it, as when a run saves itself. A resume reads the log for this only
   when its history says a stored prompt otherwise than the thread does, or was compacted. One case is left:
   where the run before that prompt failed after a tool call, the killed run is taken for a saved one, and
-  the prompt keeps its old text.
+  the prompt can keep its old text or its old answer.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, such a prompt still keeps
   its stored text.** Threads already stored with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
@@ -86,15 +87,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
-- **After a run that failed after a tool call, two prompts sent to killed runs are not yet stored so.** The
-  killed runs are taken for saved ones. The first of the two prompts gets an id the server made, or is
-  stored twice when two runs had failed before the kill.
+- **After a run that failed after a tool call, a prompt sent before the resume is not always stored so.** The
+  killed run is taken for a saved one, and one killed run is enough. A prompt ahead of the last one in its
+  post, or the prompt of a run that failed just before it, can get an id the server made or be stored twice.
+  0.128.0 does the same.
 - **One order can still lose a new prompt.** When it was posted ahead of a stored one to a run killed before
   the model answered, and the stored one alone was then posted to a second such run, the new one is not
   stored: the thread reads as it does after a saved run that failed.
-- **After a compaction, two killed runs in an earlier turn can still lose the first one's turn.** The first
-  resumed a run before the thread's last one, and the second was sent a later stored prompt, edited or ahead
-  of a new one. The first run's prompt and answer are then not stored.
+- **The turn of a killed run can still be lost, with no compaction.** The run resumed one before the thread's
+  last run. One killed run is enough: it was sent a later stored prompt ahead of a new one, and the next run,
+  which was saved, was sent that stored prompt again, edited or as its last. Where the next run was killed too,
+  that can happen when it was sent the stored prompt unedited ahead of a new one, or edited where the first
+  had got no answer. The new prompt of the first run and what followed it are then not stored. Where the
+  first run was compacted, the next one ends in `RUN_ERROR`, and a resume of that one gets a `404`.
 - **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
   that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
   the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
