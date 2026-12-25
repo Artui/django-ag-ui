@@ -28,9 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, and the run's steps come after it, as when a run saves itself. A resume reads the log for this only
   when its history says a stored prompt otherwise than the thread does, or was compacted.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, such a prompt still keeps
-  its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
-  with the old text are not changed. See [which run a resume
+  its stored text.** Threads already stored with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A prompt posted again to killed runs no longer costs the thread its earlier turns.** When a prompt was
+  sent to a run that was killed, and sent again to a second one that was killed too, a compaction could leave
+  that prompt first in the history, and the next resume dropped the answered turns before it. On a mount with a
+  `run_store=`, for a signed-in user, the thread keeps them, and the prompt is stored once. An edit still drops
+  what followed the prompt. Turns already lost are not brought back.
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
