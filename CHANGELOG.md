@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.128.0] — 2026-12-25
+
 ### Fixed
 
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
@@ -6973,7 +6975,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...HEAD
+[0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0
 [0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
 [0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...v0.125.0
