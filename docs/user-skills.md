@@ -16,13 +16,14 @@ Hand `AGUIServer` the model's policy and the mount does three things with it:
 The runtime ships an abstract model and a protocol; the tenant relation and the rules
 are yours. A `SkillPolicy` answers three questions: which skills a request sees
 (`visible`), whether it may save one (`can_write`), and where a new one goes
-(`new_skill`).
+(`new_skill`). The three optional methods below it, `scope`, `place` and `name_taken`,
+let people [share a skill and take it back](#sharing-a-skill-and-taking-it-back).
 
 ```python
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
-from django_spec_agents.skills import AbstractSkill
+from django_spec_agents.skills import AbstractSkill, InvalidSkillError
 
 
 class Skill(AbstractSkill):
@@ -56,7 +57,37 @@ class SkillPolicy:
     def new_skill(self, request):
         org = request.user.membership.organisation
         return Skill(organisation=org, owner=request.user)
+
+    def scope(self, request, skill):
+        return "shared" if skill.owner_id is None else "personal"
+
+    def place(self, request, skill, scope):
+        if scope == "shared":
+            skill.owner = None
+            return
+        creator = skill.created_by
+        if (
+            creator is None
+            or not creator.is_active
+            or not skill.organisation.membership_set.filter(user=creator).exists()
+        ):
+            raise InvalidSkillError(
+                "Nobody would see this skill, so turn it off instead.", field="scope"
+            )
+        skill.owner = creator
+
+    def name_taken(self, request, skill):
+        same = Skill.objects.filter(
+            organisation=skill.organisation, owner=skill.owner, name=skill.name
+        )
+        return same.exclude(pk=skill.pk).exists()
 ```
+
+`can_write` does not look at the name. `name_taken` does, and its refusal says which field
+to change, where one from `can_write` is a `403` that names none. Two requests can still
+take one name at the same moment, so add a
+[constraint for each scope](https://artui.github.io/django-spec-agents/skills/#refusing-a-name-that-is-taken)
+too.
 
 Then mount it:
 
@@ -127,10 +158,11 @@ place a skill's body reaches the browser, and only for a skill the caller may wr
 
 | Request | Answer |
 | --- | --- |
-| `GET skills/editor/` | `{"skills": [skill, ...]}`, every skill the caller sees and `can_write` admits, disabled ones included |
-| `POST skills/editor/` with a whole skill | `201` and the created skill |
-| `PUT skills/editor/<id>/` with a whole skill | `200` and the replaced skill (a rename is allowed) |
+| `GET skills/editor/` | `{"skills": [skill, ...]}`, every skill the caller sees and `can_write` admits, disabled ones included, and `createScopes` where the policy can place a skill |
+| `POST skills/editor/` with a whole skill, and optionally `scope` | `201` and the created skill |
+| `PUT skills/editor/<id>/` with a whole skill | `200` and the replaced skill (a rename is allowed; a `scope` is ignored) |
 | `PATCH skills/editor/<id>/` with `{"enabled": false}` or `{"enabled": true}` | `200` and the skill, turned off or back on |
+| `PATCH skills/editor/<id>/` with `{"scope": "shared"}` or `{"scope": "personal"}` | `200` and the skill, [shared or taken back](#sharing-a-skill-and-taking-it-back) |
 
 A skill on the wire:
 
@@ -150,43 +182,89 @@ A write sends `name`, `description` and `body`, with `userInvocable` and
 `modelInvocable` optional (both default to `true`). `id` is the row's primary key as a
 string.
 
-An entry can also say whose skill it is. Give the policy a `scope` method and every
-entry the editor answers with carries `"scope"`, either `"personal"` or `"shared"`:
-
-```python
-class SkillPolicy:
-    def scope(self, request, skill):
-        return "shared" if skill.owner_id is None else "personal"
-
-    ...
-```
+An entry can also say whose skill it is. Give the policy a `scope` method, as the example
+above does, and every entry the editor answers with carries `"scope"`, either
+`"personal"` or `"shared"`.
 
 The method is optional, and is the one django-spec-agents' `SkillScoping` protocol
 declares (0.28.0); `SkillPolicy` itself does not require it. A policy without it, or one
 whose method returns `None`, leaves the key out. `scope` describes a skill and grants nothing (`can_write` still decides who
-may save it), a write does not send it, and the `skills/` catalog does not carry it.
+may save it), and the `skills/` catalog does not carry it.
 
-Every write goes through the runtime's `create_skill`, `update_skill`, `disable_skill`
-and `enable_skill`, so the rules are the authoring tools' own:
+Every write goes through the runtime's `create_skill`, `update_skill`, `disable_skill`,
+`enable_skill` and `change_skill_scope`, so the rules are the authoring tools' own:
 
 | Status | When |
 | --- | --- |
-| `400` `{"error": "..."}`, `"field"` when one key broke it | the body is not a JSON object, a field has the wrong type, or a runtime rule breaks: the name is not kebab-case or is reserved, a description or body is empty, too long or flagged by the policy's `scanner` |
-| `403` `{"error": "..."}` | the policy's `can_write` refuses the write |
-| `404` `{"error": "not found"}` | the `<id>` is one the caller cannot see, or sees and may not write |
+| `400` `{"error": "..."}`, `"field"` when one key broke it | the body is not a JSON object, a field has the wrong type, or a runtime rule breaks: the name is not kebab-case or is reserved, a description or body is empty, too long or flagged by the policy's `scanner`, the name is taken (`name_taken`), the skill cannot go in that `scope`, or a `PATCH` holds both `scope` and `enabled`, or neither |
+| `403` `{"error": "..."}` | the policy's `can_write` refuses the write, or the skill in the scope asked for |
+| `404` `{"error": "not found"}` | the `<id>` is one the caller cannot see, or sees and may not write, or was deleted while the request ran |
 | `409` `{"error": "..."}` | the caller already sees the most enabled skills the runtime allows |
 | `415` `{"error": "..."}` | a write whose content type is not `application/json` |
 
 No error carries a skill's body. A `400` names the write's key that broke the rule in
-`field` (`name`, `description`, `body`, `userInvocable`, `modelInvocable` or `enabled`),
-so the message can sit under that input; the key is absent when no one field broke it
-(the body is not a JSON object), and then the message belongs beside the form.
+`field` (`name`, `description`, `body`, `userInvocable`, `modelInvocable`, `enabled` or
+`scope`), so the message can sit under that input; the key is absent when no one field
+broke it (the body is not a JSON object, or a `PATCH` does not hold exactly one of its
+keys), and then the message belongs beside the form.
 
 Unlike the thread and attachment endpoints, the editor is CSRF-checked by default, so a
 cross-site write without a token is refused with `403` whatever its content type. Only
 an explicit `csrf_exempt=True` on the server exempts it; the server's unstated default
 does not. Its writes must also be `application/json`, and are refused with `415`
 otherwise.
+
+### Sharing a skill and taking it back
+
+A policy with both `scope` and `place` can move a skill, and the editor then says what the
+caller may do. A policy without either, or where one is `None`, sends neither key:
+
+- **`scopes`**, on every skill: the scopes this caller may move it to, `[]` for none.
+- **`createScopes`**, beside `skills` in the list: the scopes a create may name, the one
+  `new_skill` gives first, `[]` when the caller may create nowhere.
+
+```json
+{
+  "skills": [
+    {
+      "id": "42",
+      "name": "triage",
+      "description": "Sort the inbox.",
+      "body": "Read every unread message, then ...",
+      "userInvocable": true,
+      "modelInvocable": true,
+      "enabled": true,
+      "scope": "personal",
+      "scopes": ["shared"]
+    }
+  ],
+  "createScopes": ["personal", "shared"]
+}
+```
+
+Both are worked out by asking `place` on an unsaved copy, then `can_write` of the result,
+except that taking a skill back does not ask `can_write` about the result. A scope that
+`place` refuses is left out. So `place` runs for every skill in the list: if it reads
+`created_by`, add `select_related("created_by")` to `visible`.
+
+They promise only that the caller may ask. A taken name, a reserved one and a text the
+scanner flags are found by the move itself, whose `400` names the field, so the person
+reads the reason.
+
+`PATCH` with `{"scope": "shared"}` shares the skill and `{"scope": "personal"}` takes it
+back, through the runtime's
+[`change_skill_scope`](https://artui.github.io/django-spec-agents/skills/#sharing-a-skill-and-taking-it-back).
+Its text, flags and `enabled` stay as they were, and the scope it already has changes
+nothing. A `POST` with `scope` creates the skill there, and without one where `new_skill`
+says.
+
+**Whose a skill is once taken back is `place`'s to decide.** The example gives it to the
+person who created it, whoever takes it back. An admin who takes back a colleague's skill
+still gets `200` and the skill, with `"scopes": []`, but can no longer reach it: the next
+list does not have it. Read the list again after a move.
+
+**A move sends no `ag_ui.skills_changed`.** That event exists only inside a run, so another
+open page sees the move when it next reads the list. The next run reads the skills afresh.
 
 ## In a run
 
@@ -201,6 +279,9 @@ body says.
 `create-skill` skill. The four writes are marked destructive, so with the tool guard on
 each waits for the user's approval. A named agent's run gets only `list_skills`, and not the
 `create-skill` skill, because `can_write` is asked about the person and not the agent.
+Where the policy can place a skill, the `create_skill` tool also takes a `scope`, so the
+approval card shows it. No tool moves a stored skill: that is a person's click in the
+editor.
 
 The run's request comes from `deps.call_context["request"]`, which the default deps
 carry. A `deps_factory=` that builds its own deps must put the request there; a run

@@ -7,8 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The skill editor shares a stored skill and takes it back.** `PATCH skills/editor/<id>/` takes
+  `{"scope": "shared"}` or `{"scope": "personal"}` where the policy has django-spec-agents' `place`
+  beside `scope`. A name taken there, a reserved name, a flagged text and a refusal from `place` are
+  each a `400` with the `field`, and a scope the caller may not write is a `403`. Each skill then
+  carries `scopes`, the scopes this caller may move it to, and the list carries `createScopes`, the
+  scopes a create may name, the default first. `POST` takes an optional `scope`; `PUT` ignores one. A
+  policy without `place` sends neither key. A move sends no `ag_ui.skills_changed`, so a page reads
+  the list again after one. See
+  [Sharing a skill and taking it back](https://artui.github.io/django-ag-ui/user-skills/#sharing-a-skill-and-taking-it-back).
+- **The mount passes on the policy's `place` and `name_taken`.** The editor refuses a name that
+  `name_taken` says is taken with a `400` on `name`, the authoring tools refuse it too, and their
+  `create_skill` takes a `scope` where the policy can place a skill.
+
 ### Fixed
 
+- **A skill deleted while an editor request runs is a `404`.** A `PUT` or a `PATCH` that had found the
+  skill before another request deleted it ended in a server error.
 - **An answer posted with its earlier prompt no longer drops the call from the thread.** A resume may
   post a stored prompt again beside the result of the call the run waits on, without the message that
   makes the call. The run took the answer, but the save cut the thread at the prompt and stored the
@@ -63,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The skill editor's `PATCH` takes exactly one of `scope` and `enabled`.** A body with neither was
+  already a `400`, and no longer says `"field": "enabled"`. One with both is now a `400`, where `scope`
+  used to be ignored.
+- **A `POST` to the skill editor no longer ignores a `scope`.** A policy that cannot place a skill
+  refuses any but the one `new_skill` gives, with a `400` on `scope`.
 - **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
   it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
   the skill was read, and signing out of a connector while its token refreshes is no longer undone.
