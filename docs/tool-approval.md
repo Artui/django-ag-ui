@@ -251,9 +251,12 @@ To change the arguments, leave the posted call as it was and put the new ones in
 - At any other time (the thread is idle, its last run failed, or it has had no run), and on a mount
   with only a `step_store=`, the step store decides. It is a call that the last step snapshot of the
   thread's newest run holds a result for, other than a denial, and does not leave pending.
-- With only a `run_store=`, no denial is refused while the thread does not wait, not even one of a
-  call that has run. The run store records a run that was stopped or timed out as it records one that
-  finished, so it cannot show that the call is not open.
+- With only a `run_store=`, at any time the thread does not wait, the log of the thread's last run decides,
+  and then the log of each run its `parentRunId` leads back to: an answer's run names the run it answers.
+  A denial is refused where the newest of those logs that names the call ends on a result for it, other than
+  a denial or one that says the call was interrupted. So a call left open by a run that was stopped or timed out can still
+  be denied. A denial of a call that ran is still taken where no log can show it: once the log is pruned, or
+  when the thread went on with a run that does not name the one that ran the call.
 
 Any other denial is taken. A denial's arguments are not compared, since it runs nothing.
 

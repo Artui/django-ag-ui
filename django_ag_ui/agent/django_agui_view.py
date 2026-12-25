@@ -79,12 +79,14 @@ from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.open_calls import open_calls
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.parked_approvals import parked_approvals
 from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.run_owner import RunOwner
+from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
@@ -124,6 +126,8 @@ from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
 _logger = logging.getLogger("django_ag_ui.agent")
+_CALL_EVENTS = frozenset({"TOOL_CALL_START", "TOOL_CALL_RESULT"})
+_NOT_RUN = frozenset({"denied", "interrupted"})
 
 
 class DjangoAGUIView:
@@ -1221,7 +1225,11 @@ class DjangoAGUIView:
         if state is not None and state.active_run_id is not None:
             return _busy(thread_id, state.active_run_id)
         posted = open_calls(run_input) if history is None else []
-        closed = await _closed(denied, run_input, history, state, steps) if denied else set()
+        closed = set[str]()
+        if steps is None and parked_run(state) is None:
+            closed = await _logged_as_run(denied, runs, state, request)
+        elif denied:
+            closed = await _closed(denied, run_input, history, state, steps)
         if not (approved or closed):
             return None, run_input
         if runs is None:
@@ -1462,7 +1470,7 @@ async def _closed(
         browser = {tool.name for tool in run_input.tools}
         asked = {c.tool_call_id for c in open_calls(run_input) if c.tool_name in browser}
         return denied - asked - {call.tool_call_id for call in state.waiting}
-    runs = [] if steps is None else await steps.list_runs(conversation_id=run_input.thread_id)
+    runs = await steps.list_runs(conversation_id=run_input.thread_id)
     if not runs:
         return set()
     snapshot = await steps.latest_snapshot(run_id=runs[-1].run_id, include_interrupted=True)
@@ -1472,6 +1480,27 @@ async def _closed(
         p.tool_call_id for p in parts if isinstance(p, ToolReturnPart) and p.outcome != "denied"
     }
     return denied & told - _pending(messages)
+
+
+async def _logged_as_run(denied: set[str], runs: Any, state: Any, request: HttpRequest) -> set[str]:
+    """The ``denied`` calls that ran, by the newest log to name each, back from the last run's."""
+    ran, unseen, read = set[str](), set(denied), set[str]()
+    at = None if state is None else state.last_run_id
+    while unseen and at is not None and at not in read:
+        read.add(at)
+        events = [entry.event for entry in await runs.read(at, request=request)]
+        started = logged_start(events)
+        if started is None or started.thread_id != state.thread_id:
+            break
+        last = {event["toolCallId"]: event for event in events if event["type"] in _CALL_EVENTS}
+        ran |= {call for call in unseen & last.keys() if _ran(last[call])}
+        unseen -= last.keys()
+        at = started.parent_run_id
+    return ran
+
+
+def _ran(event: dict[str, Any]) -> bool:
+    return event["type"] == "TOOL_CALL_RESULT" and event.get(OUTCOME_FIELD) not in _NOT_RUN
 
 
 def _pending(messages: Sequence[ModelMessage]) -> set[str]:

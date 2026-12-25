@@ -39,6 +39,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a correct answer beside it, and the call stays open. Such an answer never worked, so a client that sends
   back the interrupt's own `id` sees no change. See [custom
   clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **With only a `run_store=`, a denial of a call that ran is refused too.** While the thread did not wait,
+  such a denial was taken, and the model was told that a call which ran had been denied. A denial, or a
+  cancelled answer, posted with the whole thread now gets the `404` "no call is held for that answer", with
+  the call in `calls`, where the log of the thread's last run, or of a run it answers, holds the call's
+  result. That is so after a run that finished and after one that failed. This lifts the limit that the
+  entry on denials below states for such a mount. A call still open after a stop or a timeout, in its tool
+  too, can be denied as before. A request with no denial reads nothing more, and neither does a mount with a
+  `step_store=`.
+- **A run store cannot always show that a call ran.** Once its log is pruned, or when the thread went on with
+  a run whose `parentRunId` does not lead back to the one that ran the call, the denial is still taken. See
+  [which denials are refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
