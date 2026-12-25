@@ -25,10 +25,12 @@ async def logged_calls(
         read.add(at)
         events = [entry.event for entry in await runs.read(at, request=request)]
         started = _started_with(events)
-        if started is None or started.thread_id != thread_id:
+        if at != run_id and (started is None or started.thread_id != thread_id):
             break
         streamed = _streamed(events)
         held += [streamed[call] for call in streamed if call in wanted]
+        if started is None:
+            break
         wanted = (wanted - streamed.keys()) & approved_calls(started)
         edited = edited_arguments(started.resume or ())
         edits += [(call, edited[call]) for call in edited if call in wanted]

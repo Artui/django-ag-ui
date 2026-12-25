@@ -739,7 +739,7 @@ other run:
   ends in `RUN_ERROR`. A browser's result alone goes on, and the model is told the held call was interrupted.
 - **A resumed approval counts once only with a `run_store=` and a signed-in user**, since the store hands a
   parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
-  owns a run, an approval resumed again runs the call again.
+  owns a run, an approval resumed again runs the call again, also after the call was denied or failed.
 - **A tool that raises `ApprovalRequired` again once approved is approved again by another resume**, of the
   run that asked again. If an approval posted with the whole thread edited the arguments, the call runs
   with the edited ones. A run that failed or was cut off after the approval holds no call, so approving

@@ -271,6 +271,19 @@ async def test_a_log_of_a_run_on_another_thread_proves_nothing() -> None:
     assert thread.ran == ["old", "old"]
 
 
+async def test_the_parked_run_proves_its_own_call_where_its_log_holds_no_input() -> None:
+    thread = _Confirms(await _user_named("approver"), asks=1, **_MOUNTS["runs"])
+    await thread.post("first", _ASKED)
+    started = await StoredRunEvent.objects.aget(event__runId="first", event__type="RUN_STARTED")
+    # As a release before 0.85.0 logged it.
+    del started.event["input"]
+    await started.asave()
+
+    await thread.post("second", *_posted(), answers=[_YES])
+
+    assert thread.ran == ["old"]
+
+
 @_each_record
 async def test_edited_arguments_sent_as_null_keep_the_arguments_of_the_call(mount: str) -> None:
     thread = await _asked_again(mount, _answer("c-1", approved=True, editedArgs=None))

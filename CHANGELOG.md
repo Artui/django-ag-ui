@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Such a call keeps the arguments an earlier approval edited.** With both stores, a second approval
   used to run the arguments the model had given, though the person was asked about the edited ones, by a
   resume as well. The call is now held with the edited arguments, and an approval without `editedArgs`
-  runs those.
+  runs those. A call already waiting again when you upgrade, after an edit, may still run with the
+  arguments the model gave: to be sure of them, deny it and ask again.
 - **A queued approval posted with the whole thread runs only while the thread still waits for it.** On a
   mount with a `firing_queue=`, a detached start that approves a call now claims the run that holds the
   call, as one served directly and a queued resume already did. Where another answer has taken that run
