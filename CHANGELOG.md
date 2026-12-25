@@ -32,12 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compaction.** A resume rebuilds such a run from its last step snapshot, and where a compaction in that
   run had left the prompt out, the thread was stored without the person's own message. On a mount with a
   `run_store=`, for a signed-in user, the resume now takes it from the run's log and stores it once, in its
-  place, and so for each unsaved run that one had resumed. A run that a later resume cut from the thread
-  gets its prompt back the same way. The model still reads the compacted history.
+  place, and so for each unsaved run in the same thread that one had resumed. A run that a later resume
+  cut from the thread gets its prompt back the same way. The model still reads the compacted history.
   Only a resume of a compacted run its thread does not hold reads the log.
 - **Some prompts are still lost, and none lost before is brought back.** With only a `step_store=`, for
-  an anonymous caller, or once the log is pruned, nothing holds the prompt. A file sent as bytes is stored
-  only if the run was queued. See [which run a resume
+  an anonymous caller, or once the log is pruned, nothing holds the prompt. Give the mount a `run_store=`
+  to keep these prompts; an anonymous caller's are still not kept with one. A file sent as bytes is stored
+  only if the run was queued. A prompt sent again under its stored id to a run that was killed keeps its
+  stored text. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ## [0.126.0] — 2026-12-25

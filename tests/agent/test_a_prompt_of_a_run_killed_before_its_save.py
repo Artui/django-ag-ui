@@ -712,3 +712,15 @@ async def test_an_unsaved_run_that_answers_like_a_stored_turn_drops_no_later_tur
 
     assert thread.row[: len(before)] == before
     assert _ids(thread) == ["m1", "m2", "m3", "m5"]
+
+
+@_LOSING
+async def test_a_prompt_sent_again_to_a_killed_run_keeps_its_stored_text(strategy: Any) -> None:
+    thread = await _thread("editor", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("m3", source="m2", posted=[_user("m2", "edited")], killed=True)
+
+    await thread.turn("m4", source="m3", notes=[])
+
+    assert _asked(thread) == [("m1", "m1"), ("m2", "m2"), ("m4", "m4")]
