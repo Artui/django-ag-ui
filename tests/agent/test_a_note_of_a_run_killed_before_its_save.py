@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import deepcopy
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -168,7 +169,10 @@ _LOOKED = (
     ModelRequest(parts=[ToolReturnPart("look", "found", "h1"), UserPromptPart("a note")]),
 )
 _ANSWER = (ModelResponse(parts=[TextPart("handed on")]), ModelRequest.user_text_prompt("go on"))
-_TWO = (UserPromptPart("a note"), UserPromptPart("its end"))
+_TWO = (
+    UserPromptPart("a note"),
+    UserPromptPart("its end", timestamp=datetime(2026, 1, 1, tzinfo=UTC)),
+)
 _PROMPTS = [
     pytest.param([["a note"]], id="one"),
     pytest.param([["a note", "another"]], id="two-from-one-call"),
