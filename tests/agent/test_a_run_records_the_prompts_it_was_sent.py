@@ -38,6 +38,11 @@ from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import (
     _users,
     _view,
 )
+from tests.agent.test_kept_user_messages_are_stored_once import (
+    _BOTH,
+    _after_an_unsaved_prompt,
+    _prompt_ids,
+)
 
 
 async def _snapshot(user: Any, run_id: str) -> list[ModelMessage]:
@@ -127,6 +132,17 @@ async def test_a_prompt_from_before_the_record_keeps_what_it_had_once_joined_to_
         [{"type": "text", "text": "first"}],
     ]
     assert not any("metadata" in message for message in row[1:3])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_killed_prompt_from_before_the_record_is_not_taken_for_one_that_reads_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _as_before_the_record(monkeypatch)
+
+    thread = await _after_an_unsaved_prompt("go on", "go on")
+
+    assert _prompt_ids(thread) == _BOTH
 
 
 def _records(loaded: list[ModelMessage]) -> list[Any]:

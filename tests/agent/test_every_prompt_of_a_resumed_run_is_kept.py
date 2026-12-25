@@ -7,10 +7,11 @@ import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import ModelRequestNode, RunContext
-from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
 from pydantic_ai.messages import BinaryContent, ModelRequest, TextContent, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai_harness.compaction import SlidingWindowCompaction
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from tests.agent.test_a_resume_keeps_the_stored_turns import _KilledStore
@@ -218,6 +219,21 @@ async def test_a_failed_prompt_a_capability_added_one_to_comes_back_whole_from_t
     await _run(view, "r5", five := _prompt("u5", "five"), source="r3")
 
     assert _users(store) == [one, two, three, five]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_goes_on_where_a_window_leaves_an_added_prompt_right_before_the_next() -> None:
+    store = _ThreadStore()
+    window = [SlidingWindowCompaction(keep_messages=1), CompactionThreshold(tokens=1)]
+    host = [_AddsAPromptEarly(), *window]
+    view = _view(await _user_named("windowed"), store, *"abc", capabilities=host)
+    sent = [_prompt(name, _captioned(name)) for name in ("u1", "u2", "u3")]
+    await _run(view, "r1", sent[0])
+    await _run(view, "r2", sent[1], source="r1")
+    body = await _run(view, "r3", sent[2], source="r2")
+
+    assert "RUN_ERROR" not in body
+    assert _users(store) == sent
 
 
 async def _posted_again(first: list[Any], *again: Any) -> tuple[Any, Any]:
