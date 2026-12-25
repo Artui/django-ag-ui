@@ -285,7 +285,7 @@ class RunTranscript:
 
     def _with_cut_messages(self, messages: Sequence[Message], *, compacted: bool) -> list[Message]:
         """``messages`` under streamed ids, with the streamed ones a compaction cut from them."""
-        streamed = self._streamed()
+        streamed = self.streamed()
         keys = {(), *(_call_key(message) for message in messages)}
         if not compacted and all(_call_key(message) in keys for message in streamed):
             return self.with_streamed_ids(messages)
@@ -312,7 +312,7 @@ class RunTranscript:
             and activity.content.get("messages")
         }
 
-    def _streamed(self) -> list[Message]:
+    def streamed(self) -> list[Message]:
         """What the run streamed and stores, in stream order, a tool's own messages aside."""
         parted = self._parted_by_a_delivery()
         drafts = {item.message_id: item for item in self._items if isinstance(item, _Draft)}

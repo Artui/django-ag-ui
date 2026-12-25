@@ -337,3 +337,24 @@ def test_a_row_is_kept_whole_where_nothing_was_unsaved_or_answered() -> None:
 
 def test_a_row_the_history_shares_nothing_with_keeps_no_tools_message() -> None:
     assert _ids(full_transcript([_user("x", "other")], [_MARKED, *_ROW])) == ["x"]
+
+
+def test_a_note_after_the_result_a_history_ends_at_stays_and_a_view_does_not() -> None:
+    kept: list[Message] = [_user("u1", "one"), _call("a1", "server"), _result("r1", "server")]
+    view = ActivityMessage(id="chart", role="activity", activity_type="chart", content={})
+    notes = [_note("n1", "a note"), _note("n2", "another")]
+
+    assert _ids(full_transcript(kept, [*kept, *notes, _user("u2", "two")])) == [
+        *_ids(kept),
+        "n1",
+        "n2",
+    ]
+    assert _ids(full_transcript(kept, [*kept, *notes, _answer("a2")])) == [*_ids(kept), "n1", "n2"]
+    assert _ids(full_transcript(kept, [*kept, view, *notes])) == _ids(kept)
+
+
+def test_what_a_tool_left_after_an_answer_stays_without_the_note_the_model_answered() -> None:
+    row: list[Message] = [*_ROW, _MARKED, _note("n1", "a note"), _answer("a9")]
+
+    assert _ids(full_transcript(_ROW, row)) == [*_ids(_ROW), "t1"]
+    assert _ids(full_transcript(_ROW, row[:-1])) == _ids(row[:-1])
