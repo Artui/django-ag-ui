@@ -230,17 +230,27 @@ keeps the agent's message list; a hand-rolled client has to remember it.
 
 **Send the call as the server streamed it**: the same id, tool name and arguments. Where the
 mount keeps a record of what it held ([which mounts do](#which-approvals-are-checked)), an
-approval runs a call only if that record holds it for this user and this thread. How the
-JSON of the arguments is spelled does not matter, their values do. Expect these answers:
+approval runs a call only if that record holds it for this user and this thread. Send the
+arguments string back unchanged: spacing and the order of the keys do not matter, but `1.0`
+and `1` count as different values. Expect these answers:
 
 | Answer | When |
 | --- | --- |
-| `404` with `error`, `calls` and `thread_id` | No call is held for the approvals named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other approvals in the request. A call that is held stays held. |
+| `404` with `error`, `calls` and `thread_id` | The record holds no call for the approvals named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other approvals in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
 
 To change the arguments, leave the posted call as it was and put the new ones in the answer's
-`payload.editedArgs`. An approval counts once: after the call has run, the same approval gets
-the `404`. A denial is not checked, since it runs nothing.
+`payload.editedArgs`. A denial is not checked, since it runs nothing.
+
+An approval posted this way counts once: after the call has run, the same approval gets the
+`404`. A step store alone does not stop approvals sent at the same moment, or [a resume that
+approves the call again](concepts.md#conversation-persistence); a `run_store=` does, for a
+signed-in user.
+
+**A tool that raises `ApprovalRequired` again once approved** can, where approvals are checked,
+be approved again only if the mount has both a `step_store=` and a `run_store=` and the user is
+signed in. Where only one of them keeps the record, the second approval gets the `404`, and the
+call can only be denied.
 
 A denial arrives at the model as an ordinary **tool return** whose
 `ToolReturnPart.outcome` is `"denied"` — not an error, and not a stopped run. Read

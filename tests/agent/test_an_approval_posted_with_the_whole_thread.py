@@ -19,9 +19,10 @@ from django_spec_agents.contrib.store.models.stored_run_log import StoredRunLog
 from django_spec_agents.contrib.store.models.stored_snapshot import StoredSnapshot
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
-from pydantic_ai import FunctionToolset, Tool
-from pydantic_ai.exceptions import CallDeferred
+from pydantic_ai import FunctionToolset, RunContext, Tool
+from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.ui.ag_ui._adapter import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.parked_approvals import parked_approvals
@@ -688,3 +689,49 @@ async def test_a_posted_request_with_no_approval_reads_no_record() -> None:
     assert reads == []
     await _drain(response)
     assert "list" not in reads
+
+
+@pytest.mark.parametrize(
+    ("mount", "status", "runs"), [("steps", 404, 1), ("runs", 404, 1), ("both", 200, 2)]
+)
+async def test_a_tool_that_asks_again_once_approved_needs_both_stores(
+    mount: str, status: int, runs: int
+) -> None:
+    approved: list[bool] = []
+
+    def confirm(ctx: RunContext[Any]) -> str:
+        if ctx.tool_call_approved:
+            approved.append(True)
+        if len(approved) < 2:
+            raise ApprovalRequired
+        return "done"
+
+    thread = await _thread(mount, ("confirm", {}, "c-1"), toolsets=[FunctionToolset([confirm])])
+    posted = [_user("u1", "purge it"), _asks("c-1", "confirm", {})]
+    answer = [_answer("c-1", approved=True)]
+    frames = await thread.post("second", *posted, answers=answer)
+    assert frames[-1]["outcome"]["type"] == "interrupt"
+
+    response = await thread.answered("third", *posted, answers=answer)
+    if status == 200:
+        await _drain(response)
+
+    assert (response.status_code, len(approved)) == (status, runs)
+
+
+@pytest.mark.parametrize("mount", ["steps", "both"])
+async def test_an_approval_is_compared_with_the_thread_the_run_reads(mount: str) -> None:
+    thread = await _thread(mount)
+    other = {**_asks("c-purge", "purge", {"target": "logs"}), "id": "inner"}
+    note = {"id": "d", "role": "activity", "activityType": ENQUEUED_MESSAGES_ACTIVITY_TYPE}
+    thread.store.rows["t1"] = replace(
+        thread.store.rows["t1"], messages=[*thread.row, {**note, "content": {"messages": [other]}}]
+    )
+    file = {
+        "id": "f",
+        "role": "activity",
+        "activityType": "pydantic_ai_file",
+        "content": {"url": "data:text/plain;base64,aGk=", "media_type": "text/plain"},
+    }
+
+    await _refused(thread, *_POSTED, {**note, "content": {"messages": [file]}})

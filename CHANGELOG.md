@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       used to run a second time.
     - An approval sent while the thread has a run in progress answers `409` with that run's id, on a
       mount with a `run_store=`.
+    - **Where approvals are checked, a tool that raises `ApprovalRequired` again once approved can be
+      approved again only with both a `step_store=` and a `run_store=`, by a signed-in user.** With one
+      of the two, the second approval answers `404`; it used to run the call.
     - **A call held before the upgrade on a mount with a step store and no run store can no longer be
       approved**, so the person has to ask again. The same goes for an anonymous caller whose step
       store records them. A run parked in a run store is not affected.
