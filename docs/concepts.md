@@ -802,8 +802,8 @@ says and shows the same as a prompt stored since counts as that prompt. A prompt
 compaction joined to another is stored without the files that were sent as bytes.
 
 What the thread shows for a run that was never saved is what its history kept, the [messages its tools
-enqueued](#conversation-persistence), and what the person typed. Where a compaction left the run's own prompt out of that history, the mount decides whether the
-resume can still store it:
+enqueued](#conversation-persistence), and what the person typed. Where a compaction left the run's own
+prompt out of that history, the mount decides whether the resume can still store it:
 
 - **With a `run_store=` and a signed-in user, it is stored in its place**, before what is left of the
   run, as the [run's log](detached-runs.md) holds it. So is the prompt of each unsaved run in the
