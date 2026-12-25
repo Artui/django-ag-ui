@@ -499,6 +499,7 @@ class AgentSession:
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
                 again = _prompts_run_past(self._dumped(history)[0], new_turn)
                 new_turn = [message for message in new_turn if message.id not in again]
+                self._row = _to_a_later_prompt(self._row, new_turn, self._dumped(whole)[0])
                 if self._posts and (self._cut or _is_compacted(whole)):
                     resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
@@ -859,6 +860,15 @@ def _prompts_run_past(
     return {m.id: m for m in new_turn if isinstance(m, UserMessage) and m.id in held}
 
 
+def _to_a_later_prompt(
+    row: Sequence[Message], new_turn: Sequence[Message], known: Sequence[Message]
+) -> list[Message]:
+    """``row`` up to a prompt of ``new_turn`` that the history, ``known`` in full, never held."""
+    held = {message.id for message in known}
+    later = {m.id for m in new_turn if isinstance(m, UserMessage) and m.id not in held}
+    return list(takewhile(lambda message: message.id not in later, row))
+
+
 def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     """``stored``, or the prompt ``posted`` under its id where that one's text was edited."""
     if posted is None or said_prompts(posted)[0].text == said_prompts(stored)[0].text:
@@ -869,14 +879,19 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
 def _replayed(
     row: list[Message], runs: Sequence[UnsavedRun], left: Collection[str | None]
 ) -> tuple[list[Message], tuple[UnsavedRun, ...]]:
-    """``row`` and the prompts ``runs`` add to it, cut where a post ends on a prompt held before."""
+    """``row`` and the prompts ``runs`` add, cut at one a post ends on or that has no answer."""
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     held: dict[str, str | None] = {message.id: None for message in row}
+    unanswered = {m.id for m in takewhile(lambda m: isinstance(m, UserMessage), reversed(row))}
     for run in runs:
         for name in [prompt.id for prompt in run.prompts[-1:] if prompt.id in held]:
             after = list(held)[list(held).index(name) :]
             if held[name] is None or not any(held[later] in left for later in after):
                 held = {kept: by for kept, by in held.items() if kept not in after}
+        posted = {prompt.id for prompt in run.prompts}
+        for name in posted & unanswered:
+            if held.get(name, "") is None:
+                del held[name]
         for prompt in run.prompts:
             held.setdefault(prompt.id, run.run_id)
     kept = takewhile(lambda m: not isinstance(m, UserMessage) or held.get(m.id, "") is None, row)

@@ -115,6 +115,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `PUT` on a removed connector whose URL is now refused answers `404`.** A connector removed
   while the `PUT` ran was validated as a new one, so where the URL policy had come to refuse its URL
   the answer was a `400` on `url`.
+- **A thread that holds an unanswered prompt can be posted back to an earlier run.** After a provider error, a
+  post of the whole thread and a new prompt to the run before the error was refused with "Message <id> was
+  compacted out of the history this run resumes", although nothing had been compacted. A stored prompt was
+  refused whenever the resumed history lacked it, also when it was posted after that run. Such a post is now
+  accepted, and so is an edit of a later prompt sent to an earlier run. The prompts are stored once, in the
+  order they were posted, also when the run is killed and then resumed, on a mount with a `run_store=` and for a
+  signed-in user. A killed run's own turn stays ahead of a prompt posted after it. One order can still
+  lose a new prompt: ahead of an answered one, in a post to an older run that is then killed.
+- **A prompt a compaction dropped is still refused, with the same message.** So is one where the thread cannot
+  tell: when it does not hold the resumed run and that run's history was compacted, or when it holds nothing of
+  that history and the prompt or a later one was answered. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ### Changed
 

@@ -823,6 +823,23 @@ of the whole thread leaves that answer out, but if its run was killed after a co
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 
+A prompt the thread stores after the resumed run can be posted again too, such as one that got no answer because
+the provider failed. A post of the whole thread and a new prompt to an earlier run is accepted, the model reads
+both, and they are stored in the order they were posted. If that run was killed before its save, its turn goes
+before them. A stored prompt that the resumed run had, and that a [compaction](compaction.md) dropped from its
+history, cannot be asked again: the run ends in `RUN_ERROR` before the model is called. So does the run where the
+thread does not show which of the two it is:
+
+- the thread does not hold the resumed run, as when it was killed before its save, and the run's history was
+  compacted;
+- the thread holds nothing of the resumed run's history, and the prompt or one after it was answered.
+
+Post the new prompt alone there, or resume a run the thread holds.
+
+One post can still lose a prompt: an answered one posted between two new ones, to a run older than it that is
+then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
+new prompt ahead of it is not stored.
+
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.
 
