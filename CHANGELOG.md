@@ -22,11 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Since 0.125.0 the second approval, posted with the whole thread, answered `404` on a mount with only
   a `step_store=` or only a `run_store=`, and for an anonymous caller whose step store records them, so
   the call could only be denied. The server now reads from either store that the call is held again. A
-  call that ran, or failed, once approved is still refused. A second approval by a resume still needs
-  both stores. On a mount with only a `run_store=`, a call already held a second time when you upgrade
-  still answers `404`, since the log 0.125.0 kept does not name the run before: it can only be denied,
-  or asked for again. See [Custom
+  call that ran, or failed, once approved is still refused. On a mount with only a `run_store=`, a call
+  already held a second time when you upgrade still answers `404`, since the log 0.125.0 kept does not
+  name the run before: it can only be denied, or asked for again. See [Custom
   clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **A resume can approve such a call again with only a `step_store=`.** Resuming the run that asked again
+  answered `404` unless the mount had both stores, and for an anonymous caller. The call now runs, or the
+  model reads the denial, and a call that waits for a result once approved takes it. A resume of a run
+  that failed or was cut off after the approval still runs nothing. As for a first approval by a
+  resume, `editedArgs` still need a `run_store=` and a signed-in user. See [Conversation
+  persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 - **Such a call keeps the arguments an earlier approval edited.** With both stores, a second approval
   used to run the arguments the model had given, though the person was asked about the edited ones, by a
   resume as well. The call is now held with the edited arguments, and an approval without `editedArgs`

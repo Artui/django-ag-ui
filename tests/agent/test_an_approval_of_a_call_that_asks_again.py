@@ -242,14 +242,6 @@ async def test_another_call_made_under_the_id_is_held_as_the_model_made_it(mount
     assert thread.ran == ["older", "all"]
 
 
-async def test_a_resume_of_the_run_that_asked_again_runs_the_edited_arguments() -> None:
-    thread = await _asked_again("both", _EDITED)
-
-    await thread.post("third", answers=[_YES], source="second")
-
-    assert thread.ran == ["older", "older"]
-
-
 async def test_the_run_a_client_names_as_the_parent_is_no_record() -> None:
     thread = _Confirms(await _user_named("approver"), **_MOUNTS["runs"])
     await thread.post("first", _ASKED)

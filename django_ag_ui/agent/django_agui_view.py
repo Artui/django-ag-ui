@@ -1148,12 +1148,8 @@ class DjangoAGUIView:
         """The open end of a run not parked, if ``run_input`` loads and answers its calls."""
         if not answered_calls(run_input) or uncalled_results(run_input, resumes=True):
             return None
-        return held_history(
-            await store.latest_snapshot(run_id=resume_from, include_interrupted=True),
-            run_input,
-            run_id=resume_from,
-            claims=self._owning_store(request) is not None,
-        )
+        claims = self._owning_store(request) is not None
+        return await held_history(store, run_input, run_id=resume_from, claims=claims)
 
     async def _left_open(
         self, request: HttpRequest, run_input: Any, *, parked: bool
