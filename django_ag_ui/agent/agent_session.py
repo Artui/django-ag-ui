@@ -89,7 +89,7 @@ from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
-from django_ag_ui.agent.placed_run import placed_run
+from django_ag_ui.agent.proven_run import proven_run
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.said_prompts import said_prompts
@@ -99,7 +99,9 @@ from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.unsaved_since import unsaved_since
@@ -110,9 +112,10 @@ from django_ag_ui.agent.utils import (
     raise_escaped_cancel,
     without_answered_by,
 )
-from django_ag_ui.agent.with_deliveries import with_deliveries
+from django_ag_ui.agent.with_logged_notes import with_logged_notes
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
+from django_ag_ui.agent.with_unsaved_notes import with_unsaved_notes
 from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
 from django_ag_ui.agent.without_dropped_results import without_dropped_results
 from django_ag_ui.agent.without_file_activities import without_file_activities
@@ -251,10 +254,13 @@ class AgentSession:
         self._act = act
         self._message_history = message_history
         self._source_messages = source_messages
-        self._posts = tuple(unsaved_runs)
+        saved = [run for run in unsaved_runs if isinstance(run, SavedRun)]
+        self._saved_prompts = {prompt.id for run in saved for prompt in run.prompts}
+        self._posts = tuple(run for run in unsaved_runs if run not in saved)
         history = message_history or []
         replayed = _replayed(source_messages or [], self._posts, history)
         self._row, self._unsaved_runs, self._kept_history = replayed
+        self._noted = [run for run in unsaved_runs if isinstance(run, NotedRun)]
         left = {message.run_id for message in self._kept_history}
         self._cut = len(self._kept_history) < len(history) or not left.issuperset(
             self._unsaved_ids()
@@ -519,13 +525,17 @@ class AgentSession:
                     resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
-                kept = with_deliveries(self._with_stored(whole, history, new_turn))
+                if self._noted:
+                    whole = with_unsaved_notes(whole, self._noted, self._row)
+                    history, _ = continued_history(whole, posted, preserve_file_data=files)
+                noted = self._noted, self._row
+                kept = with_logged_notes(self._with_stored(whole, history, new_turn), *noted)
                 pending = {call.tool_call_id for call in pending_tool_calls(history)}
                 row = _uncalled(self._row)
                 saved = without_dropped_results(new_turn, pending=pending, kept=kept, row=row)
                 if len(saved) < len(new_turn):
                     new_turn = saved
-                    kept = with_deliveries(self._with_stored(whole, history, saved))
+                    kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
                 kept = [_as_posted(message, again.get(message.id)) for message in kept]
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
@@ -546,7 +556,8 @@ class AgentSession:
         if since is None and _is_compacted(history):
             earlier, run = self._parted(kept, history, _last_run(history))
             run = with_stored_joins(run, said)
-            kept, unsaved = placed_run(run, said, earlier=earlier, prompts=prompts)
+            posted = self._saved_prompts
+            kept, unsaved = proven_run(run, said, earlier=earlier, prompts=prompts, posted=posted)
         else:
             if since is not None:
                 kept, unsaved = self._parted(kept, history, since)

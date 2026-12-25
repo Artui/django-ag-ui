@@ -176,7 +176,8 @@ async def test_a_saved_run_that_was_posted_nothing_is_stored_once(
     await thread.turn("m5", source="m4", notes=[])
 
     assert _said(thread.row).count("Answer 4.") == 1
-    assert [run_id for run_id, _ in thread.runs.reads] == ["m4", "answers-m3"]
+    # The start of each log, and the rest of the one whose run the thread lacks.
+    assert thread.runs.reads == [("m4", 2), ("m4", None), ("answers-m3", 2)]
 
 
 @pytest.mark.parametrize("strategy", [_sliding, _summarizing])

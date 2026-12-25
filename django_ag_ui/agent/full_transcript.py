@@ -20,6 +20,7 @@ from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 
 def full_transcript(
@@ -47,7 +48,8 @@ def full_transcript(
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     last = max(shared, key=lambda index: positions[kept[index].id], default=-1)
     end = positions[kept[last].id] + 1 if shared else 0
-    while shared and end < len(row) and _goes_along(row[end]):
+    stepped = bool(shared) and isinstance(row[end - 1], ToolMessage)
+    while shared and end < len(row) and _stays_after(row[end], stepped=stepped):
         end += 1
     told = [[one.text] for message in row[end:past] for one in said_prompts(message)]
     tail = [
@@ -137,6 +139,15 @@ def _shown(message: UserMessage) -> SaidPrompt:
     """What a dump of a prompt says, which may have lost the files that went with its text."""
     said = said_prompts(message)[0]
     return replace(said, files=None) if said.text else said
+
+
+def _stays_after(message: Message, *, stepped: bool) -> bool:
+    """Whether ``message`` stays though the history ends before it, at a result if ``stepped``."""
+    noted = (
+        isinstance(message, ActivityMessage)
+        and message.activity_type == ENQUEUED_MESSAGES_ACTIVITY_TYPE
+    )
+    return (stepped and noted) or _goes_along(message)
 
 
 def _goes_along(message: Message) -> bool:
