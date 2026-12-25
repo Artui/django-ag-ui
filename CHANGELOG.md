@@ -19,9 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer has it written by a `PUT`.
 - **A connector added in the editor records who added it.** Nothing set `created_by`, so a team
   connector kept no trace of it. A `POST connectors/` now sets it to the signed-in user before
-  `can_write` is asked, so a policy can read it there. A value your `new_connector` sets is kept,
-  and an anonymous create leaves it empty. No answer carries it. Connectors added earlier stay
-  empty.
+  `can_write` is asked, so a policy can read it there. A value your `new_connector` sets is kept.
+  An anonymous create leaves it empty, and so does a caller your `get_user` returns that is not an
+  instance of your user model. No answer carries it. Connectors added earlier stay empty.
 - **A resume that answers a call but names an earlier run no longer uses up the parked run.** On a mount
   with a `run_store=` and a `step_store=`, a resume of a run that had ended, sent while the thread waited
   on a later one, was taken with its approval, denial or result: it ended in `RUN_ERROR` or left the
