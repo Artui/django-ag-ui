@@ -9,6 +9,7 @@ import anyio
 import httpx2
 from django.http import HttpRequest
 from django_spec_agents.connectors import (
+    CredentialHolder,
     connector_http_client,
     connector_server_toolset,
     list_connector_tools,
@@ -55,6 +56,11 @@ def find(rows: list[Any], connector_id: str) -> Any:
     return found
 
 
+def credential_is_shared(connector: Any) -> bool:
+    """`credential_holder()`, not `shared_credential`: a host may override the method."""
+    return connector.credential_holder() is CredentialHolder.SHARED
+
+
 def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
     """A connector as the editor serves it; the credential itself never leaves the store."""
     return {
@@ -63,7 +69,7 @@ def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
         "url": connector.url,
         "host": urlsplit(connector.url).hostname or "",
         "enabled": connector.enabled,
-        "sharedCredential": connector.shared_credential,
+        "sharedCredential": credential_is_shared(connector),
         "authorized": authorized,
         "allowedTools": sorted(connector.get_allowed_tools()),
         "approvedTools": [
@@ -86,7 +92,7 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
         "host": urlsplit(connector.url).hostname or "",
         "enabled": connector.enabled,
         "editable": False,
-        "sharedCredential": connector.shared_credential,
+        "sharedCredential": credential_is_shared(connector),
         "authorized": authorized,
         "tools": sorted(tool.name for tool in held if not tool.app_only),
         "appTools": sorted(tool.name for tool in held if tool.app_only),

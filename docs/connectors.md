@@ -154,6 +154,14 @@ is a `404`. Errors are `{"error": ...}`, with `"field"` naming the key that brok
 | `DELETE connectors/<id>/` | `204`; revokes every credential it holds (each member's and the shared one), then deletes |
 | `POST connectors/<id>/test/` | the server's tools against the approved snapshot |
 
+A `PUT` leaves `enabled` alone: only a `PATCH` turns a connector off or on. A `PUT` or `PATCH`
+on a connector that was removed while the request ran is a `404`.
+
+A create records the signed-in user in the connector's `created_by`, before `can_write` is
+asked, unless your `new_connector` already set one. It is left empty for an anonymous create,
+and for a caller your `get_user` returns that is not a saved instance of your user model. It is for
+your own code: no answer carries it. Connectors added before 0.128.0 stay empty.
+
 An entry is:
 
 ```json
@@ -175,7 +183,7 @@ connectors panel offers exactly that.
 
 **Neither can a shared credential.** `sharedCredential` (default `false`) is set at create:
 your `can_write` sees it on the unsaved connector, so a host that forbids shared keys
-refuses the create with a `403`. A `PUT` that changes it is a `400` on `sharedCredential`,
+refuses the create with a `403`. A `PUT` that differs from what the list sent is a `400` on `sharedCredential`,
 because the stored credentials belong to the old scope; remove and add again.
 
 **The test** connects as the caller, through the connector's URL policy and within its call
@@ -242,6 +250,11 @@ any connector the caller **sees**: a member authorizes a team connector they can
 and the credential saved is theirs. On a connector with a shared credential the credential
 is the connector's, saved under `user=None`, and only a caller `can_write` admits may
 connect or sign it out: anyone else is a `403` on each step.
+
+**Shared is what `credential_holder()` says.** It answers `SHARED` when `shared_credential` is
+set, and a model that overrides it decides for itself. The check above, the `sharedCredential` in
+both lists and in a call's `metadata`, and the value a `PUT` may echo all follow the method, so
+they agree with where the credential is kept.
 
 - `GET authorize/` redirects to `flow.begin(...)`. When `begin` returns `None` it is a `400`
   saying to post the credential.

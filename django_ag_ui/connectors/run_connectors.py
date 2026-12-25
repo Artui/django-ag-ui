@@ -19,6 +19,7 @@ from pydantic_ai.toolsets import (
 )
 
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
+from django_ag_ui.connectors.utils import credential_is_shared
 
 _logger = logging.getLogger("django_ag_ui.connectors")
 
@@ -76,7 +77,7 @@ class RunConnectors:
         return {
             "name": row.name,
             "editable": self.mount.policy.can_write(self.request, row),
-            "sharedCredential": row.shared_credential,
+            "sharedCredential": credential_is_shared(row),
         }
 
 
