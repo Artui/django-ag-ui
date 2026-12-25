@@ -726,6 +726,10 @@ call and its result, and an approved call runs. The stored thread stays as it wa
 run stored beside it, such as a message a tool enqueued, and the answer follows. A resume or a fork that
 answers nothing continues from before the call.
 
+A stored prompt posted again before the answer keeps its place, with the call after it, and takes the new
+text if it was edited. One posted after the answer is asked again: the thread is cut at it, and the answer
+is not stored, since its call is gone.
+
 The call and its arguments come from the step store, where the server records what a run was left
 waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
 other run:

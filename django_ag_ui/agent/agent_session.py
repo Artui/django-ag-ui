@@ -16,10 +16,12 @@ from typing import Any, cast
 
 from ag_ui.core import (
     ActivityMessage,
+    AssistantMessage,
     BaseEvent,
     Message,
     RunErrorEvent,
     RunStartedEvent,
+    ToolMessage,
     UserMessage,
 )
 from django.http import HttpRequest
@@ -81,6 +83,7 @@ from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.placed_run import placed_run
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
+from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.serving_model_id import ServingModelId
 from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
@@ -488,17 +491,20 @@ class AgentSession:
                 files = self._config.preserve_file_data
                 whole, posted = self._message_history, self._run_input.messages
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
+                again = _prompts_run_past(self._dumped(history)[0], new_turn)
+                new_turn = [message for message in new_turn if message.id not in again]
                 if self._unsaved_runs:
                     resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
                 kept = with_deliveries(self._with_stored(whole, history, new_turn))
                 pending = {call.tool_call_id for call in pending_tool_calls(history)}
-                row = self._source_messages or ()
+                row = _uncalled(self._source_messages or ())
                 saved = without_dropped_results(new_turn, pending=pending, kept=kept, row=row)
                 if len(saved) < len(new_turn):
                     new_turn = saved
                     kept = with_deliveries(self._with_stored(whole, history, saved))
+                kept = [_as_posted(message, again.get(message.id)) for message in kept]
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
@@ -818,6 +824,28 @@ def _instruction(block: str | _Told) -> Any:
         return await block()
 
     return told
+
+
+def _prompts_run_past(
+    kept: Sequence[Message], new_turn: Sequence[Message]
+) -> dict[str, UserMessage]:
+    """The prompts of ``new_turn`` in the history the run kept, by id: it goes on after them."""
+    held = {message.id for message in kept if isinstance(message, UserMessage)}
+    return {m.id: m for m in new_turn if isinstance(m, UserMessage) and m.id in held}
+
+
+def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
+    """``stored``, or the prompt ``posted`` under its id where that one's text was edited."""
+    if posted is None or said_prompts(posted)[0].text == said_prompts(stored)[0].text:
+        return stored
+    return posted
+
+
+def _uncalled(row: Sequence[Message]) -> list[Message]:
+    """``row`` less the results whose calls it holds, which it keeps or drops with their calls."""
+    calls = [m.tool_calls or () for m in row if isinstance(m, AssistantMessage)]
+    called = {call.id for made in calls for call in made}
+    return [m for m in row if not isinstance(m, ToolMessage) or m.tool_call_id not in called]
 
 
 def _without_earlier_prompts(result: Any, posted: Collection[str]) -> list[ModelMessage]:
