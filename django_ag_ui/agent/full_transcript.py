@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 
@@ -18,6 +18,7 @@ from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
 from django_ag_ui.agent.is_copied_prompt import is_copied_prompt
 from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.said_prompts import said_prompts
+from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 
 
@@ -30,6 +31,7 @@ def full_transcript(
     named: Collection[str] = (),
     answered: Collection[str] = (),
     prompts: Mapping[str, SaidPrompt] = MappingProxyType({}),
+    lost: Iterable[UserMessage] = (),
 ) -> list[Message]:
     """The row to a resubmitted prompt, an ``answered`` call or its last ``kept``, or all of it."""
     positions = {message.id: index for index, message in enumerate(row)}
@@ -40,7 +42,7 @@ def full_transcript(
         return [message for message in row[:cut] if not _answers(message, answered)]
     past = _past_calls(row, answered)
     if unsaved is not None:
-        added = _added([*kept, *unsaved], row, positions, named, prompts)
+        added = _added([*kept, *unsaved], row, positions, named, prompts, lost)
         return [*(row[:past] if past and not added else row), *added]
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     last = max(shared, key=lambda index: positions[kept[index].id], default=-1)
@@ -90,12 +92,14 @@ def _added(
     positions: Mapping[str, int],
     named: Collection[str],
     prompts: Mapping[str, SaidPrompt],
+    lost: Iterable[UserMessage],
 ) -> list[Message]:
-    """What ``row`` lacks of ``history``, where a merge can cost a prompt its ``named`` id."""
+    """What ``row`` lacks of ``history``, which may hold an unnamed copy of a ``lost`` prompt."""
     shared = [index for index, message in enumerate(history) if message.id in positions]
     last = max(shared, default=-1)
     end = max((positions[history[index].id] for index in shared), default=-1)
     later = [one for message in row[end + 1 :] for one in said_prompts(message)]
+    posted = [one for message in lost for one in said_prompts(message)]
     held = {*positions, *(one.id for message in row for one in said_prompts(message))}
     out: list[Message] = []
     for index, message in enumerate(history):
@@ -109,8 +113,24 @@ def _added(
             if stored is not None:
                 later.remove(stored)
                 continue
+            if not _is_delivery(message):
+                copied = next((one for one in posted if _copies_logged(said, one)), None)
+                if copied is not None:
+                    posted.remove(copied)
+                    continue
         out.append(message)
     return out
+
+
+def _is_delivery(message: Message) -> bool:
+    return isinstance((message.metadata or {}).get(Delivery.KEY), Delivery)
+
+
+def _copies_logged(said: SaidPrompt, logged: SaidPrompt) -> bool:
+    """Whether ``said`` is the ``logged`` prompt, whose log may lack the files sent as bytes."""
+    if said.files is not None and logged.files is not None and logged.files <= said.files:
+        said = replace(said, files=logged.files)
+    return is_copied_prompt(said, logged)
 
 
 def _shown(message: UserMessage) -> SaidPrompt:
