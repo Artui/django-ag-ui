@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import subprocess
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -767,19 +768,42 @@ async def test_a_stored_run_a_tool_spoke_in_replays_no_message_twice(
         assert result["messages"] == expected, name
 
 
+class _ResultsLogged(DefaultRunStore):
+    """A run store a tool can wait on until another call's result is in the log."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.logged: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
+
+    async def append(self, run_id: str, events: list[Any], *, request: Any) -> int | None:
+        appended = await super().append(run_id, events, request=request)
+        for event in events:
+            if event["type"] == "TOOL_CALL_RESULT":
+                self.logged[event["toolCallId"]].set()
+        return appended
+
+
 async def _thread_whose_model_never_thinks(
-    tmp_path: Path, events: list[Any], tool_first: bool = False
+    tmp_path: Path, events: list[Any], tool_first: bool = False, finishes_first: str = "find"
 ) -> dict[str, list[dict[str, Any]]]:
-    tools, run_store = FunctionToolset(), DefaultRunStore()
+    """The model calls `find`, then `emit`, at once; `finishes_first` names the one to finish."""
+    tools, run_store = FunctionToolset(), _ResultsLogged()
+
+    async def after_the_other(tool: str) -> None:
+        if tool != finishes_first:
+            other = {"find": "k1", "emit": "k2"}[finishes_first]
+            await asyncio.wait_for(run_store.logged[other].wait(), timeout=30)
 
     @tools.tool_plain
-    def emit() -> ToolReturn:
+    async def emit() -> ToolReturn:
         """Send these events."""
+        await after_the_other("emit")
         return ToolReturn(return_value="ok", metadata=events)
 
     @tools.tool_plain
-    def find(what: str) -> str:
+    async def find(what: str) -> str:
         """Find it."""
+        await after_the_other("find")
         return f"found {what}"
 
     async def stream_fn(messages: list, info: Any) -> Any:
@@ -830,6 +854,27 @@ async def test_reasoning_only_a_host_tool_sends_replays_once_to_a_client_holding
     assert [name for name, messages in held.items() if messages != held["live"]] == []
     roles = [m["role"] for m in held["live"]]
     assert roles == ["user", "assistant", "tool", "tool", "reasoning", "assistant"]
+    assert [m["toolCallId"] for m in held["live"] if m["role"] == "tool"] == ["k1", "k2"]
+
+
+@pytest.mark.parametrize("tool_first", [False, True], ids=["text first", "call first"])
+@pytest.mark.django_db(transaction=True)
+async def test_a_client_holding_the_row_keeps_two_results_in_call_order_when_the_second_ran_first(
+    tmp_path: Path, tool_first: bool
+) -> None:
+    held = await _thread_whose_model_never_thinks(tmp_path, thought(), tool_first, "emit")
+
+    live = held["live"]
+    roles = [m["role"] for m in live]
+    assert roles == ["user", "assistant", "tool", "tool", "reasoning", "assistant"]
+    assert [m["toolCallId"] for m in live if m["role"] == "tool"] == ["k2", "k1"]
+    called = [*live[:2], live[3], live[2], *live[4:]]
+    stored = {name: messages for name, messages in held.items() if messages != live}
+    assert [name for name, messages in stored.items() if messages != called] == []
+    # Only a replay opened past both results leaves them as the row has them, up to the log's end.
+    cuts = sorted(int(name.removeprefix("row-")) for name in stored)
+    rows = sum(name.startswith("row-") for name in held)
+    assert cuts and cuts == list(range(cuts[0], rows))
 
 
 @pytest.mark.django_db(transaction=True)
