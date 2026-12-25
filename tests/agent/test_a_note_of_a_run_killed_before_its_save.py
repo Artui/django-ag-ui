@@ -341,10 +341,13 @@ async def test_a_note_is_stored_after_each_run_since_was_killed(
     assert entries == [entry for entry in streamed if entry["role"] == "user" or not copies]
 
 
+@pytest.mark.parametrize("note", ["a note", _TWO], ids=["text", "two-prompts"])
 @pytest.mark.django_db(transaction=True)
-async def test_a_note_merged_with_the_answer_of_a_browser_call_is_stored_as_the_activity() -> None:
+async def test_a_note_merged_with_the_answer_of_a_browser_call_is_stored_as_the_activity(
+    note: Any,
+) -> None:
     thread = await _thread("answerer")
-    await thread.turn("m1", notes=[["a note"]], picks=True, killed=True)
+    await thread.turn("m1", notes=[[note]], picks=True, killed=True)
     await thread.turn("m2", source="m1", posted=_PICKED, notes=[[]], killed=True)
 
     await thread.turn("m3", source="m2")
