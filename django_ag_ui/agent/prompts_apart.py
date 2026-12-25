@@ -19,12 +19,12 @@ def prompts_apart(history: Sequence[ModelMessage]) -> list[ModelMessage]:
     out: list[ModelMessage] = []
     for message in history:
         own, prompts = get_ui_message_id(message), client_prompts_of(message)
+        held = {id(part): prompt for part, prompt in prompts if prompt and prompt.id}
         earlier = set(said)
-        said |= {(prompt.id, prompt.text) for _, prompt in prompts if prompt and prompt.id}
+        said |= {(prompt.id, prompt.text) for prompt in held.values()}
         if ClientPrompt.KEY not in (message.metadata or {}):
             out.append(message)
             continue
-        held = {id(part): prompt for part, prompt in prompts if prompt and prompt.id}
         dropped = _left_out(prompts, own, earlier)
         parts: list[Any] = []
         for part in message.parts:
@@ -61,8 +61,8 @@ def _left_out(
 
 def _of_prompt(message: ModelMessage, parts: list[Any], prompt: ClientPrompt) -> ModelMessage:
     """The request that ends on ``prompt``, marked as one it was posted in alone."""
-    metadata = {k: v for k, v in (message.metadata or {}).items() if k != ClientPrompt.KEY}
-    metadata |= {CLIENT_FILES_KEY: prompt.files, CLIENT_METADATA_KEY: prompt.metadata}
+    marks = {CLIENT_FILES_KEY: prompt.files, CLIENT_METADATA_KEY: prompt.metadata}
+    metadata = {**(message.metadata or {}), **marks}
     run_id = prompt.run_id or message.run_id
     request = replace(message, parts=parts, metadata=metadata, run_id=run_id)
     set_ui_message_id(request, prompt.id)

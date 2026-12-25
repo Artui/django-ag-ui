@@ -3,19 +3,13 @@ from __future__ import annotations
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 from pydantic_ai.ui._utils import get_ui_message_id
 
-from django_ag_ui.agent.enqueued_parts import enqueued_parts
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.constants import CLIENT_FILES_KEY, CLIENT_METADATA_KEY
 
 
 def client_prompts_of(message: ModelMessage) -> list[tuple[UserPromptPart, ClientPrompt | None]]:
     """Each prompt in ``message`` and the posted one it holds, ``None`` if the server added it."""
-    parts = [
-        part
-        for name, group in enqueued_parts(message)
-        for part in group
-        if name is None and isinstance(part, UserPromptPart)
-    ]
+    parts = [part for part in message.parts if isinstance(part, UserPromptPart)]
     marks = message.metadata or {}
     if ClientPrompt.KEY not in marks:
         return list(zip(parts, _unrecorded(message, parts), strict=True))

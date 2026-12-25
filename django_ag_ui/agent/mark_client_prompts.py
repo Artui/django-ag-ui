@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from pydantic_ai import ModelRequestNode, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
 
 from django_ag_ui.agent.client_prompts_of import client_prompts_of
@@ -29,8 +29,7 @@ class MarkClientPrompts(AbstractCapability[Any]):
                     self._held[id(part)] = part, prompt
 
     async def before_node_run(self, ctx: RunContext[Any], *, node: Any) -> Any:
-        request = [node.request] if isinstance(node, ModelRequestNode) else []
-        for message in [*ctx.messages, *request]:
+        for message in ctx.messages:
             if ClientPrompt.KEY in (message.metadata or {}):
                 continue
             prompts = [self._held[id(p)][1] for p in message.parts if id(p) in self._held]

@@ -8,7 +8,7 @@ from typing import Any
 from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
-from pydantic_ai.messages import ModelMessage, ModelRequest
+from pydantic_ai.messages import ModelMessage
 
 from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.continued_history import continued_history
@@ -103,8 +103,6 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
 
 def _without_added(message: ModelMessage) -> ModelMessage:
     """``message`` less the prompts the server added to it, which go by the id of a posted one."""
-    if not isinstance(message, ModelRequest):
-        return message
     added = {id(part) for part, prompt in client_prompts_of(message) if prompt is None}
     return replace(message, parts=[part for part in message.parts if id(part) not in added])
 

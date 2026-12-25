@@ -8,7 +8,7 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import ModelRequestNode, RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import BinaryContent, ModelRequest, UserPromptPart
+from pydantic_ai.messages import BinaryContent, ModelRequest, TextContent, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -386,6 +386,17 @@ async def test_of_two_prompts_with_one_text_the_files_tell_which_one_a_host_left
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_prompt_whose_text_a_host_annotated_is_told_from_the_one_it_left_out() -> None:
+    def annotates_the_first(parts: Any) -> Any:
+        text, image = parts[0].content
+        return [UserPromptPart([TextContent(text, metadata={"seen": True}), image])]
+
+    (kept,) = await _rewritten(annotates_the_first, _LOOK, _prompt("u3", "three"))
+
+    assert (kept["id"], kept["content"]) == ("u2", _LOOK["content"])
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_prompts_a_host_rewrote_keep_their_own_files_and_ids() -> None:
     kept = await _rewritten(lambda parts: [_shouted(part) for part in parts], _LOOK, _LOOK_TOO)
 
@@ -526,3 +537,32 @@ async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_b
     await _run(view, "r6", *brought_back[:2], edited)
     assert _users(store) == [one, edited]
     assert _row(store)[-1]["content"] == "e"
+
+
+class _Steers(AbstractCapability[Any]):
+    """Enqueues a message of the host's own as each run starts."""
+
+    async def before_run(self, ctx: Any) -> None:
+        ctx.enqueue("steered")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("step", "after"), [("b", ["activity", "assistant"]), (_DOWN, [])], ids=["answered", "failed"]
+)
+async def test_a_message_enqueued_as_a_run_starts_comes_back_beside_its_prompt(
+    step: Any, after: list[str]
+) -> None:
+    store = _ThreadStore()
+    view = _view(await _user_named("starter"), store, "a", step, *"cd", capabilities=[_Steers()])
+    one, two, five = _prompt("u1", _captioned("one")), _prompt("u2", "two"), _prompt("u5", "five")
+    await _run(view, "r1", one)
+    await _run(view, "r2", two, source="r1")
+    await _run(view, "r3", _prompt("u4", "another start"))
+    await _run(view, "r4", five, source="r2")
+
+    row = _row(store)
+    assert _users(store) == [one, two, five]
+    turn = ["user", "activity", "assistant"]
+    assert [message["role"] for message in row] == [*turn, "user", *after, *turn]
+    assert "steered" in str(row[1]["content"])
