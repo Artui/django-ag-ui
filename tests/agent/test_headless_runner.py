@@ -34,6 +34,9 @@ from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
 from tests.authed_request_factory import authenticated_user
+from tests.move_the_clock_on import move_the_clock_on
+
+_LIMIT = 60
 
 
 class _Model:
@@ -149,18 +152,24 @@ async def test_a_headless_run_continues_the_threads_stored_history() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_second_start_on_a_running_thread_names_the_run() -> None:
+async def test_a_second_start_on_a_running_thread_names_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     model = _Model()
     model.park = True
     server = _server(model)
     runner = AGUIHeadlessRunner(server)
     user = authenticated_user()
-    started = await runner.start("helper", "one", user, timeout=0.2)
+    started = await runner.start("helper", "one", user, timeout=_LIMIT)
 
     with pytest.raises(ThreadBusyError) as refused:
         await runner.start("helper", "two", user, timeout=5, thread_id=started.thread_id)
 
     assert refused.value.run_id == started.run_id
+    async with asyncio.timeout(10):
+        while not model.seen:  # the run's limit is set by the time the model is asked
+            await asyncio.sleep(0.01)
+    move_the_clock_on(monkeypatch, _LIMIT)
     await _settled(server, started.thread_id)
 
 
