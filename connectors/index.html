@@ -1353,6 +1353,12 @@ is a <code>404</code>. Errors are <code>{"error": ...}</code>, with <code>"field
 </tr>
 </tbody>
 </table>
+<p>A <code>PUT</code> leaves <code>enabled</code> alone: only a <code>PATCH</code> turns a connector off or on. A <code>PUT</code> or <code>PATCH</code>
+on a connector that was removed while the request ran is a <code>404</code>.</p>
+<p>A create records the signed-in user in the connector's <code>created_by</code>, before <code>can_write</code> is
+asked, unless your <code>new_connector</code> already set one. It is left empty for an anonymous create,
+and for a caller your <code>get_user</code> returns that is not a saved instance of your user model. It is for
+your own code: no answer carries it. Connectors added before 0.128.0 stay empty.</p>
 <p>An entry is:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://mcp.linear.app/mcp"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowedTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">],</span>
@@ -1369,7 +1375,7 @@ somewhere else. To point a connector at another URL, remove it and add it again;
 connectors panel offers exactly that.</p>
 <p><strong>Neither can a shared credential.</strong> <code>sharedCredential</code> (default <code>false</code>) is set at create:
 your <code>can_write</code> sees it on the unsaved connector, so a host that forbids shared keys
-refuses the create with a <code>403</code>. A <code>PUT</code> that changes it is a <code>400</code> on <code>sharedCredential</code>,
+refuses the create with a <code>403</code>. A <code>PUT</code> that differs from what the list sent is a <code>400</code> on <code>sharedCredential</code>,
 because the stored credentials belong to the old scope; remove and add again.</p>
 <p><strong>The test</strong> connects as the caller, through the connector's URL policy and within its call
 deadline, and lists the tools a model would see, then, apart, the tools only the server's
@@ -1427,6 +1433,10 @@ any connector the caller <strong>sees</strong>: a member authorizes a team conne
 and the credential saved is theirs. On a connector with a shared credential the credential
 is the connector's, saved under <code>user=None</code>, and only a caller <code>can_write</code> admits may
 connect or sign it out: anyone else is a <code>403</code> on each step.</p>
+<p><strong>Shared is what <code>credential_holder()</code> says.</strong> It answers <code>SHARED</code> when <code>shared_credential</code> is
+set, and a model that overrides it decides for itself. The check above, the <code>sharedCredential</code> in
+both lists and in a call's <code>metadata</code>, and the value a <code>PUT</code> may echo all follow the method, so
+they agree with where the credential is kept.</p>
 <ul>
 <li><code>GET authorize/</code> redirects to <code>flow.begin(...)</code>. When <code>begin</code> returns <code>None</code> it is a <code>400</code>
   saying to post the credential.</li>

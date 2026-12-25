@@ -1539,7 +1539,7 @@ and <code>1</code> count as different values. Expect these answers:</p>
 <tbody>
 <tr>
 <td><code>404</code> with <code>error</code>, <code>calls</code> and <code>thread_id</code></td>
-<td>The record holds no call for the approvals named in <code>calls</code>: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other approvals in the request. A call that is held stays held.</td>
+<td>The record holds no call for the answers named in <code>calls</code>: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held.</td>
 </tr>
 <tr>
 <td><code>409</code> with <code>run_id</code></td>
@@ -1548,7 +1548,21 @@ and <code>1</code> count as different values. Expect these answers:</p>
 </tbody>
 </table>
 <p>To change the arguments, leave the posted call as it was and put the new ones in the answer's
-<code>payload.editedArgs</code>. A denial is not checked, since it runs nothing.</p>
+<code>payload.editedArgs</code>.</p>
+<p><strong>A denial, or a <code>cancelled</code> answer, is refused only where the record shows that the call is not open</strong>:</p>
+<ul>
+<li>While the thread waits on a call, with a <code>run_store=</code> and for a signed-in user, that is any call the
+  thread does not wait on, except a call the request leaves open for one of the browser's own <code>tools</code>.</li>
+<li>At any other time (the thread is idle, its last run failed, or it has had no run), and on a mount
+  with only a <code>step_store=</code>, the step store decides. It is a call that the last step snapshot of the
+  thread's newest run holds a result for, other than a denial, and does not leave pending.</li>
+<li>With only a <code>run_store=</code>, no denial is refused while the thread does not wait, not even one of a
+  call that has run. The run store records a run that was stopped or timed out as it records one that
+  finished, so it cannot show that the call is not open.</li>
+</ul>
+<p>Any other denial is taken. A denial's arguments are not compared, since it runs nothing.</p>
+<p>A post of the whole thread whose denial is refused is refused as a whole, as one with a refused
+approval is: a new prompt in it is neither read nor stored, and has to be sent again.</p>
 <p>On a mount with only a <code>step_store=</code>, new arguments are taken this way and not by a resume: one that
 carries <code>editedArgs</code> <a href="../concepts/#conversation-persistence">runs nothing</a>, for a first approval and for
 one of a call that asked again.</p>
@@ -1628,13 +1642,20 @@ store or a run store that records the caller</strong>:</p>
 arguments and the approval as the request states them, and the same approval sent again
 runs the call again. The tool still runs as the acting user, with the permissions it checks
 itself.</p>
+<p><strong>A resume that answers a call has to name the run the thread waits on</strong>, which is the thread's last
+run: the one that asked, or that asked again. While a thread waits, a resume of any other run that
+carries a <code>resume[]</code> entry, or a result for a waiting call, gets the <code>404</code> "no resumable run". Nothing
+runs or is queued, and the call stays open for a resume of the right run. A resume of an earlier run
+that answers no waiting call goes on from that run, and the thread then no longer waits. This needs a
+<code>run_store=</code> and a signed-in user.</p>
 <p><strong>A resume of a <a href="../detached-runs/#a-run-that-parks">parked run</a> is checked before it starts.</strong> Each
-call it approves has to be one that run is waiting to have approved. One that waits for a result, has
-already run, or was never held gets the same <code>404</code>, which names those calls in <code>calls</code>: nothing runs,
-not even for the other approvals in the request, nothing is queued, and the run stays parked for a
+call it approves has to be one that run is waiting to have approved, and each call it denies has to be
+one that run left open. An approval of a call that waits for a result, and either answer for one that
+has already run or was never held, gets the same <code>404</code>, which names those calls in <code>calls</code>: nothing
+runs, not even for the other answers in the request, nothing is queued, and the run stays parked for a
 later answer. A call the resume posts is not compared, since the held one runs with the arguments the
-server recorded, or with the answer's <code>editedArgs</code>. A result for a call that waits for one, and a
-denial, are not part of this check. Any other resume follows
+server recorded, or with the answer's <code>editedArgs</code>. A result for a call that waits for one is not part
+of this check. Any other resume follows
 <a href="../concepts/#conversation-persistence">its own rules</a>.</p>
 <p>To turn the check on:</p>
 <ul>

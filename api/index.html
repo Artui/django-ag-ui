@@ -10422,9 +10422,9 @@ carries no URL. The wire is on the <a href="../connectors/">Connectors</a> page.
 
         <p><code>connectors/&lt;id&gt;/authorize/</code> (<code>DELETE</code> signs out) and <code>connectors/&lt;id&gt;/callback/</code>,
 over the mount's <code>AuthorizationFlow</code>, for any connector the caller sees.</p>
-<p>The credential is the caller's, or the connector's own under <code>user=None</code> when it has
-<code>shared_credential</code>, which only a caller <code>can_write</code> admits may set or clear (else
-<code>403</code>). See the <a href="../connectors/">Connectors</a> page for each step's wire.</p>
+<p>The credential is the caller's, or the connector's own under <code>user=None</code> when its
+<code>credential_holder()</code> is <code>SHARED</code>, which only a caller <code>can_write</code> admits may set or
+clear (else <code>403</code>). See the <a href="../connectors/">Connectors</a> page for each step's wire.</p>
 
 
 
