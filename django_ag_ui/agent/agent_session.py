@@ -819,6 +819,7 @@ class AgentSession:
 
 
 _Told = Callable[[], Awaitable[str | None]]
+_FED_BACK = frozenset({"tool-return", "retry-feedback"})
 _CLIENT_FILES = "django_ag_ui_client_files"
 _CLIENT_METADATA = "django_ag_ui_client_metadata"
 
@@ -917,13 +918,16 @@ def _replayed(
     row: list[Message], runs: Sequence[UnsavedRun], history: list[ModelMessage]
 ) -> tuple[list[Message], tuple[UnsavedRun, ...], list[ModelMessage]]:
     """``row``, what ``runs`` add and ``history``, cut at each prompt a run edited or ends on."""
-    left = {message.run_id for message in history}
+    left = {message.run_id for message in history if message.run_id}
     answering = _answering(runs, row, history)
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     held: dict[str, str | None] = {message.id: None for message in row}
     said = _said_texts(row)
     unanswered = {m.id for m in takewhile(lambda m: isinstance(m, UserMessage), reversed(row))}
     order = [run.run_id for run in runs]
+    before = takewhile(lambda message: message.run_id not in order, history)
+    branched = {get_ui_message_id(message) for message in before}
+    cuts_any = _is_compacted(history)
     dropped: set[str | None] = set()
     edge: str | None = None
     for run in runs:
@@ -931,9 +935,13 @@ def _replayed(
         edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
         if (first := next((name for name in held if name in edited), None)) is not None:
             by = held[first]
-            dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
+            earlier_never_had_it = not (by or cuts_any or first in branched)
+            if not earlier_never_had_it:
+                dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
             edge = edge if by else first
-            held = dict(takewhile(lambda item, first=first: item[0] != first, held.items()))
+            after = list(held)[list(held).index(first) :]
+            spared = left if earlier_never_had_it else ()
+            held = {name: at for name, at in held.items() if name not in after or at in spared}
         for name in [prompt.id for prompt in asked[-1:] if prompt.id in held]:
             after = list(held)[list(held).index(name) :]
             if held[name] is None or not any(held[later] in left for later in after):
@@ -952,7 +960,8 @@ def _replayed(
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
     history = [message for message in history if message.run_id not in dropped]
-    return told, added, _less_cut(history, told, edge, order) if runs else history
+    placed = {prompt.id for run in runs if run.run_id in answering for prompt in run.prompts}
+    return told, added, _less_cut(history, told, edge, order, placed) if runs else history
 
 
 def _answering(
@@ -981,20 +990,28 @@ def _less_cut(
     row: Sequence[Message],
     edge: str | None,
     unsaved: Collection[str],
+    placed: Collection[str],
 ) -> list[ModelMessage]:
-    """``history`` less what the ``row``, cut at the prompt ``edge``, holds or no longer does."""
     said = _said_texts(row)
     cut = _is_compacted(history)
     kept: list[ModelMessage] = []
+    run_id: str | None = None
     for message in history:
         name = get_ui_message_id(message)
-        if message.run_id in unsaved:
+        # A request that no model answered names no run, and follows the steps of its run.
+        run_id = message.run_id or run_id
+        fed_back = any(part.part_kind in _FED_BACK for part in message.parts)
+        if run_id in unsaved and (message.run_id or fed_back):
             kept.append(message)
             continue
-        if name and (name == edge or name in said and _reads_otherwise(message, said[name])):
+        edited = name in said and name not in placed and _reads_otherwise(message, said[name])
+        if name and (name == edge or edited):
             cut = True
-        if not cut or name in said:
+        if not cut:
             kept.append(message)
+        elif name in said:
+            parts = [part for part in message.parts if part.part_kind not in _FED_BACK]
+            kept.append(replace(message, parts=parts))
     return kept
 
 
