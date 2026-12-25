@@ -1357,28 +1357,32 @@ lists only the caller's threads:</p>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">search_conversations</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">query</span><span class="p">):</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="n">store</span><span class="o">.</span><span class="n">list</span><span class="p">(</span><span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="k">return</span> <span class="p">[</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>        <span class="n">MentionMatch</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">row</span><span class="o">.</span><span class="n">thread_id</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"conversation"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">row</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>        <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>        <span class="k">if</span> <span class="n">query</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="n">row</span><span class="o">.</span><span class="n">title</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>    <span class="p">]</span>
-</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">open_now</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">GET</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"thread"</span><span class="p">)</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="n">store</span><span class="o">.</span><span class="n">list</span><span class="p">(</span><span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="k">return</span> <span class="p">[</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>        <span class="n">MentionMatch</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">row</span><span class="o">.</span><span class="n">thread_id</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"conversation"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">row</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>        <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>        <span class="k">if</span> <span class="n">row</span><span class="o">.</span><span class="n">thread_id</span> <span class="o">!=</span> <span class="n">open_now</span> <span class="ow">and</span> <span class="n">query</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="n">row</span><span class="o">.</span><span class="n">title</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>    <span class="p">]</span>
 </span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>
-</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">resolve_conversations</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">refs</span><span class="p">):</span>
-</span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>    <span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="n">store</span><span class="o">.</span><span class="n">list</span><span class="p">(</span><span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
-</span><span id="__span-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>    <span class="k">return</span> <span class="p">{(</span><span class="s2">"conversation"</span><span class="p">,</span> <span class="n">row</span><span class="o">.</span><span class="n">thread_id</span><span class="p">):</span> <span class="n">row</span><span class="o">.</span><span class="n">title</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">}</span>
-</span><span id="__span-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>
+</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>
+</span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">resolve_conversations</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">refs</span><span class="p">):</span>
+</span><span id="__span-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>    <span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="n">store</span><span class="o">.</span><span class="n">list</span><span class="p">(</span><span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
+</span><span id="__span-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>    <span class="k">return</span> <span class="p">{(</span><span class="s2">"conversation"</span><span class="p">,</span> <span class="n">row</span><span class="o">.</span><span class="n">thread_id</span><span class="p">):</span> <span class="n">row</span><span class="o">.</span><span class="n">title</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">}</span>
 </span><span id="__span-2-20"><a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a>
-</span><span id="__span-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a><span class="n">conversations</span> <span class="o">=</span> <span class="n">MentionSource</span><span class="p">(</span>
-</span><span id="__span-2-22"><a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"conversations"</span><span class="p">,</span>
-</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>    <span class="n">trigger</span><span class="o">=</span><span class="s2">"#"</span><span class="p">,</span>
-</span><span id="__span-2-24"><a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>    <span class="n">label</span><span class="o">=</span><span class="s2">"Conversations"</span><span class="p">,</span>
-</span><span id="__span-2-25"><a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a>    <span class="n">kinds</span><span class="o">=</span><span class="p">(</span><span class="s2">"conversation"</span><span class="p">,),</span>
-</span><span id="__span-2-26"><a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a>    <span class="n">search</span><span class="o">=</span><span class="n">search_conversations</span><span class="p">,</span>
-</span><span id="__span-2-27"><a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a>    <span class="n">resolve</span><span class="o">=</span><span class="n">resolve_conversations</span><span class="p">,</span>
-</span><span id="__span-2-28"><a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a><span class="p">)</span>
+</span><span id="__span-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>
+</span><span id="__span-2-22"><a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a><span class="n">conversations</span> <span class="o">=</span> <span class="n">MentionSource</span><span class="p">(</span>
+</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"conversations"</span><span class="p">,</span>
+</span><span id="__span-2-24"><a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>    <span class="n">trigger</span><span class="o">=</span><span class="s2">"#"</span><span class="p">,</span>
+</span><span id="__span-2-25"><a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a>    <span class="n">label</span><span class="o">=</span><span class="s2">"Conversations"</span><span class="p">,</span>
+</span><span id="__span-2-26"><a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a>    <span class="n">kinds</span><span class="o">=</span><span class="p">(</span><span class="s2">"conversation"</span><span class="p">,),</span>
+</span><span id="__span-2-27"><a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a>    <span class="n">search</span><span class="o">=</span><span class="n">search_conversations</span><span class="p">,</span>
+</span><span id="__span-2-28"><a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a>    <span class="n">resolve</span><span class="o">=</span><span class="n">resolve_conversations</span><span class="p">,</span>
+</span><span id="__span-2-29"><a id="__codelineno-2-29" name="__codelineno-2-29" href="#__codelineno-2-29"></a><span class="p">)</span>
 </span></code></pre></div>
+<p><strong>The conversation the person is in is left out</strong>, by <a href="#the-thread-key">the <code>thread</code> key</a> of the
+search. The id is only compared with the ids of the caller's own rows, so one that is missing,
+unknown or malformed leaves out nothing.</p>
 <p><strong>A conversation resolves to its title, not to what was said in it.</strong> The agent learns which
 conversation the person means, with its id. To read it, the agent needs a tool, and that is yours
 to give: a <a class="autorefs autorefs-internal" title="tool" href="../api/#django_ag_ui.tool"><code>@tool</code></a> that takes the thread id, loads the conversation through
@@ -1486,7 +1490,7 @@ resolves is only ever a text:</p>
 </tr>
 <tr>
 <td><code>search(request, query)</code></td>
-<td>The matches, best first, <strong>already limited to what this user may see</strong>. An empty <code>query</code> asks for suggestions.</td>
+<td>The matches, best first, <strong>already limited to what this user may see</strong>. An empty <code>query</code> asks for suggestions. <code>request.GET</code> may name <a href="#the-thread-key">the open conversation</a>.</td>
 </tr>
 <tr>
 <td><code>resolve(request, refs)</code></td>
@@ -1515,13 +1519,21 @@ never be told of them.</p>
 <td>The triggers: <code>[{"name": "people", "trigger": "@", "label": "People"}, ...]</code></td>
 </tr>
 <tr>
-<td><code>GET mentions/?trigger=people&amp;q=an</code></td>
+<td><code>GET mentions/?trigger=people&amp;q=an</code>, and <code>&amp;thread=&lt;id&gt;</code> with a conversation open</td>
 <td>The matches: <code>[{"id": "42", "kind": "person", "label": "ana", "description": "..."}]</code>, or <code>404</code> for a name no source has</td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li><code>trigger</code> is the source's <code>name</code>, never its character.</li>
+<li><span id="the-thread-key"></span><code>thread</code> is the id of the conversation the person is in, the
+  <code>threadId</code> its runs carry. <code>@artooi/agents-web-components</code> sends it from 0.59.0 on, under every
+  trigger, and a source reads it as <code>request.GET.get("thread")</code>. It is <strong>optional</strong>: an older
+  component never sends it, and a newer one leaves it out while it knows that nothing has been sent
+  in the conversation. It <strong>may name a conversation the server does not know</strong>, such as a new one
+  in a chat whose own <code>conversationStore</code> has no <code>isUnsent</code>. It is a <strong>claim from the browser</strong>:
+  use it to leave a row out, never to grant anything, offer anything or say whether a conversation
+  exists.</li>
 <li>At most 50 matches are sent. A <code>q</code> longer than 200 characters matches nothing and is not searched.</li>
 <li>A match whose kind the source does not declare is left out and logged, since a run could not
   resolve it.</li>

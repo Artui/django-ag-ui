@@ -1409,7 +1409,8 @@ body says.</p>
 <p><code>skill_authoring=True</code> adds the runtime's authoring tools (<code>list_skills</code>,
 <code>create_skill</code>, <code>update_skill</code>, <code>disable_skill</code>, <code>enable_skill</code>) and its bundled
 <code>create-skill</code> skill. The four writes are marked destructive, so with the tool guard on
-each waits for the user's approval.</p>
+each waits for the user's approval. A named agent's run gets only <code>list_skills</code>, and not the
+<code>create-skill</code> skill, because <code>can_write</code> is asked about the person and not the agent.</p>
 <p>The run's request comes from <code>deps.call_context["request"]</code>, which the default deps
 carry. A <code>deps_factory=</code> that builds its own deps must put the request there; a run
 without it fails rather than quietly running without the caller's skills. An

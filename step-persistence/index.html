@@ -1419,7 +1419,8 @@ loads that run's snapshot — owner-scoped, so a <code>run_id</code> belonging t
 is a clean <code>404</code>, never a leak — injects it as the new run's message history, and
 streams the continuation. The client posts a normal <code>RunAgentInput</code> carrying
 <strong>only the new turn</strong> and a <strong>fresh <code>run_id</code></strong>; the prior turns come from the
-snapshot:</p>
+snapshot. A resume which answers the calls a run ended on
+<a href="../concepts/#conversation-persistence">continues from those calls</a>:</p>
 <div class="language-js highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="c1">// Continue run "abc" with a new message, as a new run "def".</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="k">await</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="s2">"/agent/resume/abc/"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nx">method</span><span class="o">:</span><span class="w"> </span><span class="s2">"POST"</span><span class="p">,</span>

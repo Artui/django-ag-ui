@@ -1194,6 +1194,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#which-run-a-resume-continues" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which run a resume continues
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#thread-history" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1553,6 +1564,17 @@
   
     <nav class="md-nav" aria-label="Conversation persistence">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-run-a-resume-continues" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which run a resume continues
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#thread-history" class="md-nav__link">
@@ -2396,9 +2418,9 @@ folds into one. So when a conversation store is configured, the run reads the
 source thread's stored conversation and gives each earlier message the id that
 row holds for the same message: a tool result by its call, a response that
 called tools by its calls, an answer or reasoning by its text, walked in order
-so a repeated "ok" takes the id of the matching "ok" and not an earlier one. The
-exception is a history whose compaction removed the prompt before that "ok": it can
-take an earlier one's id, and the stored messages after that one are then dropped.
+so a repeated "ok" takes the id of the matching "ok" and not an earlier one. A history that was
+compacted has lost its start, so its last run is looked for from the end instead: see
+<a href="#which-run-a-resume-continues">which run a resume continues</a>.
 An activity is paired by position within its type instead: the row must hold at
 least as many activities of the type as the earlier turns do, the first of them
 pair with the earlier turns' activities in order, and only when every pair holds
@@ -2425,9 +2447,10 @@ delivered messages as its <code>content</code>. Those entries carry the same met
 ordinary messages, such as the model that gave an answer, its citations or a
 failed tool call's outcome. A completed run stores it as that activity, under
 that id, not as a user message, so a reloaded thread shows it as it was shown
-live and never posts the tool's words back as the user's. A delivery the dump
-does not hold whole, in stream order, leaves every delivery of the run as
-dumped, and a message removed with <code>dequeue</code> never streams and is never stored.
+live and never posts the tool's words back as the user's. A delivery the run's
+history does not hold whole, in stream order, leaves every delivery of the run as
+the history has it, unless a <a href="../compaction/">compaction</a> removed or moved it: a run that
+compacted stores each delivery as it streamed, where it streamed. And a message removed with <code>dequeue</code> never streams and is never stored.
 <code>@ag-ui/client</code> leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.</p>
@@ -2445,15 +2468,61 @@ into the history a run is resumed from. It is written for the model and can repe
 system prompt, so the saved thread leaves it out under either <code>MANAGE_SYSTEM_PROMPT</code>,
 while the model still receives it on that resume. The turns the summary replaced stay in
 the thread: a resume of a run that was saved keeps everything up to the end of that run and
-drops the turns saved after it, and a resume of a run that ended before it was saved, as when
-its worker was killed, keeps everything the thread holds. Either way the new turn follows, and
-the next ordinary turn sends the model the stored turns.</p>
-<p>A run counts as never saved when its history was compacted and the stored conversation holds
-none of its prompts, tool calls or tool results. A run whose history has none of those left is
-told by the text of its answers, or by its reasoning where it has no text. That includes one left
-with only the calls of a private tool, which no thread holds. Where a stored message reads the
-same, such a run counts as saved, and resuming it can still drop stored turns. A run left with
-nothing the thread could hold counts as never saved, so its thread keeps every turn.</p>
+drops the turns saved after it. Where its history holds a compaction, a resume of a run that
+ended before it was saved, as when its worker was killed, keeps everything the thread holds.
+Either way the new turn follows, and the next ordinary turn sends the model the stored turns.</p>
+<p><strong>Resuming a run that was never saved has two other limits.</strong> Where its history holds no compaction,
+the resume drops the turns saved after the run it had itself continued, so one that branched from an
+older run loses the turns that followed that older run. And a message a tool enqueued in the unsaved run
+is stored as the user's, or not at all when a compaction in that run removed it first.</p>
+<p><strong>A resume that answers a call keeps the call, and the model reads the answer.</strong> A run that ends waiting
+for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
+call and its result, and an approved call runs. The stored thread stays as it was up to the call and what the
+run stored beside it, such as a message a tool enqueued, and the answer follows. A resume or a fork that
+answers nothing continues from before the call.</p>
+<p>The call and its arguments come from the step store, where the server records what a run was left
+waiting on. A <a href="../detached-runs/#a-run-that-parks">parked run</a> is answered through its run store. For any
+other run:</p>
+<ul>
+<li><strong>An approval runs only the call that run held for approval, with the arguments the model gave it.</strong> One
+  for any other call, from another thread than the run's own, or with <code>editedArgs</code>, runs nothing and
+  ends in <code>RUN_ERROR</code>, or in a <code>404</code> where the run has no settled step. To let a person edit
+  the arguments, give the mount a <code>run_store=</code>.</li>
+<li><strong>A result counts for any open call that is not held for approval.</strong> One for a call held for approval does
+  not reach the model.</li>
+<li><strong>Answer every call of the turn in one post.</strong> An approval that leaves another call open runs nothing and
+  ends in <code>RUN_ERROR</code>. A browser's result alone goes on, and the model is told the held call was interrupted.</li>
+<li><strong>A resumed approval counts once only with a <code>run_store=</code> and a signed-in user</strong>, since the store hands a
+  parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
+  owns a run, an approval resumed again runs the call again.</li>
+<li><strong>A tool that raises <code>ApprovalRequired</code> again once approved cannot be answered by a second resume</strong>, which
+  answers <code>404</code> and runs nothing. With a <code>run_store=</code> beside the step store and a signed-in user the run
+  parks instead, and can be answered again.</li>
+</ul>
+<p>A run that ended before 0.125.0 has no such record. Unless it parked, answer its browser calls, or deny
+a held one, by posting the whole thread in place of a resume. A call it held for approval can no longer
+be approved: the approval gets a <code>404</code>, and the person has to ask again. An approval posted with the
+whole thread is compared with the same record, <a href="../tool-approval/#which-approvals-are-checked">on the mounts that keep
+one</a>.</p>
+<h3 id="which-run-a-resume-continues">Which run a resume continues<a class="headerlink" href="#which-run-a-resume-continues" title="Permanent link">&para;</a></h3>
+<p>After a compaction, a resume looks for the end of the resumed run in the stored conversation. One of its prompts, public tool calls or tool results finds the turn, and the
+run's answers are matched within that turn only, from its end. A run whose history has none of those
+left, such as one left with only the calls of a private tool, which no thread holds, is told by what it
+says: its answers and the messages its tools enqueued, or its reasoning where it says nothing.</p>
+<ul>
+<li><strong>One stored turn says all of it:</strong> the run counts as that turn's, and the turns after it are dropped.
+  If the run was in fact never saved, and an earlier turn happens to say the same, the stored turns
+  after that one are lost.</li>
+<li><strong>Several turns do:</strong> nothing says which is the run's, so every stored turn is kept. Resuming an older
+  saved run then keeps the turns after it too.</li>
+<li><strong>None does:</strong> the run counts as never saved, and every stored turn is kept.</li>
+</ul>
+<p>A sliding window keeps the thread's first prompt, which rules the first turn out for a later run. A run
+left with nothing the thread could hold counts as never saved, too.</p>
+<p>An unsaved prompt is stored even where it reads like a stored one. Only a prompt whose id the history
+lost, as when a compaction joins it to the next one, is compared by its text and its files, and one that
+says and shows the same as a prompt stored since counts as that prompt. A prompt a
+compaction joined to another is stored without the files that were sent as bytes.</p>
 <p>What the thread shows for a run that was never saved is what its history kept. Where the strategy
 ran between the run's steps, that can leave out the run's own prompt: it was never saved, so it
 is not in the thread, and the run's later steps follow the stored turns without it.</p>

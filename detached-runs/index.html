@@ -1904,12 +1904,16 @@ every interrupt the thread lists (a client tool's call is answered by its tool m
 A resume that leaves a call unanswered is a <code>400</code> naming those calls in <code>unanswered</code>,
 before the thread is claimed, so the park stands and a full answer can follow; so is an
 answer to some of a parked thread's calls on the plain route.
-The mount saves the parked run's messages when it parks, and the route
-loads them only while the run store shows that run as its thread's <code>waiting</code> run; any
-other run id answers 404. On a django-spec-agents <code>ResumableRunStore</code> (<code>DefaultRunStore</code>
-is one) the resume claims the thread only while it is still parked on that run, in the
-claim's one conditional update, so of two resumes of one park the approved call runs once:
-the other answers <code>409</code> naming the run that holds the thread, or <code>404</code> once it has ended.</p>
+The mount saves the messages of a run that ends on open calls. For a parked run the
+route loads them only while the run store shows that run as its thread's <code>waiting</code> run.
+Any other run id is resumed from its last settled step or, where the post answers the
+browser calls a connected client's run ended on, <a href="../concepts/#conversation-persistence">from those
+calls</a>. One with neither answers <code>404</code>, and an
+approval of a call that is no longer parked runs nothing. On a django-spec-agents
+<code>ResumableRunStore</code> (<code>DefaultRunStore</code> is one) the resume claims the thread only while
+it is still parked on that run, in the claim's one conditional update, so of two resumes
+of one park the approved call runs once: the other answers <code>409</code> naming the run that
+holds the thread, or <code>404</code> once it has ended.</p>
 <h2 id="thread-status">Thread status<a class="headerlink" href="#thread-status" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -2091,23 +2095,37 @@ run started inside it has ended or parked too:</p>
 <li>whatever those runs wake or start in turn.</li>
 </ul>
 <p>A runner with a <code>queue=</code> still enqueues the run, and the job does not wait for that one.</p>
-<p>Each of these runs has its own <code>timeout</code>, and one that is going when the job's <code>timeout</code> passes
-is finished. After that moment, though, only the job's own run may still start one. A <code>start</code> from
-any other raises <code>RuntimeError</code>, which ends two threads that keep waking each other. A refused
-wake is logged, and its message stays queued for the thread's next run.</p>
-<p>So a job may last its own <code>timeout</code> and then as long as the longest run it started. Give the
+<p>When an answer is already waiting as a run parks on its question, the wake at that run's end
+resumes the thread, and the resumed run gets the answer but not the rest of the thread's mail,
+such as a child's report. The runner therefore wakes the thread again once the resumed run has
+stopped, unless it failed, and one further run reads everything that is left. If the worker is
+killed during the resumed run, that mail stays held for that run's <code>timeout</code> and 30 seconds, and
+then waits for the thread's next run.</p>
+<p>Each of these runs has its own <code>timeout</code>, and one that is going when the job's <code>timeout</code> passes is
+finished. After that moment, though, only the job's own run may still start one, and one more for
+the rest of the mail when the first resumed its thread with an answer. A <code>start</code> from any other
+raises <code>RuntimeError</code>, which ends two threads that keep waking each other. A refused wake is
+logged, and its message stays queued for the thread's next run.</p>
+<p>So a job may last its own <code>timeout</code> and then as long as the longest run it started, or two of them
+in a row when the first was such a resume. Give the
 worker's own time limit room for both: a job killed there cuts its runs off, as any killed worker
 does. The outcome is still the first run's, but whoever waits for it hears it only when the job
-returns, and until then a work item stays <code>running</code>.</p>
-<p><strong>If you schedule <code>settle_stranded_work</code>, give it a larger <code>timeout</code> than <code>run_work_item</code> has</strong>: that
-one plus the longest <code>timeout</code> of a run the item can start, such as the queue's for a woken thread.
-With the same <code>timeout</code>, an item that finished while a long reply is still being written is marked
-<code>failed</code> and its parent is told so. A task backend that delivers an item again while its job
-waits, a minute or more past <code>run_work_item</code>'s <code>timeout</code>, marks it the same way, whatever <code>timeout</code>
-the sweep has.</p>
+returns.</p>
+<p>A work item does not wait for that. Its end is recorded
+<a href="https://artui.github.io/django-spec-agents/work-items/#when-an-items-end-is-recorded">when its own run stops</a>,
+before its parent thread is told, so give <code>settle_stranded_work</code> the <code>timeout</code> that <code>run_work_item</code>
+has: neither the sweep nor a second delivery fails an item whose run has stopped. One end is still
+recorded only when the job returns: that of a run that failed before its first step, as when a link
+of its chain lost access after the worker checked it. A minute past that <code>timeout</code>, a sweep or a
+second delivery settles such an item while its job waits for the reply, and its parent is told of
+the failure twice.</p>
 <p>A wake counts only when it is made inside <code>run_to_first_stop</code>, on its event loop. One made
-before or after that call, such as the report of a work item its worker refused to run, or by a
-tool that opens an event loop of its own, is not waited for.</p>
+before or after that call, as when a task of yours sends a thread a message with
+<code>async_to_sync(queue.enqueue)(...)</code>, or by a tool that opens an event loop of its own, is not
+waited for, and its run is cut off if that loop closes.</p>
+<p>django-spec-agents itself finishes two replies made outside that call: to a work item its worker
+refused, or could not check, and to one that <code>settle_stranded_work</code> settled. So a sweep can last as
+long as the replies it causes.</p>
 <h3 id="a-message-no-user-wrote-says-where-it-came-from">A message no user wrote says where it came from<a class="headerlink" href="#a-message-no-user-wrote-says-where-it-came-from" title="Permanent link">&para;</a></h3>
 <p>The wake's own line is no user's words, so <code>wake_thread</code> passes
 <code>prompt_metadata={"origin": "wake"}</code> to a runner that declares

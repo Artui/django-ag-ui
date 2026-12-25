@@ -539,6 +539,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Security note">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-approvals-are-checked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which approvals are checked
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1272,6 +1289,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Security note">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-approvals-are-checked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which approvals are checked
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1490,6 +1524,39 @@ yet:</p>
 <p>Send the answer without the call and the run has no deferred request to attach it
 to: it simply starts the turn over. The web component gets this right because it
 keeps the agent's message list; a hand-rolled client has to remember it.</p>
+<p><strong>Send the call as the server streamed it</strong>: the same id, tool name and arguments. Where the
+mount keeps a record of what it held (<a href="#which-approvals-are-checked">which mounts do</a>), an
+approval runs a call only if that record holds it for this user and this thread. Send the
+arguments string back unchanged: spacing and the order of the keys do not matter, but <code>1.0</code>
+and <code>1</code> count as different values. Expect these answers:</p>
+<table>
+<thead>
+<tr>
+<th>Answer</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>404</code> with <code>error</code>, <code>calls</code> and <code>thread_id</code></td>
+<td>The record holds no call for the approvals named in <code>calls</code>: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other approvals in the request. A call that is held stays held.</td>
+</tr>
+<tr>
+<td><code>409</code> with <code>run_id</code></td>
+<td>The thread has a run in progress, which <code>run_id</code> names. Needs a <code>run_store=</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>To change the arguments, leave the posted call as it was and put the new ones in the answer's
+<code>payload.editedArgs</code>. A denial is not checked, since it runs nothing.</p>
+<p>An approval posted this way counts once: after the call has run, the same approval gets the
+<code>404</code>. A step store alone does not stop approvals sent at the same moment, or <a href="../concepts/#conversation-persistence">a resume that
+approves the call again</a>; a <code>run_store=</code> does, for a
+signed-in user.</p>
+<p><strong>A tool that raises <code>ApprovalRequired</code> again once approved</strong> can, where approvals are checked,
+be approved again only if the mount has both a <code>step_store=</code> and a <code>run_store=</code> and the user is
+signed in. Where only one of them keeps the record, the second approval gets the <code>404</code>, and the
+call can only be denied.</p>
 <p>A denial arrives at the model as an ordinary <strong>tool return</strong> whose
 <code>ToolReturnPart.outcome</code> is <code>"denied"</code> — not an error, and not a stopped run. Read
 the outcome rather than the message text if your model or script reacts to
@@ -1513,6 +1580,75 @@ user to confirm an action <em>they are already allowed to take</em>. It does not
 <em>who</em> may call a tool — that is the job of your permissions (each spec's
 <code>permissions</code>, the <code>authorize</code> hook, <code>get_user</code>). Enable the gate for destructive
 actions a user should consciously confirm; enforce access separately.</p>
+<h3 id="which-approvals-are-checked">Which approvals are checked<a class="headerlink" href="#which-approvals-are-checked" title="Permanent link">&para;</a></h3>
+<p>A client answers a held call by posting the thread with the call in it. The server
+compares that call with its own record of what it held, <strong>only where the mount has a step
+store or a run store that records the caller</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Caller</th>
+<th>Mount</th>
+<th>Approval checked against the record</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Signed in</td>
+<td><code>step_store=</code>, <code>run_store=</code> or both, with or without a <code>conversation_store=</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Anonymous</td>
+<td>a <code>step_store=</code> that records the caller</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Anonymous</td>
+<td>a <code>step_store=</code> that does not record the caller</td>
+<td>no</td>
+</tr>
+<tr>
+<td>Anonymous</td>
+<td><code>run_store=</code> without a <code>step_store=</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>Any</td>
+<td>no store, or only a <code>conversation_store=</code></td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<p>Where it is not checked, the server has nothing to compare with: it takes the call, its
+arguments and the approval as the request states them, and the same approval sent again
+runs the call again. The tool still runs as the acting user, with the permissions it checks
+itself.</p>
+<p>To turn the check on:</p>
+<ul>
+<li><strong>For signed-in users</strong>, give the mount a <code>step_store=</code> or a <code>run_store=</code>. With a
+  <code>run_store=</code>, two approvals sent at the same moment also run the call once.</li>
+<li>
+<p><strong>For anonymous callers</strong>, a step store is enough only if it records them. A plain
+  <code>step_store=DefaultStepStore</code> does not. Build it with <code>allow_anonymous=True</code>, which keeps
+  one record for each browser session and so needs Django's session middleware:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">step_store</span><span class="p">(</span><span class="n">request</span><span class="p">):</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="k">return</span> <span class="n">DefaultStepStore</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">allow_anonymous</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">step_store</span><span class="o">=</span><span class="n">step_store</span><span class="p">)</span>
+</span></code></pre></div>
+<p>A <code>run_store=</code> adds nothing here, whatever its own <code>allow_anonymous=</code> says: an anonymous
+run is never owned through it.</p>
+</li>
+</ul>
+<p>A record counts only while the store keeps it. A mount with a run store and no step store
+reads the held call from the run's log, so pruning that log ends the check's proof, and the
+approval gets a <code>404</code>.</p>
+<p><strong>A call held before 0.125.0 on a mount with a step store and no run store can no longer be
+approved</strong>, nor can one held for an anonymous caller whose step store records them: the older
+version did not record what the run was waiting on. The approval gets a <code>404</code>, and the
+person has to ask again. A run parked in a run store is not affected.</p>
 
 
 
