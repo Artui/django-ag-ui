@@ -1549,14 +1549,18 @@ and <code>1</code> count as different values. Expect these answers:</p>
 </table>
 <p>To change the arguments, leave the posted call as it was and put the new ones in the answer's
 <code>payload.editedArgs</code>. A denial is not checked, since it runs nothing.</p>
+<p>On a mount with only a <code>step_store=</code>, new arguments are taken this way and not by a resume: one that
+carries <code>editedArgs</code> <a href="../concepts/#conversation-persistence">runs nothing</a>, for a first approval and for
+one of a call that asked again.</p>
 <p>An approval posted this way counts once: after the call has run, the same approval gets the
 <code>404</code>. A step store alone does not stop approvals sent at the same moment, or <a href="../concepts/#conversation-persistence">a resume that
 approves the call again</a>; a <code>run_store=</code> does, for a
 signed-in user.</p>
-<p><strong>A tool that raises <code>ApprovalRequired</code> again once approved</strong> can, where approvals are checked,
-be approved again only if the mount has both a <code>step_store=</code> and a <code>run_store=</code> and the user is
-signed in. Where only one of them keeps the record, the second approval gets the <code>404</code>, and the
-call can only be denied.</p>
+<p><strong>A tool can raise <code>ApprovalRequired</code> again once approved.</strong> The call is then held again, and is
+approved again the same way. If an earlier approval edited its arguments, it is held with the
+edited ones where approvals are checked: the interrupt's <code>message</code> shows them, and an approval
+without <code>editedArgs</code> runs them. Post the call as the server streamed it or with the edited
+arguments; any other arguments get the <code>404</code>. Once the tool has run, or failed, so does another approval.</p>
 <p>A denial arrives at the model as an ordinary <strong>tool return</strong> whose
 <code>ToolReturnPart.outcome</code> is <code>"denied"</code> — not an error, and not a stopped run. Read
 the outcome rather than the message text if your model or script reacts to
@@ -1644,7 +1648,10 @@ run is never owned through it.</p>
 </ul>
 <p>A record counts only while the store keeps it. A mount with a run store and no step store
 reads the held call from the run's log, so pruning that log ends the check's proof, and the
-approval gets a <code>404</code>.</p>
+approval gets a <code>404</code>. For a call held again after an approval, that takes the log of the run
+that made the call and of each run that approved it since. On such a mount, a call that 0.125.0
+left held a second time still gets the <code>404</code>, since the log it kept of the run that approved the
+call does not name the run before it: the call can only be denied, or asked for again.</p>
 <p><strong>A call held before 0.125.0 on a mount with a step store and no run store can no longer be
 approved</strong>, nor can one held for an anonymous caller whose step store records them: the older
 version did not record what the run was waiting on. The approval gets a <code>404</code>, and the
