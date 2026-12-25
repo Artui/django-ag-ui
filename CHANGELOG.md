@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that prompt first in the history, and the next resume dropped the answered turns before it. On a mount with a
   `run_store=`, for a signed-in user, the thread keeps them, and the prompt is stored once. An edit still drops
   what followed the prompt. Turns already lost are not brought back.
+- **Every prompt of a killed run is stored under its own id, whatever order they were posted in.** When one post
+  held a stored prompt and a new one, a resume of its killed run could store one of them under an id the server
+  made, keep the old text of an edited one, or lose the new one. Each is now stored once, with the text it was
+  sent, where a run that saves itself stores it: a new prompt posted ahead of a stored one goes before it.
+  This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
+  no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
+  without a compaction too.
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
