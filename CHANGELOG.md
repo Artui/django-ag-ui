@@ -38,8 +38,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inline files, under an id the server made, or leave out one that was only an image. That was so for all
   but the last of several prompts sent in one turn, a prompt to which a capability adds one of its own, a
   prompt whose run failed before any reply, once the whole thread was posted, and a prompt sent after a run
-  that failed after a tool call. A run now records each posted prompt on its own: its id, digests of its
-  text and its files, and its `metadata`. The record stays in the run's snapshot and needs no migration.
+  that failed after a tool call, also where the runs of two such prompts were killed. A run now records each
+  posted prompt on its own: its id, digests of its text and its files, its `metadata` and the run it was
+  posted to. The record stays in the run's snapshot and needs no migration.
+- **A resume refuses an edit of a prompt it brought back, if another was sent after it in the same turn.** The
+  run ends in `RUN_ERROR` before the model is called, as it already did for a turn that had never left the
+  thread. Such an edit used to be stored as a new message at the end, beside the old text. The last prompt of a
+  turn can still be edited, and so can any prompt in a post of the whole thread. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A prompt sent again with the same text and another image shows the new image.** Sent beside a new prompt, it
+  kept the first image in the thread, although the model read the new one.
+- **An edit that is only an image stays where a capability adds a prompt of its own.** After a later run was
+  killed, a resume could store the prompt from before the edit, on a mount with a `run_store=`.
 - **A prompt that a capability adds is no longer stored by a resume.** It could be stored under the id of
   the prompt it was added to.
 - **Runs recorded before this release come back as they did.** What their record lacks is not brought back,

@@ -480,3 +480,49 @@ async def test_a_prompt_sent_again_with_another_image_beside_a_new_one_shows_tha
     await _run(view, "r3", swapped, four := _prompt("u4", "four"), source="r2")
 
     assert _users(store) == [one, swapped, *beside, four]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("logged", [False, True], ids=["steps", "runs"])
+@pytest.mark.parametrize("failures", [0, 1], ids=["one-failure", "two-failures"])
+async def test_two_prompts_sent_to_killed_runs_after_a_failed_tool_call_come_back_whole(
+    logged: bool, failures: int
+) -> None:
+    store = _KilledStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    steps = ["a", _NOTE, *[_DOWN] * (1 + failures), *"bcd"]
+    view = _view(await _user_named("twice"), store, *steps, **options)
+    one, two, five = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u5", "five")
+    failed = [_prompt("u0", _captioned("failed"))][:failures]
+    three, four = _prompt("u3", _captioned("three", _OTHER_PNG)), _prompt("u4", "four")
+    await _run(view, "r1", one)
+    assert "RUN_ERROR" in await _run(view, "r2", two, source="r1")
+    for prompt in failed:
+        assert "RUN_ERROR" in await _run(view, "r0", prompt, source="r2")
+    store.killed = True
+    await _run(view, "r3", three, source="r0" if failed else "r2")
+    await _run(view, "r4", four, source="r3")
+    store.killed = False
+    await _run(view, "r5", five, source="r4")
+
+    assert _users(store) == [one, two, *failed, three, four, five]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_back() -> None:
+    store = _ThreadStore()
+    view = _view(await _user_named("rewriter"), store, *"abcde")
+    one, two, three = _prompt("u1", "one"), _prompt("u2", _captioned("two")), _prompt("u3", "three")
+    await _run(view, "r1", one)
+    await _run(view, "r2", two, three, source="r1")
+    await _run(view, "r3", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r4", _prompt("u5", "five"), source="r2")
+    brought_back, edited = _row(store), _prompt("u2", "two, edited")
+    refused = await _run(view, "r5", edited, source="r4")
+
+    assert "Message u2 was compacted out of the history this run resumes" in refused
+    assert _row(store) == brought_back
+
+    await _run(view, "r6", *brought_back[:2], edited)
+    assert _users(store) == [one, edited]
+    assert _row(store)[-1]["content"] == "e"
