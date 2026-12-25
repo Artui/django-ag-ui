@@ -1,15 +1,27 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from typing import Any
 
 import pytest
+from ag_ui.core import Message
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from pydantic import TypeAdapter
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelMessage, UserPromptPart
-from pydantic_ai.ui._utils import get_ui_message_id
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ToolReturnPart,
+    UploadedFile,
+    UserPromptPart,
+)
+from pydantic_ai.ui._utils import get_ui_message_id, set_ui_message_id
 
 from django_ag_ui.agent import agent_session
+from django_ag_ui.agent.agent_session import _ClientFilesAdapter
+from django_ag_ui.agent.client_prompts_of import client_prompts_of
+from django_ag_ui.agent.prompts_apart import prompts_apart
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.constants import CLIENT_FILES_KEY, CLIENT_METADATA_KEY
 from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import (
@@ -102,11 +114,75 @@ async def test_a_prompt_from_before_the_record_keeps_what_it_had_once_joined_to_
     with monkeypatch.context() as before:
         _as_before_the_record(before)
         await _run(view, "r1", one)
-        assert "RUN_ERROR" in await _run(view, "r2", first, last, source="r1")
+        sent = _prompt("u0", "before it"), first, last
+        assert "RUN_ERROR" in await _run(view, "r2", *sent, source="r1")
     await _run(view, "r3", new, source="r2")
     await _run(view, "r4", _prompt("u5", "branch"), source="r1")
     await _run(view, "r5", six := _prompt("u6", "six"), source="r3")
 
     row = _users(store)
-    assert [row[0], *row[2:]] == [one, last, new, six]
-    assert (row[1]["content"], "metadata" in row[1]) == ([{"type": "text", "text": "first"}], False)
+    assert [row[0], *row[3:]] == [one, last, new, six]
+    assert [message["content"] for message in row[1:3]] == [
+        "before it",
+        [{"type": "text", "text": "first"}],
+    ]
+    assert not any("metadata" in message for message in row[1:3])
+
+
+def _records(loaded: list[ModelMessage]) -> list[Any]:
+    """The id and the number of inline files of each prompt recorded on each message."""
+    records = [(message.metadata or {}).get(ClientPrompt.KEY) for message in loaded]
+    return [record and [(one["id"], len(one["files"])) for one in record] for record in records]
+
+
+def test_each_prompt_is_recorded_under_the_message_that_posted_it() -> None:
+    file = UploadedFile(file_id="file-1", provider_name="openai", media_type="application/pdf")
+    (uploaded,) = _ClientFilesAdapter.dump_messages(
+        [ModelRequest([UserPromptPart([file])])], preserve_file_data=True
+    )
+    unknown = {"type": "file", "value": "file-2", "provider": "nobody", "mimeType": "image/png"}
+    posted = [
+        _prompt("nothing", []),
+        uploaded.model_dump(by_alias=True),
+        _prompt("u1", _captioned("one")),
+        _prompt("refused", [{"type": "image", "source": unknown}]),
+        _prompt("u2", "two"),
+        {"id": "a1", "role": "assistant", "content": "answer"},
+        _prompt("u3", _captioned("three")),
+    ]
+    sent = TypeAdapter(list[Message]).validate_python(posted)
+
+    loaded = _ClientFilesAdapter.load_messages(sent, preserve_file_data=True)
+
+    # The uploaded file is a prompt that no user message posted.
+    assert _records(loaded) == [[("", 0), ("u1", 1), ("u2", 0)], None, [("u3", 1)]]
+    assert loaded[2].metadata is not None
+    assert loaded[2].metadata[ClientPrompt.KEY][0]["metadata"] == {"attachments": ["file-u3"]}
+
+
+def _recorded(name: str, *parts: Any) -> ModelRequest:
+    """A request named ``name`` that records its user prompts as ``p1``, ``p2`` and so on."""
+    prompts = [part for part in parts if isinstance(part, UserPromptPart)]
+    record = [asdict(ClientPrompt.of(part, f"p{at}")) for at, part in enumerate(prompts, 1)]
+    request = ModelRequest(parts=list(parts), metadata={ClientPrompt.KEY: record})
+    set_ui_message_id(request, name)
+    return request
+
+
+@pytest.mark.parametrize(("name", "rest"), [("p2", None), ("the-tool-message", "the-tool-message")])
+def test_what_follows_the_last_prompt_of_a_request_keeps_only_an_id_of_its_own(
+    name: str, rest: str | None
+) -> None:
+    result = ToolReturnPart("note", "noted", tool_call_id="c1")
+    request = _recorded(name, UserPromptPart("one"), UserPromptPart("two"), result)
+
+    apart = prompts_apart([request])
+
+    assert [get_ui_message_id(message) for message in apart] == ["p1", "p2", rest]
+    assert [len(message.parts) for message in apart] == [1, 1, 1]
+
+
+def test_a_prompt_with_no_id_and_no_record_is_told_by_what_it_says() -> None:
+    part = UserPromptPart("one")
+
+    assert client_prompts_of(ModelRequest([part])) == [(part, ClientPrompt.of(part))]

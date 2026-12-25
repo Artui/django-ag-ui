@@ -1009,8 +1009,9 @@ def _less_cut(
 
 
 def _reads_otherwise(message: ModelMessage, text: str) -> bool:
-    dumped = OutcomeAGUIAdapter.dump_messages([message])
-    return said_prompts(dumped[-1])[0].text != text
+    name, dumped = get_ui_message_id(message), prompts_apart([message])
+    held = [one for one in OutcomeAGUIAdapter.dump_messages(dumped) if one.id == name]
+    return any(said_prompts(one)[0].text != text for one in held)
 
 
 def _apart(

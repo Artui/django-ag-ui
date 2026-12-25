@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+from base64 import b64decode
 from typing import Any
 
 import pytest
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRequestNode, RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import BinaryContent, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from tests.agent.test_a_resume_keeps_the_stored_turns import _KilledStore
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import _body, _row, _user_named
 
@@ -47,7 +50,7 @@ def _view(user: Any, store: _ThreadStore, *steps: Any, **options: Any) -> Django
 
     @toolset.tool
     def send(ctx: RunContext[Any]) -> str:
-        ctx.enqueue("again")
+        ctx.enqueue("again", BinaryContent(data=b64decode(_PNG), media_type="image/png"))
         return "sent"
 
     return DjangoAGUIView(
@@ -113,6 +116,29 @@ async def test_a_prompt_that_a_capability_added_one_to_comes_back_whole() -> Non
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("step", ["b", _DOWN], ids=["answered", "unanswered"])
+async def test_a_killed_runs_prompt_comes_back_whole_where_a_host_adds_one(step: Any) -> None:
+    store = _KilledStore()
+    view = _view(
+        await _user_named("host"),
+        store,
+        "a",
+        step,
+        "c",
+        capabilities=[_AddsAPrompt()],
+        run_store=DefaultRunStore(),
+    )
+    one, two = _prompt("u1", _captioned("one")), _prompt("u2", _captioned("two", _OTHER_PNG))
+    await _run(view, "r1", one)
+    store.killed = True
+    await _run(view, "r2", two, source="r1")
+    store.killed = False
+    await _run(view, "r3", three := _prompt("u3", "three"), source="r2")
+
+    assert _users(store) == [one, two, three]
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_prompt_that_failed_unanswered_comes_back_whole_from_a_posted_thread() -> None:
     store = _ThreadStore()
     view = _view(await _user_named("failer"), store, "a", _DOWN, *"bcd")
@@ -156,10 +182,84 @@ async def test_a_failed_prompt_posted_again_beside_a_new_one_is_stored_once_as_l
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_two_prompts_in_a_row_that_both_failed_unanswered_come_back_whole() -> None:
+    store = _ThreadStore()
+    view = _view(await _user_named("unlucky"), store, "a", _DOWN, _DOWN, *"bc")
+    one, two = _prompt("u1", "one"), _prompt("u2", _captioned("two"))
+    three = _prompt("u3", _captioned("three", _OTHER_PNG))
+    await _run(view, "r1", one)
+    assert "RUN_ERROR" in await _run(view, "r2", two, source="r1")
+    assert "RUN_ERROR" in await _run(view, "r3", three, source="r2")
+    await _run(view, "r4", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r5", five := _prompt("u5", "five"), source="r3")
+
+    assert _users(store) == [one, two, three, five]
+
+
+class _AddsAPromptEarly(AbstractCapability[Any]):
+    """Puts a prompt of the host's own in the request before a snapshot of the run is taken."""
+
+    async def before_node_run(self, ctx: Any, *, node: Any) -> Any:
+        if isinstance(node, ModelRequestNode):
+            node.request.parts = [*node.request.parts, UserPromptPart("Today is a Monday.")]
+        return node
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_failed_prompt_a_capability_added_one_to_comes_back_whole_from_the_next() -> None:
+    store = _ThreadStore()
+    host = [_AddsAPromptEarly()]
+    view = _view(await _user_named("early"), store, "a", _DOWN, *"bcd", capabilities=host)
+    one, two, three = _prompt("u1", "one"), _prompt("u2", _captioned("two")), _prompt("u3", "three")
+    await _run(view, "r1", one)
+    assert "RUN_ERROR" in await _run(view, "r2", two, source="r1")
+    await _run(view, "r3", three, source="r2")
+    await _run(view, "r4", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r5", five := _prompt("u5", "five"), source="r3")
+
+    assert _users(store) == [one, two, three, five]
+
+
+async def _posted_again(first: list[Any], *again: Any) -> tuple[Any, Any]:
+    """The prompts a run sent ``again`` after ``first`` ones stored, and what a resume stores."""
+    store = _ThreadStore()
+    view = _view(await _user_named("repeater"), store, *"abcdef")
+    await _run(view, "r1", _prompt("u1", "one"))
+    await _run(view, "r2", *first, source="r1")
+    await _run(view, "r3", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r4", *again, source="r2")
+    saved = _users(store)
+    await _run(view, "r5", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r6", _prompt("u5", "five"), source="r4")
+    return saved, _users(store)[:-1]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_prompt_posted_again_beside_a_new_one_is_stored_where_it_was_first_sent() -> None:
+    two, three = _prompt("u2", _captioned("two")), _prompt("u3", "three")
+    saved, kept = await _posted_again([two], two, three)
+
+    assert kept == saved == [_prompt("u1", "one"), two, three]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("also", [[], [_prompt("u6", "six")]], ids=["alone", "beside-another"])
+async def test_an_edit_sent_beside_a_new_prompt_does_not_give_one_id_to_two_prompts(
+    also: list[Any],
+) -> None:
+    edited, three = _prompt("u2", "two, edited"), _prompt("u3", "three")
+    _, kept = await _posted_again([_prompt("u2", "two"), *also], edited, three)
+
+    texts = ["one", "two", *("six" for _ in also), "two, edited", "three"]
+    assert [message["content"] for message in kept] == texts
+    assert len({message["id"] for message in kept}) == len(texts)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_message_a_tool_enqueued_is_not_taken_for_the_prompt_that_reads_the_same() -> None:
     store = _ThreadStore()
     view = _view(await _user_named("steered"), store, "a", _SEND, _DOWN, *"bcd")
-    one, two, again = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u3", "again")
+    one, two, again = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u3", _captioned("again"))
     await _run(view, "r1", one)
     assert "RUN_ERROR" in await _run(view, "r2", two, source="r1")
     await _run(view, "r3", again, source="r2")
@@ -168,7 +268,7 @@ async def test_a_message_a_tool_enqueued_is_not_taken_for_the_prompt_that_reads_
 
     assert _users(store) == [one, two, again, five]
     (sent,) = [message for message in _row(store) if message["role"] == "activity"]
-    assert [entry["content"] for entry in sent["content"]["messages"]] == ["again"]
+    assert "again" in str(sent["content"]) and _PNG not in str(sent["content"])
 
 
 @pytest.mark.django_db(transaction=True)
@@ -241,6 +341,17 @@ async def test_a_file_a_host_added_leaves_each_prompt_what_it_was_sent_with() ->
     kept = await _rewritten(adds_a_file, _LOOK, _prompt("u3", "three"))
 
     assert kept == [_LOOK, _prompt("u3", "rewritten")]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_file_a_host_added_beside_a_prompt_of_its_own_changes_no_posted_one() -> None:
+    def adds_both(parts: Any) -> Any:
+        file = BinaryContent(data=b"the server's", media_type="image/png")
+        return [parts[0], UserPromptPart([*parts[1].content, file]), UserPromptPart("A Monday.")]
+
+    kept = await _rewritten(adds_both, _LOOK, _prompt("u3", _captioned("three")))
+
+    assert kept == [_LOOK, _prompt("u3", _captioned("three"))]
 
 
 @pytest.mark.django_db(transaction=True)
