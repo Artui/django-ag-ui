@@ -89,9 +89,10 @@ card offers "Always allow" only where the save would be taken. It is `false` for
 `can_write` refuses, and otherwise the policy's `can_always_allow`, asked with the server's
 own tool name (`search`, not `linear__search`). A run asks once for each tool it offers from a
 connector the caller may edit, before the model first sees the tools and off the event loop,
-so a policy that queries per tool makes that many queries. If the policy raises, the error is
-logged and the key is left out. Calls streamed by an earlier version have no key either; read
-a missing key as unknown, and the save still decides.
+so a policy that queries per tool makes that many queries. A widget's own requests stamp no call
+and do not ask for it. If the policy raises, the error is logged and the key is left out. Calls
+streamed by an earlier version have no key either; read a missing key as unknown, and the save
+still decides.
 
 **When connectors change.** The page refetches its list on the `ag_ui.connectors_changed`
 CUSTOM event (`CONNECTORS_CHANGED_EVENT_NAME`), `{"id", "name"}`. No tool this package
@@ -166,7 +167,8 @@ is a `404`. Errors are `{"error": ...}`, with `"field"` naming the key that brok
 | `POST connectors/<id>/test/` | the server's tools against the approved snapshot |
 
 A `PUT` leaves `enabled` alone: only a `PATCH` turns a connector off or on. A `PUT` or `PATCH`
-on a connector that was removed while the request ran is a `404`.
+on a connector that was removed while the request ran is a `404`, unless the request fails before
+it saves: a `PUT` that has to list the server's tools and cannot answers with that error.
 
 A create records the signed-in user in the connector's `created_by`, before `can_write` is
 asked, unless your `new_connector` already set one. It is left empty for an anonymous create,

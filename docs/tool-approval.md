@@ -255,9 +255,10 @@ To change the arguments, leave the posted call as it was and put the new ones in
 - With only a `run_store=`, at any time the thread does not wait, the log of the thread's last run decides,
   and then the log of each run its `parentRunId` leads back to: an answer's run names the run it answers.
   A denial is refused where the newest of those logs that names the call ends on a result for it, other than
-  a denial or one that says the call was interrupted. So a call left open by a run that was stopped or timed out can still
-  be denied. A denial of a call that ran is still taken where no log can show it: once the log is pruned, or
-  when the thread went on with a run that does not name the one that ran the call.
+  a denial or one that says the call was interrupted. So a call left open by a run that was stopped
+  or timed out can still be denied. A denial of a call that ran is still taken where no log can show
+  it: once the log is pruned, or when the thread went on with a run that does not name the one that
+  ran the call.
 
 Any other denial is taken. A denial's arguments are not compared, since it runs nothing.
 

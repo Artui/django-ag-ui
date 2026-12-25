@@ -26,13 +26,14 @@ _logger = logging.getLogger("django_ag_ui.connectors")
 
 @dataclass
 class RunConnectors:
-    """One run's connector toolsets, the connector each offered tool came from, and with
-    `views=True` each connector's view `connectDomains` by id (else `views` stays `None`).
+    """One run's connector toolsets, and what each offered tool and view is stamped with.
+    `stamps=False` asks no `can_always_allow`; `views` stays `None` unless the mount has views.
     """
 
     mount: ConnectorMount
     request: HttpRequest
     claimed: Collection[str]
+    stamps: bool = True
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
     views: dict[str, list[str]] | None = None
     needs_connect: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -76,6 +77,8 @@ class RunConnectors:
 
     def _always_allow(self, connector_id: str, server_name: str) -> dict[str, bool]:
         """A tool's `canAlwaysAllow`; a policy that raises leaves it out, for the write to say."""
+        if not self.stamps:
+            return {}
         row = self._rows[connector_id]
         try:
             allowed = self.mount.policy.can_always_allow(self.request, row, server_name)

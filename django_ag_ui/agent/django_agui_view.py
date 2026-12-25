@@ -928,7 +928,8 @@ class DjangoAGUIView:
 
     def viewer_tools(self, request: HttpRequest, client_tools: Iterable[str]) -> WidgetTools:
         """What a run of this caller's would call tools with, for a call no run makes."""
-        connectors = self._connector_toolsets(self._run_connectors(request, client_tools))
+        resolved = self._run_connectors(request, client_tools, stamps=False)
+        connectors = self._connector_toolsets(resolved)
         agent = self._agent()
         return WidgetTools(
             toolsets=[*agent.toolsets, *self._run_toolsets(request), *connectors],
@@ -1036,7 +1037,9 @@ class DjangoAGUIView:
             )
         return self._routine_toolset(request)
 
-    def _run_connectors(self, request: HttpRequest, client_tools: Iterable[str]) -> Any:
+    def _run_connectors(
+        self, request: HttpRequest, client_tools: Iterable[str], *, stamps: bool = True
+    ) -> Any:
         if self._connectors is None:
             return None
         from django_ag_ui.connectors.run_connectors import RunConnectors  # noqa: PLC0415 - needs the app registry
@@ -1045,7 +1048,7 @@ class DjangoAGUIView:
         if self._widget_toolset is not None:
             claimed.add("read_widget")
         claimed.update(client_tools)
-        return RunConnectors(self._connectors, request, claimed)
+        return RunConnectors(self._connectors, request, claimed, stamps)
 
     def _run_guides(
         self,
