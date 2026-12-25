@@ -1192,10 +1192,12 @@ class DjangoAGUIView:
 
     async def _answers_a_park(self, request: HttpRequest, run_input: Any) -> bool:
         """Whether ``run_input`` answers a call while its thread waits, which only a park takes."""
-        runs = self._owning_store(request)
-        state = None if runs is None else await runs.get(run_input.thread_id, request=request)
+        runs, answered = self._owning_store(request), answered_calls(run_input)
+        if runs is None or not answered:
+            return False
+        state = await runs.get(run_input.thread_id, request=request)
         waiting = set() if state is None else {call.tool_call_id for call in state.waiting}
-        return bool(waiting and (run_input.resume or waiting & answered_calls(run_input)))
+        return bool(waiting and (run_input.resume or waiting & answered))
 
     async def _know_visitor(self, request: HttpRequest, run_id: str) -> None:
         """Have a step store that keys a visitor by session open it while its cookie can be set."""
@@ -1443,7 +1445,7 @@ async def _closed(
     """The ``denied`` calls that a record shows are not open; none where no record can tell."""
     if history is not None:
         return denied - _pending(history)
-    if state is not None and state.status is not ThreadRunStatus.FAILED:
+    if state is not None and state.status is ThreadRunStatus.WAITING:
         browser = {tool.name for tool in run_input.tools}
         asked = {c.tool_call_id for c in open_calls(run_input) if c.tool_name in browser}
         return denied - asked - {call.tool_call_id for call in state.waiting}

@@ -158,8 +158,9 @@ A `PUT` leaves `enabled` alone: only a `PATCH` turns a connector off or on. A `P
 on a connector that was removed while the request ran is a `404`.
 
 A create records the signed-in user in the connector's `created_by`, before `can_write` is
-asked, unless your `new_connector` already set one; an anonymous create leaves it empty. It is
-for your own code: no answer carries it. Connectors added before 0.128.0 stay empty.
+asked, unless your `new_connector` already set one. It is left empty for an anonymous create,
+and for a caller your `get_user` returns that is not an instance of your user model. It is for
+your own code: no answer carries it. Connectors added before 0.128.0 stay empty.
 
 An entry is:
 

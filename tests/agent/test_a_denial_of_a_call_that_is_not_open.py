@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
+from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredRunEvent
 from django_spec_agents.contrib.store.models.stored_run_log import StoredRunLog
 from django_spec_agents.contrib.store.models.stored_snapshot import StoredSnapshot
+from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
 from tests.agent.test_a_resume_approves_only_a_held_call import (
     _ASK,
@@ -31,6 +35,7 @@ from tests.agent.test_a_resume_that_answers_an_open_call import (
     _exchange,
     _Purges,
 )
+from tests.agent.test_agui_view import _drain
 from tests.agent.test_an_approval_of_a_call_that_asks_again import _EDITED, _asked_again, _posted
 from tests.agent.test_an_approval_posted_with_the_whole_thread import (
     _MOUNTS,
@@ -40,7 +45,8 @@ from tests.agent.test_an_approval_posted_with_the_whole_thread import (
     _refused,
     _thread,
 )
-from tests.agent.test_resumed_history_through_the_view import _user, _user_named
+from tests.agent.test_queued_browser_start import _post
+from tests.agent.test_resumed_history_through_the_view import _frames, _user, _user_named
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -56,6 +62,35 @@ def _together(*calls: dict[str, Any]) -> dict[str, Any]:
 
 _BOTH = _together(_asks("c-confirm", "confirm", {}), _asks("c-purge", "purge", {"target": "old"}))
 _WITH_PICK = _together(_POSTED[1], _asks("c-pick", "pick", {}))
+_OPEN = [_user("u1", "go"), _asks("c-purge", "purge", {"target": "old"})]
+_TOLD = ("result", "c-purge", "Cancelled by user.")
+
+
+class _Stalls(_Purges):
+    """``stalls`` once, so that the run which tells the model something times out unanswered."""
+
+    stalls = False
+
+    async def _stream(self, messages: Any, info: Any) -> Any:
+        if self.stalls:
+            self.stalls = False
+            await asyncio.sleep(60)
+        async for part in super()._stream(messages, info):
+            yield part
+
+
+async def _taken(thread: _Purges, *messages: Any, **options: Any) -> list[dict[str, Any]]:
+    """Post a request that has to be taken, and run it to its end."""
+    response = await thread.answered(*messages, **options)
+    assert response.status_code == 200
+    return _frames(await _drain(response))
+
+
+async def _is_idle_with_nothing_waiting(user: Any, reason: RunEndReason | None) -> None:
+    state = await DefaultRunStore().get("t1", request=SimpleNamespace(user=user))
+    assert state is not None
+    ended = (state.status, state.reason, state.active_run_id, state.waiting)
+    assert ended == (ThreadRunStatus.IDLE, reason, None, ())
 
 
 async def _one_held_again() -> _Parks:
@@ -135,13 +170,118 @@ async def test_a_question_can_be_denied_beside_an_approval(resumes: bool, queued
 
 
 @_each_denial
-@_each_record
+@pytest.mark.parametrize("mount", ["steps", "both"])
 async def test_a_denial_of_a_call_that_ran_is_refused(mount: str, denial: dict[str, Any]) -> None:
     thread = await _thread(mount)
     await thread.post("second", *_POSTED, answers=[_APPROVED])
     assert thread.ran == ["old"]
 
     await _refused(thread, *_POSTED, answers=[denial])
+
+
+@_each_denial
+async def test_a_denial_of_a_call_that_ran_is_taken_with_only_a_run_store(
+    denial: dict[str, Any],
+) -> None:
+    thread = await _thread("runs")
+    await thread.post("second", *_POSTED, answers=[_APPROVED])
+
+    frames = await _taken(thread, "third", *_POSTED, answers=[denial])
+
+    assert (frames[-1]["type"], thread.ran) == ("RUN_FINISHED", ["old"])
+    assert _exchange(thread.seen[-1])[-1][:2] == ("result", "c-purge")
+
+
+async def test_a_waiting_thread_refuses_a_denial_of_another_call_with_only_a_run_store() -> None:
+    thread = await _thread("runs")
+    other = {"interruptId": "int-c-other", "status": "cancelled"}
+
+    await _refused(thread, *_POSTED, answers=[_APPROVED, other], calls=["c-other"])
+
+    await thread.post("second", *_POSTED, answers=[_APPROVED])
+    assert thread.ran == ["old"]
+
+
+@pytest.mark.parametrize("mount", ["steps", "both"])
+async def test_a_prompt_posted_with_a_refused_denial_is_neither_read_nor_stored(mount: str) -> None:
+    thread = await _thread(mount)
+    await thread.post("second", *_POSTED, answers=[_APPROVED])
+
+    await _refused(thread, *_POSTED, _user("u2", "and the logs?"), answers=[_CANCELLED])
+
+
+@pytest.mark.parametrize("resumes", [True, False], ids=["resume", "whole-thread"])
+@pytest.mark.parametrize("first", [_CANCELLED, _APPROVED], ids=["a-denial", "an-approval"])
+async def test_a_call_whose_queued_answer_was_stopped_can_still_be_denied(
+    first: dict[str, Any], resumes: bool
+) -> None:
+    thread = _Parks(_PARKED_PURGE)
+    await thread.post("first", _user("u1", "go"))
+    work = thread.queue.work
+
+    async def stopped_before_the_worker_takes_it_up() -> None:
+        assert await thread.server.request_cancel("t1", request=_post(b"{}"))
+        await work()
+
+    thread.queue.work = stopped_before_the_worker_takes_it_up
+    posted = {"source": "first"} if resumes else {}
+    await thread.post("second", *([] if resumes else _OPEN), answers=[first], queued=True, **posted)
+    assert await thread.parked() == (ThreadRunStatus.IDLE, "second", None, {})
+    assert (thread.ran, len(thread.seen)) == ([], 1)
+
+    refused = await thread.post("third", *_OPEN, answers=[_CANCELLED])
+
+    assert (refused, thread.ran) == (None, [])
+    assert _exchange(thread.seen[-1])[-1] == _TOLD
+    stored = await DefaultConversationStore().load("t1", request=_post(b"{}"))
+    assert stored is not None
+    assert [m["role"] for m in stored.messages[-2:]] == ["tool", "assistant"]
+
+
+@pytest.mark.parametrize("mount", ["runs", "both"])
+async def test_a_denial_whose_run_timed_out_can_be_sent_again(mount: str) -> None:
+    user = await _user_named("approver")
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=0.5)
+    thread = _Stalls(user, _PURGE, config=config, **_MOUNTS[mount])
+    await thread.post("first", _user("u1", "purge it"))
+    thread.stalls = True
+    await thread.post("second", *_POSTED, answers=[_CANCELLED])
+    assert (thread.stalls, len(thread.seen)) == (False, 2)
+    await _is_idle_with_nothing_waiting(user, RunEndReason.TIMED_OUT)
+
+    frames = await _taken(thread, "third", *_POSTED, answers=[_CANCELLED])
+
+    assert (frames[-1]["type"], thread.ran) == ("RUN_FINISHED", [])
+    assert _exchange(thread.seen[-1])[-1] == _TOLD
+    assert [row["role"] for row in thread.row[-2:]] == ["tool", "assistant"]
+
+
+@_each_record
+async def test_a_call_a_prompt_was_typed_past_can_still_be_denied(mount: str) -> None:
+    thread = await _thread(mount)
+    typed = [*_POSTED, _user("u2", "what is in there?")]
+    frames = await thread.post("second", *typed)
+    assert (frames[-1]["type"], thread.ran) == ("RUN_FINISHED", [])
+
+    frames = await _taken(thread, "third", *typed, answers=[_CANCELLED])
+
+    assert (frames[-1]["type"], thread.ran) == ("RUN_FINISHED", [])
+    assert ("result", "c-purge", "Cancelled by user.") in _exchange(thread.seen[-1])
+
+
+@pytest.mark.parametrize("mount", ["runs", "both"])
+async def test_a_browser_call_can_be_cancelled_from_a_page_that_does_not_send_that_tool(
+    mount: str,
+) -> None:
+    thread = await _thread(mount, _BROWSER)
+    await _is_idle_with_nothing_waiting(thread.options["get_user"](None), None)
+    posted = [_POSTED[0], _asks("c-pick", "pick", {})]
+    cancelled = {"interruptId": "int-c-pick", "status": "cancelled"}
+
+    frames = await _taken(thread, "second", *posted, answers=[cancelled], tools=[])
+
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert _exchange(thread.seen[-1])[-1] == ("result", "c-pick", "Cancelled by user.")
 
 
 @pytest.mark.parametrize("mount", ["steps", "both"])

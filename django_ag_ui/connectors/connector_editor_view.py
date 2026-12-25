@@ -4,6 +4,7 @@ import logging
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, router, transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
@@ -158,7 +159,7 @@ class ConnectorEditorView:
         connector.url = _text(body, "url")
         connector.shared_credential = _shared(body)
         user = getattr(request, "user", None)
-        if connector.created_by_id is None and user is not None and user.is_authenticated:
+        if connector.created_by_id is None and isinstance(user, get_user_model()):
             connector.created_by = user
         if not self._policy.can_write(request, connector):
             raise ConnectorRequestError("You may not add this connector.", status=403)
