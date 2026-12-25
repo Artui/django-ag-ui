@@ -10,10 +10,14 @@ from django_ag_ui.agent.is_compacted import is_compacted
 
 
 def unsaved_since(
-    history: Sequence[ModelMessage], row: Sequence[Message], *, unsaved: Collection[str] = ()
+    history: Sequence[ModelMessage],
+    row: Sequence[Message],
+    *,
+    unsaved: Collection[str] = (),
+    cut: bool = False,
 ) -> int | None:
-    """Where a compacted ``history`` turns to runs that are ``unsaved`` or that ``row`` lacks."""
-    if not is_compacted(history):
+    """Where a compacted or ``cut`` ``history`` turns to runs ``unsaved`` or not in ``row``."""
+    if not (cut or is_compacted(history)):
         return None
     since = len(history)
     while since and (run_id := history[since - 1].run_id) is not None:

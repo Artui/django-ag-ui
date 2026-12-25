@@ -54,9 +54,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, and the run's steps come after it, as when a run saves itself. A resume reads the log for this only
   when its history says a stored prompt otherwise than the thread does, or was compacted.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, such a prompt still keeps
-  its stored text**, and so does one edited in a post that ends on a new prompt. Threads already stored
-  with the old text are not changed. See [which run a resume
+  its stored text.** Threads already stored with the old text are not changed. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A prompt posted again to killed runs no longer costs the thread its earlier turns.** When a prompt was
+  sent to a run that was killed, and sent again to a second one that was killed too, a compaction could leave
+  that prompt first in the history, and the next resume dropped the answered turns before it. On a mount with a
+  `run_store=`, for a signed-in user, the thread keeps them, and the prompt is stored once. An edit still drops
+  what followed the prompt. Turns already lost are not brought back.
+- **Every prompt of a killed run is stored under its own id, whatever order they were posted in.** When one post
+  held a stored prompt and a new one, a resume of its killed run could store one of them under an id the server
+  made, keep the old text of an edited one, or lose the new one. Each is now stored once, with the text it was
+  sent, where a run that saves itself stores it: a new prompt posted ahead of a stored one goes before it.
+  This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
+  no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
+  without a compaction too.
+- **One order can still lose a new prompt.** When it was posted ahead of a stored one to a run killed before
+  the model answered, and the stored one alone was then posted to a second such run, the new one is not
+  stored: the thread reads as it does after a saved run that failed.
+- **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
+  that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
+  the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
+  stay.
 - **A replay keeps the text of an earlier message a new call names.** When a run answered a call of an
   earlier turn and then started a call whose `parentMessageId` was a later message with text, the saved
   run replayed that message with the call and without its text. The stored thread always had the text.
