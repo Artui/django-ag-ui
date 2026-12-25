@@ -128,11 +128,10 @@ def test_an_anonymous_create_leaves_the_creator_empty(user: Any) -> None:
     assert TenantConnector.objects.get().created_by is None
 
 
-def test_a_signed_in_caller_who_is_no_user_row_leaves_the_creator_empty() -> None:
+@pytest.mark.parametrize("user", [_ApiClient(), User(username="svc")], ids=["no-model", "unsaved"])
+def test_a_signed_in_caller_who_is_no_user_row_leaves_the_creator_empty(user: Any) -> None:
     policy = _Open(Tenant.objects.create(name="acme"))
-    view = ConnectorEditorView(
-        _mount(policy), get_user=lambda request: _ApiClient(), csrf_exempt=False
-    )
+    view = ConnectorEditorView(_mount(policy), get_user=lambda request: user, csrf_exempt=False)
     response = async_to_sync(view)(request_as(AnonymousUser(), "post", _BODY))
     assert response.status_code == 201
     assert TenantConnector.objects.get().created_by is None

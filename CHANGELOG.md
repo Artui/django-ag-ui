@@ -34,6 +34,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A replay keeps the text of an earlier message a new call names.** When a run answered a call of an
   earlier turn and then started a call whose `parentMessageId` was a later message with text, the saved
   run replayed that message with the call and without its text. The stored thread always had the text.
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
+  it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
+  the skill was read, and signing out of a connector while its token refreshes is no longer undone.
+  Read its Breaking notes if your own code calls `update_skill`, `enable_skill` or `disable_skill`, or
+  changes the `url` or `shared_credential` of a saved connector.
+
+## [0.128.0] — 2026-12-25
+
+### Fixed
+
 - **A save in the connectors editor no longer turns a connector back on, or brings a deleted one
   back.** A `PUT` wrote every field of the row it had read, and it may wait on the remote server
   before it writes. A `PATCH` that turned the connector off in that time was undone, and a
@@ -45,8 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A connector added in the editor records who added it.** Nothing set `created_by`, so a team
   connector kept no trace of it. A `POST connectors/` now sets it to the signed-in user before
   `can_write` is asked, so a policy can read it there. A value your `new_connector` sets is kept.
-  An anonymous create leaves it empty, and so does a caller your `get_user` returns that is not an
-  instance of your user model. No answer carries it. Connectors added earlier stay empty.
+  An anonymous create leaves it empty, and so does a caller your `get_user` returns that is not a
+  saved instance of your user model. No answer carries it. Connectors added earlier stay empty.
 - **A resume that answers a call but names an earlier run no longer uses up the parked run.** On a mount
   with a `run_store=` and a `step_store=`, a resume of a run that had ended, sent while the thread waited
   on a later one, was taken with its approval, denial or result: it ended in `RUN_ERROR` or left the
@@ -69,11 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
-  it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
-  the skill was read, and signing out of a connector while its token refreshes is no longer undone.
-  Read its Breaking notes if your own code calls `update_skill`, `enable_skill` or `disable_skill`, or
-  changes the `url` or `shared_credential` of a saved connector.
 - **The `error` of that `404` reads "no call is held for that answer"**, since it now names denials too. It
   read "no call is held for that approval".
 
@@ -7003,7 +7011,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...HEAD
+[0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0
 [0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
 [0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...v0.125.0

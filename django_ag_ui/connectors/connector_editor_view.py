@@ -159,7 +159,8 @@ class ConnectorEditorView:
         connector.url = _text(body, "url")
         connector.shared_credential = _shared(body)
         user = getattr(request, "user", None)
-        if connector.created_by_id is None and isinstance(user, get_user_model()):
+        stored = isinstance(user, get_user_model()) and not user._state.adding
+        if connector.created_by_id is None and stored:
             connector.created_by = user
         if not self._policy.can_write(request, connector):
             raise ConnectorRequestError("You may not add this connector.", status=403)
