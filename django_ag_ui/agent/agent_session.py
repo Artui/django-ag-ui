@@ -930,9 +930,13 @@ def _replayed(
     cuts_any = _is_compacted(history)
     dropped: set[str | None] = set()
     edge: str | None = None
+    placed: set[str] = set()
     for run in runs:
         asked = () if run.run_id in answering else run.prompts
-        edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
+        edited = {prompt.id for prompt in run.prompts if _is_edit(prompt, said)}
+        if not asked:
+            placed |= edited
+            edited = set()
         if (first := next((name for name in held if name in edited), None)) is not None:
             by = held[first]
             earlier_never_had_it = not (by or cuts_any or first in branched)
@@ -960,7 +964,6 @@ def _replayed(
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
     history = [message for message in history if message.run_id not in dropped]
-    placed = {prompt.id for run in runs if run.run_id in answering for prompt in run.prompts}
     return told, added, _less_cut(history, told, edge, order, placed) if runs else history
 
 

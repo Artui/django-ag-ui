@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   posted before a new prompt. If its text was edited, the new text is stored in that place only where the
   post answers the call: with no answer in the post, an edited prompt still replaces the stored one and
   what followed it. A prompt that is really asked again still cuts the thread at it, and a result posted
-  with it no longer stays without the call that was cut.
+  with it no longer stays without the call that was cut. Where that run was killed and a compaction dropped
+  the answer from its history, the call still stays, without its result, as in 0.128.0.
 - **Threads already stored without the call are not changed.** Posted back whole, such a thread still
   answers `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
   thread's last run.

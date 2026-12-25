@@ -664,3 +664,21 @@ async def test_a_prompt_posted_after_one_the_thread_holds_edited_is_in_the_threa
 
     said = ["m1 edited", "m3", "m2", "m5", "Answer 4.", "m4", "Answer 5."]
     assert _said(thread.row) == said
+
+
+async def test_a_later_run_that_answers_a_call_does_not_undo_the_cut_at_an_earlier_edit() -> None:
+    rows = []
+    for killed in (False, True):
+        thread = await _two_turns(f"editor-{killed}", keep=None)
+        await thread.turn("r0", source="m2", posted=[_FIRST_EDIT, _user("r0", "r0")], notes=[])
+        posted = [_user("r0", "r0 edited"), _FIRST_EDIT, _user("r1", "r1")]
+        await thread.turn("r1", source="r0", posted=posted, fails=True, killed=killed)
+        again = [_FIRST_EDIT, _user("r2", "r2")]
+        await thread.turn("r2", source="r1", posted=again, notes=[], killed=killed)
+        again = [_user("r2", "r2"), _user("r3", "r3")]
+        await thread.turn("r3", source="r2", posted=again, notes=[], fails=True)
+        await thread.turn("m4", source="r3", notes=[])
+        rows.append(_said(thread.row))
+
+    assert "Answer 1." not in rows[0]
+    assert rows[1] == rows[0]

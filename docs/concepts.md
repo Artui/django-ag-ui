@@ -822,9 +822,9 @@ prompt posted ahead of the last one keeps its place and its answer, if its text 
 edited, it replaces the stored one and drops what followed it, as when it is sent alone. Only a post that also
 answers the call the run waits on keeps the call: the new text is then stored in the old one's place, and what
 followed it stays. If that run was killed, and a compaction dropped the answer from its history, this is so
-too where the edited prompt was posted last, after the answer, and the call is stored without its result. A post
-of the whole thread that resumes no run leaves out the answer of an unedited prompt too, but if its run was killed
-after a compaction, that answer stays.
+too where a stored prompt was posted last, after the answer, edited or not, and the call is stored without its
+result, as before 0.129.0. A post of the whole thread that resumes no run leaves out the answer of an unedited
+prompt too, but if its run was killed after a compaction, that answer stays.
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its
