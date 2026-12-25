@@ -1443,7 +1443,7 @@ async def _closed(
     """The ``denied`` calls that a record shows are not open; none where no record can tell."""
     if history is not None:
         return denied - _pending(history)
-    if state is not None and state.status is not ThreadRunStatus.FAILED:
+    if state is not None and state.status is ThreadRunStatus.WAITING:
         browser = {tool.name for tool in run_input.tools}
         asked = {c.tool_call_id for c in open_calls(run_input) if c.tool_name in browser}
         return denied - asked - {call.tool_call_id for call in state.waiting}

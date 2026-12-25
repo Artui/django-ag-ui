@@ -32,9 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call and denied, or cancelled, one that had already run was taken, in a resume and in a post of the whole
   thread. It ended in `RUN_ERROR`, and the held call could not be answered any more, or the model was told
   that the call that ran had been denied. A denial now gets the `404` an approval gets, with the calls in
-  `calls`, where the server's record shows that the call is not open; nothing runs or is queued, and the
-  held call stays open. That includes a denial on its own, posted with the whole thread. A denial of an open
-  call is taken as before, and so is one the record cannot tell about. See [which denials are
+  `calls`, only where the server's record shows that the call is not open; nothing runs or is queued, and a
+  held call stays open. In a resume of a parked run that is a call the run did not leave open. In a post of
+  the whole thread, while the thread waits, it is a call the thread does not wait on, the browser's own tools
+  excepted; at any other time it is a call the step store holds a result for, other than a denial. A denial
+  on its own, posted with the whole thread, is checked the same way. With only a `run_store=`, a denial
+  posted with a thread that does not wait is taken, even of a call that ran: a run that was stopped or timed
+  out is recorded as one that finished. Every other denial is taken as before. See [which denials are
   refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 
 ### Changed

@@ -244,11 +244,14 @@ To change the arguments, leave the posted call as it was and put the new ones in
 
 **A denial, or a `cancelled` answer, is refused only where the record shows that the call is not open**:
 
-- With a `run_store=`, for a signed-in user, that is any call the thread does not wait on, except a
-  call the request leaves open for one of the browser's own `tools`. After a run that failed, or before
-  the thread's first run, the step store decides, as below.
-- With only a `step_store=`, it is a call that already has a result other than a denial in the last
-  step snapshot of the thread's newest run.
+- While the thread waits on a call, with a `run_store=` and for a signed-in user, that is any call the
+  thread does not wait on, except a call the request leaves open for one of the browser's own `tools`.
+- At any other time (the thread is idle, its last run failed, or it has had no run), and on a mount
+  with only a `step_store=`, the step store decides. It is a call that the last step snapshot of the
+  thread's newest run holds a result for, other than a denial, and does not leave pending.
+- With only a `run_store=`, no denial is refused while the thread does not wait, not even one of a
+  call that has run. The run store records a run that was stopped or timed out as it records one that
+  finished, so it cannot show that the call is not open.
 
 Any other denial is taken. A denial's arguments are not compared, since it runs nothing.
 
