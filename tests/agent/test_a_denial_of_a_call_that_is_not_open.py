@@ -192,6 +192,14 @@ async def test_a_denial_of_a_call_that_ran_is_taken_with_only_a_run_store(
     assert _exchange(thread.seen[-1])[-1][:2] == ("result", "c-purge")
 
 
+@pytest.mark.parametrize("mount", ["steps", "both"])
+async def test_a_prompt_posted_with_a_refused_denial_is_neither_read_nor_stored(mount: str) -> None:
+    thread = await _thread(mount)
+    await thread.post("second", *_POSTED, answers=[_APPROVED])
+
+    await _refused(thread, *_POSTED, _user("u2", "and the logs?"), answers=[_CANCELLED])
+
+
 @pytest.mark.parametrize("resumes", [True, False], ids=["resume", "whole-thread"])
 @pytest.mark.parametrize("first", [_CANCELLED, _APPROVED], ids=["a-denial", "an-approval"])
 async def test_a_call_whose_queued_answer_was_stopped_can_still_be_denied(

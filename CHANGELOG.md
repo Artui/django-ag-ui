@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held call stays open. In a resume of a parked run that is a call the run did not leave open. In a post of
   the whole thread, while the thread waits, it is a call the thread does not wait on, the browser's own tools
   excepted; at any other time it is a call the step store holds a result for, other than a denial. A denial
-  on its own, posted with the whole thread, is checked the same way. With only a `run_store=`, a denial
+  on its own, posted with the whole thread, is checked the same way. A new prompt posted with a refused
+  denial is neither read nor stored, as with a refused approval, and has to be sent again. With only a `run_store=`, a denial
   posted with a thread that does not wait is taken, even of a call that ran: a run that was stopped or timed
   out is recorded as one that finished. Every other denial is taken as before. See [which denials are
   refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).

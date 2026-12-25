@@ -255,6 +255,9 @@ To change the arguments, leave the posted call as it was and put the new ones in
 
 Any other denial is taken. A denial's arguments are not compared, since it runs nothing.
 
+A post of the whole thread whose denial is refused is refused as a whole, as one with a refused
+approval is: a new prompt in it is neither read nor stored, and has to be sent again.
+
 On a mount with only a `step_store=`, new arguments are taken this way and not by a resume: one that
 carries `editedArgs` [runs nothing](concepts.md#conversation-persistence), for a first approval and for
 one of a call that asked again.
