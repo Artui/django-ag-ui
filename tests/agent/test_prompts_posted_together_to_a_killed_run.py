@@ -682,3 +682,25 @@ async def test_a_later_run_that_answers_a_call_does_not_undo_the_cut_at_an_earli
 
     assert "Answer 1." not in rows[0]
     assert rows[1] == rows[0]
+
+
+@pytest.mark.parametrize("keep", [1, None])
+async def test_a_prompt_edited_again_beside_an_answer_brings_no_earlier_turn_back(
+    keep: int | None,
+) -> None:
+    rows = []
+    for killed in (False, True):
+        asker = _Asker(await _user_named(f"asker-{killed}"), keep)
+        await asker.turn("m1", notes=[])
+        await asker.turn("r0", source="m1", posted=[_FIRST_EDIT, _user("r0", "r0")], notes=[])
+        asker._asks = True
+        await asker.turn("m2", source="r0", notes=[])
+        twice = [_user("m1", "m1 edited twice"), _RESULT]
+        await asker.turn("m3", source="m2", posted=twice, notes=[], killed=killed)
+        posted = [_user("r0", "r0 edited"), _user("m5", "m5")]
+        await asker.turn("m5", source="m3", posted=posted, notes=[], killed=killed)
+        await asker.turn("m4", source="m5", notes=[])
+        rows.append(_said(asker.row))
+
+    said = ["m1 edited twice", "r0 edited", "m5", "Answer 5.", "m4", "Answer 6."]
+    assert rows == [said, said]

@@ -930,13 +930,9 @@ def _replayed(
     cuts_any = _is_compacted(history)
     dropped: set[str | None] = set()
     edge: str | None = None
-    placed: set[str] = set()
     for run in runs:
         asked = () if run.run_id in answering else run.prompts
-        edited = {prompt.id for prompt in run.prompts if _is_edit(prompt, said)}
-        if not asked:
-            placed |= edited
-            edited = set()
+        edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
         if (first := next((name for name in held if name in edited), None)) is not None:
             by = held[first]
             earlier_never_had_it = not (by or cuts_any or first in branched)
@@ -957,14 +953,14 @@ def _replayed(
         for prompt in run.prompts:
             held.setdefault(prompt.id, run.run_id)
         said.update(_said_texts(run.prompts))
-    kept = takewhile(lambda m: not isinstance(m, UserMessage) or held.get(m.id, "") is None, row)
+    kept = [*takewhile(lambda m: not isinstance(m, UserMessage) or held.get(m.id, "") is None, row)]
     added = tuple(
         UnsavedRun(run.run_id, tuple(latest[name] for name in held if held[name] == run.run_id))
         for run in runs
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
     history = [message for message in history if message.run_id not in dropped]
-    return told, added, _less_cut(history, told, edge, order, placed) if runs else history
+    return told, added, _less_cut(history, kept, edge, order) if runs else history
 
 
 def _answering(
@@ -993,7 +989,6 @@ def _less_cut(
     row: Sequence[Message],
     edge: str | None,
     unsaved: Collection[str],
-    placed: Collection[str],
 ) -> list[ModelMessage]:
     said = _said_texts(row)
     cut = _is_compacted(history)
@@ -1007,7 +1002,7 @@ def _less_cut(
         if run_id in unsaved and (message.run_id or fed_back):
             kept.append(message)
             continue
-        edited = name in said and name not in placed and _reads_otherwise(message, said[name])
+        edited = name in said and _reads_otherwise(message, said[name])
         if name and (name == edge or edited):
             cut = True
         if not cut:
