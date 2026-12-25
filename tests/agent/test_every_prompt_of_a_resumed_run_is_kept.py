@@ -536,6 +536,60 @@ async def test_a_prompt_two_killed_runs_left_standing_is_cut_where_it_is_sent_ag
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("logged", [False, True], ids=["steps", "runs"])
+@pytest.mark.parametrize("step", ["b", _DOWN], ids=["answered", "failed"])
+async def test_prompts_sent_together_to_one_killed_run_after_a_failed_tool_call_come_back_whole(
+    step: Any, logged: bool
+) -> None:
+    store = _KilledStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    view = _view(await _user_named("once"), store, "a", _NOTE, _DOWN, step, "c", **options)
+    one, two, six = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u6", "six")
+    ahead = _prompt("u3", [_image(_OTHER_PNG)]), _prompt("u4", _captioned("four"))
+    last = _prompt("u5", _captioned("five", _OTHER_PNG))
+    await _run(view, "r1", one)
+    assert "RUN_ERROR" in await _run(view, "r2", two, source="r1")
+    store.killed = True
+    await _run(view, "r3", *ahead, last, source="r2")
+    store.killed = False
+    await _run(view, "r4", six, source="r3")
+
+    assert _users(store) == [one, two, *ahead, last, six]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_prompt_of_a_killed_run_sent_again_as_it_was_drops_the_one_after_it() -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("repeater"), store, *"abcd")
+    one, two, four = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u4", "four")
+    await _run(view, "r1", one)
+    store.killed = True
+    await _run(view, "r2", two, _prompt("u3", "three"), source="r1")
+    store.killed = False
+    await _run(view, "r3", two, source="r2")
+    await _run(view, "r4", four, source="r3")
+
+    assert _users(store) == [one, two, four]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_edit_to_only_an_image_is_not_in_the_log_of_a_killed_run() -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("logged"), store, *"abcd", run_store=DefaultRunStore())
+    one, two, three = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u3", "three")
+    four, five = _prompt("u4", "four"), _prompt("u5", "five")
+    await _run(view, "r1", one)
+    store.killed = True
+    await _run(view, "r2", two, three, source="r1")
+    await _run(view, "r3", four, _prompt("u2", [_image()]), source="r2")
+    store.killed = False
+    await _run(view, "r4", five, source="r3")
+
+    texts = [(prompt["id"], prompt["content"]) for prompt in _users(store)]
+    assert texts == [(kept["id"], kept["content"]) for kept in (one, three, four, two, five)]
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_back() -> None:
     store = _ThreadStore()
     view = _view(await _user_named("rewriter"), store, *"abcde")
@@ -553,6 +607,25 @@ async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_b
     await _run(view, "r6", *brought_back[:2], edited)
     assert _users(store) == [one, edited]
     assert _row(store)[-1]["content"] == "e"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("again", [[_image()], "edited"], ids=["same", "edited"])
+async def test_a_resume_refuses_a_prompt_that_failed_once_another_was_sent_after_it(
+    again: Any,
+) -> None:
+    store = _ThreadStore()
+    view = _view(await _user_named("retrier"), store, "a", _DOWN, *"bcde")
+    await _run(view, "r1", _prompt("u1", "one"))
+    assert "RUN_ERROR" in await _run(view, "r2", _prompt("u2", [_image()]), source="r1")
+    await _run(view, "r3", _prompt("u3", "three"), source="r2")
+    await _run(view, "r4", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r5", _prompt("u5", "five"), source="r3")
+    brought_back = _row(store)
+    refused = await _run(view, "r6", _prompt("u2", again), source="r5")
+
+    assert "Message u2 was compacted out of the history this run resumes" in refused
+    assert _row(store) == brought_back
 
 
 class _Steers(AbstractCapability[Any]):

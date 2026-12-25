@@ -22,9 +22,8 @@ def with_client_prompts(
         message.metadata = {k: v for k, v in marks.items() if k != ClientPrompt.KEY}
     sent = [message for message in loaded if not any(message is one for one in enqueued)]
     parts = [part for message in sent for part in _prompts(message)]
-    senders = [message for message in posted if _may_load_a_prompt(message)]
-    if len(senders) != len(parts):
-        senders = [sender for sender in senders if any(map(_prompts, load([sender])))]
+    asked = [message for message in posted if _may_load_a_prompt(message)]
+    senders = [message for message in asked if any(map(_prompts, load([message])))]
     held = {id(part): _said(part, by) for part, by in zip(parts, senders, strict=True)}
     for message in sent:
         if prompts := [asdict(held[id(part)]) for part in _prompts(message)]:

@@ -873,9 +873,10 @@ Post the new prompt alone there, or resume a run the thread holds.
 
 The last of several prompts sent in one turn can be sent again to a resumed run, edited or not. One ahead of it
 cannot, once the thread holds it: the run ends in the same `RUN_ERROR`, which says that the prompt was compacted
-out of the history even where nothing was. That includes a prompt that a resume brought back: before 0.130.0
-such an edit was stored as a new message at the end, beside the old text. Post the whole thread up to the edited
-prompt instead, without resuming a run.
+out of the history even where nothing was. Nor can a prompt whose run failed before any reply, once another was
+sent after it: the two are then one turn. Both include a prompt that a resume brought back: before 0.130.0
+such an edit could be stored as a new message at the end, beside the old text. Post the whole thread up to the
+edited prompt instead, without resuming a run.
 
 One post can still lose a prompt: an answered one posted between two new ones, to a run older than it that is
 then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
@@ -883,7 +884,11 @@ new prompt ahead of it is not stored.
 
 A killed run is taken for a saved one where the run before its prompt failed after a tool call, because the
 tool's result and that prompt are then one request. A stored prompt edited in such a killed run can keep its old
-text or its old answer. New prompts sent to such runs are each stored once, with their id, files and `metadata`.
+text or its old answer. New prompts sent to such a run, or to several in a row, are each stored once, with their
+id, files and `metadata`.
+
+The log of a run that was not queued does not hold a prompt that is only a file sent as bytes. Where a stored
+prompt was sent again as such a file to a killed run, it can keep its old text, and what followed it stays.
 
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.
