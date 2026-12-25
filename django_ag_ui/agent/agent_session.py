@@ -565,11 +565,9 @@ class AgentSession:
         return {prompt.id: prompt for run in self._unsaved_runs for prompt in run.prompts}
 
     def _with_own_ids(self, history: Sequence[ModelMessage]) -> list[ModelMessage]:
-        """``history``, each prompt of an unsaved run apart, also a copy from before its edit."""
+        """``history``, each prompt of an unsaved run apart from the one it was joined to."""
         posted = [prompt for run in self._posts for prompt in run.prompts]
         ids = {prompt.id for prompt in posted}
-        before = [m for m in self._source_messages or () if isinstance(m, UserMessage)]
-        known = [*posted, *(message for message in before if message.id in ids)]
         row = {message.id for message in self._row}
         added = {run.run_id: row.union(p.id for p in run.prompts) for run in self._unsaved_runs}
         named = {name for message in history if (name := get_ui_message_id(message))}
@@ -577,7 +575,7 @@ class AgentSession:
         for message in history:
             if get_ui_message_id(message) in ids:
                 own = added.get(message.run_id or "", ids) - named
-                split = _apart(message, known, own)
+                split = _apart(message, posted, own)
                 named |= {name for one in split if (name := get_ui_message_id(one))}
                 out += split
             else:

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from typing import Any
 
 from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
@@ -80,7 +79,7 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
     if _lacks_answer(run, row):
         return False
     dumped = [m for m in OutcomeAGUIAdapter.dump_messages(run) if isinstance(m, UserMessage)]
-    said = [replace(said_prompts(message)[0], files=None) for message in dumped]
+    said = [said_prompts(message)[0] for message in dumped]
     stored = [one for message in row for one in said_prompts(message)]
     if any(not is_copied_prompt(one, held) for one in said for held in stored if one.id == held.id):
         return False
@@ -89,12 +88,12 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
 
 
 def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
-    """Whether ``run`` called a tool or answered, and ``row`` holds none of it."""
+    """Whether ``run`` called a tool or answered, and ``row`` holds no text it answered."""
     dumped = OutcomeAGUIAdapter.dump_messages(run)
     texts = [message.content for message in dumped if isinstance(message, AssistantMessage)]
     stored = {message.content for message in row if isinstance(message, AssistantMessage)}
     told = any(text and text in stored for text in texts)
-    return bool(texts) and not told and not held_by(run, row) & _STEPS
+    return bool(texts) and not told
 
 
 def _of_run(history: Sequence[ModelMessage], run_id: str) -> list[ModelMessage]:
