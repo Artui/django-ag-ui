@@ -519,7 +519,7 @@ class AgentSession:
             else:
                 files = self._config.preserve_file_data
                 split = prompts_apart(self._kept_history)
-                stored = {message.id for message in self._row}
+                stored = {*self._asked_prompts(), *(message.id for message in self._row)}
                 split = [
                     message
                     for message in split

@@ -520,6 +520,22 @@ async def test_two_prompts_sent_to_killed_runs_after_a_failed_tool_call_come_bac
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_prompt_two_killed_runs_left_standing_is_cut_where_it_is_sent_again() -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("cutter"), store, "a", _DOWN, *"bc", run_store=DefaultRunStore())
+    beside = _prompt("u2", "two"), _prompt("u3", "three"), _prompt("u4", "four")
+    await _run(view, "r1", _prompt("u1", "one"))
+    store.killed = True
+    await _run(view, "r2", _prompt("u1", "one, edited"), *beside, source="r1")
+    await _run(view, "r3", _prompt("u3", "three, edited"), source="r2")
+    store.killed = False
+    five, again = _prompt("u5", "five"), _prompt("u1", "one, edited again")
+    await _run(view, "r4", five, again, source="r3")
+
+    assert _users(store) == [five, again]
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_back() -> None:
     store = _ThreadStore()
     view = _view(await _user_named("rewriter"), store, *"abcde")
