@@ -404,15 +404,15 @@ async def test_the_stored_row_reads_the_way_the_run_did(case: str) -> None:
     assert _visible(_stored_prior(row)) == _visible(sent)
 
 
-async def test_a_tool_result_for_no_pending_call_is_stored_as_posted() -> None:
-    # The adapter drops it, with a warning; the row keeps what the client sent.
+async def test_a_tool_result_for_no_pending_call_is_not_stored() -> None:
+    # The adapter drops it, with a warning, and the row leaves it out too.
     posted = [_user("u1", "a"), _answer("a1", "b"), _result("stale", "call-9"), _user("u2", "c")]
 
     with pytest.warns(UserWarning, match="dropped"):
         sent, row = await _run(_snapshot(_user("u1", "a"), _answer("a1", "b")), posted)
 
     assert ("return", "call-9", "seen") not in _visible(sent)
-    assert [message["id"] for message in row[:-1]] == ["u1", "a1", "stale", "u2"]
+    assert [message["id"] for message in row[:-1]] == ["u1", "a1", "u2"]
 
 
 async def test_a_client_system_message_is_stored_as_posted() -> None:
@@ -446,7 +446,7 @@ async def test_a_client_compaction_part_is_stored_as_posted() -> None:
         pytest.param(
             [_user("u1", "a, edited"), _result("stale", "call-9")],
             [("user", "a, edited")],
-            ["u1", "stale"],
+            ["u1"],
             id="an edited first message",
         ),
         pytest.param(
@@ -457,7 +457,7 @@ async def test_a_client_compaction_part_is_stored_as_posted() -> None:
                 _result("stale", "call-9"),
             ],
             [("user", "a"), ("text", "b"), ("user", "c, edited")],
-            ["u1", "a1", "u2", "stale"],
+            ["u1", "a1", "u2"],
             id="an edited later message",
         ),
     ],
