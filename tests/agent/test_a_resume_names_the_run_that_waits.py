@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import pytest
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 
 from tests.agent.test_a_resume_approves_only_a_held_call import (
@@ -14,6 +15,7 @@ from tests.agent.test_a_resume_approves_only_a_held_call import (
     _result,
 )
 from tests.agent.test_a_resume_that_answers_an_open_call import _answer, _exchange
+from tests.agent.test_queued_browser_start import _drain, _post, _route
 from tests.agent.test_resumed_history_through_the_view import _user
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -109,3 +111,32 @@ async def test_an_answer_that_names_an_earlier_run_of_a_thread_not_parked_ends_i
 
     status, last, *_ = await thread.parked()
     assert (status, last, thread.ran) == (ThreadRunStatus.FAILED, "third", [])
+
+
+async def test_a_resume_that_answers_nothing_reads_the_thread_only_to_see_whether_it_is_parked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = await _parked_later(_PURGE)
+    reads: list[str] = []
+    get = DefaultRunStore.get
+
+    async def counted(store: DefaultRunStore, thread_id: str, **kwargs: Any) -> Any:
+        reads.append(thread_id)
+        return await get(store, thread_id, **kwargs)
+
+    monkeypatch.setattr(DefaultRunStore, "get", counted)
+    body = {
+        "threadId": "t1",
+        "runId": "third",
+        "messages": [_user("u3", "go on")],
+        "tools": [],
+        "context": [],
+        "state": None,
+        "forwardedProps": {},
+    }
+
+    request = _post(json.dumps(body).encode())
+    response = await _route(thread.server, "resume")(request, resume_from="first")
+
+    assert (response.status_code, reads) == (200, ["t1"])
+    await _drain(response)

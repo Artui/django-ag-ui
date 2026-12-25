@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from asgiref.sync import async_to_sync
 from django.contrib.auth.models import AnonymousUser, User
+from django.utils.functional import SimpleLazyObject
 
 from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
 from django_ag_ui.connectors.connector_list_view import ConnectorListView
@@ -75,6 +76,13 @@ class _Open(TenantConnectorPolicy):
         return TenantConnector(tenant=self._tenant)
 
 
+class _ApiClient:
+    """A signed-in principal, as a ``get_user`` may return one, that is no ``User`` row."""
+
+    is_authenticated = True
+    pk = 41
+
+
 def _mount(policy: TenantConnectorPolicy) -> ConnectorMount:
     return ConnectorMount(policy, MemoryStore(), FakeFlow())
 
@@ -118,6 +126,23 @@ def test_an_anonymous_create_leaves_the_creator_empty(user: Any) -> None:
     response = async_to_sync(view)(request_as(AnonymousUser(), "post", _BODY))
     assert response.status_code == 201
     assert TenantConnector.objects.get().created_by is None
+
+
+def test_a_signed_in_caller_who_is_no_user_row_leaves_the_creator_empty() -> None:
+    policy = _Open(Tenant.objects.create(name="acme"))
+    view = ConnectorEditorView(
+        _mount(policy), get_user=lambda request: _ApiClient(), csrf_exempt=False
+    )
+    response = async_to_sync(view)(request_as(AnonymousUser(), "post", _BODY))
+    assert response.status_code == 201
+    assert TenantConnector.objects.get().created_by is None
+
+
+def test_a_lazy_request_user_is_recorded() -> None:
+    boss = member("boss", Tenant.objects.create(name="acme"), admin=True)
+    lazy = SimpleLazyObject(lambda: boss)
+    assert _editor(_Team(), lazy, "post", _BODY).status_code == 201
+    assert TenantConnector.objects.get().created_by == boss
 
 
 def test_no_answer_says_who_connected_it() -> None:

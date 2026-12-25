@@ -19,9 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer has it written by a `PUT`.
 - **A connector added in the editor records who added it.** Nothing set `created_by`, so a team
   connector kept no trace of it. A `POST connectors/` now sets it to the signed-in user before
-  `can_write` is asked, so a policy can read it there. A value your `new_connector` sets is kept,
-  and an anonymous create leaves it empty. No answer carries it. Connectors added earlier stay
-  empty.
+  `can_write` is asked, so a policy can read it there. A value your `new_connector` sets is kept.
+  An anonymous create leaves it empty, and so does a caller your `get_user` returns that is not an
+  instance of your user model. No answer carries it. Connectors added earlier stay empty.
 - **A resume that answers a call but names an earlier run no longer uses up the parked run.** On a mount
   with a `run_store=` and a `step_store=`, a resume of a run that had ended, sent while the thread waited
   on a later one, was taken with its approval, denial or result: it ended in `RUN_ERROR` or left the
@@ -32,9 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call and denied, or cancelled, one that had already run was taken, in a resume and in a post of the whole
   thread. It ended in `RUN_ERROR`, and the held call could not be answered any more, or the model was told
   that the call that ran had been denied. A denial now gets the `404` an approval gets, with the calls in
-  `calls`, where the server's record shows that the call is not open; nothing runs or is queued, and the
-  held call stays open. That includes a denial on its own, posted with the whole thread. A denial of an open
-  call is taken as before, and so is one the record cannot tell about. See [which denials are
+  `calls`, only where the server's record shows that the call is not open; nothing runs or is queued, and a
+  held call stays open. In a resume of a parked run that is a call the run did not leave open. In a post of
+  the whole thread, while the thread waits, it is a call the thread does not wait on, the browser's own tools
+  excepted; at any other time it is a call the step store holds a result for, other than a denial. A denial on
+  its own, posted with the whole thread, is checked the same way. A new prompt posted with a refused denial is
+  neither read nor stored, as with a refused approval, and has to be sent again. With only a `run_store=`, a
+  denial posted with a thread that does not wait is taken, even of a call that ran: a run that was stopped or
+  timed out is recorded as one that finished. Every other denial is taken as before. See [which denials are
   refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
 
 ### Changed
