@@ -39,8 +39,10 @@ class MarkEnqueued(AbstractCapability[Any]):
         mark = {Delivery.KEY: {event.enqueue_id: None}}
         for message in event.messages:
             message.metadata = {**(message.metadata or {}), **mark}
-        # Not by identity: the history holds them in the request being sent, or a compaction's copy.
-        wanted = Counter(Delivery.told(p) for message in event.messages for p in message.parts)
+        held = set(map(id, ctx.messages))
+        # The rest by what tells their parts: in the request being sent, or a compaction's copy.
+        moved = [message for message in event.messages if id(message) not in held]
+        wanted = Counter(Delivery.told(part) for message in moved for part in message.parts)
         del wanted[None]
         for message in ctx.messages:
             if taken := wanted & _unnamed(message):

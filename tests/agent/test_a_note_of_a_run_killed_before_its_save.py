@@ -666,6 +666,43 @@ async def test_an_answer_handed_on_takes_no_earlier_answer_into_its_activity() -
     assert "Answer 1." in _contents(thread.row, "assistant")
 
 
+def _called_again(call: str) -> tuple[ModelMessage, ...]:
+    result = ToolReturnPart("_look", "noted", call)
+    return (
+        ModelResponse(parts=[ToolCallPart("_look", {}, tool_call_id=call)]),
+        ModelRequest(parts=[result, UserPromptPart("a note")]),
+    )
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        pytest.param([[_called_again("c1")]], id="the-same-step"),
+        pytest.param([[], [_called_again("c1")]], id="an-earlier-step"),
+    ],
+)
+@pytest.mark.django_db(transaction=True)
+async def test_a_note_that_reuses_a_call_id_leaves_the_runs_own_call_in_the_thread(
+    notes: list[Any],
+) -> None:
+    saved, killed = await _saved_and_killed(list, notes)
+
+    assert _shape(killed.row) == _shape(saved.row)
+    assert [m["toolCallId"] for m in killed.row if m["role"] == "tool"][:1] == ["c1"]
+
+
+async def test_a_delivery_held_whole_names_no_earlier_part_that_reads_like_it() -> None:
+    typed = UserPromptPart("typed")
+    prompt = ModelRequest(parts=[typed])
+    delivered = ModelRequest(parts=[replace(typed)])
+    event = EnqueuedMessagesEvent(enqueue_id="e1", messages=(delivered,))
+
+    await MarkEnqueued().on_event(SimpleNamespace(messages=[prompt, delivered]), event=event)
+
+    assert enqueued_parts(prompt) == [(None, [typed])]
+    assert [name for name, _ in enqueued_parts(delivered)] == ["e1"]
+
+
 async def test_two_copies_of_one_part_are_named_by_their_own_deliveries() -> None:
     note = UserPromptPart("a note")
     delivered = [ModelRequest(parts=[note]), ModelRequest(parts=[note])]
