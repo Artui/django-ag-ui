@@ -18,6 +18,15 @@ from tests.mentions.test_mentions_reach_the_run import _Model, _session
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+_LIMIT = 60
+
+
+def _pass_the_run_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Move the event loop's clock on by ``_LIMIT``, so a run limit of that long passes now."""
+    loop = asyncio.get_running_loop()
+    now = loop.time
+    monkeypatch.setattr(loop, "time", lambda: now() + _LIMIT)
+
 
 class _Hung:
     """A ``resolve`` that waits for ``release``, and says when it was asked and when cut short."""
@@ -76,18 +85,26 @@ async def test_a_cancel_settles_a_run_whose_resolve_is_still_out(
 
 
 @pytest.mark.parametrize("delivery", ["instructions", "tool"])
-async def test_a_run_timeout_settles_a_run_whose_resolve_is_still_out(delivery: str) -> None:
+async def test_a_run_timeout_settles_a_run_whose_resolve_is_still_out(
+    delivery: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     hung = _Hung()
-    mount = _Mount(People(), delivery, hung.resolve, run_timeout_seconds=0.2)
+    mount = _Mount(People(), delivery, hung.resolve, run_timeout_seconds=_LIMIT)
     response = await mount.start("r1", said("m1", reference()))
+    drained = asyncio.ensure_future(_drain(response))
     try:
-        await asyncio.wait_for(_drain(response), 3)
+        await asyncio.wait_for(hung.asked.wait(), 10)
+
+        _pass_the_run_limit(monkeypatch)
+        await asyncio.wait_for(drained, 3)
     finally:
         hung.release.set()
+        drained.cancel()
 
     state = await _settled(AuthedAsyncRequestFactory().get("/"))
     assert (state.status, state.active_run_id) == (ThreadRunStatus.IDLE, None)
     assert state.reason is RunEndReason.TIMED_OUT
+    assert hung.count == 1
     assert hung.cut == 1
 
 

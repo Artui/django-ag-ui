@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.127.0] — 2026-12-25
+
+### Fixed
+
+- **A call that asks again is asked with its `APPROVAL_PROMPTS` phrase.** When a tool raised
+  `ApprovalRequired` again once approved, the second approval request carried no phrase, after a
+  post of the whole thread and after a resume. It now carries the one the first request did. A
+  phrase the tool gave itself still wins, and a tool with no entry still gets none.
+- **A resume no longer saves a tool result it dropped.** A resume may post a result for a call the run
+  it resumes is not waiting on. The run left the result out, but the save wrote it into the thread, and
+  where no message there makes the call, the stored thread posted back with a new prompt answered `400`,
+  or raised `ValueError` before 0.126.0. The save now leaves it out too. A result that answers a call the
+  resumed run holds is saved as before, and the results inside stored activities and sub-agent messages
+  stay.
+- **A thread that already holds such a result is not changed.** Posted back whole, it still answers
+  `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
+  thread's last run.
+- **A resume of a parked run approves only calls that run holds for approval.** A resume that approved
+  a call waiting for its result ran the tool again, and one that approved a call that had already run,
+  beside one still held, ended in `RUN_ERROR` and used up the parked run, so a correct answer then got a
+  `404`. Both now get the `404` an approval posted with the whole thread gets, "no call is held for that
+  approval", with the calls in `calls`. Nothing runs or is queued, and the run stays parked for a later
+  answer. Results, denials and approvals of held calls work as before, also mixed in one resume.
+- **A prompt typed in a run that was killed before its save is stored by the resume, also after a
+  compaction.** A resume rebuilds such a run from its last step snapshot, and where a compaction in that
+  run had left the prompt out, the thread was stored without the person's own message. On a mount with a
+  `run_store=`, for a signed-in user, the resume now takes it from the run's log and stores it once, in its
+  place, and so for each unsaved run in the same thread that one had resumed. A run that a later resume
+  cut from the thread gets its prompt back the same way. The model still reads the compacted history.
+  Only a resume of a compacted run its thread does not hold reads the log.
+- **Some prompts are still lost, and none lost before is brought back.** With only a `step_store=`, for
+  an anonymous caller, or once the log is pruned, nothing holds the prompt. Give the mount a `run_store=`
+  to keep a signed-in user's prompts for as long as the run's log is kept. A file sent as bytes is stored
+  only if the run was queued. A prompt sent again under its stored id to a run that was killed keeps its
+  stored text. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
 ## [0.126.0] — 2026-12-25
 
 ### Fixed
@@ -6884,7 +6921,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...HEAD
+[0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
 [0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/Artui/django-ag-ui/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/Artui/django-ag-ui/compare/v0.123.0...v0.124.0

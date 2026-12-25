@@ -26,6 +26,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _server
 from tests.agent.test_subagent_task_control import _call
 from tests.agent.test_task_controls_view import _model, _said
+from tests.mentions.test_a_hanging_resolve import _LIMIT, _pass_the_run_limit
 
 _Tool = Callable[[], Awaitable[str]]
 
@@ -551,12 +552,17 @@ async def test_a_disconnect_still_ends_the_run_cancelled() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_the_run_timeout_still_ends_the_run_timed_out() -> None:
+async def test_the_run_timeout_still_ends_the_run_timed_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     tool, run_store, audit = _Blocked(), DefaultRunStore(), _Audit()
-    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=0.2)
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=_LIMIT)
     server = _calling(tool.wait, run_store, config=config, audit_logger=audit)
+    body = await _post(server)
+    await asyncio.wait_for(tool.began.wait(), 10)
 
-    events = await _ended(await _post(server))
+    _pass_the_run_limit(monkeypatch)
+    events = await _ended(body)
 
     assert events[-1]["type"] == "RUN_FINISHED"
     assert _results(events) == [("c1", "interrupted", _INTERRUPTED)]

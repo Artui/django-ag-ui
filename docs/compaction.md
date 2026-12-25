@@ -118,8 +118,9 @@ step the run streamed. With step persistence, the two live in two stores:
   so a reloaded thread shows the whole conversation. Turns stored after that run are
   dropped. A run that compacted and ended before it was saved, as when its worker was
   killed, has no place in the row: resuming it keeps every stored turn, whenever it was
-  stored. The run's own prompt is missing from the thread when the compaction left it out.
-  See [Conversation persistence](concepts.md#conversation-persistence) for the threads this
+  stored. Where the compaction left out the run's own prompt, the resume takes it from the
+  run's log if the mount has a `run_store=` and the user is signed in; otherwise it is
+  missing from the thread. See [Conversation persistence](concepts.md#conversation-persistence) for the threads this
   cannot be told apart from. A run that compacts its own earlier steps still
   stores every answer, reasoning, tool call and result it streamed, and every
   [message a tool enqueued](concepts.md#conversation-persistence), app and file it showed, in the

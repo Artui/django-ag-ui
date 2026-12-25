@@ -49,7 +49,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.ui._adapter import enqueued_messages_for_client
+from pydantic_ai.ui._adapter import enqueued_messages_for_client, pending_tool_calls
 from pydantic_ai.ui._utils import get_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
@@ -70,6 +70,7 @@ from django_ag_ui.agent.history_prompts import history_prompts
 from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
+from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
@@ -87,6 +88,7 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
@@ -99,6 +101,8 @@ from django_ag_ui.agent.utils import (
 from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
+from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
+from django_ag_ui.agent.without_dropped_results import without_dropped_results
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
@@ -139,6 +143,8 @@ class AgentSession:
     only the client's new turn from ``run_input``. ``source_messages`` is then
     the source thread's stored conversation, if there is one, and the snapshot's
     messages are stored under the ids it holds for them rather than fresh ones.
+    ``unsaved_runs`` are the runs in it that ``source_messages`` lacks: a prompt of theirs
+    that a compaction dropped is stored in its place, and the model is not sent it.
 
     The session trusts ``run_input``. A caller that fills it from a client's post must
     first take out its ``pydantic_ai_file`` and ``pydantic_ai_uploaded_file``
@@ -176,6 +182,7 @@ class AgentSession:
         conversation_store: ConversationStore,
         message_history: list[ModelMessage] | None = None,
         source_messages: list[Message] | None = None,
+        unsaved_runs: Sequence[UnsavedRun] = (),
         stored_messages: list[Message] | None = None,
         model: Any = None,
         instructions: str | None = None,
@@ -231,6 +238,7 @@ class AgentSession:
         self._act = act
         self._message_history = message_history
         self._source_messages = source_messages
+        self._unsaved_runs = tuple(unsaved_runs)
         self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
@@ -304,7 +312,12 @@ class AgentSession:
         subagents = inject_subagent_events(events)
         events = subagents
         if self._config.approval_prompts:
-            events = stamp_approval_prompts(events, prompts=self._config.approval_prompts)
+            events = stamp_approval_prompts(
+                events,
+                prompts=self._config.approval_prompts,
+                history=self._message_history or (),
+                posted=self._run_input.messages,
+            )
         if self._connector_calls is not None:
             events = stamp_connector_calls(
                 events, self._connector_calls, self._connector_views, self._connector_needs_connect
@@ -473,10 +486,19 @@ class AgentSession:
                 self._prior = with_stored_activities(self._posted, self._stored_messages)
             else:
                 files = self._config.preserve_file_data
-                history, new_turn = continued_history(
-                    self._message_history, self._run_input.messages, preserve_file_data=files
-                )
-                kept = with_deliveries(self._with_stored(self._message_history, history, new_turn))
+                whole, posted = self._message_history, self._run_input.messages
+                history, new_turn = continued_history(whole, posted, preserve_file_data=files)
+                if self._unsaved_runs:
+                    resubmitted = {message.id for message in new_turn}
+                    whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
+                    history, _ = continued_history(whole, posted, preserve_file_data=files)
+                kept = with_deliveries(self._with_stored(whole, history, new_turn))
+                pending = {call.tool_call_id for call in pending_tool_calls(history)}
+                row = self._source_messages or ()
+                saved = without_dropped_results(new_turn, pending=pending, kept=kept, row=row)
+                if len(saved) < len(new_turn):
+                    new_turn = saved
+                    kept = with_deliveries(self._with_stored(whole, history, saved))
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
@@ -485,14 +507,15 @@ class AgentSession:
     ) -> list[Message]:
         """``history``, the part kept of the ``whole`` one, with what its thread's row holds."""
         kept, prompts = self._dumped(history)
-        row = self._source_messages
-        if not row:
+        row = self._source_messages or []
+        if not row and not self._unsaved_runs:
             return kept
         said = without_tool_messages(row)
         kept = lend_answered_by(kept, row)
         named = {name for message in history if (name := get_ui_message_id(message))}
         unsaved: list[Message] | None = None
-        since = unsaved_since(whole, row)
+        unsaved_runs = {run.run_id for run in self._unsaved_runs}
+        since = unsaved_since(whole, row, unsaved=unsaved_runs)
         if since is None and _is_compacted(history):
             earlier, run = self._parted(kept, history, _last_run(history))
             run = with_stored_joins(run, said)
@@ -505,7 +528,8 @@ class AgentSession:
             by_id = since is not None
             kept = lend_stored_ids(kept, said, reserved=reserved, named=named, prompts_by_id=by_id)
         turn = self._run_input.model_copy(update={"messages": new_turn})
-        return full_transcript(
+        lost = self._lost_prompts()
+        transcript = full_transcript(
             kept,
             row,
             resubmitted={message.id for message in new_turn},
@@ -513,7 +537,15 @@ class AgentSession:
             named=named,
             answered=answered_calls(turn),
             prompts=prompts,
+            lost=lost.values(),
         )
+        return [lost.get(message.id, message) for message in transcript]
+
+    def _lost_prompts(self) -> dict[str, UserMessage]:
+        """The prompts of unsaved runs that the history lost, by id."""
+        held = {get_ui_message_id(message) for message in self._message_history or ()}
+        asked = [prompt for run in self._unsaved_runs for prompt in run.prompts]
+        return {prompt.id: prompt for prompt in asked if prompt.id not in held}
 
     def _parted(
         self, dumped: list[Message], history: list[ModelMessage], at: int
@@ -810,16 +842,6 @@ def _last_run(history: Sequence[ModelMessage]) -> int:
     """Where the messages of the last run of ``history`` begin."""
     run_id = history[-1].run_id
     return next(at for at in range(len(history)) if all(m.run_id == run_id for m in history[at:]))
-
-
-def _is_compacted(history: Sequence[ModelMessage]) -> bool:
-    """Whether a strategy replaced messages of ``history``; a provider's own is in a response."""
-    return any(
-        isinstance(part, CompactionPart)
-        for message in history
-        if isinstance(message, ModelRequest)
-        for part in message.parts
-    )
 
 
 def _without_compactions(history: Sequence[ModelMessage]) -> list[ModelMessage]:

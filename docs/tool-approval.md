@@ -305,6 +305,15 @@ arguments and the approval as the request states them, and the same approval sen
 runs the call again. The tool still runs as the acting user, with the permissions it checks
 itself.
 
+**A resume of a [parked run](detached-runs.md#a-run-that-parks) is checked before it starts.** Each
+call it approves has to be one that run is waiting to have approved. One that waits for a result, has
+already run, or was never held gets the same `404`, which names those calls in `calls`: nothing runs,
+not even for the other approvals in the request, nothing is queued, and the run stays parked for a
+later answer. A call the resume posts is not compared, since the held one runs with the arguments the
+server recorded, or with the answer's `editedArgs`. A result for a call that waits for one, and a
+denial, are not part of this check. Any other resume follows
+[its own rules](concepts.md#conversation-persistence).
+
 To turn the check on:
 
 - **For signed-in users**, give the mount a `step_store=` or a `run_store=`. With a

@@ -21,6 +21,7 @@ from tests.agent.team_mount import TeamMount
 from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
 from tests.mentions.people import People, reference, said
+from tests.mentions.test_a_hanging_resolve import _LIMIT, _Hung, _pass_the_run_limit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -181,17 +182,26 @@ async def test_the_run_gets_only_the_time_the_lookup_left(ana: Any) -> None:
     assert state is not None and state.reason is RunEndReason.TIMED_OUT
 
 
-async def test_a_run_timeout_reaches_an_agent_source_that_hangs(ana: Any) -> None:
-    async def hang(request: HttpRequest, refs: Any) -> Any:
-        await asyncio.sleep(30)
-
+async def test_a_run_timeout_reaches_an_agent_source_that_hangs(
+    ana: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hung = _Hung()
     mount = _mount(
-        replace(agent_mention_source(TeamAgent), resolve=hang),
-        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=0.2),
+        replace(agent_mention_source(TeamAgent), resolve=hung.resolve),
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=_LIMIT),
     )
 
-    await asyncio.wait_for(mount.turn(ana, "t1", said("m1", _agent("triage"))), 5)
+    turn = asyncio.ensure_future(mount.turn(ana, "t1", said("m1", _agent("triage"))))
+    try:
+        await asyncio.wait_for(hung.asked.wait(), 10)
+
+        _pass_the_run_limit(monkeypatch)
+        await asyncio.wait_for(turn, 5)
+    finally:
+        hung.release.set()
+        turn.cancel()
 
     state = await DefaultRunStore().get("t1", request=mount.server.headless_request(ana))
     assert state is not None and state.reason is RunEndReason.TIMED_OUT
+    assert (hung.count, hung.cut) == (1, 1)
     assert mount.ran == []

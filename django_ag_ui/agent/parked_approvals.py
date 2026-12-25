@@ -6,10 +6,10 @@ from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from pydantic_ai.messages import ModelResponse, ToolCallPart
-from pydantic_ai.ui._adapter import pending_tool_calls
 
 from django_ag_ui.agent.logged_calls import logged_calls
 from django_ag_ui.agent.utils import parked_run
+from django_ag_ui.agent.waiting_approvals import waiting_approvals
 
 
 async def parked_approvals(
@@ -25,7 +25,7 @@ async def parked_approvals(
         snapshot = await steps.latest_snapshot(run_id=run_id, include_interrupted=True)
     if snapshot is None:
         return await logged_calls(runs, run_id, held, thread_id=state.thread_id, request=request)
-    kept = [call for call in pending_tool_calls(snapshot.messages) if call.tool_call_id in held]
+    kept = waiting_approvals(snapshot.messages, state)
     responses = [m for m in snapshot.messages if isinstance(m, ModelResponse)]
     if all(response.run_id == run_id for response in responses[-1:]):
         return kept
