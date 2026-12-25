@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
+  it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
+  the skill was read, and signing out of a connector while its token refreshes is no longer undone.
+  Read its Breaking notes if your own code calls `update_skill`, `enable_skill` or `disable_skill`, or
+  changes the `url` or `shared_credential` of a saved connector.
+
 ### Fixed
 
 - **A call that asks again is asked with its `APPROVAL_PROMPTS` phrase.** When a tool raised
