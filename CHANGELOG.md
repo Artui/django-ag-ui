@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Resuming a run that was killed before its save no longer stores a tool's message as the user's.**
+  A tool can hand the model a message with `RunContext.enqueue`. A run that saves itself stores it as
+  the activity it streamed as, but the step snapshots of a run did not tell it from a typed prompt, so
+  a resume of a run that was never saved added it to the thread as words of the user. The snapshots now
+  carry a mark for it, and the resume stores the same activity, once and in its place, also after a
+  compaction that kept the message. Two limits stay: the message is not stored if a compaction in
+  that run removed it, or if the run was killed before the model answered it.
+- **Messages already stored as the user's are not changed**, and the snapshots a run saved before this
+  release have no mark, so resuming such a run stores its tools' messages as before.
+
 ## [0.125.0] — 2026-12-25
 
 ### Changed

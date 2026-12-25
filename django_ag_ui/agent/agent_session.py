@@ -59,6 +59,7 @@ from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
+from django_ag_ui.agent.enqueued_dump_adapter import EnqueuedDumpAdapter
 from django_ag_ui.agent.event_timestamp import event_timestamp
 from django_ag_ui.agent.file_digest import file_digest
 from django_ag_ui.agent.full_transcript import full_transcript
@@ -72,6 +73,7 @@ from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
@@ -94,6 +96,7 @@ from django_ag_ui.agent.utils import (
     raise_escaped_cancel,
     without_answered_by,
 )
+from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.without_file_activities import without_file_activities
@@ -214,6 +217,8 @@ class AgentSession:
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
+        if self._step_persistence() is not None:
+            self._capabilities.append(MarkEnqueued(message_history or ()))
         self._park = park
         self._waiting: tuple[RunWaiting, ...] = ()
         self._deps = deps
@@ -471,7 +476,7 @@ class AgentSession:
                 history, new_turn = continued_history(
                     self._message_history, self._run_input.messages, preserve_file_data=files
                 )
-                kept = self._with_stored(self._message_history, history, new_turn)
+                kept = with_deliveries(self._with_stored(self._message_history, history, new_turn))
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
@@ -523,7 +528,7 @@ class AgentSession:
         """``history`` as the row may hold it, and what each of its prompts says in full."""
         shown = self._for_client(_without_compactions(history))
         files = self._config.preserve_file_data
-        dumped = OutcomeAGUIAdapter.dump_messages(shown, preserve_file_data=files)
+        dumped = EnqueuedDumpAdapter.dump_messages(shown, preserve_file_data=files)
         return _without_server_files(shown, dumped), history_prompts(shown, dumped)
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
@@ -573,15 +578,11 @@ class AgentSession:
 
     async def _snapshot_open_end(self, messages: list[ModelMessage]) -> None:
         """Save a history ending on open calls as interrupted, which ``StepPersistence`` skips."""
-        try:
-            from pydantic_ai_harness.step_persistence import ContinuableSnapshot, StepPersistence  # noqa: PLC0415 - optional dependency
-        except ImportError:
-            return
-        persistence = next(
-            (c for c in self._capabilities or [] if isinstance(c, StepPersistence)), None
-        )
+        persistence = self._step_persistence()
         if persistence is None or persistence.run_id is None:
             return
+        from pydantic_ai_harness.step_persistence import ContinuableSnapshot  # noqa: PLC0415 - optional dependency
+
         await persistence.store.save_snapshot(
             ContinuableSnapshot(
                 run_id=persistence.run_id,
@@ -593,6 +594,14 @@ class AgentSession:
                 state="interrupted",
             )
         )
+
+    def _step_persistence(self) -> Any:
+        """The harness capability that writes this run's step snapshots, if it has one."""
+        try:
+            from pydantic_ai_harness.step_persistence import StepPersistence  # noqa: PLC0415 - optional dependency
+        except ImportError:
+            return None
+        return next((c for c in self._capabilities if isinstance(c, StepPersistence)), None)
 
     def _persists(self) -> bool:
         """Whether this run has anywhere to store what it produces."""

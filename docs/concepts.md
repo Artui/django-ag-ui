@@ -706,7 +706,12 @@ Either way the new turn follows, and the next ordinary turn sends the model the 
 **Resuming a run that was never saved has two other limits.** Where its history holds no compaction,
 the resume drops the turns saved after the run it had itself continued, so one that branched from an
 older run loses the turns that followed that older run. And a message a tool enqueued in the unsaved run
-is stored as the user's, or not at all when a compaction in that run removed it first.
+is not stored if a compaction in that run removed it, or if the run was killed before the model answered it.
+Any other is stored as the activity it streamed as, in its place, with what a compaction kept of it.
+
+The step snapshots of a run say which messages its tools enqueued, in the messages' metadata, which no
+provider is sent. The snapshots of a run made before 0.126.0 do not, so a resume of an unsaved one still
+stores such a message as the user's. A thread that already holds one as the user's is not changed.
 
 **A resume that answers a call keeps the call, and the model reads the answer.** A run that ends waiting
 for a tool the browser runs, or for an approval, is resumed from the call it ended on: the model gets the
