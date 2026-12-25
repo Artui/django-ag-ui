@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used to run the arguments the model had given, though the person was asked about the edited ones, by a
   resume as well. The call is now held with the edited arguments, and an approval without `editedArgs`
   runs those.
+- **A queued approval posted with the whole thread runs only while the thread still waits for it.** On a
+  mount with a `firing_queue=`, a detached start that approves a call now claims the run that holds the
+  call, as one served directly and a queued resume already did. Where another answer has taken that run
+  in the meantime, the approval is refused and nothing is queued: with a `404`, or a `409` while the
+  thread has a run in progress.
 
 ## [0.125.0] — 2026-12-25
 

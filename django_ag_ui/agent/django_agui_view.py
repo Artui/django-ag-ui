@@ -345,7 +345,7 @@ class DjangoAGUIView:
                 resume_from is None and await self._answers_a_lost_thread(request, run_input, False)
             )
             stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=answers)
-            return await self._enqueue(request, run_input, stored)
+            return await self._enqueue(request, run_input, stored, answers_run)
         hidden = await self._hidden_guides(request)
         session = self._session(
             request, ready.run_input, detached=detached, hidden_guides=hidden, **ready.options
@@ -469,12 +469,16 @@ class DjangoAGUIView:
         return await sync_to_async(hidden, thread_sensitive=True)()
 
     async def _enqueue(
-        self, request: HttpRequest, run_input: Any, stored: StoredBrowserInput
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        stored: StoredBrowserInput,
+        resumes: str | None,
     ) -> HttpResponseBase:
         assert self._queued is not None
         thread_id, run_id = run_input.thread_id, run_input.run_id
         try:
-            await self._queued.enqueue(request, thread_id, run_id, stored)
+            await self._queued.enqueue(request, thread_id, run_id, stored, resumes=resumes)
         except RunIdReusedError:
             return _reused(run_id)
         except RunNotParkedError as error:
