@@ -446,7 +446,7 @@ async def test_a_file_tells_a_prompt_that_lost_its_id_from_a_stored_one(inline: 
 
     said = _contents(thread.row, "user")
     assert said[2] == stored
-    assert said[3] == (unsaved[:1] if inline else unsaved)
+    assert said[3] == unsaved
     assert said[4:] == ["one more question", *_AFTER]
 
 

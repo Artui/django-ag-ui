@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
@@ -9,6 +10,7 @@ from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 from pydantic_ai.messages import ModelMessage
 
+from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
@@ -89,13 +91,20 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
         return bool(held) and not compacted
     if _lacks_answer(run, row):
         return False
-    dumped = [m for m in OutcomeAGUIAdapter.dump_messages(run) if isinstance(m, UserMessage)]
+    asked = [_without_added(message) for message in run]
+    dumped = [m for m in OutcomeAGUIAdapter.dump_messages(asked) if isinstance(m, UserMessage)]
     said = [said_prompts(message)[0] for message in dumped]
     stored = [one for message in row for one in said_prompts(message)]
     if any(not is_copied_prompt(one, held) for one in said for held in stored if one.id == held.id):
         return False
     joined_to_the_last = said[-2:-1]
     return any(is_copied_prompt(one, held) for one in joined_to_the_last or said for held in stored)
+
+
+def _without_added(message: ModelMessage) -> ModelMessage:
+    """``message`` less the prompts the server added to it, which go by the id of a posted one."""
+    added = {id(part) for part, prompt in client_prompts_of(message) if prompt is None}
+    return replace(message, parts=[part for part in message.parts if id(part) not in added])
 
 
 def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:

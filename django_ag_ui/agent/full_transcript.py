@@ -28,6 +28,7 @@ def full_transcript(
     row: Sequence[Message],
     *,
     resubmitted: Collection[str] = (),
+    joined: Collection[str | None] = (),
     unsaved: Sequence[Message] | None = None,
     named: Collection[str] = (),
     answered: Collection[str] = (),
@@ -55,7 +56,12 @@ def full_transcript(
         if message.id not in positions
         and (message.id in named or [one.text for one in said_prompts(message)] not in told)
     ]
-    return [*row[: max(end, past)], *tail]
+    return [*row[: max(end, past, _first_of(joined, row))], *tail]
+
+
+def _first_of(joined: Collection[str | None], row: Sequence[Message]) -> int:
+    """Where the first prompt starts that an edit took out along with the one it changed, or 0."""
+    return next((index for index, message in enumerate(row) if message.id in joined), 0)
 
 
 def _past_calls(row: Sequence[Message], answered: Collection[str]) -> int:
