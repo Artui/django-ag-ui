@@ -47,12 +47,24 @@ async def unsaved_runs(
         if row is None and any(event["type"] in _ENDS for event in events):
             break
         prompts = _posted_prompts(events[0], started)
-        if any(prompt.id in stored for prompt in prompts):
+        lacked = tuple(prompt for prompt in prompts if prompt.id not in stored)
+        if prompts and not lacked:
             break
-        found.append(UnsavedRun(at, prompts))
+        found.append(UnsavedRun(at, lacked))
         record = await steps.get_run(run_id=at)
         at = None if record is None else record.parent_run_id
-    return found[::-1]
+    return _each_prompt_once(found[::-1])
+
+
+def _each_prompt_once(runs: list[UnsavedRun]) -> list[UnsavedRun]:
+    """``runs``, oldest first, each prompt left to the first of them that posted it."""
+    claimed: set[str] = set()
+    out: list[UnsavedRun] = []
+    for run in runs:
+        own = tuple(prompt for prompt in run.prompts if prompt.id not in claimed)
+        claimed.update(prompt.id for prompt in own)
+        out.append(UnsavedRun(run.run_id, own))
+    return out
 
 
 def _posted_prompts(first: dict[str, Any], started: RunAgentInput) -> tuple[UserMessage, ...]:
