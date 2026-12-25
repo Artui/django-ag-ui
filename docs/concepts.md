@@ -735,8 +735,9 @@ other run:
   parked run to one answer, and an anonymous caller has no store that owns its runs. Where no run store
   owns a run, an approval resumed again runs the call again.
 - **A tool that raises `ApprovalRequired` again once approved cannot be answered by a second resume**, which
-  answers `404` and runs nothing. With a `run_store=` beside the step store and a signed-in user the run
-  parks instead, and can be answered again.
+  answers `404` and runs nothing. Post the approval with the whole thread instead, which works on any
+  mount. With a `run_store=` beside the step store and a signed-in user the run parks, and a second
+  resume can answer it too.
 
 A run that ended before 0.125.0 has no such record. Unless it parked, answer its browser calls, or deny
 a held one, by posting the whole thread in place of a resume. A call it held for approval can no longer

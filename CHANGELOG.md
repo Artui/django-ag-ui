@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that run removed it, or if the run was killed before the model answered it.
 - **Messages already stored as the user's are not changed**, and the snapshots a run saved before this
   release have no mark, so resuming such a run stores its tools' messages as before.
+- **A tool that raises `ApprovalRequired` again once approved can be approved again with one store.**
+  Since 0.125.0 the second approval, posted with the whole thread, answered `404` on a mount with only
+  a `step_store=` or only a `run_store=`, and for an anonymous caller whose step store records them, so
+  the call could only be denied. The server now reads from either store that the call is held again. A
+  call that ran, or failed, once approved is still refused. A second approval by a resume still needs
+  both stores. See [Custom
+  clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **Such a call keeps the arguments an earlier approval edited.** With both stores, a second approval
+  used to run the arguments the model had given, though the person was asked about the edited ones, by a
+  resume as well. The call is now held with the edited arguments, and an approval without `editedArgs`
+  runs those.
+- **A queued approval posted with the whole thread runs only while the thread still waits for it.** On a
+  mount with a `firing_queue=`, a detached start that approves a call now claims the run that holds the
+  call, as one served directly and a queued resume already did. Where another answer has taken that run
+  in the meantime, the approval is refused and nothing is queued: with a `404`, or a `409` while the
+  thread has a run in progress.
 
 ## [0.125.0] — 2026-12-25
 
