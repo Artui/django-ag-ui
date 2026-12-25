@@ -58,7 +58,9 @@ from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.utils import AuthorizePredicate, aauthorize, auth_error_response
 from pydantic import ValidationError
 from pydantic_ai import Agent, DeferredToolResults
+from pydantic_ai.messages import ModelMessage, ToolReturnPart
 from pydantic_ai.toolsets.function import FunctionToolset
+from pydantic_ai.ui._adapter import pending_tool_calls
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.agent_session import AgentSession
@@ -346,6 +348,8 @@ class DjangoAGUIView:
             approved_run, answered = checked
             answers_run = resume_from or approved_run
             ready = replace(ready, run_input=answered)
+        elif await self._answers_a_park(request, run_input):
+            return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
         ready = replace(ready, run_input=_naming(ready.run_input, answers_run))
         refuses = ready.refusal is not None
         detached = not refuses and self._detaches(request, ready.run_input)
@@ -1186,6 +1190,13 @@ class DjangoAGUIView:
         body = {"error": "the answer leaves parked calls open", "unanswered": list(unanswered)}
         return JsonResponse({**body, "thread_id": run_input.thread_id}, status=400)
 
+    async def _answers_a_park(self, request: HttpRequest, run_input: Any) -> bool:
+        """Whether ``run_input`` answers a call while its thread waits, which only a park takes."""
+        runs = self._owning_store(request)
+        state = None if runs is None else await runs.get(run_input.thread_id, request=request)
+        waiting = set() if state is None else {call.tool_call_id for call in state.waiting}
+        return bool(waiting and (run_input.resume or waiting & answered_calls(run_input)))
+
     async def _know_visitor(self, request: HttpRequest, run_id: str) -> None:
         """Have a step store that keys a visitor by session open it while its cookie can be set."""
         if self._step_store is not None and owner_id_for(request) is None:
@@ -1196,30 +1207,34 @@ class DjangoAGUIView:
     ) -> tuple[str | None, Any] | HttpResponseBase:
         """The parked run approved and its input, or a refusal; ``history`` is a resume's own."""
         approved, runs = approved_calls(run_input), self._owning_store(request)
+        denied = {e.interrupt_id.removeprefix("int-") for e in run_input.resume or ()} - approved
         steps = None if self._step_store is None else self._step_store(request)
-        if not approved or (runs is None and steps is None):
+        if not (approved or denied) or (runs is None and steps is None):
             return None, run_input
         thread_id, held = run_input.thread_id, []
         state = None if runs is None else await runs.get(thread_id, request=request)
+        if state is not None and state.active_run_id is not None:
+            return _busy(thread_id, state.active_run_id)
+        posted = open_calls(run_input) if history is None else []
+        closed = await _closed(denied, run_input, history, state, steps) if denied else set()
+        if not (approved or closed):
+            return None, run_input
         if runs is None:
             held = await held_approvals(steps, thread_id, approved)
         elif state is not None:
-            if state.active_run_id is not None:
-                return _busy(thread_id, state.active_run_id)
             if history is None:
                 held = await parked_approvals(runs, steps, state, request=request)
             else:
                 held = waiting_approvals(history, state)
-        posted = open_calls(run_input) if history is None else []
         meant = as_last_held(posted, held)
-        unheld = unheld_approvals(approved, meant, held)
+        unheld = sorted({*unheld_approvals(approved, meant, held), *closed})
         if not unheld:
             return parked_run(state), with_held_arguments(run_input, posted, meant)
         if owner_id_for(request) is None and not await keeps_runs(
             steps, run_id=run_input.run_id, thread_id=thread_id
         ):
             return None, run_input
-        body = {"error": "no call is held for that approval", "calls": unheld}
+        body = {"error": "no call is held for that answer", "calls": unheld}
         return JsonResponse({**body, "thread_id": thread_id}, status=404)
 
     async def _resume_parked(
@@ -1420,6 +1435,32 @@ def _log_selection(run_input: Any, selection: Any) -> None:
         [guide.name for guide in selection.catalog],
         [f"{w.guide.name}:{w.reason}" for w in selection.withheld],
     )
+
+
+async def _closed(
+    denied: set[str], run_input: Any, history: list[Any] | None, state: Any, steps: Any
+) -> set[str]:
+    """The ``denied`` calls that a record shows are not open; none where no record can tell."""
+    if history is not None:
+        return denied - _pending(history)
+    if state is not None and state.status is not ThreadRunStatus.FAILED:
+        browser = {tool.name for tool in run_input.tools}
+        asked = {c.tool_call_id for c in open_calls(run_input) if c.tool_name in browser}
+        return denied - asked - {call.tool_call_id for call in state.waiting}
+    runs = [] if steps is None else await steps.list_runs(conversation_id=run_input.thread_id)
+    if not runs:
+        return set()
+    snapshot = await steps.latest_snapshot(run_id=runs[-1].run_id, include_interrupted=True)
+    messages = [] if snapshot is None else snapshot.messages
+    parts = [part for message in messages for part in message.parts]
+    told = {
+        p.tool_call_id for p in parts if isinstance(p, ToolReturnPart) and p.outcome != "denied"
+    }
+    return denied & told - _pending(messages)
+
+
+def _pending(messages: Sequence[ModelMessage]) -> set[str]:
+    return {call.tool_call_id for call in pending_tool_calls(messages)}
 
 
 def _naming(run_input: Any, answers_run: str | None) -> Any:

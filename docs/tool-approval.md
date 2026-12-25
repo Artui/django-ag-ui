@@ -236,11 +236,21 @@ and `1` count as different values. Expect these answers:
 
 | Answer | When |
 | --- | --- |
-| `404` with `error`, `calls` and `thread_id` | The record holds no call for the approvals named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other approvals in the request. A call that is held stays held. |
+| `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
 
 To change the arguments, leave the posted call as it was and put the new ones in the answer's
-`payload.editedArgs`. A denial is not checked, since it runs nothing.
+`payload.editedArgs`.
+
+**A denial, or a `cancelled` answer, is refused only where the record shows that the call is not open**:
+
+- With a `run_store=`, for a signed-in user, that is any call the thread does not wait on, except a
+  call the request leaves open for one of the browser's own `tools`. After a run that failed, or before
+  the thread's first run, the step store decides, as below.
+- With only a `step_store=`, it is a call that already has a result other than a denial in the last
+  step snapshot of the thread's newest run.
+
+Any other denial is taken. A denial's arguments are not compared, since it runs nothing.
 
 On a mount with only a `step_store=`, new arguments are taken this way and not by a resume: one that
 carries `editedArgs` [runs nothing](concepts.md#conversation-persistence), for a first approval and for
@@ -305,13 +315,21 @@ arguments and the approval as the request states them, and the same approval sen
 runs the call again. The tool still runs as the acting user, with the permissions it checks
 itself.
 
+**A resume that answers a call has to name the run the thread waits on**, which is the thread's last
+run: the one that asked, or that asked again. While a thread waits, a resume of any other run that
+carries a `resume[]` entry, or a result for a waiting call, gets the `404` "no resumable run". Nothing
+runs or is queued, and the call stays open for a resume of the right run. A resume of an earlier run
+that answers no waiting call goes on from that run, and the thread then no longer waits. This needs a
+`run_store=` and a signed-in user.
+
 **A resume of a [parked run](detached-runs.md#a-run-that-parks) is checked before it starts.** Each
-call it approves has to be one that run is waiting to have approved. One that waits for a result, has
-already run, or was never held gets the same `404`, which names those calls in `calls`: nothing runs,
-not even for the other approvals in the request, nothing is queued, and the run stays parked for a
+call it approves has to be one that run is waiting to have approved, and each call it denies has to be
+one that run left open. An approval of a call that waits for a result, and either answer for one that
+has already run or was never held, gets the same `404`, which names those calls in `calls`: nothing
+runs, not even for the other answers in the request, nothing is queued, and the run stays parked for a
 later answer. A call the resume posts is not compared, since the held one runs with the arguments the
-server recorded, or with the answer's `editedArgs`. A result for a call that waits for one, and a
-denial, are not part of this check. Any other resume follows
+server recorded, or with the answer's `editedArgs`. A result for a call that waits for one is not part
+of this check. Any other resume follows
 [its own rules](concepts.md#conversation-persistence).
 
 To turn the check on:

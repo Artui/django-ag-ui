@@ -262,7 +262,7 @@ def _queued_mount(did: list[Any], **options: Any) -> tuple[TeamMount, WorkerQueu
     return mount, queue
 
 
-async def test_a_queued_resume_of_an_earlier_run_does_not_claim_as_the_parked_one() -> None:
+async def test_a_queued_answer_that_names_an_earlier_run_is_refused() -> None:
     async def model(messages: list[Any], info: Any) -> Any:
         if len(messages) == 1:
             yield "hello"
@@ -277,8 +277,8 @@ async def test_a_queued_resume_of_an_earlier_run_does_not_claim_as_the_parked_on
     said.insert(1, {"id": "a1", "role": "assistant", "content": "hello"})
     await mount.turn(ann, "c1", *said, run_id="r2")
 
-    assert await _approve(mount, ann, "c1", "r1", detach=True) == 200
-    assert len(queue.enqueued) == 1
+    assert await _approve(mount, ann, "c1", "r1", detach=True) == 404
+    assert queue.enqueued == []
 
 
 @pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
