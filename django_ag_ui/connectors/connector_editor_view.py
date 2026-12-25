@@ -5,6 +5,7 @@ from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, router, transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import (
@@ -203,7 +204,11 @@ class ConnectorEditorView:
         connector.set_approved_tools(_approve(connector.get_approved_tools(), tools, live))
         connector.allowed_tools = sorted(t["name"] for t in tools if t["allowed"])
         connector.always_allowed_tools = sorted(t["name"] for t in tools if t["alwaysAllowed"])
-        _save(connector)
+        _save(connector, ["name", "approved_tools", "allowed_tools", "always_allowed_tools"])
+        try:
+            connector.refresh_from_db(fields=["enabled"])
+        except type(connector).DoesNotExist:
+            raise _gone() from None
 
     def _toggle(self, request: HttpRequest, connector: Any) -> None:
         enabled = json_object(request).get("enabled")
@@ -212,7 +217,7 @@ class ConnectorEditorView:
                 "PATCH takes {'enabled': true} or {'enabled': false}.", field="enabled"
             )
         connector.enabled = enabled
-        connector.save(update_fields=["enabled", "updated_at"])
+        _save_fields(connector, ["enabled"])
 
     def _listing(
         self, request: HttpRequest, connector: Any, tools: list[ToolDefinition]
@@ -331,13 +336,32 @@ def _is_tool(tool: Any) -> bool:
     )
 
 
-def _save(connector: Any) -> None:
+def _save(connector: Any, only: list[str] | None = None) -> None:
     try:
         connector.full_clean()
     except ValidationError as error:
         field, messages = next(iter(error.message_dict.items()))
         raise ConnectorRequestError(" ".join(messages), field=field) from None
-    connector.save()
+    if only is None:
+        connector.save()
+    else:
+        _save_fields(connector, only)
+
+
+def _save_fields(connector: Any, fields: list[str]) -> None:
+    """A plain `save()` would undo a turn-off, or re-insert a row deleted since it was read."""
+    using = router.db_for_write(type(connector), instance=connector)
+    try:
+        with transaction.atomic(using=using):
+            connector.save(update_fields=[*fields, "updated_at"])
+    except (DatabaseError, ConnectorUrlRefusedError):
+        if type(connector)._base_manager.using(using).filter(pk=connector.pk).exists():
+            raise
+        raise _gone() from None
+
+
+def _gone() -> ConnectorRequestError:
+    return ConnectorRequestError("not found", status=404)
 
 
 __all__ = ["ConnectorEditorView"]
