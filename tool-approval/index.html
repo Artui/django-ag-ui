@@ -1628,6 +1628,14 @@ store or a run store that records the caller</strong>:</p>
 arguments and the approval as the request states them, and the same approval sent again
 runs the call again. The tool still runs as the acting user, with the permissions it checks
 itself.</p>
+<p><strong>A resume of a <a href="../detached-runs/#a-run-that-parks">parked run</a> is checked before it starts.</strong> Each
+call it approves has to be one that run is waiting to have approved. One that waits for a result, has
+already run, or was never held gets the same <code>404</code>, which names those calls in <code>calls</code>: nothing runs,
+not even for the other approvals in the request, nothing is queued, and the run stays parked for a
+later answer. A call the resume posts is not compared, since the held one runs with the arguments the
+server recorded, or with the answer's <code>editedArgs</code>. A result for a call that waits for one, and a
+denial, are not part of this check. Any other resume follows
+<a href="../concepts/#conversation-persistence">its own rules</a>.</p>
 <p>To turn the check on:</p>
 <ul>
 <li><strong>For signed-in users</strong>, give the mount a <code>step_store=</code> or a <code>run_store=</code>. With a

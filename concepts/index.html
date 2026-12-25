@@ -1923,7 +1923,8 @@ agent endpoint and the catalogs it advertises.
    It also refuses a posted tool result whose call no earlier message makes, with
    a <code>400</code> naming those calls in <code>calls</code>, beside <code>error</code> and <code>thread_id</code>: nothing
    is claimed, saved, queued or streamed. A resume may send a result without its
-   call.
+   call. One the resumed run is not waiting on is neither shown to the model nor
+   saved.
 3. Takes <strong>this endpoint's</strong> <code>Agent</code> — built once, on the first request, and
    reused by every run thereafter (via the factory or <code>build_agent</code>). See
    <a href="#one-agent-many-runs">One agent, many runs</a>.
@@ -2524,7 +2525,7 @@ says: its answers and the messages its tools enqueued, or its reasoning where it
 <ul>
 <li><strong>One stored turn says all of it:</strong> the run counts as that turn's, and the turns after it are dropped.
   If the run was in fact never saved, and an earlier turn happens to say the same, the stored turns
-  after that one are lost.</li>
+  after that one are lost, unless the run's log shows that the thread lacks its prompt.</li>
 <li><strong>Several turns do:</strong> nothing says which is the run's, so every stored turn is kept. Resuming an older
   saved run then keeps the turns after it too.</li>
 <li><strong>None does:</strong> the run counts as never saved, and every stored turn is kept.</li>
@@ -2535,9 +2536,27 @@ left with nothing the thread could hold counts as never saved, too.</p>
 lost, as when a compaction joins it to the next one, is compared by its text and its files, and one that
 says and shows the same as a prompt stored since counts as that prompt. A prompt a
 compaction joined to another is stored without the files that were sent as bytes.</p>
-<p>What the thread shows for a run that was never saved is what its history kept. Where the strategy
-ran between the run's steps, that can leave out the run's own prompt: it was never saved, so it
-is not in the thread, and the run's later steps follow the stored turns without it.</p>
+<p>What the thread shows for a run that was never saved is what its history kept, and what the person
+typed. Where a compaction left the run's own prompt out of that history, the mount decides whether the
+resume can still store it:</p>
+<ul>
+<li><strong>With a <code>run_store=</code> and a signed-in user, it is stored in its place</strong>, before what is left of the
+  run, as the <a href="../detached-runs/">run's log</a> holds it. So is the prompt of each unsaved run in the
+  same thread that one had resumed. The log of a run that was not <a href="../detached-runs/">queued</a> leaves
+  out the files a client sent as bytes: the prompt is stored without them, and one that was only such
+  a file is not stored. A linked file stays.</li>
+<li><strong>With only a <code>step_store=</code>, for an anonymous caller, or once the log is pruned, it is not stored</strong>,
+  and the run's later steps follow the stored turns without it. A step store keeps no other copy: the
+  run's last complete snapshot replaces the ones before it, and its run and event records hold no text.
+  Give the mount a <code>run_store=</code> to keep a signed-in user's prompts for as long as the run's log is
+  kept.</li>
+</ul>
+<p>A run that was saved, and that a resume of an earlier run then cut from the thread, gets its prompt back
+in the same way when it is resumed itself.</p>
+<p>Where the thread has no stored conversation, the prompt is stored only if the log shows no end of the
+run. A run that ended may have been saved in a conversation deleted since, which stays deleted. The model
+reads the compacted history in every case. A thread that lost a prompt before 0.127.0 does not get it
+back. A prompt sent again under its stored id to a run that was killed keeps its stored text.</p>
 <p>Some threads look the same as one whose run was never saved, and keep every stored turn too,
 followed by what the resumed history kept:</p>
 <ul>
