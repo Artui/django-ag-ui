@@ -12,8 +12,9 @@ from django_ag_ui.agent.utils import WAITING_MARK
 
 async def held_approvals(
     steps: Any, thread_id: str, approved: Collection[str]
-) -> list[ToolCallPart]:
-    """The calls the last run to answer or ask again held, less any run since; the newest last."""
+) -> tuple[str | None, list[ToolCallPart]]:
+    """The run that asked, and the calls it holds, less any run since, as last held last."""
+    asked_by: str | None = None
     ran: set[str] = set()
     held: list[ToolCallPart] = []
     for run in reversed(await steps.list_runs(conversation_id=thread_id)):
@@ -27,13 +28,14 @@ async def held_approvals(
             if held:
                 asked &= {call.tool_call_id for call in held}
             held = [c for c in pending_tool_calls(messages) if c.tool_call_id in asked] + held
+            asked_by = asked_by or run.run_id
             if answered or not held:
-                return held
+                return asked_by, held
             continue
         for call in approved:
             if await steps.get_tool_effect(run_id=run.run_id, tool_call_id=call) is not None:
                 ran.add(call)
-    return held
+    return asked_by, held
 
 
 __all__ = ["held_approvals"]

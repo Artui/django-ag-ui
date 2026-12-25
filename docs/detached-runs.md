@@ -580,11 +580,10 @@ returns.
 A work item does not wait for that. Its end is recorded
 [when its own run stops](https://artui.github.io/django-spec-agents/work-items/#when-an-items-end-is-recorded),
 before its parent thread is told, so give `settle_stranded_work` the `timeout` that `run_work_item`
-has: neither the sweep nor a second delivery fails an item whose run has stopped. One end is still
-recorded only when the job returns: that of a run that failed before its first step, as when a link
-of its chain lost access after the worker checked it. A minute past that `timeout`, a sweep or a
-second delivery settles such an item while its job waits for the reply, and its parent is told of
-the failure twice.
+has: neither the sweep nor a second delivery fails an item whose run has stopped. The same goes for
+a run refused before its first step because a link of its chain lost access after the worker checked
+it: the item is recorded as failed first, so its parent is told of that once. A run that fails
+before its first step for any other reason has its end recorded only when the job returns.
 
 A wake counts only when it is made inside `run_to_first_stop`, on its event loop. One made
 before or after that call, as when a task of yours sends a thread a message with

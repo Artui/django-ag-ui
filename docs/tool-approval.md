@@ -239,8 +239,9 @@ and `1` count as different values. Expect these answers:
 | --- | --- |
 | `400` with `error`, `interrupt_ids` and `thread_id` | An `interruptId` in `resume[]` does not start with `int-`. `interrupt_ids` lists each one as it was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held. A resume and a post of the whole thread both get it, on every mount. |
 | `400` with `error`, `interrupt_ids` and `thread_id` | An answer in `resume[]` is not valid, or one `interruptId` has two different answers. A `resolved` answer needs a `payload` whose `approved` is `true` or `false`; `editedArgs`, if sent, is an object, and `reason` is text. `interrupt_ids` lists each such id once, and `error` does not repeat what was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held, so the correct answer still works. A resume and a post of the whole thread both get it, on every mount. The same answer sent twice is taken once. |
-| `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
+| `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, is being answered by another request, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
+| `409` with `error` "that run id was used before" and `run_id` | The request's own `runId` is one the store already holds. No approval is taken: send the answer again under a new `runId`. With only a `step_store=`, this needs one that [hands an approval to one run](#one-approval-runs-a-call-once), and an answer to a held call. |
 
 To change the arguments, leave the posted call as it was and put the new ones in the answer's
 `payload.editedArgs`.
@@ -269,10 +270,9 @@ On a mount with only a `step_store=`, new arguments are taken this way and not b
 carries `editedArgs` [runs nothing](concepts.md#conversation-persistence), for a first approval and for
 one of a call that asked again.
 
-An approval posted this way counts once: after the call has run, the same approval gets the
-`404`. A step store alone does not stop approvals sent at the same moment, or [a resume that
-approves the call again](concepts.md#conversation-persistence); a `run_store=` does, for a
-signed-in user.
+An approval counts once: after the call has run, the same approval gets the `404`, also when it
+was sent at the same moment as the first. [One approval runs a call
+once](#one-approval-runs-a-call-once) says on which mounts.
 
 **A tool can raise `ApprovalRequired` again once approved.** The call is then held again, and is
 approved again the same way. If an earlier approval edited its arguments, it is held with the
@@ -347,8 +347,8 @@ of this check. Any other resume follows
 
 To turn the check on:
 
-- **For signed-in users**, give the mount a `step_store=` or a `run_store=`. With a
-  `run_store=`, two approvals sent at the same moment also run the call once.
+- **For signed-in users**, give the mount a `step_store=` or a `run_store=`. Either one also runs
+  the call once for two approvals sent at the same moment.
 - **For anonymous callers**, a step store is enough only if it records them. A plain
   `step_store=DefaultStepStore` does not. Build it with `allow_anonymous=True`, which keeps
   one record for each browser session and so needs Django's session middleware:
@@ -363,6 +363,38 @@ To turn the check on:
 
     A `run_store=` adds nothing here, whatever its own `allow_anonymous=` says: an anonymous
     run is never owned through it.
+
+### One approval runs a call once
+
+With a `run_store=` and a signed-in user, the thread is handed to one answer. For any other request, on
+a mount with a `step_store=` that records the caller, the step store hands the approval to one: the
+request claims it before its run starts, so of two sent at the same moment, posted or resumed, one runs
+the call and the other gets the `404`. django-spec-agents' `DefaultStepStore` does this, and so does a
+[`ScopedStepStore`][django_ag_ui.ScopedStepStore] around it.
+
+- **An answer is used up when the approved call starts**, whether the call then succeeds or fails. A
+  denial is used up when the model begins to reply to it, or the run completes. A later approval of that
+  call gets the `404`, so it cannot run after it was denied.
+- **A run that ends before that gives the answer back**: it failed, timed out or was stopped before the
+  call started. The person can then approve or deny the call again.
+- **A worker that is killed gives nothing back**, so its claim lapses once the longest a run may take
+  (`RUN_TIMEOUT_SECONDS`) has passed since the answer, or after 30 seconds on a mount with no such limit.
+  Until then the approval gets the `404`. If a run is still on its way to the call when its claim lapses
+  and another request takes the approval, the first run ends in `RUN_ERROR` without running the call.
+- **Several answers in one request are taken together.** If one of them cannot be, none is, and `calls`
+  names it.
+- **A call whose tool asks again** is held by the run in which it asked, so that is another approval.
+
+Two kinds of mount do not have this:
+
+- **A step store of your own without `claim_approval`, `release_approval` and `settle_approval`**, the
+  methods of django-spec-agents' `ApprovalClaiming`. Two approvals sent at the same moment both run the
+  call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
+  failed, still gets the `404`, as the step store's record of the call shows it.
+- **An anonymous caller whose step store records nothing.** The approval is taken as it was sent, each
+  time it is sent.
+
+### How long a record counts
 
 A record counts only while the store keeps it. A mount with a run store and no step store
 reads the held call from the run's log, so pruning that log ends the check's proof, and the

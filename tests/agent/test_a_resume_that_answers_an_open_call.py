@@ -557,7 +557,7 @@ async def test_a_run_store_lets_an_approval_edit_the_arguments() -> None:
 
 @pytest.mark.parametrize("anonymous", [False, True], ids=["no-run-store", "anonymous"])
 @pytest.mark.django_db(transaction=True)
-async def test_an_approval_no_run_store_owns_runs_the_call_again_when_posted_again(
+async def test_an_approval_no_run_store_owns_runs_the_call_once_when_resumed_again(
     anonymous: bool,
 ) -> None:
     options: dict[str, Any] = {}
@@ -573,9 +573,9 @@ async def test_an_approval_no_run_store_owns_runs_the_call_again_when_posted_aga
     thread = await _held(_PURGE, **options)
 
     await thread.post("second", answers=[_APPROVED], source="first")
-    await thread.post("third", answers=[_APPROVED], source="first")
+    refused = await thread.answered("third", answers=[_APPROVED], source="first")
 
-    assert thread.ran == ["old", "old"]
+    assert (refused.status_code, thread.ran) == (404, ["old"])
 
 
 def test_the_waiting_mark_keeps_the_metadata_of_the_response_it_is_put_on() -> None:

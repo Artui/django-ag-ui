@@ -57,6 +57,9 @@ class ScopedStepStore:
     one. A ``run_id`` refused there is reported at the length the client sent,
     against the room the prefix leaves.
 
+    So are ``claim_approval``, ``release_approval`` and ``settle_approval``, over a store that
+    hands an approval to one run, with the prefix on the run that asked and the one that answers.
+
     **Opt in explicitly.** A transport does not wrap by itself: doing so from its
     namespace would orphan every run an existing single-endpoint project had
     already recorded, the moment it set one. For the same reason, adding a scope
@@ -83,6 +86,10 @@ class _ScopedStore:
         # Offered only over a store that has it, so a scoped custom store never looks capable.
         if callable(getattr(inner, "check_identifiers", None)):
             self.check_identifiers = self._check_identifiers
+        if callable(getattr(inner, "claim_approval", None)):
+            self.claim_approval = self._claim_approval
+            self.release_approval = self._release_approval
+            self.settle_approval = self._settle_approval
 
     def _check_identifiers(self, **ids: str | None) -> None:
         run_id = ids.get("run_id")
@@ -104,6 +111,18 @@ class _ScopedStore:
             length=len(run_id),
             limit=limit,
         )
+
+    async def _claim_approval(self, *, run_id: str, claimed_by: str, **claim: Any) -> bool:
+        return await self._inner.claim_approval(**self._claim(run_id, claimed_by), **claim)
+
+    async def _release_approval(self, *, run_id: str, claimed_by: str, **claim: Any) -> bool:
+        return await self._inner.release_approval(**self._claim(run_id, claimed_by), **claim)
+
+    async def _settle_approval(self, *, run_id: str, claimed_by: str, **claim: Any) -> bool:
+        return await self._inner.settle_approval(**self._claim(run_id, claimed_by), **claim)
+
+    def _claim(self, run_id: str, claimed_by: str) -> dict[str, str]:
+        return {"run_id": self._key(run_id), "claimed_by": self._key(claimed_by)}
 
     def _key(self, run_id: str) -> str:
         return f"{self._prefix}{run_id}"

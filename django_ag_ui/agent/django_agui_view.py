@@ -6,6 +6,7 @@ import logging
 import warnings
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any, cast
 
 from ag_ui.core import Message
@@ -69,6 +70,7 @@ from django_ag_ui.agent.approved_calls import approved_calls
 from django_ag_ui.agent.as_last_held import as_last_held
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
+from django_ag_ui.agent.claimed_approvals import ClaimedApprovals
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
 from django_ag_ui.agent.edited_arguments import edited_arguments
@@ -86,6 +88,7 @@ from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.parked_approvals import parked_approvals
 from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
+from django_ag_ui.agent.ran_since import ran_since
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
@@ -347,17 +350,24 @@ class DjangoAGUIView:
         unanswered = await self._left_open(request, run_input, parked=parked)
         if unanswered is not None:
             return unanswered
-        answers_run = None
+        answers_run, asked = None, None
         if parked or resume_from is None:
             history = ready.options["message_history"]
             checked = await self._approved_run(request, ready.run_input, history)
             if isinstance(checked, HttpResponseBase):
                 return checked
-            approved_run, answered = checked
+            approved_run, answered, asked = checked
             answers_run = resume_from or approved_run
             ready = replace(ready, run_input=answered)
         elif await self._answers_a_park(request, run_input):
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
+        elif run_input.resume and self._owning_store(request) is None:
+            assert self._step_store is not None
+            asked = _Asked(resume_from, frozenset(_resumed_calls(run_input)))
+            steps, thread_id = self._step_store(request), run_input.thread_id
+            ran = await ran_since(steps, thread_id, resume_from, asked.calls)
+            if ran:
+                return _unheld(thread_id, ran)
         ready = replace(ready, run_input=_naming(ready.run_input, answers_run))
         refuses = ready.refusal is not None
         detached = not refuses and self._detaches(request, ready.run_input)
@@ -370,8 +380,15 @@ class DjangoAGUIView:
             stored = StoredBrowserInput(body=body, resume_from=resume_from, resume_parked=answers)
             return await self._enqueue(request, run_input, stored, answers_run)
         hidden = await self._hidden_guides(request)
+        claims = self._claims(request, run_input.run_id, asked)
+        options: dict[str, Any] = ready.options
+        if claims is not None:
+            assert self._step_store is not None
+            if await self._step_store(request).get_run(run_id=run_input.run_id) is not None:
+                return _reused(run_input.run_id)
+            options = {**options, "capabilities": [*options["capabilities"], claims]}
         session = self._session(
-            request, ready.run_input, detached=detached, hidden_guides=hidden, **ready.options
+            request, ready.run_input, detached=detached, hidden_guides=hidden, **options
         )
         owner = session.own(
             None if refuses else self._owning_store(request), live_runs=self._live_runs
@@ -382,8 +399,13 @@ class DjangoAGUIView:
             if refused is not None:
                 return refused
         await self._know_visitor(request, run_input.run_id)
+        if claims is not None:
+            lost = await claims.take()
+            if lost is not None:
+                return _unheld(run_input.thread_id, [lost])
+        stream = session.stream(owner, detached=detached)
         response = StreamingHttpResponse(
-            session.stream(owner, detached=detached),
+            stream if claims is None else claims.until_closed(stream),
             content_type="text/event-stream",
         )
         response["Cache-Control"] = "no-cache"
@@ -1237,14 +1259,14 @@ class DjangoAGUIView:
 
     async def _approved_run(
         self, request: HttpRequest, run_input: Any, history: list[Any] | None
-    ) -> tuple[str | None, Any] | HttpResponseBase:
-        """The parked run approved and its input, or a refusal; ``history`` is a resume's own."""
+    ) -> tuple[str | None, Any, _Asked | None] | HttpResponseBase:
+        """The parked run approved, its input and what a step store holds of it, or a refusal."""
         approved, runs = approved_calls(run_input), self._owning_store(request)
-        denied = {e.interrupt_id.removeprefix("int-") for e in run_input.resume or ()} - approved
+        denied = _resumed_calls(run_input) - approved
         steps = None if self._step_store is None else self._step_store(request)
         if not (approved or denied) or (runs is None and steps is None):
-            return None, run_input
-        thread_id, held = run_input.thread_id, []
+            return None, run_input, None
+        thread_id, held, asked = run_input.thread_id, [], None
         state = None if runs is None else await runs.get(thread_id, request=request)
         if state is not None and state.active_run_id is not None:
             return _busy(thread_id, state.active_run_id)
@@ -1254,11 +1276,15 @@ class DjangoAGUIView:
             closed = await _logged_as_run(denied, runs, state, request)
         elif denied:
             closed = await _closed(denied, run_input, history, state, steps)
-        if not (approved or closed):
-            return None, run_input
         if runs is None:
-            held = await held_approvals(steps, thread_id, approved)
-        elif state is not None:
+            asked_by, held = await held_approvals(steps, thread_id, approved)
+            if asked_by is not None:
+                holds = {call.tool_call_id for call in held}
+                asked = _Asked(asked_by, frozenset(holds & (approved | denied)))
+        if not (approved or closed):
+            return None, run_input, asked
+        if state is not None:
+            assert runs is not None
             if history is None:
                 held = await parked_approvals(runs, steps, state, request=request)
             else:
@@ -1266,13 +1292,30 @@ class DjangoAGUIView:
         meant = as_last_held(posted, held)
         unheld = sorted({*unheld_approvals(approved, meant, held), *closed})
         if not unheld:
-            return parked_run(state), with_held_arguments(run_input, posted, meant)
+            return parked_run(state), with_held_arguments(run_input, posted, meant), asked
         if owner_id_for(request) is None and not await keeps_runs(
             steps, run_id=run_input.run_id, thread_id=thread_id
         ):
-            return None, run_input
-        body = {"error": "no call is held for that answer", "calls": unheld}
-        return JsonResponse({**body, "thread_id": thread_id}, status=404)
+            return None, run_input, None
+        return _unheld(thread_id, unheld)
+
+    def _claims(
+        self, request: HttpRequest, run_id: str, asked: _Asked | None
+    ) -> ClaimedApprovals | None:
+        """The claim a step store can take on the answers to ``asked``, if it hands them out."""
+        if asked is None or not asked.calls:
+            return None
+        assert self._step_store is not None
+        steps, seconds = self._step_store(request), self._config.run_timeout_seconds
+        if not callable(getattr(steps, "claim_approval", None)):
+            return None
+        return ClaimedApprovals(
+            steps,
+            asked_by=asked.by,
+            calls=asked.calls,
+            run_id=run_id,
+            lease=timedelta(seconds=seconds) if seconds else RUN_LEASE,
+        )
 
     async def _resume_parked(
         self, request: HttpRequest, resume_from: str | None, thread_id: str
@@ -1415,6 +1458,14 @@ class _Ready:
         return compacted_away_turn(history, source, posted, preserve_file_data=files)
 
 
+@dataclass(frozen=True)
+class _Asked:
+    """The run that asked for approval, and its calls that a request with no run store answers."""
+
+    by: str
+    calls: frozenset[str]
+
+
 def _in_a_child(stored: Conversation | None) -> bool:
     """No row: `..._the_tools_only_with_the_setting`; parent: `..._in_a_childs_thread_...`."""
     return stored is not None and (stored.parent is not None or bool(_chain(stored)))
@@ -1544,6 +1595,15 @@ def _answering(run_input: Any, answers_run: str | None) -> dict[str, Any]:
         return {}
     entries = [entry.model_dump(mode="json", by_alias=True) for entry in run_input.resume or ()]
     return {"resume": entries, "parentRunId": answers_run}
+
+
+def _resumed_calls(run_input: Any) -> set[str]:
+    return {entry.interrupt_id.removeprefix("int-") for entry in run_input.resume or ()}
+
+
+def _unheld(thread_id: str, calls: Collection[str]) -> HttpResponseBase:
+    body = {"error": "no call is held for that answer", "calls": sorted(calls)}
+    return JsonResponse({**body, "thread_id": thread_id}, status=404)
 
 
 def _reused(run_id: str) -> HttpResponseBase:
