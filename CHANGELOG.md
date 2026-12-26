@@ -33,35 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A resume brings back every prompt with its image, its id and its `metadata`.** Once a resume of an
-  earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its
-  inline files, under an id the server made, or leave out one that was only an image. That was so for all
-  but the last of several prompts sent in one turn, a prompt to which a capability adds one of its own, a
-  prompt whose run failed before any reply, once the whole thread was posted, and a prompt sent after a run
-  that failed after a tool call. New prompts sent after such a run are also each stored once where their own
-  runs were killed, be it one or several, with or without a `run_store=`: 0.129.0 could store one ahead of the
-  last in its post under an id the server made. A run now records each posted prompt on its own: its id, digests
-  of its text and its files, its `metadata` and the run it was posted to. The record stays in the run's snapshot
-  and needs no migration.
-- **A resume refuses an edit of a prompt it brought back, if another was sent after it in the same turn.** The
-  run ends in `RUN_ERROR` before the model is called, as it already did for a turn that had never left the
-  thread. A prompt whose run failed before any reply is refused too, once another was sent after it, because the
-  two are then one turn. Such an edit used to be stored as a new message at the end, beside the old text. The last
-  prompt of a turn can still be edited, and so can any prompt in a post of the whole thread. See [which run a resume
-  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-- **A prompt sent again with the same text and another image shows the new image.** Sent beside a new prompt, it
-  kept the first image in the thread, although the model read the new one.
-- **A prompt that two killed runs left in the thread is cut where it is sent again.** Edited in the first of them
-  and sent again after the second, it was moved to the end, and the prompts that had followed it stayed.
-- **A thread whose every run was killed is stored with every prompt under its own id, too.** Such a thread holds
-  nothing yet, and 0.129.0 covers only one that already holds a turn. It needs a `run_store=` and a signed-in user.
-- **An edit that is only an image stays where a capability adds a prompt of its own.** After a later run was
-  killed, a resume could store the prompt from before the edit, on a mount with a `run_store=`.
-- **A prompt that a capability adds is no longer stored by a resume.** It could be stored under the id of
-  the prompt it was added to.
-- **Runs recorded before this release come back as they did.** What their record lacks is not brought back,
-  and threads already stored are not changed. See [bytes reach the model,
-  not the row](https://artui.github.io/django-ag-ui/concepts/#bytes-reach-the-model-not-the-row).
 - **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
   at the same moment both ran it, posted or resumed, and one resumed again later ran it again, also after
   the call had failed or been denied. The request now claims the approval in the step store before its run
@@ -115,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
+- **In a thread whose every run was killed, a prompt posted ahead of another in one post still gets an id the server
+  made.** Such a thread holds nothing yet. The prompt is stored with its text, without its `metadata` or inline
+  files.
 - **After a run that failed after a tool call, a prompt sent before the resume is not always stored so.** The
   killed run is taken for a saved one, and one killed run is enough. A prompt ahead of the last one in its
   post, or the prompt of a run that failed just before it, can get an id the server made or be stored twice.

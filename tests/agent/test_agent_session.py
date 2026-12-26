@@ -40,17 +40,17 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_ai.usage import RequestUsage
 
 from django_ag_ui.agent.agent_session import (
+    _CLIENT_FILES,
     AgentSession,
+    _client_digests,
     _ClientFilesAdapter,
     _without_server_files,
 )
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
-from django_ag_ui.agent.prompts_apart import prompts_apart
 from django_ag_ui.agent.render_untrusted_context import SENTINEL
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK
 from django_ag_ui.agent.subagent_progress import subagent_progress
-from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
@@ -1617,16 +1617,14 @@ def test_a_message_loaded_from_an_enqueued_activity_is_not_marked_as_a_client_fi
 
     loaded = _ClientFilesAdapter.load_messages(run_input.messages)
 
-    marks = [(message.metadata or {}).get(ClientPrompt.KEY) for message in loaded]
-    assert [mark and [(one["id"], one["files"]) for one in mark] for mark in marks] == [
-        [("u1", [sha256(b"hi\n").hexdigest()])],
+    assert [(message.metadata or {}).get(_CLIENT_FILES) for message in loaded] == [
+        [sha256(b"hi\n").hexdigest()],
+        [],
         None,
-        [("u2", [])],
     ]
-    apart = prompts_apart(loaded)
-    dumped = OutcomeAGUIAdapter.dump_messages(apart)
+    dumped = OutcomeAGUIAdapter.dump_messages(loaded)
     kept = json.dumps(
-        [message.model_dump(by_alias=True) for message in _without_server_files(apart, dumped)]
+        [message.model_dump(by_alias=True) for message in _without_server_files(loaded, dumped)]
     )
     assert "aGkK" in kept
     assert "Ym9v" not in kept
@@ -1638,4 +1636,6 @@ class _NeverWalked(str):
 
 
 def test_a_text_prompt_is_not_walked_for_files() -> None:
-    assert ClientPrompt.of(UserPromptPart(_NeverWalked("hello"))).files == []
+    request = ModelRequest(parts=[UserPromptPart(_NeverWalked("hello"))])
+
+    assert _client_digests(request) == []

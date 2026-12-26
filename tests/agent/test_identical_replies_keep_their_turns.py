@@ -305,9 +305,13 @@ async def test_a_folded_history_with_identical_replies_can_lose_stored_turns() -
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
-    "earlier", [_captioned("both"), [_image()]], ids=["captioned", "image-only"]
+    ("earlier", "left"),
+    [(_captioned("both"), [[{"type": "text", "text": "both"}]]), ([_image()], [])],
+    ids=["captioned", "image-only"],
 )
-async def test_of_prompts_sent_in_one_turn_each_keeps_its_image_and_its_id(earlier: Any) -> None:
+async def test_of_prompts_sent_in_one_turn_only_the_last_keeps_its_image(
+    earlier: Any, left: Any
+) -> None:
     store = _ThreadStore()
     view = _scripted(await _user_named("batcher"), store, ("a", "b", "c", "d", "e"))
     await _say(view, "r1", "one")
@@ -316,16 +320,12 @@ async def test_of_prompts_sent_in_one_turn_each_keeps_its_image_and_its_id(earli
     await _say(view, "r4", "branch", "r1")
     await _say(view, "r5", "five", "r2")
 
-    assert _users(_row(store)) == [
-        ("u-r1", "one"),
-        ("u-earlier", earlier),
-        ("u-r2", [_image(_OTHER_PNG)]),
-        ("u-r5", "five"),
-    ]
+    contents = [content for _, content in _users(_row(store))]
+    assert contents == ["one", *left, [_image(_OTHER_PNG)], "five"]
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_an_image_sent_after_a_run_that_failed_past_a_tool_call_outlives_a_fork() -> None:
+async def test_an_image_sent_after_a_run_that_failed_unanswered_is_lost_to_a_fork() -> None:
     async def stream(messages: Any, info: Any) -> Any:
         if len(messages) == 5 and len(messages[-1].parts) == 1:
             raise RuntimeError("the provider went away")
@@ -353,7 +353,7 @@ async def test_an_image_sent_after_a_run_that_failed_past_a_tool_call_outlives_a
     await _say(view, "r5", "five", "r3")
 
     contents = [content for _, content in _users(_row(store))]
-    assert contents == ["one", "two", _captioned("again"), "five"]
+    assert contents == ["one", "two", [{"type": "text", "text": "again"}], "five"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -367,7 +367,7 @@ async def test_a_text_sent_after_an_image_in_one_turn_is_stored_as_sent() -> Non
     await _say(view, "r5", "five", "r2")
 
     texts = [content for _, content in _users(_row(store))]
-    assert texts == ["one", _captioned("look"), "and this", "five"]
+    assert texts == ["one", [{"type": "text", "text": "look"}], "and this", "five"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -492,16 +492,16 @@ class _ResolvesTheReference(AbstractCapability[Any]):
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
-    ("data", "mime", "beside"),
+    ("data", "mime", "beside", "stored"),
     [
-        (_PDF, "application/pdf", False),
-        (b"hi\n", "image/png", False),
-        (_PDF, "application/pdf", True),
+        (_PDF, "application/pdf", False, _captioned("see")),
+        (b"hi\n", "image/png", False, _captioned("see")),
+        (_PDF, "application/pdf", True, [{"type": "text", "text": "see"}]),
     ],
     ids=["another-file", "the-same-bytes", "a-prompt-of-its-own"],
 )
 async def test_a_file_the_host_adds_to_the_clients_prompt_is_not_stored_by_a_resume(
-    data: bytes, mime: str, beside: bool
+    data: bytes, mime: str, beside: bool, stored: Any
 ) -> None:
     store = _ThreadStore()
     resolves = _ResolvesTheReference(data, mime, beside=beside)
@@ -511,7 +511,7 @@ async def test_a_file_the_host_adds_to_the_clients_prompt_is_not_stored_by_a_res
     await _say(view, "r4", "branch", "r1")
     await _say(view, "r5", "five", "r2")
 
-    assert [content for _, content in _users(_row(store))] == ["one", _captioned("see"), "five"]
+    assert [content for _, content in _users(_row(store))] == ["one", stored, "five"]
 
 
 _SERVER_FILE = b"bytes the server enqueued, never the client's"
@@ -551,7 +551,7 @@ async def test_a_file_a_tool_enqueued_is_not_stored_when_the_client_posts_its_th
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_failed_image_prompt_that_joins_the_next_prompt_keeps_its_image() -> None:
+async def test_a_failed_image_prompt_joins_the_next_prompt_and_loses_its_image() -> None:
     async def stream(messages: Any, info: Any) -> Any:
         if not isinstance(messages[-1].parts[-1].content, str):
             raise RuntimeError("the provider went away")
@@ -573,12 +573,15 @@ async def test_a_failed_image_prompt_that_joins_the_next_prompt_keeps_its_image(
     await _say(view, "r4", "branch", "r1")
     await _say(view, "r5", "five", "r3")
 
-    assert _users(_row(store)) == [
-        ("u-r1", "one"),
-        ("u-r2", _captioned("two")),
-        ("u-r3", "three"),
-        ("u-r5", "five"),
+    row = _row(store)
+    assert [content for _, content in _users(row)] == [
+        "one",
+        [{"type": "text", "text": "two"}],
+        "three",
+        "five",
     ]
+    assert "u-r2" not in [message["id"] for message in row]
+    assert _PNG not in json.dumps(row)
 
 
 def _returning(value: Any) -> FunctionToolset[Any]:

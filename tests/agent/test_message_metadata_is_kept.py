@@ -347,7 +347,7 @@ async def test_the_models_messages_hold_none_of_it() -> None:
     assert len(model.seen) == 4
     for messages in model.seen:
         requests = [message for message in messages if isinstance(message, ModelRequest)]
-        carried = "django_ag_ui_client_prompts"
+        carried = "django_ag_ui_client_metadata"
         beside = [
             {key: value for key, value in (request.metadata or {}).items() if key != carried}
             for request in requests
@@ -384,16 +384,10 @@ async def test_two_prompts_of_one_cut_turn_never_swap_what_they_carry() -> None:
     prompts = [m for m in await _read(server) if m["role"] == "user"]
     assert [(m["content"], m.get("metadata")) for m in prompts] == [
         ("ask u1", None),
-        ("ask u2", _metadata("u2")),
+        ("ask u2", None),
         ("ask u3", _metadata("u3")),
         ("ask u4", None),
     ]
-
-
-def _carried(messages: list[ModelMessage]) -> list[list[Any]]:
-    """The metadata each of ``messages`` carries, by the prompts posted in it."""
-    held = [(message.metadata or {}).get("django_ag_ui_client_prompts", []) for message in messages]
-    return [[prompt["metadata"] for prompt in prompts] for prompts in held]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -403,7 +397,8 @@ async def test_only_a_user_message_has_its_metadata_carried() -> None:
 
     await _run(_server(model), "r1", [_attached("u1"), reply, _plain("u2")])
 
-    assert _carried(model.seen[0]) == [[_metadata("u1")], [], [None]]
+    carried = [(m.metadata or {}).get("django_ag_ui_client_metadata") for m in model.seen[0]]
+    assert carried == [_metadata("u1"), None, None]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -420,12 +415,12 @@ async def test_the_request_a_provider_is_sent_holds_none_of_the_carried_metadata
     server = _server(model)
     await _run(server, "r1", [_attached("u1")])
     await _run(server, "r2", [_plain("u2")], resume="r1")
-    snapshot_held = _carried(model.seen[1])
+    snapshot_held = [(m.metadata or {}).get("django_ag_ui_client_metadata") for m in model.seen[1]]
 
     model.model = lambda: OpenAIChatModel("gpt-x", provider=provider)  # ty: ignore[invalid-assignment]
     await _run(_server(model), "r3", [_plain("u3")], resume="r2")
 
-    assert snapshot_held[0] == [_metadata("u1")]
+    assert snapshot_held[0] == _metadata("u1")
     (body,) = sent
     assert "ask u1" in body and "ask u3" in body
     assert [w for w in ("tag-", "host", "django_ag_ui", "attachments") if w in body] == []
