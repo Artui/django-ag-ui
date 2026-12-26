@@ -155,9 +155,10 @@ class AGUIServer:
     - ``threads`` / ``thread`` — the conversation store is not a
       ``NullConversationStore`` (``threads/`` + ``threads/<id>/``, the history
       drawer's ``data-threads-url``). A ``thread_activity_source=`` puts pushed
-      activities back into what that route serves; without one, a restored
-      thread is the model's message history and nothing else, which is where a
-      pushed chart is missing from. See
+      activities back into what that route serves, and into what
+      ``threads/<id>/events/`` opens with for a client that rejoins a run; without
+      one, a restored thread is the model's message history and nothing else,
+      which is where a pushed chart is missing from. See
       [`ThreadActivitySource`][django_ag_ui.ThreadActivitySource].
     - ``attachments`` / ``attachment`` — the attachment store is not a
       ``NullAttachmentStore`` (``attachments/`` + ``attachments/<id>/``, the
@@ -1256,6 +1257,7 @@ class AGUIServer:
             self._conversation_store,
             config=self._config,
             live_runs=self._view.live_runs,
+            thread_activity_source=self._thread_activity_source,
             **self._policy,
         )
 

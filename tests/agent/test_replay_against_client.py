@@ -31,6 +31,7 @@ from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, Functi
 from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.messages_before_run import messages_before_run
 from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import SENT_BY_TOOL_FIELD
@@ -310,7 +311,8 @@ def _replay_of(
     thread: list[dict[str, Any]] | None = None,
 ) -> str:
     """What a replay of ``run`` streams, whose log keeps ``thread`` unless an older one wrote it."""
-    head, held = replay_head(log_of(run), stored, thread)
+    log = log_of(run)
+    head, held = replay_head(log, messages_before_run(log, stored) if thread is None else thread)
     return _sse([*head, *map(held.sent, run[1:])])
 
 

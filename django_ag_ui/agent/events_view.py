@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import timedelta
 from typing import Any, cast
 
@@ -29,15 +30,21 @@ from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.messages_before_run import messages_before_run
 from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.agent.subagent_progress import SUBAGENT_EVENT_NAME
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.persistence.types.thread_activity import ThreadActivity
+from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
+from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 
-_Opened = Callable[[list[RunLogEntry]], tuple[list[dict[str, Any]], ClientFold]]
+_logger = logging.getLogger("django_ag_ui.agent")
+
+_Opened = Callable[[list[RunLogEntry]], Awaitable[tuple[list[dict[str, Any]], ClientFold]]]
 
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _PAGE_LIMIT = 100
@@ -63,8 +70,10 @@ class EventsView:
         csrf_exempt: bool | None = None,
         config: AGUIConfig | None = None,
         live_runs: LiveRuns | None = None,
+        thread_activity_source: ThreadActivitySource | None = None,
     ) -> None:
         self._runs = run_store
+        self._thread_activity_source = thread_activity_source
         self._watch = (
             cast("WatchableRunStore", run_store)
             if callable(getattr(run_store, "wait", None))
@@ -144,9 +153,13 @@ class EventsView:
         messages = await self._transcript(request, thread_id, run_id)
         ended = ended and not isinstance(self._conversations, NullConversationStore)
 
-        def opened(read: list[RunLogEntry]) -> tuple[list[dict[str, Any]], ClientFold]:
-            thread = ThreadBeforeRun.read(read, messages, ended=ended)
-            return replay_head(_kept(read), messages or [], thread)
+        async def opened(read: list[RunLogEntry]) -> tuple[list[dict[str, Any]], ClientFold]:
+            log, thread = _kept(read), ThreadBeforeRun.read(read, messages, ended=ended)
+            if thread is None:
+                thread = messages_before_run(log, messages or [])
+            # As on the thread's own route, one that is not stored, or was deleted, has none.
+            pushed = [] if messages is None else await self._pushed(request, thread_id, thread)
+            return replay_head(log, thread, pushed, ended=ended)
 
         feed = None if self._live is None else self._live.find(request, thread_id, run_id)
         if feed is not None:
@@ -161,6 +174,20 @@ class EventsView:
         response["Cache-Control"] = "no-cache"
         response["X-Accel-Buffering"] = "no"
         return response
+
+    async def _pushed(
+        self, request: HttpRequest, thread_id: str, thread: list[dict[str, Any]]
+    ) -> Sequence[ThreadActivity]:
+        """The activities the source has for ``thread``; none, and logged, where it fails."""
+        if self._thread_activity_source is None:
+            return []
+        try:
+            return await self._thread_activity_source.activities_for(
+                thread_id, messages=messages_from_jsonable(thread), request=request
+            )
+        except Exception:
+            _logger.exception("django-ag-ui: a replay of %s has no pushed activities", thread_id)
+            return []
 
     async def _transcript(
         self, request: HttpRequest, thread_id: str, run_id: str
@@ -188,7 +215,7 @@ class EventsView:
                 return
             if not _kept(read):
                 woken = await self._idle(request, run_id, read[-1].seq if read else 0, woken)
-        head, held = opened(read)
+        head, held = await opened(read)
         for event in head:
             yield _frame(event)
         async for entry in self._tail(request, thread_id, run_id, log[0].seq, held):
@@ -218,7 +245,7 @@ class EventsView:
                         yield frame
                     return
                 read = first
-            head, held = opened(read)
+            head, held = await opened(read)
             for event in head:
                 yield _frame(event)
             cursor = log[0].seq
