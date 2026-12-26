@@ -23,11 +23,11 @@ _MAKES = {**_BEGINS, "TOOL_CALL_RESULT": "messageId"}
 def messages_before_run(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The first reading of ``stored`` a run ends in it from, for a log that kept no thread."""
+    """The first reading a run ends in ``stored`` from, which can hold drawings of the run's own."""
     echoed = (log[0].event.get("input") or {}).get("messages") or []
     sent = {m.get("id"): m for m in echoed if m.get("role") != "activity"}
     before = [sent.get(m.get("id"), m) if m["role"] == "activity" else m for m in stored]
-    asked = {m.get("id") for m in echoed if m.get("role") == "assistant"} | _drew(log, stored)
+    drew = _drew(log, stored)
     starts = Counter(e.event["toolCallId"] for e in log if e.event.get("type") == "TOOL_CALL_START")
     again = {k for k, n in starts.items() if n > 1}
     readings = []
@@ -35,7 +35,7 @@ def messages_before_run(
     guesses = product((_MAKES, _BEGINS), roles, (again, ()) if again else ((),))
     for makes, fell_back, unsure in guesses:
         own = _own(log, stored, echoed, makes)
-        held = _undrawn(log, before, None if own else asked, fell_back, unsure)
+        held = _undrawn(log, before, None if own else drew, fell_back, unsure)
         held = _unique([*held, *echoed])
         made = _folded(log, [m for m in held if m.get("id") not in own]).made
         prior = [m for m in held if m.get("id") not in made]
@@ -62,7 +62,7 @@ def _drew(log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]]) -> set[A
     for event in (e.event for e in log):
         with suppress(RecursionError, KeyError, TypeError, ValueError):
             if event["type"] == "ACTIVITY_SNAPSHOT":
-                if event.get("replace") is not False or event["messageId"] not in left:
+                if event.get("replace") is not False:
                     left[event["messageId"]] = event["content"]
             elif event["type"] == "ACTIVITY_DELTA":
                 content = left[event["messageId"]] or {}
