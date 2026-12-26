@@ -725,8 +725,7 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   history lacks. Where a prompt sent again to a later run [cut the thread](#which-run-a-resume-continues) at the
   run or before it, the message is dropped with the run's other steps. One from a killed run
   that was sent a stored prompt again, as a client's Retry sends it, is stored too. Where a compaction in a later run
-  removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it. The message
-  can still be lost where the killed run continued a run that had failed on a tool's result.
+  removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
   run after it was killed as well. With or without a compaction, so can one from a killed run that was sent a stored
@@ -858,8 +857,12 @@ edited or not. A post of the whole thread that resumes no run leaves out the ans
 prompt too, but if its run was killed after a compaction, that answer stays.
 After a compaction that left the prompt of a killed run out of that run's history, the same prompt sent again to a run
 that resumes it goes after the killed run's steps, which stay in the thread. Where the compaction kept the prompt, those
-steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited and
-the second run was killed too.
+steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited.
+
+Only the stored thread is put right. A run that is sent an edited prompt goes on from the resumed run's history, and the
+model can still read the old text there, before the new one: where the old one got no answer, and where the edited
+prompt was posted ahead of another. Each resume after it sends the old text again. Post the whole thread, without
+resuming a run, and the model reads the new text alone.
 
 A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that,
 and the thread shows the image that run was sent, or none if it had none: the one the model reads there. Resume the
@@ -915,19 +918,12 @@ One post can still lose a prompt: an answered one posted between two new ones, t
 then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
 new prompt ahead of it is not stored.
 
-A killed run is taken for a saved one where the run before its prompt failed after a tool call, because the
-tool's result and that prompt are then one request. A stored prompt edited in such a killed run can keep its old
-text or its old answer. A prompt ahead of the last one in that run's post, or the prompt of a run that failed just
-before it, can get an id the server made or be stored twice. One killed run is enough.
-
-A resume of a killed run can store a thread wrongly in these cases too:
+A resume of a killed run can store a thread wrongly in these cases:
 
 - **A stored prompt was sent again with another file as bytes, or held only such a file.** The run's log leaves
   the file out. The prompt can keep its old file, or what followed it can stay.
-- **A stored prompt was edited in a killed run after a compaction.** The old text, or a turn the edit had
-  replaced, can stay in the thread.
-- **A prompt that got no answer was edited after a later run was killed.** Its old text can come back, under an
-  id the server made.
+- **A stored prompt was edited after a compaction, and the killed run before that had resumed a run from before
+  the prompt.** That killed run was never sent the prompt, but its turn is dropped with what the edit replaced.
 - **A stored prompt was sent again, and the killed run gave the answer the thread holds, without calling a
   tool.** A tool call and its result stored before that answer stay.
 - **A run answered a question or an approval and was sent a new prompt too, and a branch that sent that prompt
