@@ -309,3 +309,25 @@ def test_a_killed_run_put_after_a_note_still_answers_its_call() -> None:
     assert _placed(UnsavedRun("r1", (_F,), answers=True)) == NotedRun(
         "r1", (_F,), steps=(), answers=True
     )
+
+
+@pytest.mark.parametrize("retries", [1, 2])
+@pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+async def test_an_edit_keeps_a_prompt_posted_beside_one_that_a_killed_branch_asked_again(
+    killed: bool, retries: int
+) -> None:
+    """The branch was never sent the edited prompt, so the edit replaces nothing of it."""
+    thread = await _thread("branch-of-two", _sliding(), capabilities=[])
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("m3", source="m2", notes=[])
+    both = [_user("a", "a"), _user("b", "b")]
+    await thread.turn("r0", source="m2", posted=both, notes=[], killed=killed)
+    for at in range(retries):
+        await thread.turn(f"r{at + 1}", source=f"r{at}", posted=both[1:], notes=[], killed=killed)
+
+    edit = [_user("m3", "m3 edited")]
+    await thread.turn("e", source=f"r{retries}", posted=edit, notes=[])
+
+    answers = [f"Answer {4 + retries}.", ("m3", "m3 edited"), f"Answer {5 + retries}."]
+    assert _stored(thread) == [*_BEFORE, ("a", "a"), ("b", "b"), *answers]

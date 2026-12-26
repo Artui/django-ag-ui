@@ -727,7 +727,8 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   that was sent a stored prompt again, as a client's Retry sends it, is stored too. Where a compaction in a later run
   removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it.
   One from a saved run that failed on its tool's result goes to the model with the next prompt. It is stored with
-  the next run that saves itself, also where a compaction in a killed run in between removed it.
+  the next run that saves itself, also where a compaction in a killed run in between removed it. It is lost where the
+  prompt of such a run is then sent again, edited or not.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
   run after it was killed as well. Any other is stored as that activity, with what a compaction kept of it. A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what

@@ -95,3 +95,18 @@ async def test_the_note_goes_with_its_turn_where_the_killed_run_edited_that_prom
 
     turns = ["m1: m1 edited", "m2: m2", "Answer 3.", "z: z", "call c2", "result c2", "Answer 5."]
     assert _stored(thread) == turns
+
+
+@pytest.mark.parametrize("posted", [["m3"], ["m3", "x"]], ids=["alone", "ahead-of-another"])
+async def test_the_note_is_not_taken_for_a_prompt_of_the_same_words(posted: list[str]) -> None:
+    thread = await _thread("noted-as-asked", _summarizing())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[["m3"]], fails=True)
+    prompts = [_user(name, name) for name in posted]
+    await thread.turn("r3", source="m2", posted=prompts, notes=[], killed=True)
+
+    await thread.turn("z", source="r3", notes=[])
+
+    noted = ["m1: m1", "Answer 1.", "m2: m2", "call c1", "result c1", "note: m3"]
+    asked = [f"{name}: {name}" for name in posted]
+    assert _stored(thread) == [*noted, *asked, "Answer 4.", "z: z", "Answer 5."]
