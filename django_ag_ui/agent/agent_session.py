@@ -65,6 +65,7 @@ from pydantic_ai.ui._adapter import enqueued_messages_for_client, pending_tool_c
 from pydantic_ai.ui._utils import get_ui_message_id, set_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
+from django_ag_ui.agent.address_digest import address_digest
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
@@ -1151,9 +1152,11 @@ def _without_compactions(history: Sequence[ModelMessage]) -> list[ModelMessage]:
 
 
 def _client_files(message: ModelMessage) -> list[str]:
-    """What names each file in the user prompts of ``message``: its digest, or its address."""
+    """What names each file in the user prompts of ``message``: its digest, or its address's."""
     return [
-        sha256(item.data).hexdigest() if isinstance(item, BinaryContent) else item.url
+        sha256(item.data).hexdigest()
+        if isinstance(item, BinaryContent)
+        else address_digest(item.url)
         for part in message.parts
         if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
         for item in part.content
