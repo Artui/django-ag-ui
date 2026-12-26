@@ -6,10 +6,12 @@ from typing import Any
 from ag_ui.core import Message, UserMessage
 from pydantic_ai.messages import ModelMessage
 
+from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
+from django_ag_ui.agent.types.client_prompt import ClientPrompt
 
 _TOLD_BY_ID = frozenset({"prompt", "call", "result"})
 
@@ -29,6 +31,8 @@ def compacted_away_turn(
     dumped = OutcomeAGUIAdapter.dump_messages(message_history, preserve_file_data=files)
     seen = {message.id for message in dumped}
     _, new_turn = continued_history(message_history, run_messages, preserve_file_data=files)
+    recorded = [m for m in message_history if ClientPrompt.KEY in (m.metadata or {})]
+    seen |= {sent.id for m in recorded for _, sent in client_prompts_of(m) if sent}
     for message in new_turn:
         if message.id not in held or message.id in seen:
             continue

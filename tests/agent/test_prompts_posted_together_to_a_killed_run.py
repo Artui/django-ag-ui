@@ -13,6 +13,7 @@ from pydantic_ai.models.function import DeltaToolCall
 from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.unsaved_runs import unsaved_runs
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _DyingStepStore, _shape
 from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import _KEEPS, _two_turns
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
@@ -186,6 +187,7 @@ async def test_a_thread_already_stored_with_a_made_up_id_is_not_changed() -> Non
     at = [message["id"] for message in stored].index("m3")
     stored.insert(at, _user("made-up", "m2 edited"))
     thread.store.rows["t1"] = replace(thread.store.rows["t1"], messages=stored)
+    await saved_by_an_older_release()
 
     await thread.turn("m4", source="m3", notes=[])
 

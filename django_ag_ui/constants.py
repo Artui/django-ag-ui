@@ -13,6 +13,12 @@ A2UI_SURFACE_ID_PREFIX = "a2ui-surface-"
 ENQUEUED_MESSAGES_ACTIVITY_TYPE = "pydantic_ai_enqueued_messages"
 """``activity_type`` pydantic-ai streams a ``RunContext.enqueue`` delivery under."""
 
+CLIENT_FILES_KEY = "django_ag_ui_client_files"
+"""The metadata key of a request for the digests of the inline files its prompt was posted with."""
+
+CLIENT_METADATA_KEY = "django_ag_ui_client_metadata"
+"""The metadata key of a request for the metadata its prompt was posted with."""
+
 MCP_APPS_ACTIVITY_TYPE = "mcp-apps"
 """``activity_type`` of the activity a tool's MCP Apps view streams and is stored under."""
 

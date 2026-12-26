@@ -156,12 +156,7 @@ async def test_a_resume_after_a_branch_keeps_the_answered_call_and_its_prompt(
     assert await thread.send("r1", [_user("n", "n")], "m1") == 200
     assert await thread.send("r2", [_user("z", "z")], "r0") == 200
 
-    first = "m1:m1" if killed and not run_store else "m1:m1 edited"
-    expected = [first, "assistant", "m2:m2", *_ANSWERED]
-    if ask is _approval and run_store:
-        # The run's log shows the edit, which cuts what followed the old text from its history.
-        expected = [first, "n:n", "assistant", "z:z", "assistant"]
-    assert await _stored(thread) == expected
+    assert await _stored(thread) == ["m1:m1 edited", "assistant", "m2:m2", *_ANSWERED]
 
 
 @pytest.mark.parametrize("run_store", [True, False], ids=["run-store", "step-store-only"])
@@ -180,10 +175,7 @@ async def test_the_answered_call_follows_its_prompt_that_a_branch_asked_again(
     assert await thread.send("r2", [_user("y", "y"), _user("n", "n")], "r1") == 200
     assert await thread.send("r3", [_user("z", "z")], "r0") == 200
 
-    asked, *rest = _ANSWERED
-    between = [] if run_store else ["assistant", "y:y"]
-    expected = ["m1:m1", "assistant", "m2:m2", asked, *between, *rest]
-    assert await _stored(thread) == expected
+    assert await _stored(thread) == ["m1:m1", "assistant", "m2:m2", *_ANSWERED]
 
 
 @pytest.mark.parametrize("note", [None, "a note"])

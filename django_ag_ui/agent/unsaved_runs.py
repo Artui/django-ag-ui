@@ -69,7 +69,7 @@ async def unsaved_runs(
         results = any(isinstance(message, ToolMessage) for message in started.messages)
         answers = results or bool(started.resume)
         logged = logged_run(UnsavedRun(at, prompts, answers=answers), events)
-        if in_row and not _lacks_a_note(logged, kept):
+        if in_row and not _lacks_a_note(logged, kept, compacted=compacted and bool(found)):
             cut_by_a_prompt_asked_again = not (
                 run or compacted or is_joined(prompts[-1], history, found)
             )
@@ -119,9 +119,9 @@ def _told_by(run: Sequence[ModelMessage], row: Sequence[Message]) -> set[str]:
     return held_by(run, row) - ({"result"} if asked else set())
 
 
-def _lacks_a_note(run: UnsavedRun, row: Sequence[Message]) -> bool:
-    """Whether ``row`` lacks a note ``run`` logged, and its calls: a failed run saves only those."""
-    if not isinstance(run, NotedRun) or _calls(run.steps) & _calls(row):
+def _lacks_a_note(run: UnsavedRun, row: Sequence[Message], *, compacted: bool) -> bool:
+    """Whether ``row`` lacks a note of ``run``: a failed run saves its calls and leaves it out."""
+    if not isinstance(run, NotedRun) or (_calls(run.steps) & _calls(row) and not compacted):
         return False
     held = {message.id for message in row}
     return any(note.id not in held for note in run.notes)

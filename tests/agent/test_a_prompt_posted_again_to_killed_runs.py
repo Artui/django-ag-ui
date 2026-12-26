@@ -131,6 +131,10 @@ async def test_a_killed_branch_of_an_older_run_keeps_later_turns_only_if_unanswe
     names = [name for name, _ in _asked(thread)]
     assert names == (["m1", "m2", "m3", "m4"] if fails else ["m1", "m3", "m4"])
 
+    await thread.turn("m5", source="m4", notes=[])
+
+    assert [name for name, _ in _asked(thread)] == [*names, "m5"]
+
 
 async def test_a_resume_of_a_run_the_thread_holds_drops_the_turns_after_it() -> None:
     thread = await _two_turns("holder", keep=None)

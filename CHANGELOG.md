@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A resume keeps every prompt of the thread, with its id, its files and its metadata.** After a resume of an
+  earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its image, its
+  `metadata` or its id: the first of two sent in one turn, one that a capability had added a prompt to, one whose
+  run failed before any reply, and one sent after a run that failed past a tool call. Each step snapshot now lists
+  the thread's prompts in order, and the stored thread follows that list. The list takes about 180 bytes for a
+  prompt with one file, in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
+- **A prompt of a killed run is no longer lost where a later run was sent a stored prompt.** A run that resumed one
+  before the thread's last, and was killed, could lose its new prompt once the next run was killed too. So could an
+  image posted ahead of another prompt. This lifts that limit of 0.132.0.
+- **A resume of an earlier run shows the text and the image that run was sent** where a branch edited both, where the
+  prompt was only an image, and where a capability had added a prompt. The thread kept the branch's version before.
+- **An answered question or approval keeps its call and its result** where a branch that was sent the same new prompt
+  got the same answer.
+- **A tool's message is stored where a compaction in a later, killed run removed it.** The run that enqueued it had
+  failed on the tool's result, and the message was lost.
 - **A resume is no longer misled by two answers that read the same.** Where the resumed run's answer was
   worded like another one in the thread, such as a short "Done", the run could be taken as stored when the
   thread did not hold it. Going back to an answer that a Retry had replaced then left the other branch and its
@@ -23,8 +38,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   message that a tool enqueued in the killed run is stored. That takes a `run_store=` and a signed-in user, and a thread
   already stored wrongly is not changed.
   Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
-  client posts the whole thread. After a compaction, the edit can also drop the turn of a killed run that was never
-  sent the prompt. See [Which run a resume
+  client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
+  also be lost. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
+### Changed
+
+- **A turn that only another branch holds leaves the thread on a resume**, unless the resumed run's history was
+  compacted or that run was killed before the model answered. Some of them stayed before.
+- **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
+  ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
+- **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
+  id it is told by. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A client that rejoins a run sees the charts and surfaces that opening the thread shows.** What
   `thread_activity_source=` returns was missing from the messages a rejoin starts with, also for a client that

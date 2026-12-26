@@ -185,7 +185,7 @@ async def test_a_later_resume_of_the_killed_retry_keeps_its_stored_note_once(
 
 async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one() -> None:
     thread = await _retried(_summarizing)
-    # It saves its calls, and leaves out what its tool enqueued.
+    # It saves its calls, and leaves what its tool enqueued to the next run.
     await thread.turn("m1", fails=True, notes=[["a note"]])
     stored = thread.short()
     await thread.turn("m2", source="m1", killed=True)
@@ -193,7 +193,7 @@ async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one() -> None:
     await thread.turn("m3", source="m2", notes=[])
 
     assert stored == ["m1", "call", "result"]
-    assert thread.short()[:4] == [*stored, "m2"]
+    assert thread.short()[:5] == [*stored, "a note", "m2"]
 
 
 async def _logless(mount: str, strategy: Any, *, alike: bool) -> _Retried:
@@ -214,9 +214,9 @@ async def _logless(mount: str, strategy: Any, *, alike: bool) -> _Retried:
     ("strategy", "alike", "kills", "stored"),
     [
         pytest.param(None, False, 2, 1, id="whole"),
-        pytest.param(None, True, 1, 0, id="equal-answers"),
+        pytest.param(None, True, 1, 1, id="equal-answers"),
         pytest.param(_sliding, False, 1, 1, id="compacts"),
-        pytest.param(_sliding, True, 1, 0, id="compacts-equal-answers"),
+        pytest.param(_sliding, True, 1, 1, id="compacts-equal-answers"),
         pytest.param(_sliding, False, 2, 0, id="compacts-killed-twice"),
         pytest.param(_copying, False, 2, 1, id="copies-killed-twice"),
     ],
