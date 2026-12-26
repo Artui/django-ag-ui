@@ -59,6 +59,19 @@ async def test_the_note_stays_in_its_turn_where_the_next_run_was_killed(
     assert _stored(thread) == [*noted, _NOTE, *turns, "z: z", f"Answer {4 + len(killed)}."]
 
 
+async def test_the_note_is_not_taken_for_an_earlier_one_of_the_same_words() -> None:
+    thread = await _thread("noted-twice", _summarizing())
+    await thread.turn("m1", notes=[["a note"]])
+    await thread.turn("m2", source="m1", notes=[["a note"]], fails=True)
+    await thread.turn("m3", source="m2", notes=[], killed=True)
+
+    await thread.turn("z", source="m3", notes=[])
+
+    first = ["m1: m1", "call c1", "result c1", _NOTE, "Answer 2."]
+    second = ["m2: m2", "call c2", "result c2", _NOTE, "m3: m3", "Answer 5."]
+    assert _stored(thread) == [*first, *second, "z: z", "Answer 6."]
+
+
 async def test_the_note_goes_with_its_turn_where_the_killed_run_edited_that_prompt() -> None:
     thread = await _thread("note-of-an-edit", _copying())
     await thread.turn("m1", notes=[["a note"]], fails=True)

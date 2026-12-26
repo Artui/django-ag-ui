@@ -585,8 +585,7 @@ class AgentSession:
             posted = self._saved_prompts
             kept, unsaved = proven_run(run, said, earlier=earlier, prompts=prompts, posted=posted)
         else:
-            cut_past_its_compaction = _is_compacted(self._message_history or ())
-            if since is None and cut_past_its_compaction:
+            if since is None and self._lost_saved:
                 since = len(history)
             if since is not None:
                 kept, unsaved = self._parted(kept, history, since)
@@ -614,8 +613,11 @@ class AgentSession:
         replayed = _replayed(self._source_messages or [], runs, history)
         self._row, self._unsaved_runs, self._kept_history, cut = replayed
         left = {message.run_id for message in self._kept_history}
-        shorter = len(self._kept_history) < len(history)
-        self._cut = shorter or not left.issuperset(self._unsaved_ids())
+        kept = set(map(id, self._kept_history))
+        lost = [message for message in history if id(message) not in kept]
+        unsaved = self._unsaved_ids()
+        self._cut = len(self._kept_history) < len(history) or not left.issuperset(unsaved)
+        self._lost_saved = any(message.run_id not in unsaved for message in lost)
         return cut
 
     def _edit_not_held(self) -> UnsavedRun | None:

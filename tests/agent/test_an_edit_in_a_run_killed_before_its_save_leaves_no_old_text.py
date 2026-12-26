@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.messages import UserPromptPart
 
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
@@ -22,6 +25,25 @@ _POSTS = pytest.mark.parametrize(
     "posted", [[_F], [_F, _X], [_X, _F]], ids=["alone", "before-a-new-one", "after-a-new-one"]
 )
 _BEFORE = [("m1", "m1"), "Answer 1.", ("m2", "m2"), "Answer 2."]
+
+
+class _Adds(AbstractCapability[Any]):
+    """A host's own words, sent as a user part after the prompt of each new request."""
+
+    async def before_model_request(self, ctx: Any, request_context: Any) -> Any:
+        last = request_context.messages[-1]
+        if isinstance(last.parts[-1], UserPromptPart) and last.parts[-1].content != "Be brief.":
+            last.parts = [*last.parts, UserPromptPart("Be brief.")]
+        return request_context
+
+
+class _Rewords(AbstractCapability[Any]):
+    """A host that puts its own words into each new prompt."""
+
+    async def before_model_request(self, ctx: Any, request_context: Any) -> Any:
+        last = request_context.messages[-1]
+        last.parts = [replace(part, content=f"In short: {part.content}") for part in last.parts]
+        return request_context
 
 
 def _stored(thread: _Thread) -> list[Any]:
@@ -149,6 +171,23 @@ async def test_an_edit_after_a_compaction_keeps_every_turn_saved_before_the_kill
 
     turns = [("m3", "m3"), "Answer 3.", ("m4", "m4 edited"), f"Answer {calls + 5}."]
     assert _stored(thread) == [*_BEFORE, *turns]
+
+
+@pytest.mark.parametrize("host", [_Adds, _Rewords])
+@pytest.mark.parametrize("fails", [False, True], ids=["answered", "unanswered"])
+async def test_an_edit_keeps_every_saved_turn_where_the_host_changed_what_the_model_read(
+    fails: bool, host: type[AbstractCapability[Any]]
+) -> None:
+    thread = await _thread("host-words", host(), capabilities=[host()])
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    posted = [_F, _user("n", "n")]
+    await thread.turn("r2", source="m2", posted=posted, notes=[], killed=True, fails=fails)
+
+    posted = [_user("f", "f edited twice"), _X]
+    await thread.turn("e", source="r2", posted=posted, notes=[])
+
+    assert _stored(thread) == [*_BEFORE, *_texts(posted), "Answer 4."]
 
 
 async def test_an_edit_of_a_prompt_whose_post_a_killed_run_edited_replaces_that_edit() -> None:
