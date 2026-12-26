@@ -376,13 +376,17 @@ the call and the other gets the `404`. django-spec-agents' `DefaultStepStore` do
   denial is used up when the model begins to reply to it, or the run completes. A later approval of that
   call gets the `404`, so it cannot run after it was denied.
 - **A run that ends before that gives the answer back**: it failed, timed out or was stopped before the
-  call started. The person can then approve or deny the call again.
+  call started. The person can then approve or deny the call again. The exception is a run stopped during
+  the one database write that settles the answer, just before its call starts: the answer is used up
+  although the call never ran, and a later approval of it gets the `404`.
 - **A worker that is killed gives nothing back**, so its claim lapses once the longest a run may take
   (`RUN_TIMEOUT_SECONDS`) has passed since the answer, or after 30 seconds on a mount with no such limit.
   Until then the approval gets the `404`. If a run is still on its way to the call when its claim lapses
   and another request takes the approval, the first run ends in `RUN_ERROR` without running the call.
 - **Several answers in one request are taken together.** If one of them cannot be, none is, and `calls`
-  names it.
+  names it. On a mount with no `run_store=`, if a run is stopped during the first of two approved calls
+  of a `sequential=True` tool, a resume with only the second approval ends in `RUN_ERROR` and one with
+  both gets the `404` for the first, so post the whole thread with only the second approval.
 - **A call whose tool asks again** is held by the run in which it asked, so that is another approval.
 
 Two kinds of mount do not have this:
