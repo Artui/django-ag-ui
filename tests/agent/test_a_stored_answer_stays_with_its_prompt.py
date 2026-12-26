@@ -114,3 +114,23 @@ async def test_an_edit_posted_again_ahead_of_a_new_prompt_drops_the_old_answer(k
     await story.turn("r4", "r3", "u3* u6", "A5")
 
     assert story.told().startswith("u1 A1 u3* u5")
+
+
+@pytest.mark.parametrize("keep", [None, 1, 2, 4])
+@pytest.mark.parametrize("script", ["note FAIL", "note note FAIL"])
+async def test_a_stored_call_keeps_its_result_when_the_next_prompt_is_edited(
+    keep: int | None, script: str
+) -> None:
+    turns = [
+        _SAVED[0],
+        ("r1", "r0", "u3 u4", script, _KILLED),
+        ("r2", "r1", "u5 u6", "A3", _KILLED),
+    ]
+    story = await _story(turns, keep=keep)
+
+    await story.turn("r3", "r2", "u6*", "A4")
+
+    row = _row(story.store)
+    called = [call["id"] for m in row for call in m.get("toolCalls") or ()]
+    assert called
+    assert [m["toolCallId"] for m in row if m["role"] == "tool"] == called

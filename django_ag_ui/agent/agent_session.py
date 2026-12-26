@@ -1141,7 +1141,7 @@ def _replayed(
         for run in runs
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
-    history = [message for message in history if message.run_id not in dropped]
+    history = _less_runs(history, dropped)
     kept_history = _less_cut(history, kept, edge, order) if runs else history
     return told, added, kept_history, dropped
 
@@ -1166,6 +1166,19 @@ def _open_calls(row: Sequence[Message]) -> set[str]:
     calls = [m.tool_calls or () for m in row if isinstance(m, AssistantMessage)]
     answered = {m.tool_call_id for m in row if isinstance(m, ToolMessage)}
     return {call.id for made in calls for call in made} - answered
+
+
+def _less_runs(history: list[ModelMessage], dropped: Collection[str]) -> list[ModelMessage]:
+    """A compaction can put the result of a kept call in the first request of a dropped run."""
+    kept: list[ModelMessage] = []
+    called: set[str] = set()
+    for message in history:
+        if message.run_id not in dropped:
+            called |= {part.tool_call_id for part in message.parts if part.part_kind == "tool-call"}
+            kept.append(message)
+        elif parts := [p for p in message.parts if getattr(p, "tool_call_id", None) in called]:
+            kept.append(ModelRequest(parts=cast("Any", parts)))
+    return kept
 
 
 def _less_cut(
