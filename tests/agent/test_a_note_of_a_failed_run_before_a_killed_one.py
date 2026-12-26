@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
+from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
 
+from django_ag_ui.agent.agent_session import _notes_after
+from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _copying,
@@ -95,3 +99,13 @@ async def test_the_note_goes_with_its_turn_where_the_killed_run_edited_that_prom
 
     turns = ["m1: m1 edited", "m2: m2", "Answer 3.", "z: z", "call c2", "result c2", "Answer 5."]
     assert _stored(thread) == turns
+
+
+def test_a_prompt_joined_to_the_same_result_is_no_note() -> None:
+    returned, note = ToolReturnPart("look", "ok", tool_call_id="c1"), UserPromptPart("a note")
+    marks = {Delivery.KEY: {"n1": [Delivery.told(note)]}}
+    prompt = UserPromptPart("an older prompt", timestamp=note.timestamp + timedelta(seconds=1))
+    request = ModelRequest(parts=[returned, note, prompt], metadata=marks)
+
+    assert _notes_after({"c1"}, request) == [note]
+    assert _notes_after({"c2"}, request) == []

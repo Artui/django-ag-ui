@@ -148,9 +148,12 @@ class _Stalling(_Answering):
 async def test_two_empty_texts_do_not_make_the_answers_of_two_runs_read_the_same() -> None:
     thread = _Stalling(await _user_named("staller"))
     await thread.run("r0", "p1", "first")
-    await thread.run("r1", "p1", "again", killed=True)
-
-    await thread.run("r2", "p2", "last", source="r1")
-
+    posted = [_user("n", "n"), _user("p1", "p1")]
+    thread._answer = "again"
+    await thread.turn("r1", source="r0", posted=posted, notes=[])
     asked = "Please return text or call a tool."
-    assert thread.stored == ["p1", asked, "again", "p2", asked, "last"]
+    assert thread.stored == ["n", "p1", asked, "again"]
+
+    await thread.turn("r2", source="r0", posted=[_user("p2", "p2")], notes=[])
+
+    assert thread.stored == ["p1", asked, "first", "p2", asked, "again"]
