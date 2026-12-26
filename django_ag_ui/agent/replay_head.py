@@ -49,7 +49,7 @@ def _with_blanks(
     fold = ClientFold(thread)
     for event in events[: kinds.index("REASONING_MESSAGE_START") + 1]:
         fold.add(event)
-        for made in fold.made - held - {*blanks}:
+        for made in fold.made - {*blanks}:
             blanks[made] = _blank(fold.held(made) or {}, event)
     whole = _order(thread, events)
     for left_out in ("tool", None):
@@ -101,7 +101,7 @@ def _moves(opening: Sequence[dict[str, Any]], held: set[Any]) -> bool:
             blank = message.get("id") not in held
             if blank and call in asked and not ClientFold.asks(spoke, call):
                 return True
-        elif message["role"] not in ("activity", "reasoning"):
+        elif message["role"] != "activity":
             spoke = message
     return False
 

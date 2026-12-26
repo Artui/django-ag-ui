@@ -10,6 +10,7 @@ from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _CHART,
     _EARLIER,
+    _NEW,
     _SEE,
     _image,
 )
@@ -122,12 +123,20 @@ def test_a_row_is_gone_by_alone_only_where_it_holds_a_message_the_run_knows_noth
 
 
 def test_while_a_run_is_live_its_row_gives_back_only_the_files_it_holds_as_posted() -> None:
-    both = {"id": "u1", "role": "user", "content": [_SEE, _image()]}
+    both = {"id": "u8", "role": "user", "content": [_SEE, _image()]}
     only = {"id": "u2", "role": "user", "content": [_image()]}
-    entry = ThreadBeforeRun.entry(TypeAdapter(list[Message]).validate_python([both, only]))
+    entry = ThreadBeforeRun.entry(TypeAdapter(list[Message]).validate_python([both, only, _NEW]))
     other = [m | {"content": [_image("b3RoZXI=")]} for m in (both, only)]
     log = _run(entry)
 
-    assert ThreadBeforeRun.read(log, [both, only], ended=False) == [both, only]
-    assert ThreadBeforeRun.read(log, other, ended=False) == [both | {"content": [_SEE]}]
-    assert ThreadBeforeRun.read(log, None, ended=False) == [both | {"content": [_SEE]}]
+    assert [*entry["value"]["cut"]] == ["u8", "u2"]
+    assert ThreadBeforeRun.read(log, [both, only], ended=False) == [both, only, _NEW]
+    assert ThreadBeforeRun.read(log, other, ended=False) == [both | {"content": [_SEE]}, _NEW]
+    assert ThreadBeforeRun.read(log, None, ended=False) == [both | {"content": [_SEE]}, _NEW]
+
+
+def test_an_event_of_another_type_under_the_entrys_name_is_not_the_entry() -> None:
+    entry = ThreadBeforeRun.entry([])
+
+    assert ThreadBeforeRun.is_entry(entry)
+    assert not ThreadBeforeRun.is_entry(entry | {"type": "SUBAGENT_STARTED"})

@@ -36,12 +36,8 @@ class ThreadBeforeRun:
         return {"type": "CUSTOM", "name": THREAD_BEFORE_RUN_EVENT, "value": value}
 
     @staticmethod
-    def is_entry(event: Any) -> bool:
-        return (
-            isinstance(event, dict)
-            and event.get("type") == "CUSTOM"
-            and event.get("name") == THREAD_BEFORE_RUN_EVENT
-        )
+    def is_entry(event: dict[str, Any]) -> bool:
+        return event.get("type") == "CUSTOM" and event.get("name") == THREAD_BEFORE_RUN_EVENT
 
     @classmethod
     def read(

@@ -412,12 +412,95 @@ def test_a_drawing_that_replaces_nothing_opens_whole_before_the_thought_it_prece
     assert _replayed(log, [], [_user()])[0] == [_user(), _drawing("c1"), _reasoning("g1")]
 
 
-def test_a_message_another_agent_adds_to_opens_with_no_blank_the_client_would_refuse() -> None:
-    events = [_text("m1"), _call("k1", parentMessageId="m1", **_S), _thought("g1")]
-    owned = [_text("m1", **_S), *events[1:]]
+_S2 = {"subagentRunId": "s2"}
 
-    assert _ids(_replayed(_run(*events), [], [_user()])[0]) == ["u1"]
-    assert _ids(_replayed(_run(*owned), [], [_user()])[0]) == ["u1", "m1", "g1"]
+
+@pytest.mark.parametrize(
+    ("events", "opens"),
+    [
+        ([_text("m1"), _call("k1", parentMessageId="m1", **_S), _thought("g1")], []),
+        ([_text("m1", **_S), _text("m1", **_S2), _thought("g1")], []),
+        ([_text("m1"), _thought("g1"), _thought("g1") | _S], []),
+        ([_text("m1", **_S), _call("k1", parentMessageId="m1", **_S), _thought("g1")], ["m1"]),
+        ([_text("m1", **_S), _more("m1"), _thought("g1")], ["m1"]),
+        ([_text("m1"), _thought("g1"), _text("m2", **_S)], ["m1"]),
+        ([_text("m1"), _call("k1", parentMessageId="a0", **_S), _thought("g1")], ["m1"]),
+        ([_text("m1"), _thought("g1"), _call("k1", parentMessageId="g1", **_S)], ["m1"]),
+    ],
+    ids=[
+        "its call",
+        "its text",
+        "its thought",
+        "the same agent's",
+        "nobody's",
+        "a later message",
+        "a held one",
+        "a call sent with no parent",
+    ],
+)
+def test_no_blank_opens_that_the_client_would_refuse_another_agents_event_for(
+    events: list[dict[str, Any]], opens: list[str]
+) -> None:
+    opening, _ = _replayed(_run(*events), [], [_said("a0")])
+
+    assert _ids(opening) == ["a0", *([*opens, "g1"] if opens else [])]
+
+
+def test_only_a_call_is_sent_without_a_parent_the_client_would_refuse() -> None:
+    begun = SUBAGENT_RUN[2] | {"parentMessageId": "u1"}
+    _, fold = replay_head(_run(), [], [_user()])
+
+    assert fold.sent(begun) == begun
+    assert fold.sent(_call("k1", parentMessageId="u1")) == _call("k1")
+
+
+def test_no_blank_answer_opens_that_the_client_would_move_to_its_call() -> None:
+    log = _run(_answer("r0", "k9"), _call("k9"), _thought("g1"))
+
+    assert _replayed(log, [], [_user()])[0] == [_user()]
+
+
+def test_an_answer_the_thread_holds_ahead_of_its_call_stays_there() -> None:
+    thread = [_result("r0", "k1"), _asking("a1", "k1")]
+
+    opening, _ = _replayed(_run(_text("m1"), _thought("g1")), [], thread)
+
+    assert _ids(opening) == ["r0", "a1", "m1", "g1"]
+
+
+def test_a_message_its_first_call_made_opens_with_no_call() -> None:
+    opening, _ = _replayed(_run(_call("k1", parentMessageId="m9"), _thought("g1")), [], [])
+
+    assert opening[0] == {"id": "m9", "role": "assistant", "toolCalls": []}
+
+
+@pytest.mark.parametrize(
+    ("thread", "events", "opens"),
+    [
+        ([_asking("a0", "k2"), _said("m2")], [_draw("m2"), _answer("m2", "k2")], ["a0"]),
+        ([_said("m2"), _asking("a0", "k2")], [_draw("m2"), _answer("m2", "k2")], ["m2", "a0"]),
+        ([_asking("a0", "k2"), _said("m2")], [_text("m2"), _answer("m2", "k2")], ["a0", "m2"]),
+        ([_asking("a0", "k2"), _drawing("m2")], [_draw("m2"), _answer("m2", "k2")], ["a0", "m2"]),
+        ([_said("m2")], [_draw("m2")], ["m2"]),
+    ],
+    ids=["drawn over", "in another place", "not drawn over", "a drawing before", "not reused"],
+)
+def test_a_message_drawn_over_whose_id_the_run_reuses_is_left_to_its_drawing(
+    thread: list[dict[str, Any]], events: list[dict[str, Any]], opens: list[str]
+) -> None:
+    assert _ids(_replayed(_run(*events), [], thread)[0]) == opens
+
+
+def test_a_drawing_that_replaces_nothing_leaves_the_message_it_names() -> None:
+    assert _replayed(_run(_draw("a0", replace=False)), [], [_said("a0")])[1] == [_said("a0")]
+
+
+def test_another_answer_to_an_answered_call_lands_by_the_last_message_that_asked() -> None:
+    thread = [_asking("a0", "k0"), _result("r0", "k0"), _asking("a1", "k0"), _result("r1", "k0")]
+
+    _, held = _replayed(_run(_answer("r2", "k0")), [], [*thread, _user()])
+
+    assert _ids(held) == ["a0", "r0", "a1", "r1", "r2", "u1"]
 
 
 def test_a_blank_keeps_the_call_of_its_own_id_as_first_made() -> None:
@@ -438,13 +521,13 @@ def test_a_blank_carries_nothing_a_later_start_of_its_message_brings() -> None:
 
 
 def test_an_answer_no_call_holds_opens_ahead_of_the_thought_after_it() -> None:
-    thread = [_said("a0"), _asking("a1", "k0")]
+    thread = [_asking("a1", "k0"), _drawing("c0"), _user()]
     log = _run(_answer("r0", "k0"), _answer("r1", "lost"), _call("k1"), _thought("g1"))
 
     opening, held = _replayed(log, [], thread)
 
-    assert _ids(opening) == ["a0", "a1", "r0", "r1", "k1", "g1"]
-    assert _ids(held) == ["a0", "a1", "r0", "r1", "k1", "g1"]
+    assert _ids(opening) == ["a1", "c0", "r0", "u1", "r1", "k1", "g1"]
+    assert _ids(held) == ["a1", "c0", "r0", "u1", "r1", "k1", "g1"]
 
 
 def test_an_id_the_run_leaves_on_two_messages_replays_as_the_client_saw_it() -> None:
