@@ -916,6 +916,8 @@ A resume of a killed run can store a thread wrongly in these cases too:
   id the server made.
 - **A stored prompt was sent again, and the killed run gave the answer the thread holds, without calling a
   tool.** A tool call and its result stored before that answer stay.
+- **A run answered a question or an approval and was sent a new prompt too, and a branch that sent that prompt
+  got the same answer.** A resume of that run, saved or killed, stores the thread without the call and its result.
 - **Nothing of the thread is stored yet, and a resume sends the last prompt of a killed run's post again, edited
   or not.** The prompts posted ahead of it are lost with only a `step_store=`, for an anonymous
   caller, once the log is pruned, or where the killed run had failed after a tool call. Post the whole thread instead.
