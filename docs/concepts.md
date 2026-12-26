@@ -790,7 +790,8 @@ Two kinds of run do not follow the list alone, and what the rest of this section
 prompt sent again or of a lost id is about them:
 
 - **A run whose history was compacted.** The thread keeps everything it holds, other branches' turns too, and
-  the list puts its own prompts in order. An answer that the compaction removed, and that a resume of another
+  the list puts its own prompts in order. Only prompts that another branch sent in one turn with its own copy of
+  the thread's first prompt go. An answer that the compaction removed, and that a resume of another
   run has cut from the thread, is lost.
 - **A run recorded before the list was kept.** It is resumed as it was before.
 

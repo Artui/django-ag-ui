@@ -28,9 +28,9 @@ def with_own_answers(
     starts = [at for at, message in enumerate(messages) if message.id in prompts]
     if not starts:
         return list(messages)
-    head = list(messages[: starts[0]])
-    branched = any(message.id in prompts for message in stored)
-    out = [] if branched and any(isinstance(m, UserMessage) for m in head) else head
+    out = list(messages[: starts[0]])
+    if len(ends) > 1:
+        out = out[: len(out) - len(_answerless(out))]
     for start, stop in zip(starts, [*starts[1:], len(messages)], strict=True):
         prompt, after = messages[start], list(messages[start + 1 : stop])
         out.append(prompt)
@@ -45,6 +45,11 @@ def with_own_answers(
 
 def _answer(messages: Sequence[Message]) -> list[Message]:
     return list(takewhile(lambda message: not isinstance(message, UserMessage), messages))
+
+
+def _answerless(messages: Sequence[Message]) -> list[Message]:
+    """The last prompts of ``messages``: another branch sent them with its copy of the next one."""
+    return list(takewhile(lambda message: isinstance(message, UserMessage), reversed(messages)))
 
 
 __all__ = ["with_own_answers"]
