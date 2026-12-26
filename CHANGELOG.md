@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.130.0] — 2026-12-26
+
 ### Fixed
 
 - **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
@@ -7190,7 +7192,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...HEAD
+[0.130.0]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...v0.130.0
 [0.129.0]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0
 [0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
