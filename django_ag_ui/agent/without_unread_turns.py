@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from ag_ui.core import AssistantMessage, Message, ReasoningMessage, ToolMessage, UserMessage
 
@@ -13,9 +13,10 @@ def without_unread_turns(
     listed: Sequence[ThreadPrompt],
     run: Sequence[tuple[Message, bool]],
     *,
+    replaced: Collection[str],
     whole: bool,
 ) -> list[Message]:
-    """``messages`` less old answers, and turns if ``whole``, that ``run`` did not read."""
+    """``messages`` less what ``run`` did not read: turns, and answers to ``replaced`` prompts."""
     prompts = {prompt.id: prompt for prompt in listed}
     shown = {message.id for message, posted in run if posted}
     texts = {str(m.content) for m, posted in run if isinstance(m, UserMessage) and not posted}
@@ -29,6 +30,7 @@ def without_unread_turns(
             told = str(message.content) in texts or is_sent_by_tool(message)
             other = whole and since and prompt is None and not told
             edited = since and prompt is not None and not all(prompt.likeness(message))
+            edited = edited and message.id in replaced
         reply = _reply(message)
         if not other and (not edited or reply is None or reply in read):
             out.append(message)

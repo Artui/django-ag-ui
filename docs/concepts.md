@@ -862,7 +862,9 @@ followed it. Where the run it was sent to was killed before its save, the mount 
 
 - **With a `run_store=` and a signed-in user, the resume stores each prompt of that post once**, under its own
   id and with the text it was sent, as the run's log holds it, then what the run did. That is so whether or
-  not a compaction ran, and when later runs of the thread were killed too.
+  not a compaction ran, and when later runs of the thread that resumed it were killed too. A log holds only the new
+  prompts of its run. Where the next run was posted the whole thread instead, and was killed after a compaction
+  removed the edited prompt, the thread keeps that prompt's stored text and its old answer.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, the run's steps decide.** Where
   they still hold the prompt, its new text is stored. Where a compaction left it out of them, the prompt keeps its
   stored text and its old answer. After a compaction, an edit of a prompt that was not the last of its thread can
@@ -881,6 +883,8 @@ prompt too, but if its run was killed after a compaction, that answer stays.
 After a compaction that left the prompt of a killed run out of that run's history, the same prompt sent again to a run
 that resumes it goes after the killed run's steps, which stay in the thread. Where the compaction kept the prompt, those
 steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited.
+The steps that stay can stand above the thread's first prompt, where the killed run was also sent an edit of a prompt
+of the thread's first turn, and every prompt of the thread is sent again.
 
 Only the stored thread is put right. A run that is sent an edited prompt goes on from the resumed run's history, and the
 model can still read the old text there, before the new one: where the old one got no answer, and where the edited

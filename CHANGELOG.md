@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already stored wrongly is not changed.
   Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
   client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
-  also be lost. See [Which run a resume
+  also be lost, and an edit can be lost with its answer where the client posted the whole thread to the next run and
+  that one was killed too: the old text and its answer stay. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ### Changed
