@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import base64
+import json
 from typing import Any
 
 import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models import StoredSnapshot
 from pydantic_ai.messages import BinaryContent, ModelMessage, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -181,3 +183,27 @@ async def test_an_image_sent_after_a_run_that_failed_stays_in_the_thread(logged:
         "u3": ["three", b"b"],
         "u4": ["four"],
     }
+
+
+_DATA_ADDRESS = "data:image/png;base64," + base64.b64encode(b"a" * 3000).decode()
+_SIGNED_ADDRESS = "https://example.com/a.png?signature=secret"
+
+
+@pytest.mark.parametrize(
+    ("address", "read", "times"),
+    # pydantic-ai sends its model no ``data:`` address.
+    [(_DATA_ADDRESS, ["one"], 0), (_SIGNED_ADDRESS, ["one", _SIGNED_ADDRESS], 1)],
+    ids=["data-address", "signed-link"],
+)
+async def test_the_record_of_a_linked_file_does_not_hold_its_address(
+    address: str, read: list[str], times: int
+) -> None:
+    mount = _Mount(await _user_named("brancher"), logged=False)
+    linked = {"type": "image", "source": {"type": "url", "value": address}}
+
+    await mount.run("r1", _prompt("u1", [_ONE, linked]))
+
+    assert mount.read == read
+    saved = [snapshot async for snapshot in StoredSnapshot.objects.filter(run_id="r1")]
+    assert saved
+    assert json.dumps(saved[-1].messages).count(address) == times
