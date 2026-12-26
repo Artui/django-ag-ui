@@ -82,9 +82,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The turn of a killed run can still be lost, with no compaction.** The run resumed one before the thread's
   last run. One killed run is enough: it was sent a later stored prompt ahead of a new one, and the next run,
   which was saved, was sent that stored prompt again, edited or as its last. Where the next run was killed too,
-  that can happen when it was sent the stored prompt unedited ahead of a new one, or edited where the first
-  had got no answer. The new prompt of the first run and what followed it are then not stored. Where the
+  that can happen when it was sent the stored prompt unedited ahead of a new one, or edited or as its last
+  where the first had got no answer. The new prompt of the first run and what followed it are then not stored. Where the
   first run was compacted, the next one ends in `RUN_ERROR`, and a resume of that one gets a `404`.
+- **A killed run no longer stores a tool result without its call.** Where a run failed after a tool call, and a
+  prompt was then edited beside a new one in a run that failed too, the next run's first request held that
+  result. The edit cut the call, so a resume of that next run, once it was killed, would have stored the result
+  alone, and the stored thread posted back whole would have answered `400`. The result is now left out with its call.
+- **A resume of a killed run can still store the thread wrongly in other cases**: where a stored prompt was sent
+  again with another file as bytes or held only such a file, where one was edited after a compaction, where one
+  that got no answer was edited after a later run was killed, where the run answered a prompt sent again in the
+  words of a stored turn, and where nothing was stored yet and only the last prompt of a killed post was sent
+  again. A message that a tool enqueued can be lost after a compaction and two killed runs. See [which run a
+  resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
   that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
   the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
@@ -144,6 +154,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Resuming a run that the thread does not hold and that the model never answered keeps the later turns.** 0.128.0
+  dropped every turn saved after the last run it shares with the thread. On a mount with a `run_store=`, for a
+  signed-in user, they now stay, also without a compaction. A run
+  the model had answered still drops them where its history holds no compaction. This reaches only a host whose
+  own client resumes an older run: `agents-web-components`, since 0.42.0, offers Resume on the thread's newest
+  run alone. See [resuming a run](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **The skill editor's `PATCH` takes exactly one of `scope` and `enabled`.** A body with neither was
   already a `400`, and no longer says `"field": "enabled"`. One with both is now a `400`, where `scope`
   used to be ignored.
