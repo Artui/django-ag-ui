@@ -208,3 +208,23 @@ async def test_a_result_is_dropped_where_an_edit_cut_its_call(
     )
     assert await thread.send("r2", [_user("m2", "m2 edited")], "r1") == 200
     assert await _stored(thread) == ["m1:m1", "assistant", "m2:m2 edited", "assistant"]
+
+
+async def test_an_edit_of_the_asking_prompt_drops_its_call_after_a_run_that_failed() -> None:
+    """The answering run is sent the failed run's result too, which answers nothing it asked."""
+    options = _options("none", True)
+    thread = _AskingThread(await _user_named("asker"), ask=_question, **options)
+    result, _ = _answer(_question)
+
+    assert await thread.send("m1", [_user("m1", "m1")], looks=True, fails=True) == 200
+    thread.asks = True
+    assert await thread.send("m2", [_user("m2", "m2")], "m1") == 200
+    before = ["m1:m1", "call:c1", "result:c1"]
+    assert _shape(thread.row) == [*before, "m2:m2", f"call:{_CALL}"]
+    posted = [*result, _user("m2", "m2 edited")]
+    assert await thread.send("r0", posted, "m2", looks=True, killed=True) == 200
+
+    assert await thread.send("r1", [_user("m3", "m3")], "r0") == 200
+
+    turn = ["m2:m2 edited", "call:c2", "result:c2", "assistant"]
+    assert await _stored(thread) == [*before, *turn, "m3:m3", "assistant"]

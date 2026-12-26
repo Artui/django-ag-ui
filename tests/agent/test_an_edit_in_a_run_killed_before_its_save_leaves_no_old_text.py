@@ -132,6 +132,25 @@ async def test_an_edit_of_a_killed_runs_prompt_that_a_compaction_lost_replaces_t
     assert _stored(thread) == [("m1", "m1"), "Answer 1.", *_texts(posted), "Answer 6."]
 
 
+@pytest.mark.parametrize(("keep", "calls"), [(1, 1), (1, 2), (3, 2)])
+async def test_an_edit_after_a_compaction_keeps_every_turn_saved_before_the_killed_run(
+    keep: int, calls: int
+) -> None:
+    thread = await _thread("saved-turns", _sliding(keep))
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("m3", source="m2", notes=[])
+    await thread.turn("m4", source="m3", notes=[[]] * calls, killed=True)
+    # The compaction kept no prompt between the first one and the killed run's.
+    assert not {"m2", "m3"} & set(_prompts(thread.seen[-1]))
+
+    posted = [_user("m4", "m4 edited")]
+    await thread.turn("e", source="m4", posted=posted, notes=[])
+
+    turns = [("m3", "m3"), "Answer 3.", ("m4", "m4 edited"), f"Answer {calls + 5}."]
+    assert _stored(thread) == [*_BEFORE, *turns]
+
+
 async def test_an_edit_of_a_prompt_whose_post_a_killed_run_edited_replaces_that_edit() -> None:
     thread = await _thread("joint-post", _sliding(), capabilities=[])
     await thread.turn("m1", notes=[])
