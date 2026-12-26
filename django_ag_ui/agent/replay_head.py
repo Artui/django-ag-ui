@@ -7,23 +7,52 @@ from typing import Any
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
 from django_ag_ui.agent.client_fold import ClientFold
-from django_ag_ui.agent.messages_before_run import messages_before_run
+from django_ag_ui.persistence.types.thread_activity import ThreadActivity
+from django_ag_ui.persistence.with_activities import with_activities
 
 
 def replay_head(
     log: Sequence[RunLogEntry],
-    stored: Sequence[dict[str, Any]],
-    thread: Sequence[dict[str, Any]] | None,
+    thread: Sequence[dict[str, Any]],
+    pushed: Sequence[ThreadActivity] = (),
+    *,
+    ended: bool = False,
 ) -> tuple[list[dict[str, Any]], ClientFold]:
-    """What a replay of ``log`` opens with, ``thread`` ``None`` where it kept none, and its fold."""
-    if thread is None:
-        thread = messages_before_run(log, stored)
+    """What a replay of ``log`` opens with, on ``thread`` and its ``pushed`` drawings; its fold."""
     events = [e.event for e in log[1:]]
-    opening = _with_blanks(_less_doubled(_less_taken(thread, events), events), events)
+    left = _less_taken(thread, events)
+    left = with_activities(left, _less_the_runs(pushed, left, log, ended=ended))
+    opening = _with_blanks(_less_doubled(left, events), events)
     started = {k: v for k, v in log[0].event.items() if k != "input"}
     metadata = {"@ag-ui/client": {"authoritativeActivityTypes": None}}
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": opening, "metadata": metadata}
     return [started, snapshot], ClientFold(opening)
+
+
+def _less_the_runs(
+    pushed: Sequence[ThreadActivity],
+    thread: Sequence[dict[str, Any]],
+    log: Sequence[RunLogEntry],
+    *,
+    ended: bool,
+) -> list[ThreadActivity]:
+    """``pushed`` less what the run's events show themselves, or may yet show until it ``ended``."""
+    events = [e.event for e in log]
+    turn = {m.get("id") for m in (events[0].get("input") or {}).get("messages") or ()}
+    earlier = {m.get("id") for m in thread} - turn
+    held = {m.get("id") for m in thread if m["role"] == "activity"}
+    drawn = [e.get("messageId") for e in events if e.get("type") == "ACTIVITY_SNAPSHOT"]
+    patched = [e.get("messageId") for e in events if e.get("type") == "ACTIVITY_DELTA"]
+    anchors: dict[str, str | None] = {}
+    for activity in pushed:
+        anchors.setdefault(activity.event.message_id, activity.after_message_id)
+    before = set()
+    for message_id, anchor in anchors.items():
+        runs_own = message_id in drawn or (anchor is not None and not ended)
+        rewritten = message_id in drawn or message_id in patched
+        if not rewritten if message_id in held else anchor in earlier or not runs_own:
+            before.add(message_id)
+    return [activity for activity in pushed if activity.event.message_id in before]
 
 
 def _less_taken(
