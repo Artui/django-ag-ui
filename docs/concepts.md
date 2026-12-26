@@ -783,7 +783,7 @@ one](tool-approval.md#which-approvals-are-checked).
 which were sent together. A resume stores the prompts its run lists, each once and under its own id, with
 its files and `metadata`, then the new ones. The list is cut at the first prompt that is sent again, unless
 that one is unchanged and a new prompt follows it. A turn that only another branch holds leaves the
-thread. The list takes about 180 bytes for a prompt with one file, in every snapshot.
+thread, unless the model never answered the resumed run: then every turn stored since stays. The list takes about 180 bytes for a prompt with one file, in every snapshot.
 
 Two kinds of run do not follow the list alone, and what the rest of this section says of a killed run, of a
 prompt sent again or of a lost id is about them:

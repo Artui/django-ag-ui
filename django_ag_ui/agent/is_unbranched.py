@@ -14,28 +14,31 @@ def is_unbranched(
     *,
     whole: bool,
 ) -> bool:
-    """Whether ``run`` went on from ``thread``; a tool can send the words of the next reply."""
+    """Whether ``run`` went on from ``thread``, whose other turns were there when it was saved."""
     names = [prompt.id for prompt in listed]
     left = [reply for message in run if (reply := _reply(message)) is not None]
     asked: list[str] = []
     last: object = None
     said: object = None
-    by_tool = False
+    by_tool = other = False
     for message in thread:
         reply = _reply(message)
         if isinstance(message, UserMessage) and message.id in names:
             asked.append(message.id)
-            by_tool = False
+            by_tool = other = False
+        elif other:
+            continue
         elif whole and left and reply == left[0]:
             said = reply if by_tool else None
             left.pop(0)
             by_tool = isinstance(message, ToolMessage)
         elif isinstance(message, UserMessage) or (whole and reply is not None):
-            if not by_tool and (reply is None or reply != said):
+            other = not by_tool and reply is None
+            if not by_tool and reply is not None and reply != said:
                 return False
         elif reply is not None:
             last, by_tool = reply, isinstance(message, ToolMessage)
-    return asked == names[: len(asked)] and (last is None or last in left)
+    return not other and asked == names[: len(asked)] and (last is None or last in left)
 
 
 def _reply(message: Message) -> object:

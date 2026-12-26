@@ -608,6 +608,10 @@ class AgentSession:
             return with_own_answers(listed, thread.before, resumed, row), new_turn
         theirs |= marked | {message.id for message in asked}
         cut = sent | theirs - before
+        ran = self._resumed[_last_run(self._resumed) :]
+        if not any(isinstance(message, ModelResponse) for message in ran):
+            cut -= {message.id for message in row} - sent
+            return with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False), new_turn
         posted = [message for message, _ in every]
         listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
         listed = with_logged_notes(listed, self._noted, self._row)

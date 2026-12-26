@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A turn that only another branch holds leaves the thread on a resume**, unless the resumed run's history was
-  compacted. Some of them stayed before.
+  compacted or the model never answered that run. Some of them stayed before.
 - **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
   ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
 - **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
