@@ -33,6 +33,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Known limit: with a `run_store=`, where several prompts were posted together, one that is only an image can drop out
   of the thread. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A resume is no longer misled by two answers that read the same.** Where the resumed run's answer was
+  worded like another one in the thread, such as a short "Done", the run could be taken as stored when the
+  thread did not hold it. Going back to an answer that a Retry had replaced then left the other branch and its
+  turns in the thread, and resuming a killed Retry that had called a tool stored the thread without the call and
+  its result. In both the thread now follows the resumed run. That takes a `run_store=` and a signed-in user,
+  and a thread already stored wrongly is not changed.
+- **An edited prompt keeps its new text in the thread after a killed run.** Where a person edited a prompt, and that
+  run or one before it was killed before its save, the old text could come back in the stored thread, or the turns the edit had
+  replaced could stay. That was so where the prompt had got no answer, where a compaction had dropped it from the
+  resumed history, and where the run before had failed after a tool call. The thread now holds the new text, once, and
+  what it replaced is gone. After such a failed run, a prompt posted ahead of another also keeps its own id, and a
+  message that a tool enqueued in the killed run is stored. That takes a `run_store=` and a signed-in user, and a thread
+  already stored wrongly is not changed.
+  Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
+  client posts the whole thread. After a compaction, the edit can also drop the turn of a killed run that was never
+  sent the prompt. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ## [0.131.0] — 2026-12-26
 

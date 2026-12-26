@@ -102,9 +102,10 @@ def _added(
     later = [one for message in row[end + 1 :] for one in said_prompts(message)]
     posted = [one for message in lost for one in said_prompts(message)]
     held = {*positions, *(one.id for message in row for one in said_prompts(message))}
+    results = {message.tool_call_id for message in row if isinstance(message, ToolMessage)}
     out: list[Message] = []
     for index, message in enumerate(history):
-        if message.id in held:
+        if message.id in held or _answers(message, results):
             continue
         if isinstance(message, UserMessage) and message.id not in named:
             if index < last:

@@ -1,19 +1,21 @@
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
-from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
+from ag_ui.core import AssistantMessage, Message, RunAgentInput, ToolMessage, UserMessage
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse, UserPromptPart
+from pydantic_ai.ui._utils import get_ui_message_id
 
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.is_copied_prompt import is_copied_prompt
+from django_ag_ui.agent.is_joined import is_joined
+from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.logged_run import logged_run
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
@@ -40,9 +42,7 @@ async def unsaved_runs(
     request: HttpRequest,
 ) -> list[UnsavedRun]:
     kept, compacted = row or (), is_compacted(history)
-    last = _last_run(history)
-    is_saved = _is_told(last, kept, compacted=compacted)
-    if is_saved and not _shows_untold_steps(last, kept):
+    if _is_told(_last_run(history), kept, compacted=compacted):
         return []
     said = {m.id: _text(m) for m in kept if isinstance(m, UserMessage)}
     found: list[UnsavedRun] = []
@@ -62,16 +62,16 @@ async def unsaved_runs(
         run = _of_run(history, at)
         in_row = same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted)
         may_have_lost_steps = compacted and not held_by(run, kept) & _STEPS
-        reads_on = not in_row or may_have_lost_steps or _shows_untold_steps(run, kept)
+        reads_on = not in_row or may_have_lost_steps
         if reads_on and limit is not None:
             rest = await runs.read(at, request=request, after=entries[-1].seq)
             events += [entry.event for entry in rest]
-        logged = logged_run(UnsavedRun(at, prompts), events)
+        results = any(isinstance(message, ToolMessage) for message in started.messages)
+        answers = results or bool(started.resume)
+        logged = logged_run(UnsavedRun(at, prompts, answers=answers), events)
         if in_row and not _lacks_a_note(logged, kept):
-            if is_saved:
-                break
             cut_by_a_prompt_asked_again = not (
-                run or compacted or _is_joined(prompts[-1], history, found)
+                run or compacted or is_joined(prompts[-1], history, found)
             )
             if cut_by_a_prompt_asked_again:
                 found.append(UnsavedRun(at, ()))
@@ -96,7 +96,7 @@ def _last_run(history: Sequence[ModelMessage]) -> Sequence[ModelMessage]:
 
 def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: bool) -> bool:
     """Whether ``row`` holds the ``run`` as a history, ``compacted`` or not, tells it."""
-    held = held_by(run, row)
+    held = _told_by(run, row)
     if held & _STEPS:
         return True
     if "prompt" not in held:
@@ -112,10 +112,11 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
     return any(is_copied_prompt(one, held) for one in joined_to_the_last or said for held in stored)
 
 
-def _shows_untold_steps(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
-    """Whether ``run`` holds a tool's result, and ``row`` none of its calls and results."""
-    called = any(part.part_kind == "tool-return" for message in run for part in message.parts)
-    return called and not held_by(run, row) & _STEPS
+def _told_by(run: Sequence[ModelMessage], row: Sequence[Message]) -> set[str]:
+    """What tells ``run`` in ``row``, less the results sent with its prompt: a failed run's."""
+    sent = [part for m in run if get_ui_message_id(m) for part in m.parts]
+    asked = any(isinstance(part, UserPromptPart) for part in sent)
+    return held_by(run, row) - ({"result"} if asked else set())
 
 
 def _lacks_a_note(run: UnsavedRun, row: Sequence[Message]) -> bool:
@@ -133,29 +134,30 @@ def _calls(messages: Iterable[Message]) -> set[str]:
 
 def _placed(run: UnsavedRun) -> NotedRun:
     """``run`` as one with notes, so that those of a run before it are put ahead of it."""
-    return run if isinstance(run, NotedRun) else NotedRun(run.run_id, run.prompts, ())
+    return run if isinstance(run, NotedRun) else NotedRun(**vars(run), steps=())
 
 
 def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
-    """Whether ``run`` called a tool or answered, and ``row`` holds no text it answered."""
+    """Whether ``run`` called a tool or answered, and its turn in ``row`` tells another run."""
     dumped = OutcomeAGUIAdapter.dump_messages(run)
-    texts = [message.content for message in dumped if isinstance(message, AssistantMessage)]
-    stored = {message.content for message in row if isinstance(message, AssistantMessage)}
-    told = any(text and text in stored for text in texts)
-    return bool(texts) and not told
+    made = [message for message in dumped if isinstance(message, AssistantMessage)]
+    turn = [m for m in _turn_of(run, row) if isinstance(m, AssistantMessage)]
+    if (calls := _calls(made)) and not calls & _calls(turn):
+        return True
+    stored = {message.content for message in turn}
+    return bool(made) and not any(m.content and m.content in stored for m in made)
 
 
-def _is_joined(
-    prompt: UserMessage, history: Sequence[ModelMessage], later: Sequence[UnsavedRun]
-) -> bool:
-    """Whether the first request of the ``later`` runs holds ``prompt`` ahead of their own."""
-    ids = {run.run_id for run in later}
-    first = next((message for message in history if message.run_id in ids), None)
-    if first is None:
-        return False
-    dumped = [m for m in OutcomeAGUIAdapter.dump_messages([first]) if isinstance(m, UserMessage)]
-    own = Counter(_text(one) for run in later for one in run.prompts)
-    return _text(prompt) in Counter(_text(one) for one in dumped) - own
+def _turn_of(run: Sequence[ModelMessage], row: Sequence[Message]) -> Sequence[Message]:
+    """What ``row`` holds from the last prompt of ``run`` to the next one, or all without one."""
+    own = {get_ui_message_id(message) for message in run}
+    asked = [
+        at for at, m in enumerate(row) if isinstance(m, UserMessage) and not is_sent_by_tool(m)
+    ]
+    start = max((at for at in asked if row[at].id in own), default=None)
+    if start is None:
+        return row
+    return row[start : next((at for at in asked if at > start), None)]
 
 
 def _of_run(history: Sequence[ModelMessage], run_id: str) -> list[ModelMessage]:
