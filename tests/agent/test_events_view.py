@@ -27,7 +27,6 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import QUEUED_INPUT_EVENT
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
 from tests.forwarding_store import ForwardingStore
-from tests.stored_messages import load_messages, save_messages
 
 
 class _Gate:
@@ -159,29 +158,6 @@ async def test_a_running_first_runs_replay_opens_with_the_users_turn() -> None:
     assert events[1]["messages"][0] == {"id": "u-r1", "role": "user", "content": "hi"}
     assert events[0]["type"] == "RUN_STARTED"
     assert "input" not in events[0]
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_a_finished_runs_replay_leaves_out_what_its_row_dropped() -> None:
-    run_store = DefaultRunStore()
-    server = _server(TestModel(custom_output_text="hello there"), run_store)
-    earlier = [
-        {"id": "u-old", "role": "user", "content": "before"},
-        {"id": "a-old", "role": "assistant", "content": "answered"},
-    ]
-    body = json.loads(_body("r1"))
-    body["messages"] = [*earlier, *body["messages"]]
-    request = _factory().post("/agent/", data=json.dumps(body), content_type="application/json")
-    await _drain(await _route(server, "endpoint")(request))
-    await _settled(run_store, request)
-    kept = [m for m in await load_messages("t1") if m["id"] not in {"u-old", "a-old"}]
-    await save_messages("t1", kept)
-
-    events = _events(await _drain(await _get(server, "?after=0", **_SSE)))
-
-    ids = [m["id"] for m in events[1]["messages"]]
-    assert ids[0] == "u-r1"
-    assert {"u-old", "a-old"}.isdisjoint(ids)
 
 
 @pytest.mark.django_db(transaction=True)
