@@ -797,6 +797,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#once-the-run-has-ended" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Once the run has ended
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-client-that-already-holds-the-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -820,6 +831,17 @@
         
       </ul>
     </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-runs-log-keeps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a run's log keeps
+      
+    </span>
+  </a>
   
 </li>
         
@@ -1367,6 +1389,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#once-the-run-has-ended" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Once the run has ended
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-client-that-already-holds-the-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1390,6 +1423,17 @@
         
       </ul>
     </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-runs-log-keeps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a run's log keeps
+      
+    </span>
+  </a>
   
 </li>
         
@@ -1667,138 +1711,127 @@ thread's owner, with the same authentication as the endpoint, and a <code>404</c
 that is not theirs.</p>
 <h3 id="read-a-runs-events">Read a run's events<a class="headerlink" href="#read-a-runs-events" title="Permanent link">&para;</a></h3>
 <p><code>GET &lt;mount&gt;threads/&lt;id&gt;/events/?after=&lt;seq&gt;</code> reads the log of the thread's current run,
-or its last one once it has ended. <code>after</code> is a sequence number within that run, <code>0</code> to
-read from the start. Any process can answer, since everything it needs is in the run
-store. How it follows a live run is in <a href="#how-a-reader-follows-a-run">How a reader follows a run</a>.</p>
-<p>With <code>Accept: text/event-stream</code> the answer is an AG-UI stream that replays the run and
+or its last one once it has ended. Any process can answer, since everything it needs is in
+the run store. How it follows a live run is in <a href="#how-a-reader-follows-a-run">How a reader follows a run</a>.</p>
+<p>With <code>Accept: text/event-stream</code> the answer is an AG-UI stream that replays the whole run and
 then follows it to its end:</p>
 <ol>
 <li>The run's <code>RUN_STARTED</code>, without its <code>input</code>. A client adds the messages of an <code>input</code>
    before it reads the snapshot, so one that held nothing would show the new prompt above
    the earlier history. The JSON answer below keeps the <code>input</code>.</li>
-<li>A <code>MESSAGES_SNAPSHOT</code>: the stored conversation, then the run's new turn (the messages
-   after the last answer the client posted, without inline file bytes) where the row does
-   not hold it yet, without the messages this run streams, followed by the run's messages
-   as they stood at <code>after</code>. A run still in flight shows the question it is answering this
-   way, before the conversation row is saved. When the run reasons after <code>after</code>, the
-   snapshot can also hold <a href="#a-client-that-already-holds-the-run">blank messages</a> for the
-   events to fill.</li>
-<li>Any tool call the client would move an answer to if the snapshot held it: its
-   <code>TOOL_CALL_START</code>, its arguments in one <code>TOOL_CALL_ARGS</code>, and its <code>TOOL_CALL_END</code>. Most
-   replays have none.</li>
-<li>Any answer to a call of an earlier turn that the thread holds a later message after: its
-   <code>TOOL_CALL_RESULT</code>, and its opaque value if it has one. A client that holds the thread
-   would put it below that message if the snapshot held it. Most replays have none.</li>
-<li>The start event of each item still open at <code>after</code>: a text message, a tool call with
-   its arguments so far in one <code>TOOL_CALL_ARGS</code>, a reasoning span or message, a step, or
-   a subagent.</li>
-<li>Every logged event after <code>after</code>, each with an SSE <code>id:</code> holding its sequence number,
-   until <code>RUN_FINISHED</code> or <code>RUN_ERROR</code>.</li>
+<li>One <code>MESSAGES_SNAPSHOT</code>: the thread the run began on, its new turn included. The run logs
+   that thread as it starts, so the question shows before the conversation row is saved.</li>
+<li>Every later event of the run, each with an SSE <code>id:</code> holding its sequence number, until
+   <code>RUN_FINISHED</code> or <code>RUN_ERROR</code>. A tool call that names a parent which is not an assistant
+   message is sent without that parent, since the client would refuse it. An event that names a
+   message, tool call or activity which the snapshot holds for another agent is sent without its
+   <code>subagentRunId</code>, for the same reason. The client then changes the one it holds, as a client
+   that watched the run did.</li>
 </ol>
-<p>The replay passes <code>@ag-ui/client</code>'s <code>verifyEvents</code> from any <code>after</code>, and leaves a fresh
-client with the messages a client that watched the whole run holds. The same is true of a
-client that loaded the stored conversation first, except for the place of an activity that
-conversation does not hold and of some late answers: see
-<a href="#a-client-that-already-holds-the-run">A client that already holds the run</a>. A client
-that reconnects can send the last <code>id:</code> it received. The items are re-opened after the
-snapshot, not before, because the client's reducer would otherwise mark a tool call
-it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
-an extension of the protocol.</p>
+<p><strong>A stream starts over whatever <code>after</code> says.</strong> A client that reconnects may send the last
+<code>id:</code> it received, and still gets the snapshot and every event: the snapshot takes it back to
+where the run began, and the events bring it forward again. Only the JSON page starts after
+<code>after</code>. AG-UI 1.0 has no resumption, so this route is an extension of the protocol.</p>
 <p><code>after=0</code> is also the first view of a run queued for a worker. The stream waits for the
 run's first event. If a run ends with no <code>RUN_FINISHED</code> or <code>RUN_ERROR</code> in its log, the
 stream closes on a <code>RUN_ERROR</code> with the message <code>the run ended without finishing</code> and a
 <code>code</code> that is the thread's end reason, or its status. A lapsed lease, for example,
 gives <code>interrupted</code>.</p>
-<h4 id="a-client-that-already-holds-the-run">A client that already holds the run<a class="headerlink" href="#a-client-that-already-holds-the-run" title="Permanent link">&para;</a></h4>
-<p><code>@ag-ui/client</code> drops the messages it holds that a snapshot leaves out, except those of a
-role the snapshot has none of: it keeps its own <code>reasoning</code> and <code>activity</code> messages then. A
-client that loaded the finished run's row, or that saw the reasoning live and replays from
-before it, would keep the run's reasoning, and the replayed events would write the same text
-into it again. Two additions to the snapshot prevent that:</p>
+<h4 id="once-the-run-has-ended">Once the run has ended<a class="headerlink" href="#once-the-run-has-ended" title="Permanent link">&para;</a></h4>
+<p>While a run is live, its replay opens with the thread as the run logged it, and an edit or a
+deletion of the stored thread does not show. Once the run has ended, the opening follows the
+stored thread:</p>
 <ul>
-<li><strong>The snapshot also holds the run's messages after <code>after</code> as blanks, up to and including its
-  next reasoning message, or its last activity if that comes later.</strong> It does so for reasoning
-  when the snapshot as described above has none and the log holds some after <code>after</code>, and for
-  activities on the same terms, whether or not the conversation row is saved. So a replay from
-  <code>after=0</code> of a first turn that reasons or draws opens with blank messages, for a client that
-  held nothing too. A text or reasoning message has an empty <code>content</code>, an assistant message has
-  no tool calls yet, and a blank keeps the <code>subagentRunId</code> of its message. An activity is an
-  empty assistant message under its id when the blanks end at the reasoning message, and is
-  there with the content it was first drawn with when they run on to the last activity, or when
-  the run first names its id with a <code>replace: false</code> drawing. A call that shares its message's
-  id is there with empty arguments. A message the run later draws over stands in as it first
-  was, or as an empty activity where the client would otherwise refuse a later call or move an
-  answer. A tool result is there only where its own event would put it elsewhere. Each blank
-  sits where a client that stayed connected has that message. The blanks stop early at a message
-  that would make the client refuse a later call, or whose id the run ends with twice.
-  A message drawn over while a call in it is still open is a blank too, and the replay reopens
-  the call in it and then draws the activity again, as a client that stayed connected saw it.
-  No event is skipped: each blank is filled by the run's own events, which
-  follow, and a client holding the run keeps its copies where they are.</li>
-<li><strong>For activities, when the stored conversation holds some and the snapshot as described above
-  has none, the snapshot's <code>metadata</code> is
-  <code>{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}</code></strong>, naming the types of the stored
-  activities. It tells the client that an activity of these types which the snapshot leaves out
-  is gone, and the run's events draw it again in its place. When only the blanks hold an
-  activity, the list is empty, so the client keeps the activities of earlier turns it holds.</li>
+<li><strong>A deleted thread's earlier turns do not come back.</strong> The replay shows the run's own new
+  turn (the messages after the last answer the client posted) and what the run did. A run whose
+  save failed, on a thread with no row, reads the same.</li>
+<li><strong>Messages a host removed, edited or added show as the row has them</strong>, with these exceptions:<ul>
+<li>What the run streamed is replayed as it was streamed, and an earlier message the run wrote
+  to, called a tool from or drew over opens as it was before the run. Neither an edit to such
+  a message nor its removal shows.</li>
+<li>The run's own new turn stays if it is removed. An edit to it shows.</li>
+<li>A thought, an activity (such as a chart) or a subagent's message removed on its own stays,
+  since a row may lack one that nobody removed. It goes when the message it belongs to is
+  removed, or when the whole thread is emptied.</li>
+<li>An activity a host adds to the stored thread on its own, with no message, does not show.</li>
+<li>A message added after the run's answer comes before that answer.</li>
 </ul>
-<p>A replayed client holds the run's messages in the order a client that stayed connected holds
-them: text, reasoning, tool calls, activities patched once, and each tool result after the call
-it answers. Three cases are not covered:</p>
+</li>
+</ul>
+<p>A mount with no conversation store has no row to follow, so its replays always open with the
+logged thread.</p>
+<h4 id="a-client-that-already-holds-the-run">A client that already holds the run<a class="headerlink" href="#a-client-that-already-holds-the-run" title="Permanent link">&para;</a></h4>
+<p><code>@ag-ui/client</code> drops the messages it holds that a snapshot leaves out, so the run's events
+write them again from the start. It makes an exception for <code>reasoning</code> and <code>activity</code> messages
+when the snapshot has none, which would write a held thought twice. So:</p>
 <ul>
-<li><strong>An activity the stored conversation leaves out, for a client that loaded the thread.</strong> A
-  chart a tool pushed, for example, is
-  <a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">not in it</a>. Such a client gets the
-  activity once, but not always in the order the run drew it.</li>
-<li><strong>An activity of an earlier turn that the stored conversation leaves out</strong>, for a client that
-  holds it, when the replay opens after the run drew an activity of its own, or the stored
-  conversation holds one of the same type. The client drops it.</li>
-<li><strong>A late answer to a call of an earlier turn, where the stored conversation does not show where
-  it belongs</strong>, for a client that holds a message after that call. This happens when the run is
-  saved and did nothing but answer, when the stored conversation lacks the thought or prompt after
-  the call, or when the run answers again under a result id the thread already holds. The answer
-  can then come after that message. In the last case, when the stored conversation also lacks an
-  activity that came after the first result, such as a pushed chart, the chart and the tool result
-  can swap places. Pydantic-AI gives each result an id of its own.</li>
+<li><strong>The snapshot can hold blank messages</strong>, up to and including the run's first thought, when
+  the thread itself holds no thought. The run's events fill them. A client that held nothing
+  gets them too.</li>
+<li><strong>The snapshot's <code>metadata</code> is <code>{"@ag-ui/client": {"authoritativeActivityTypes": null}}</code></strong>, which
+  tells the client to drop every activity the snapshot leaves out. The run's events draw the
+  run's own again.</li>
 </ul>
 <h4 id="where-the-messages-can-differ">Where the messages can differ<a class="headerlink" href="#where-the-messages-can-differ" title="Permanent link">&para;</a></h4>
-<p>The messages can also differ when a run draws an activity under an id that something else in
-the thread uses:</p>
+<p>Unless the stored thread changed after the run, a client that starts with nothing ends with the
+messages that a client which watched the run holds. These cases are left:</p>
 <ul>
-<li><strong>A tool call whose own id is also the activity's id.</strong> A host tool can stream such an activity
-  through <code>ToolReturn.metadata</code>. A client that watched the run holds both under that id. A
-  replay can drop the call, show the activity twice, or put messages in a different order.</li>
-<li><strong>A tool call id the run starts twice, with an activity drawn under the id of the message that
-  holds the call.</strong> A replay can show an answer out of place, the call twice, or the arguments of
-  the first start. At some points in such a run 0.112.0 replayed the messages correctly and later
-  versions do not. Pydantic-AI gives each response a message id of its own, so its runs do not
-  do this; a host that rewrites the event stream can.</li>
-<li><strong>An activity drawn over a message of an earlier turn.</strong> Once the run is saved, the stored
-  conversation holds the activity and not the message it replaced, so the replay works out what
-  was there from the run's events, and cannot always tell. Before that too, a tool's answer can
-  come after the messages that followed its call, instead of right after the call.</li>
-<li><strong>An activity drawn twice over a message of the main agent, with a subagent's tool call naming
-  that message afterwards.</strong> The client can refuse the whole replay, with an error that the
-  call's <code>subagentRunId</code> does not match its parent message, and show none of it.</li>
+<li><strong>A pushed chart the run was not given.</strong> A client loses an activity that was neither in the
+  messages posted to the run nor in the stored thread, where a pushed chart
+  <a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">is not kept</a>. That includes one only
+  <a href="../charts/#putting-a-pushed-chart-back-on-reload"><code>thread_activity_source=</code></a> returns; reading
+  <code>threads/&lt;id&gt;/</code> again brings that one back.</li>
+<li><strong>A client that loaded a stored thread without one of its thoughts.</strong> If it keeps its own
+  messages, the thought, or an activity the run drew over it, comes after them instead of in its
+  place.</li>
+<li><strong>A tool call whose id another agent used earlier in the thread</strong>, as when the subagents of two
+  delegations both number their calls from one. A client that watched the run shows one call for
+  both, in the earlier place. A replay leaves the earlier call and its answer out, and shows the
+  run's own call where the run made it. It keeps the earlier call, and shows what the watching
+  client does, if it opened before the run started its own, or if the run first answered the
+  earlier one.</li>
+<li><strong>A tool call id the run starts twice, with activities drawn over two messages</strong>, for a client
+  that already holds messages of the run. A thought can come out of its place. A host that
+  rewrites the event stream can cause this.</li>
+<li><strong>A file posted inline.</strong> Its bytes show only where the stored thread still holds the message
+  unchanged.</li>
+<li><strong>A log an older release wrote.</strong> It does not hold the thread, so the replay works it out from
+  the stored one, and can get messages out of order or twice. This ends when the log is pruned.</li>
 </ul>
-<p>Give each activity an id that nothing else in the thread uses, and have a subagent's tool calls
-name only the subagent's own messages. Then none of these can happen.</p>
-<p>Four more cases need no activity, only a message id used twice:</p>
+<h3 id="what-a-runs-log-keeps">What a run's log keeps<a class="headerlink" href="#what-a-runs-log-keeps" title="Permanent link">&para;</a></h3>
+<p><strong>Each run's log holds a copy of the thread it began on</strong>, without inline file bytes, beside the
+run's own events, so a long thread is copied once per run. Code of yours that reads the log
+through the run store finds it after <code>RUN_STARTED</code>, as a <code>CUSTOM</code> entry named
+<code>ag_ui.thread_before_run</code>. The events can hold file bytes, and so can the input a
+<a href="../queued-runs/#a-detached-browser-start">queued run</a> keeps as its first entry.</p>
+<p>All of it stays until the log is pruned, and <strong>nothing prunes a log unless you schedule it</strong>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>manage.py<span class="w"> </span>agent_store_prune_run_logs<span class="w"> </span>--older-than<span class="w"> </span>24h
+</span></code></pre></div>
+<p>It deletes the logs of <code>DefaultRunStore</code> whose run ended longer ago than that, and never a live
+run's. A run store of your own needs its own pruning.</p>
+<p>Removing or editing one message does not change the logs of runs that began while it was there.</p>
+<p>A copy the store refuses is left out with an error in the log. The run goes on, and its replay
+opens from the stored thread.</p>
+<p>During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
+the thread's owner with the run's other events, on the JSON page too.</p>
+<p><strong>Deleting a thread does not delete its runs' logs.</strong> After a deletion, this package still serves
+the thread's owner the last run, until its log is pruned:</p>
 <ul>
-<li><strong>A tool result under the id of the message that holds an open call.</strong> A replay can put the
-  messages in a different order, leave out the open call, or show the call or the result twice.</li>
-<li><strong>A subagent's text under the id of a message that another agent's tool call opened.</strong> A client
-  that watched the run accepts it. A client that replays it can refuse the whole replay, with an
-  error that the text's <code>subagentRunId</code> does not match the message's opener.</li>
-<li><strong>A tool call that names the thread's last message as its parent, when that message has no text and
-  holds a call with no answer yet.</strong> If the same run also answers a call from before that message, then
-  once the run is saved a replay shows the message with the new call and without the one it held.</li>
-<li><strong>Text a run adds to a message of an earlier turn.</strong> A client that watched the run adds the new text
-  to the message. A replay shows only the new text, without what the message held before, whether or
-  not the run is saved.</li>
+<li>The stream sends that run's new turn and its events.</li>
+<li>The JSON page sends the same, with the new turn in the <code>input</code> of <code>RUN_STARTED</code>.</li>
 </ul>
-<p>Give each tool result and each agent's message an id of its own, and have a run write text and start
-calls only in its own messages. Then none of these can happen.</p>
+<p>Neither sends the logged copy of the thread, and the logs of earlier runs are not served. They are
+all still in your database. With no conversation store there is nothing to tell a deletion by, and
+the stream sends the logged thread too.</p>
+<p>If you must erase what a person deletes:</p>
+<ul>
+<li>Schedule the command, with an <code>--older-than</code> within the time you have to erase it. To erase at
+  once, delete the thread's <code>StoredRunLog</code> rows, by <code>owner_id</code> and <code>thread_id</code>.</li>
+<li>Cancel a live run and let it end before you delete its thread. A run that ends after the
+  deletion saves the thread again.</li>
+<li>Remember the other copies. A step store's snapshots hold the run's history too, and the command
+  does not touch them.</li>
+</ul>
 <h3 id="how-a-reader-follows-a-run">How a reader follows a run<a class="headerlink" href="#how-a-reader-follows-a-run" title="Permanent link">&para;</a></h3>
 <p>The stream follows a run that is still going in one of two ways:</p>
 <ul>
@@ -1822,17 +1855,19 @@ in-memory path off with <a href="../configuration/#live_reattach"><code>LIVE_REA
 deployment where a reattach never lands in the process that owns the run. A miss reads
 the store in either case.</p>
 <p>Without that <code>Accept</code> header the answer is one JSON page of raw entries:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t1"</span><span class="p">,</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">"run_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"r1"</span><span class="p">,</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">,</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">"events"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"seq"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"event"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"RUN_STARTED"</span><span class="p">,</span><span class="w"> </span><span class="nt">"..."</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">}}],</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span><span class="nt">"after"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span><span class="nt">"done"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="p">}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t1"</span><span class="p">,</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">"run_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"r1"</span><span class="p">,</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nt">"events"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"seq"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"event"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"RUN_STARTED"</span><span class="p">,</span><span class="w"> </span><span class="nt">"..."</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">}}],</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">"after"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">"done"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>Pass <code>after</code> back to read the next page. <code>limit</code> caps a page at 100 entries by default,
-and at 500 at most. <code>done</code> is <code>true</code> on the last page of a run that has ended. Each page
+and at 500 at most. <code>done</code> is <code>true</code> on the last page of a run that has ended. Entries that no
+client is sent, such as the thread the run began on, are left out, so <code>seq</code> has gaps and a page
+can hold fewer events than <code>limit</code>, or none, before the last. Each page
 carries an <code>ETag</code>, and a request that sends it back in <code>If-None-Match</code> gets a <code>304</code> while
 nothing has changed. An <code>after</code> or <code>limit</code> that is not a whole number in range gets a <code>400</code>.</p>
 <h3 id="cancel-a-run">Cancel a run<a class="headerlink" href="#cancel-a-run" title="Permanent link">&para;</a></h3>
@@ -1848,11 +1883,11 @@ cancelled through <code>threads/&lt;id&gt;/tasks/</code>: see <a href="../subage
 implements django-spec-agents'
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.HeadlessRunner"><code>HeadlessRunner</code></a> over one or more mounts. Each
 mount is keyed by its <code>id</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.agent.headless_runner</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIHeadlessRunner</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">AGUIHeadlessRunner</span><span class="p">(</span><span class="n">agent</span><span class="p">)</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">stop</span> <span class="o">=</span> <span class="k">await</span> <span class="n">runner</span><span class="o">.</span><span class="n">run_to_first_stop</span><span class="p">(</span><span class="s2">"assistant"</span><span class="p">,</span> <span class="s2">"Summarise today's tickets"</span><span class="p">,</span> <span class="n">user</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">300</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.agent.headless_runner</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIHeadlessRunner</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">AGUIHeadlessRunner</span><span class="p">(</span><span class="n">agent</span><span class="p">)</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">stop</span> <span class="o">=</span> <span class="k">await</span> <span class="n">runner</span><span class="o">.</span><span class="n">run_to_first_stop</span><span class="p">(</span><span class="s2">"assistant"</span><span class="p">,</span> <span class="s2">"Summarise today's tickets"</span><span class="p">,</span> <span class="n">user</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">300</span><span class="p">)</span>
 </span></code></pre></div>
 <ul>
 <li><strong>Startup checks.</strong> The runner refuses a mount, when it is built, that has no <code>id</code>, no
@@ -1979,13 +2014,13 @@ it also changes the list's ETag.</p>
 <p>An interrupt is an AG-UI <code>Interrupt</code> sharing its <code>id</code> and <code>toolCallId</code> with the one the
 protocol uses for the call, so a client answers a parked approval with <code>@ag-ui/client</code>'s
 <code>buildResumeArray</code> and the <code>resume/&lt;run_id&gt;/</code> route above:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"int-call-9"</span><span class="p">,</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"tool_call"</span><span class="p">,</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Delete the invoice?"</span><span class="p">,</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span><span class="nt">"toolCallId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"call-9"</span><span class="p">,</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">  </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"destructive"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"approval"</span><span class="p">}</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="p">}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"int-call-9"</span><span class="p">,</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"tool_call"</span><span class="p">,</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Delete the invoice?"</span><span class="p">,</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span><span class="nt">"toolCallId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"call-9"</span><span class="p">,</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"destructive"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"approval"</span><span class="p">}</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="p">}</span>
 </span></code></pre></div>
 <p><code>message</code> is the <code>RunWaiting</code> summary, <code>reason</code> is <code>tool_call</code> for every kind (each is a
 deferred tool call) and <code>metadata.kind</code> keeps <code>approval</code>, <code>question</code> or <code>external</code>, which is
@@ -2045,15 +2080,15 @@ tools its parent had, a tool its parent gated still asks for approval, and the r
 settle enqueues a report on the parent's inbound queue. A run that parks reports nothing.
 A mount that serves child sessions names its queue, and <code>id=</code> names the agent each report
 comes from:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">child_spend</span><span class="o">=</span><span class="n">spend</span><span class="p">,</span>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    <span class="n">child_spend</span><span class="o">=</span><span class="n">spend</span><span class="p">,</span>
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>A thread parked on a question is resumed with <code>start(..., answers={tool_call_id: text})</code>:
 the run continues the stored history with those answers and sends no new prompt. The
@@ -2142,10 +2177,10 @@ entries carries the <code>metadata</code> its part was built with: <code>origin<
 child's report or <code>"task_question"</code> for its question, and <code>task</code> names it (<code>taskId</code>,
 <code>threadId</code>, <code>agentName</code>, <code>outcome</code> on a report, <code>questionId</code> on a question, and <code>body</code>, the
 plain text). The entry's <code>content</code> stays in the framed form the model saw:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"user"</span><span class="p">,</span><span class="w"> </span><span class="nt">"content"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;task_output …&gt;all done&lt;/task_output&gt;"</span><span class="p">,</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w"> </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"origin"</span><span class="p">:</span><span class="w"> </span><span class="s2">"task_output"</span><span class="p">,</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">              </span><span class="nt">"task"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"taskId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"threadId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agentName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">                       </span><span class="nt">"outcome"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ok"</span><span class="p">,</span><span class="w"> </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"all done"</span><span class="p">}}}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"user"</span><span class="p">,</span><span class="w"> </span><span class="nt">"content"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;task_output …&gt;all done&lt;/task_output&gt;"</span><span class="p">,</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w"> </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"origin"</span><span class="p">:</span><span class="w"> </span><span class="s2">"task_output"</span><span class="p">,</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">              </span><span class="nt">"task"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"taskId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"threadId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agentName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">                       </span><span class="nt">"outcome"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ok"</span><span class="p">,</span><span class="w"> </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"all done"</span><span class="p">}}}</span>
 </span></code></pre></div>
 <p>The stored activity carries the same, and so does a replay of server-held history. A
 part with no metadata, such as a line the tool enqueued itself, carries none.</p>
@@ -2167,15 +2202,15 @@ empty. An empty body still fails <code>json.loads</code>, so a hook that parses 
 <p>django-spec-agents runs a work item, a task for a <a href="../mentions/#agents-under">named agent</a>, in a
 thread of its own. The thread's stored lineage has a <strong>chain</strong>: the agent first, and the person it
 works for last. A mount that serves such threads takes your <code>AbstractWorkItem</code> model:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">work_items</span><span class="o">=</span><span class="n">TeamWork</span><span class="p">,</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    <span class="n">inbound_queue</span><span class="o">=</span><span class="n">DefaultInboundQueue</span><span class="p">(),</span>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>    <span class="n">work_items</span><span class="o">=</span><span class="n">TeamWork</span><span class="p">,</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="p">)</span>
 </span></code></pre></div>
 <ul>
 <li><strong>Every run of the thread acts as the chain</strong>, the first included: a worker's, a browser turn
@@ -2211,24 +2246,24 @@ yours that reads <code>request.user</code>. For <a href="../memory/#the-wiring">
 <p>A mount deletes a thread through its own conversation store, which knows nothing of the
 thread's children in other mounts. Give it <code>child_threads=</code>, a callable returning the
 <code>AGUIHeadlessRunner</code> that holds every mount, and give the runner the <code>index=</code> it walks:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">store</span><span class="p">,</span> <span class="n">run_store</span> <span class="o">=</span> <span class="n">DefaultConversationStore</span><span class="p">(),</span> <span class="n">DefaultRunStore</span><span class="p">()</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">runner</span><span class="p">:</span> <span class="n">AGUIHeadlessRunner</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">planner</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">,</span>
-</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
-</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">),</span>
-</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>    <span class="n">child_threads</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">runner</span><span class="p">,</span>
-</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="p">)</span>
-</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="n">helper</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
-</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">),</span>
-</span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="p">)</span>
-</span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">AGUIHeadlessRunner</span><span class="p">(</span><span class="n">planner</span><span class="p">,</span> <span class="n">helper</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">DefaultChildSessionIndex</span><span class="p">(</span><span class="n">run_store</span><span class="p">))</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">store</span><span class="p">,</span> <span class="n">run_store</span> <span class="o">=</span> <span class="n">DefaultConversationStore</span><span class="p">(),</span> <span class="n">DefaultRunStore</span><span class="p">()</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">runner</span><span class="p">:</span> <span class="n">AGUIHeadlessRunner</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">planner</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">,</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"planner"</span><span class="p">),</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>    <span class="n">child_threads</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">runner</span><span class="p">,</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="p">)</span>
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="n">helper</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-9-13"><a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-9-14"><a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
+</span><span id="__span-9-15"><a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-9-16"><a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">),</span>
+</span><span id="__span-9-17"><a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a><span class="p">)</span>
+</span><span id="__span-9-18"><a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">AGUIHeadlessRunner</span><span class="p">(</span><span class="n">planner</span><span class="p">,</span> <span class="n">helper</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">DefaultChildSessionIndex</span><span class="p">(</span><span class="n">run_store</span><span class="p">))</span>
 </span></code></pre></div>
 <p>It is a callable because the runner is built from the mounts. <code>DELETE &lt;mount&gt;threads/&lt;id&gt;/</code>
 then keeps the thread's children: it records a cancel on every descendant whose run holds
@@ -2249,9 +2284,9 @@ Without <code>child_threads=</code>, <code>DELETE</code> deletes the one thread,
 <p><code>GET &lt;mount&gt;threads/&lt;id&gt;/children/</code>, mounted with <code>child_threads=</code>, lists the thread's
 children in every scope, oldest first; the shape is the
 <a href="https://artui.github.io/agents-web-components/contract/threads/">threads contract</a>'s, and this is django-ag-ui's example:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">{</span><span class="nt">"children"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agent_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">}</span>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="p">]}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="p">{</span><span class="nt">"children"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agent_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"running"</span><span class="p">}</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="p">]}</span>
 </span></code></pre></div>
 <p><code>agent_id</code> is the child's scope (<code>null</code> in an unscoped store), and the status keys are a
 thread row's, without <code>last_read_at</code> and <code>run_id</code>: <code>reason</code> when failed and <code>interrupts</code> when

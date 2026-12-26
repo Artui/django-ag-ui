@@ -1436,6 +1436,8 @@ browser redraws it from those arguments without re-running anything.</p>
 <p>A <strong>client-side store</strong> persists activities and needs nothing from you. On a
 server-side store — the recommended setup — a pushed chart comes back only if
 you put it back, which is what the next section is for.</p>
+<p>A client that <a href="../detached-runs/#where-the-messages-can-differ">rejoins a run</a> also loses a
+chart an earlier run pushed, unless the chart was in the messages posted to the run.</p>
 <p>Follow-up chips pushed with
 <a class="autorefs autorefs-internal" title="suggestions_activity" href="../api/#django_ag_ui.suggestions_activity"><code>suggestions_activity()</code></a> are not in the
 stored thread either. On a server-side store a reload redraws them only if
