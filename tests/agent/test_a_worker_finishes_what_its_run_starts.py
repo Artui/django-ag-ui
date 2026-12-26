@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import timedelta
@@ -40,6 +39,7 @@ from django_ag_ui import AGUIServer, ToolRegistry
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from tests.agent.job_clock import JobClock
 from tests.agent.worker_queue import WorkerQueue
 from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
@@ -215,13 +215,15 @@ def test_a_child_session_a_workers_run_starts_is_finished_and_its_report_answere
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("pair", [("planner", "helper"), ("planner", "planner")])
 def test_threads_that_wake_each_other_end_with_the_jobs_timeout(
-    pair: tuple[str, str], caplog: pytest.LogCaptureFixture
+    pair: tuple[str, str], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    began = time.monotonic()
+    clock = JobClock(monkeypatch)
 
     def tells(agent: str) -> _Says:
         async def say(turn: int) -> str:
-            if time.monotonic() - began < 8:  # so that a job with no limit fails, not hangs
+            if turn == 4:
+                clock.skip(60)
+            if turn < 8:  # so that a job with no limit fails, not hangs
                 await team.tell(agent)
             return f"told {turn}"
 
@@ -232,11 +234,10 @@ def test_threads_that_wake_each_other_end_with_the_jobs_timeout(
     team = _Team(reads=False, **{other: tells(one), one: tells(other)})
     async_to_sync(team.keep)("planner", "helper")
 
-    outcome = team.work(one, timeout=0.5)
+    outcome = team.work(one, timeout=60)
 
-    assert time.monotonic() - began < 6
     assert outcome is _DONE
-    assert team.turns[one] > 1
+    assert team.turns == {one: 4, other: 4 if one == other else 3}
     assert _CUT not in [ended for _, ended in team.runs.ended]
     assert "has run for its timeout=" in caplog.text
     assert sum([async_to_sync(team.unread)(agent) for agent in {one, other}]) > 0
@@ -244,19 +245,23 @@ def test_threads_that_wake_each_other_end_with_the_jobs_timeout(
 
 @pytest.mark.django_db(transaction=True)
 def test_a_reply_still_running_at_the_jobs_timeout_is_finished() -> None:
+    replying: list[asyncio.Event] = []
+
     async def long(turn: int) -> str:
-        await asyncio.sleep(2)
+        replying[0].set()
+        await asyncio.sleep(3.2)
         return "at last"
 
     async def asks(turn: int) -> str:
+        replying.append(asyncio.Event())
         await team.tell("planner")
-        await asyncio.sleep(0.5)  # so that the reply starts while this run, and its limit, stand
+        await replying[0].wait()  # so that the reply starts while this run, and its limit, stand
         return "asked"
 
     team = _Team(planner=long, helper=asks)
     async_to_sync(team.keep)("planner")
 
-    team.work("helper", timeout=1.5)
+    team.work("helper", timeout=3)
 
     assert team.runs.ended == [("t-helper", _DONE), ("t-planner", _DONE)]
     assert async_to_sync(team.said)("planner") == "at last"
@@ -273,7 +278,7 @@ def test_a_run_that_used_up_its_timeout_still_wakes_its_own_thread_and_the_one_t
     team = _Team(planner=_slowly, helper=runs_out, reads=False)
     async_to_sync(team.keep)("planner")
 
-    outcome = team.work("helper", parent="planner", timeout=0.4)
+    outcome = team.work("helper", parent="planner", timeout=2)
 
     assert outcome is RunOutcome.TIMED_OUT
     assert ("t-helper", _DONE) in team.runs.ended
@@ -387,28 +392,32 @@ async def test_a_start_outside_a_job_returns_while_its_run_goes_on() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_a_child_and_its_parent_that_ask_and_answer_without_end_stop_with_the_job() -> None:
-    began = time.monotonic()
+def test_a_child_and_its_parent_that_ask_and_answer_without_end_stop_with_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = JobClock(monkeypatch)
 
     async def asks(turn: int) -> Any:
-        if time.monotonic() - began > 8:  # so that a job with no limit fails, not hangs
+        if turn == 3:
+            clock.skip(60)
+        if turn >= 8:  # so that a job with no limit fails, not hangs
             return "never"
         args = '{"question": "which?"}'
         return {0: DeltaToolCall(name="ask_parent", json_args=args, tool_call_id=f"q{turn}")}
 
     async def answers(turn: int) -> str:
         child, answer = ThreadRef("t-helper", "helper"), {"text": "that one"}
-        await team.queue.enqueue(child, InboundKind.ANSWER, answer, request=team.request)
+        if turn < 8:
+            await team.queue.enqueue(child, InboundKind.ANSWER, answer, request=team.request)
         return "answered"
 
     team = _Team(planner=answers, helper=asks)
     async_to_sync(team.keep)("planner")
 
-    outcome = team.work("helper", parent="planner", timeout=0.5)
+    outcome = team.work("helper", parent="planner", timeout=60)
 
-    assert time.monotonic() - began < 6
     assert outcome is RunOutcome.WAITING
-    assert team.turns["helper"] > 1
+    assert team.turns == {"planner": 2, "helper": 3}
     assert _CUT not in [ended for _, ended in team.runs.ended]
 
 
