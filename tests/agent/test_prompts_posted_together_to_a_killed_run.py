@@ -467,6 +467,66 @@ async def test_an_edit_after_an_answer_cuts_the_call_in_a_compacted_killed_run_t
     assert _said(asker.row) == said
 
 
+async def test_a_prompt_edited_beside_a_result_keeps_the_call_where_the_run_enqueued_a_note() -> (
+    None
+):
+    asker = _Asker(await _user_named("asker"), None)
+
+    await asker.answered([_FIRST_EDIT, _RESULT, _NEW], notes=[["a note"]], killed=True)
+
+    said = ["m1 edited", "Answer 1.", "m2", "call", "result", "new", "call", "result"]
+    assert _said(asker.row)[:8] == said
+    assert _said(asker.row)[9:] == ["Answer 4.", "m4", "Answer 5."]
+
+
+@pytest.mark.parametrize("posted", [[_user("m4", "m4 edited")], [_user("m4", "m4 edited"), _NEW]])
+async def test_an_edit_in_a_branch_keeps_a_turn_whose_first_prompt_was_edited_beside_a_result(
+    posted: Any,
+) -> None:
+    asker = _Asker(await _user_named("asker"), None)
+    await asker.answered([_FIRST_EDIT, _RESULT], notes=[])
+    before = asker.row[:-2]
+
+    await asker.turn("m5", source="m3", posted=posted, notes=[])
+
+    assert asker.row[: len(before)] == before
+    texts = [message["content"] for message in posted]
+    assert _said(asker.row[len(before) :]) == [*texts, "Answer 5."]
+
+
+async def test_a_saved_run_that_only_answered_a_call_is_told_without_its_log() -> None:
+    asker = _Asker(await _user_named("asker"), None)
+    await asker.waits()
+    await asker.turn("m3", source="m2", posted=[_RESULT], notes=[])
+    before, asker.runs.reads = asker.row, []
+
+    await asker.turn("m4", source="m3", notes=[])
+
+    assert ("m3", 2) not in asker.runs.reads
+    assert asker.row[: len(before)] == before
+
+
+def _approved_note(ctx: RunContext[Any]) -> str:
+    if not ctx.tool_call_approved:
+        raise ApprovalRequired
+    ctx.enqueue("a note")
+    return "done"
+
+
+_approved_note.__name__ = "_ask"
+
+
+async def test_a_saved_run_whose_approved_tool_enqueued_a_note_is_told_without_its_log() -> None:
+    asker = _Asker(await _user_named("asker"), None, _approved_note)
+    await asker.approved([])
+    before, asker.runs.reads = asker.row, []
+
+    await asker.turn("m4", source="m3", notes=[])
+
+    assert ("m3", 2) not in asker.runs.reads
+    assert asker.row[: len(before)] == before
+
+
 async def test_an_edit_stored_in_its_place_is_no_edit_when_it_is_posted_again() -> None:
     asker = _Asker(await _user_named("asker"), None)
     await asker.answered([_FIRST_EDIT, _RESULT], notes=[])

@@ -83,6 +83,7 @@ from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
+from django_ag_ui.agent.is_joined import is_joined
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
@@ -261,14 +262,11 @@ class AgentSession:
         self._saved_prompts = {prompt.id for run in saved for prompt in run.prompts}
         self._posts = tuple(run for run in unsaved_runs if run not in saved)
         history = message_history or []
-        replayed = _replayed(source_messages or [], self._posts, history)
-        self._row, self._unsaved_runs, self._kept_history, cut = replayed
+        cut = self._replay(history, self._posts)
+        if (turn := self._edit_not_held()) is not None:
+            cut = self._replay(history, (*self._posts, turn))
         noted = [run for run in unsaved_runs if isinstance(run, NotedRun)]
         self._noted = [run for run in noted if run.run_id not in cut]
-        left = {message.run_id for message in self._kept_history}
-        self._cut = len(self._kept_history) < len(history) or not left.issuperset(
-            self._unsaved_ids()
-        )
         self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
@@ -606,6 +604,28 @@ class AgentSession:
         )
         return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
 
+    def _replay(self, history: list[ModelMessage], runs: Sequence[UnsavedRun]) -> set[str]:
+        """Set what this run goes on from, and return which ``runs`` it cuts."""
+        replayed = _replayed(self._source_messages or [], runs, history)
+        self._row, self._unsaved_runs, self._kept_history, cut = replayed
+        left = {message.run_id for message in self._kept_history}
+        shorter = len(self._kept_history) < len(history)
+        self._cut = shorter or not left.issuperset(self._unsaved_ids())
+        return cut
+
+    def _edit_not_held(self) -> UnsavedRun | None:
+        """This run, where it edits a prompt that the history does not name, so cannot cut at."""
+        if not self._posts:
+            return None
+        _, new_turn = continued_history([], self._run_input.messages)
+        prompts = tuple(m for m in new_turn if isinstance(m, UserMessage))
+        asked = [prompt for run in self._posts for prompt in run.prompts]
+        said = _said_texts([*(self._source_messages or []), *asked])
+        named = {get_ui_message_id(m) for m in self._with_own_ids(self._kept_history)}
+        if not any(_is_edit(prompt, said) and prompt.id not in named for prompt in prompts):
+            return None
+        return UnsavedRun(self._run_input.run_id, prompts)
+
     def _to_changed_files(
         self, read: list[ModelMessage], posted: Iterable[Message]
     ) -> list[Message]:
@@ -639,6 +659,8 @@ class AgentSession:
         """``history``, each prompt of an unsaved run apart from what it was joined to."""
         posted = [prompt for run in self._posts for prompt in run.prompts]
         ids = {prompt.id for prompt in posted}
+        said = _said_texts(self._source_messages or [])
+        replaced = {said[prompt.id] for prompt in posted if _is_edit(prompt, said)}
         row = {message.id for message in self._row}
         added = {run.run_id: row.union(p.id for p in run.prompts) for run in self._unsaved_runs}
         named = {name for message in history if (name := get_ui_message_id(message))}
@@ -648,7 +670,7 @@ class AgentSession:
             post = get_ui_message_id(message)
             if post in ids or post and message.run_id in added:
                 own = added.get(message.run_id or "", ids) - named
-                split = _apart(message, posted, own, alone=whole_row)
+                split = _apart(message, posted, own, replaced, alone=whole_row)
                 named |= {name for one in split if (name := get_ui_message_id(one))}
                 out += split
             else:
@@ -972,19 +994,22 @@ def _replayed(
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     held: dict[str, str | None] = {message.id: None for message in row}
     said = _said_texts(row)
-    unanswered = {m.id for m in takewhile(lambda m: isinstance(m, UserMessage), reversed(row))}
+    last = takewhile(lambda message: isinstance(message, UserMessage), reversed(row))
+    unanswered = {message.id: message for message in last if isinstance(message, UserMessage)}
     order = [run.run_id for run in runs]
     before = takewhile(lambda message: message.run_id not in order, history)
     branched = {get_ui_message_id(message) for message in before}
     cuts_any = _is_compacted(history)
     dropped: set[str] = set()
     edge: str | None = None
-    for run in runs:
+    for at, run in enumerate(runs):
         asked = () if run.run_id in answering else run.prompts
         edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
         if (first := next((name for name in held if name in edited), None)) is not None:
             by = held[first]
-            earlier_never_had_it = not (by or cuts_any or first in branched)
+            stored = unanswered.get(first)
+            joined = stored is not None and is_joined(stored, history, runs[:at])
+            earlier_never_had_it = not (by or cuts_any or first in branched or joined)
             if not earlier_never_had_it:
                 dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
             edge = edge if by else first
@@ -998,7 +1023,7 @@ def _replayed(
                 dropped.update(set(order[begun : order.index(run.run_id)]) - left)
                 held = {kept: by for kept, by in held.items() if kept not in after}
         posted = {prompt.id for prompt in run.prompts}
-        for name in posted & unanswered:
+        for name in posted & unanswered.keys():
             if held.get(name, "") is None:
                 del held[name]
         for prompt in run.prompts:
@@ -1018,7 +1043,7 @@ def _replayed(
 def _answering(
     runs: Sequence[UnsavedRun], row: Sequence[Message], history: Sequence[ModelMessage]
 ) -> set[str]:
-    """Which ``runs`` answered an open call, whose result a compaction may have dropped."""
+    """Which ``runs`` answered an open call, and were not just sent what a failed run left."""
     posts = {m.run_id: m for m in history if m.run_id and get_ui_message_id(m)}
     found = {
         run_id
@@ -1027,7 +1052,7 @@ def _answering(
     }
     if runs and runs[0].run_id not in posts and _open_calls(row):
         found.add(runs[0].run_id)
-    return found
+    return found & {run.run_id for run in runs if run.answers}
 
 
 def _open_calls(row: Sequence[Message]) -> set[str]:
@@ -1083,9 +1108,14 @@ def _reads_otherwise(message: ModelMessage, text: str) -> bool:
 
 
 def _apart(
-    message: ModelMessage, posted: Sequence[UserMessage], own: set[str], *, alone: bool
+    message: ModelMessage,
+    posted: Sequence[UserMessage],
+    own: set[str],
+    replaced: set[str],
+    *,
+    alone: bool,
 ) -> list[ModelMessage]:
-    """``message`` split after its ``own`` prompts, less others ``posted``, or all if ``alone``."""
+    """``message`` split after its ``own`` prompts, less those of others or ``replaced``."""
     left = set(own)
     marks = {key: mark for key, mark in (message.metadata or {}).items() if key != _CLIENT_METADATA}
     out: list[ModelMessage] = []
@@ -1104,7 +1134,7 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif alike or alone:
+        elif alike or alone or not replaced.isdisjoint(texts):
             parts.pop()
     return [*out, replace(message, parts=[*parts, message.parts[-1]])]
 
