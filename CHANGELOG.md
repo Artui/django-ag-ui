@@ -26,9 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The prompt of a killed run is no longer taken for one of another branch that reads the same.** Where a resume
   of that run cut a turn from the thread, and the prompt of that turn said the same, the run's own prompt was stored
   under the id of the one that was cut.
-- **In a thread whose every run was killed, a prompt posted ahead of another in one post still gets an id the server
-  made.** Such a thread holds nothing yet. The prompt is stored with its text, without its `metadata` or inline
-  files.
+- **In a thread whose every run was killed, a prompt posted ahead of another in one post keeps its own id.** Such a
+  thread holds nothing yet. This needs a `run_store=` and a signed-in user. With only a `step_store=`, or where the
+  killed run had failed after a tool call, the prompt still gets an id the server made. Either way it is stored
+  without its `metadata` or inline files.
 - **A resume no longer drops stored turns because a run's words match an earlier one.** After a compaction
   that left a run with no prompt, public tool call or tool result, a resume found the run's turn by what it
   said. A run that was never saved could so count as an earlier turn that said the same, and the turns after
@@ -43,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was killed before the model answered it, although the person had seen it. With a `run_store=` and a
   signed-in user it is now stored as the activity it streamed as, in its place and once, as the run's log
   holds it, also when that run is resumed again. Where a prompt sent again to a later killed run cut the thread
-  at the run or before it, the message is dropped with the run's other steps. A resume of an unsaved run now
+  at the run or before it, the message is dropped with the run's other steps. After a compaction it can also be lost
+  where the run was sent a stored prompt again and a second run after it was killed too. A resume of an unsaved run now
   reads that run's whole log, where it read its start.
 - **Without the run's log, such a message is still not stored.** That is so with only a `step_store=`, for
   an anonymous caller, or once the log is pruned. See [conversation

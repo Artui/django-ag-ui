@@ -727,7 +727,8 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   that was sent a stored prompt again can be lost too, with the tool's call, once a second run after it was killed
   as well.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
-  those two cases. Any other is stored as that activity, with what a compaction kept of it. A
+  those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
+  run after it was killed as well. Any other is stored as that activity, with what a compaction kept of it. A
   `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers
   is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
 
@@ -909,7 +910,8 @@ A resume of a killed run can store a thread wrongly in these cases too:
 - **The killed run was sent a stored prompt again and answered it as a stored turn reads.** The run counts as
   that turn: the old answer stays, and the tool calls of the killed run are not stored.
 - **Nothing of the thread is stored yet, and a resume sends the last prompt of a killed run's post again, edited
-  or not.** The prompts posted ahead of it are lost. Post the whole thread instead.
+  or not.** The prompts posted ahead of it are lost with only a `step_store=`, for an anonymous
+  caller, once the log is pruned, or where the killed run had failed after a tool call. Post the whole thread instead.
 
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.
