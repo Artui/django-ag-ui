@@ -331,3 +331,24 @@ async def test_an_edit_keeps_a_prompt_posted_beside_one_that_a_killed_branch_ask
 
     answers = [f"Answer {4 + retries}.", ("m3", "m3 edited"), f"Answer {5 + retries}."]
     assert _stored(thread) == [*_BEFORE, ("a", "a"), ("b", "b"), *answers]
+
+
+@pytest.mark.parametrize("compacts", [False, True], ids=["whole", "compacted"])
+@pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+async def test_an_edit_drops_a_prompt_that_a_killed_branch_had_already_replaced(
+    killed: bool, compacts: bool
+) -> None:
+    options = {} if compacts else {"capabilities": []}
+    thread = await _thread("replaced-returns", _sliding(), **options)
+    both = [_user("a", "a"), _user("b", "b")]
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("r1", source="m2", posted=both, notes=[], killed=killed)
+    await thread.turn("r2", source="r1", posted=both[1:], notes=[], killed=killed)
+    edit = [_user("m2", "m2 edited")]
+    await thread.turn("e", source="r2", posted=edit, notes=[], killed=killed)
+
+    await thread.turn("z", source="e", notes=[])
+
+    said = [message["content"] for message in thread.row if message["role"] == "user"]
+    assert said == ["m1", "m2 edited", "z"]
