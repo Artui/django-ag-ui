@@ -579,14 +579,14 @@ class AgentSession:
         named = {name for message in history if (name := get_ui_message_id(message))}
         unsaved: list[Message] | None = None
         since = unsaved_since(whole, row, unsaved=self._unsaved_ids(), cut=self._cut)
+        if since is None and self._shorter:
+            since = len(history)
         if since is None and _is_compacted(history):
             earlier, run = self._parted(kept, history, _last_run(history))
             run = with_stored_joins(run, said)
             posted = self._saved_prompts
             kept, unsaved = proven_run(run, said, earlier=earlier, prompts=prompts, posted=posted)
         else:
-            if since is None and self._shorter:
-                since = len(history)
             if since is not None:
                 kept, unsaved = self._parted(kept, history, since)
             reserved = {message.id for message in new_turn}
