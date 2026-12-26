@@ -161,8 +161,8 @@ stored thread:
     - The run's own new turn stays if it is removed. An edit to it shows.
     - A thought, an activity (such as a chart) or a subagent's message removed on its own stays,
       since a row may lack one that nobody removed. It goes when the message it belongs to is
-      removed.
-    - An activity a host adds to the stored thread does not show.
+      removed, or when the whole thread is emptied.
+    - An activity a host adds to the stored thread on its own, with no message, does not show.
     - A message added after the run's answer comes before that answer.
 
 A mount with no conversation store has no row to follow, so its replays always open with the
@@ -220,6 +220,9 @@ It deletes the logs of `DefaultRunStore` whose run ended longer ago than that, a
 run's. A run store of your own needs its own pruning.
 
 Removing or editing one message does not change the logs of runs that began while it was there.
+
+A copy the store refuses is left out with an error in the log. The run goes on, and its replay
+opens from the stored thread.
 
 During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
 the thread's owner with the run's other events, on the JSON page too.
