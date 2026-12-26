@@ -10,9 +10,17 @@ class ClientFold:
 
     def __init__(self, prior: Sequence[dict[str, Any]]) -> None:
         self.messages: list[dict[str, Any]] = list(prior)
-        # Every message and call id that may be held, so that a miss costs no scan.
+        # Whose each of ``prior`` is, activities apart: a client refuses another agent's event.
+        self._owners = {
+            (m["role"] == "activity", m.get("id")): m.get("subagentRunId") for m in self.messages
+        }
+        self._callers = {
+            c.get("id"): m.get("subagentRunId")
+            for m in self.messages
+            for c in m.get("toolCalls") or ()
+        }
         self._ids = {m.get("id") for m in self.messages}
-        self._calls = {c.get("id") for m in self.messages for c in m.get("toolCalls") or ()}
+        self._calls = {*self._callers}
         self.made: set[Any] = set()
 
     def add(self, event: dict[str, Any]) -> None:
@@ -31,10 +39,27 @@ class ClientFold:
                 self._draw(event)
 
     def sent(self, event: dict[str, Any]) -> dict[str, Any]:
-        """``event``, added, less a parent that is no assistant message: a client may refuse it."""
-        parent = self.held(event.get("parentMessageId"))
-        if event.get("type") == "TOOL_CALL_START" and parent and parent["role"] != "assistant":
-            event = {k: v for k, v in event.items() if k != "parentMessageId"}
+        """``event``, added, less the parent or the agent that a client would refuse it for."""
+        kind, agent = str(event.get("type")), event.get("subagentRunId")
+        call, parent = event.get("toolCallId"), event.get("parentMessageId")
+        owner, dropped = agent, {"subagentRunId"}
+        if kind == "TOOL_CALL_START":
+            held = self.held(parent)
+            if held and held["role"] != "assistant":
+                event = {k: v for k, v in event.items() if k != "parentMessageId"}
+                parent = None
+            if call in self._callers:
+                owner, dropped = self._callers[call], {"subagentRunId", "parentMessageId"}
+            elif (False, parent) in self._owners:
+                owner = self._owners[False, parent]
+            self._callers.setdefault(call, owner)
+        elif kind in ("TOOL_CALL_ARGS", "TOOL_CALL_END"):
+            owner = self._callers.get(call, agent)
+        elif kind.startswith(("TEXT_", "REASONING_")) or kind == "ACTIVITY_DELTA":
+            named = kind == "ACTIVITY_DELTA", event.get("messageId")
+            owner = self._owners.get(named, agent)
+        if owner != agent:
+            event = {k: v for k, v in event.items() if k not in dropped}
         self.add(event)
         return event
 
@@ -96,6 +121,7 @@ class ClientFold:
             self.messages[at] = _tag({**drawing, "content": event["content"]}, event)
 
     def _at(self, message_id: Any) -> int | None:
+        # Most ids asked for are not held, and a scan for each is slow.
         if message_id not in self._ids:
             return None
         return next((i for i, m in enumerate(self.messages) if m.get("id") == message_id), None)
