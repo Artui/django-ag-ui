@@ -9,11 +9,13 @@ from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.ui._utils import get_ui_message_id
 
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.is_copied_prompt import is_copied_prompt
+from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.logged_run import logged_run
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
@@ -137,12 +139,26 @@ def _placed(run: UnsavedRun) -> NotedRun:
 
 
 def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
-    """Whether ``run`` called a tool or answered, and ``row`` holds no text it answered."""
+    """Whether ``run`` called a tool or answered, and its turn in ``row`` tells another run."""
     dumped = OutcomeAGUIAdapter.dump_messages(run)
-    texts = [message.content for message in dumped if isinstance(message, AssistantMessage)]
-    stored = {message.content for message in row if isinstance(message, AssistantMessage)}
-    told = any(text and text in stored for text in texts)
-    return bool(texts) and not told
+    made = [message for message in dumped if isinstance(message, AssistantMessage)]
+    turn = [m for m in _turn_of(run, row) if isinstance(m, AssistantMessage)]
+    if (calls := _calls(made)) and not calls & _calls(turn):
+        return True
+    stored = {message.content for message in turn}
+    return bool(made) and not any(m.content and m.content in stored for m in made)
+
+
+def _turn_of(run: Sequence[ModelMessage], row: Sequence[Message]) -> Sequence[Message]:
+    """What ``row`` holds from the last prompt of ``run`` to the next one, or all without one."""
+    own = {get_ui_message_id(message) for message in run}
+    asked = [
+        at for at, m in enumerate(row) if isinstance(m, UserMessage) and not is_sent_by_tool(m)
+    ]
+    start = max((at for at in asked if row[at].id in own), default=None)
+    if start is None:
+        return row
+    return row[start : next((at for at in asked if at > start), None)]
 
 
 def _is_joined(

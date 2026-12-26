@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pydantic_ai import RunContext, ToolReturn
 from pydantic_ai.messages import ModelMessage
 
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import _sliding, _Thread
@@ -11,6 +12,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.test_tool_messages_are_stored import said
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -60,6 +62,14 @@ class _Answering(_Thread):
         return out
 
 
+class _Saying(_Thread):
+    """A thread whose tool also streams the user a message."""
+
+    def _look(self, ctx: RunContext[Any]) -> Any:
+        sent = said(f"sent{self._called}", role="user")
+        return ToolReturn(super()._look(ctx), metadata=sent)
+
+
 _ANSWERS = pytest.mark.parametrize("alike", [True, False], ids=["alike", "different"])
 
 
@@ -106,3 +116,22 @@ async def test_a_prompt_asked_again_stores_the_answer_of_the_resumed_run(alike: 
 
     again = ["call c1", "result c1", "ok" if alike else "again"]
     assert thread.stored == ["p1", "first", "p2", *again, "p3", "last"]
+
+
+async def test_a_tools_message_before_an_answer_does_not_end_the_turn_of_the_run() -> None:
+    thread = _Saying(await _user_named("listener"), _sliding(4))
+    await thread.turn("p1")
+    await thread.turn("p2", source="p1", killed=True)
+
+    # The window has dropped the call of p1 from the history by now, and keeps its answer.
+    await thread.turn("p3", source="p2")
+
+    first = thread.row[:5]
+    assert [message["role"] for message in first] == [
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+    ]
+    assert first[3]["content"] == "from the tool"

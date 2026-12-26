@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now also reads the whole log of the last run it finds in the thread, unless the resumed history still shows
   what that run did. With only a `step_store=`, for an anonymous caller, or once the log is pruned, the
   message can still be lost.
+- **A resume is no longer misled by two answers that read the same.** Where the resumed run's answer was
+  worded like another one in the thread, such as a short "Done", the run could be taken as stored when the
+  thread did not hold it. Going back to an answer that a Retry had replaced then left the other branch and its
+  turns in the thread, and resuming a killed Retry that had called a tool stored the thread without the call and
+  its result. In both the thread now follows the resumed run. That takes a `run_store=` and a signed-in user,
+  and a thread already stored wrongly is not changed.
 
 ## [0.130.0] — 2026-12-26
 

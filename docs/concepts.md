@@ -914,8 +914,8 @@ A resume of a killed run can store a thread wrongly in these cases too:
   replaced, can stay in the thread.
 - **A prompt that got no answer was edited after a later run was killed.** Its old text can come back, under an
   id the server made.
-- **The killed run was sent a stored prompt again and answered it as a stored turn reads.** The run counts as
-  that turn: the old answer stays, and the tool calls of the killed run are not stored.
+- **A stored prompt was sent again, and the killed run gave the answer the thread holds, without calling a
+  tool.** A tool call and its result stored before that answer stay.
 - **Nothing of the thread is stored yet, and a resume sends the last prompt of a killed run's post again, edited
   or not.** The prompts posted ahead of it are lost with only a `step_store=`, for an anonymous
   caller, once the log is pruned, or where the killed run had failed after a tool call. Post the whole thread instead.
