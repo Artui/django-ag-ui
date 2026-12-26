@@ -67,15 +67,17 @@ def _ends(order: Sequence[ThreadPrompt], stands: dict[str, int]) -> dict[int, in
 
 
 def _stands(messages: Sequence[Message], order: Sequence[ThreadPrompt]) -> dict[str, int]:
-    """Where each prompt stands: at its first copy that is as listed, for it was edited before."""
+    """Where each prompt stands: at its first copy as listed, unless a later turn is ahead of it."""
     stands: dict[str, int] = {}
-    for prompt in order:
+    for prompt in reversed(order):
+        later = [stands[one.id] for one in order if one.turn > prompt.turn and one.id in stands]
+        end = min(later, default=len(messages))
         held = [
             (at, all(prompt.likeness(message)))
             for at, message in enumerate(messages)
             if isinstance(message, UserMessage) and message.id == prompt.id
         ]
-        if held:
+        if held := [copy for copy in held if copy[0] < end] or held:
             stands[prompt.id] = next((at for at, alike in held if alike), held[-1][0])
     return stands
 
