@@ -132,7 +132,10 @@ then follows it to its end:
    that thread as it starts, so the question shows before the conversation row is saved.
 3. Every later event of the run, each with an SSE `id:` holding its sequence number, until
    `RUN_FINISHED` or `RUN_ERROR`. A tool call that names a parent which is not an assistant
-   message is sent without that parent, since the client would refuse it.
+   message is sent without that parent, since the client would refuse it. An event that names a
+   message, tool call or activity which the snapshot holds for another agent is sent without its
+   `subagentRunId`, for the same reason. The client then changes the one it holds, as a client
+   that watched the run did.
 
 **A stream starts over whatever `after` says.** A client that reconnects may send the last
 `id:` it received, and still gets the snapshot and every event: the snapshot takes it back to
@@ -192,6 +195,12 @@ messages that a client which watched the run holds. These cases are left:
 - **A client that loaded a stored thread without one of its thoughts.** If it keeps its own
   messages, the thought, or an activity the run drew over it, comes after them instead of in its
   place.
+- **A tool call whose id another agent used earlier in the thread**, as when the subagents of two
+  delegations both number their calls from one. A client that watched the run shows one call for
+  both, in the earlier place. A replay leaves the earlier call and its answer out, and shows the
+  run's own call where the run made it. It keeps the earlier call, and shows what the watching
+  client does, if it opened before the run started its own, or if the run first answered the
+  earlier one.
 - **A tool call id the run starts twice, with activities drawn over two messages**, for a client
   that already holds messages of the run. A thought can come out of its place. A host that
   rewrites the event stream can cause this.
