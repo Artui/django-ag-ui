@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from ag_ui.core import AssistantMessage, Message, UserMessage
+from ag_ui.core import AssistantMessage, FunctionCall, Message, ToolCall, UserMessage
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
@@ -29,7 +29,9 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    SystemPromptPart,
     TextPart,
+    ToolCallPart,
 )
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai_harness.compaction import SlidingWindowCompaction, SummarizingCompaction
@@ -39,6 +41,7 @@ from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from django_ag_ui.agent.unsaved_since import unsaved_since
@@ -345,6 +348,31 @@ async def test_a_run_that_answers_like_a_stored_turn_is_told_by_its_log() -> Non
     assert unsaved_since(history, row, unsaved={"m2"}) == 1
 
 
+async def test_a_run_counts_as_saved_only_where_the_thread_holds_its_prompt_as_posted() -> None:
+    thread = await _thread("proven", _sliding())
+    await thread.turn("m1", notes=[])
+    owner = SimpleNamespace(user=thread.user)
+    called = ModelResponse(parts=[ToolCallPart("look", {}, tool_call_id="c1")], run_id="m1")
+    unanswered = ModelRequest(parts=[SystemPromptPart("go on")])
+    call = ToolCall(id="c1", function=FunctionCall(name="look", arguments="{}"))
+    for text, saved in (("m1", ["m1"]), ("edited since", [])):
+        row: list[Message] = [
+            UserMessage(id="m1", content=text),
+            AssistantMessage(id="a1", content="Done.", tool_calls=[call]),
+        ]
+        found = await unsaved_runs(
+            thread.runs,
+            DefaultStepStore(owner),
+            "m1",
+            history=[*_left_with("Done.", "m1"), called, unanswered],
+            row=row,
+            thread_id="t1",
+            request=owner,
+        )
+        assert [run.run_id for run in found if isinstance(run, SavedRun)] == saved
+        assert len(found) == len(saved)
+
+
 async def test_a_run_cut_from_its_thread_is_found_however_soon_it_ended() -> None:
     thread = await _thread("brief", _sliding())
     await thread.turn("m1", notes=[])
@@ -547,23 +575,24 @@ async def test_a_mount_with_no_log_of_the_run_stores_the_thread_without_the_prom
 
 
 @pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
-async def test_a_resume_reads_a_log_only_for_a_compacted_run_its_thread_lacks(
+async def test_a_resume_reads_a_log_only_for_a_run_its_thread_lacks(
     killed: bool,
 ) -> None:
     thread = await _thread("counted", _sliding())
     await thread.turn("m1", notes=[], killed=killed)
     await thread.turn("m2", source="m1", killed=killed)
-    assert thread.runs.reads == []
+    assert thread.runs.reads == ([("m1", None)] if killed else [])
+    thread.runs.reads.clear()
 
     await thread.turn("m3", source="m2", notes=[])
 
     assert thread.runs.reads == ([("m2", None), ("m1", None)] if killed else [])
 
 
-async def test_the_log_of_a_run_in_a_stored_thread_is_read_to_its_start_only() -> None:
+async def test_the_log_of_a_run_the_thread_holds_is_read_to_its_start_only() -> None:
     _, killed = await _saved_and_killed(_sliding)
 
-    assert killed.runs.reads == [("m2", 2), ("m1", 2)]
+    assert killed.runs.reads == [("m2", 2), ("m2", None), ("m1", 2)]
 
 
 async def test_a_mount_that_stores_no_thread_reads_no_log() -> None:

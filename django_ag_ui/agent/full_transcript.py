@@ -20,6 +20,7 @@ from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 
 def full_transcript(
@@ -46,9 +47,7 @@ def full_transcript(
         return [*(row[:past] if past and not added else row), *added]
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     last = max(shared, key=lambda index: positions[kept[index].id], default=-1)
-    end = positions[kept[last].id] + 1 if shared else 0
-    while shared and end < len(row) and _goes_along(row[end]):
-        end += 1
+    end = _end_of_step(row, positions[kept[last].id] + 1) if shared else 0
     told = [[one.text] for message in row[end:past] for one in said_prompts(message)]
     tail = [
         message
@@ -137,6 +136,24 @@ def _shown(message: UserMessage) -> SaidPrompt:
     """What a dump of a prompt says, which may have lost the files that went with its text."""
     said = said_prompts(message)[0]
     return replace(said, files=None) if said.text else said
+
+
+def _end_of_step(row: Sequence[Message], end: int) -> int:
+    """Past what a history to ``end`` leaves out: a note after a text only if no answer follows."""
+    noted = own = end
+    while noted < len(row) and (_goes_along(row[noted]) or _is_note(row[noted])):
+        noted += 1
+    while own < noted and _goes_along(row[own]):
+        own += 1
+    answered = noted < len(row) and not isinstance(row[noted], UserMessage)
+    return own if answered and not isinstance(row[end - 1], ToolMessage) else noted
+
+
+def _is_note(message: Message) -> bool:
+    return (
+        isinstance(message, ActivityMessage)
+        and message.activity_type == ENQUEUED_MESSAGES_ACTIVITY_TYPE
+    )
 
 
 def _goes_along(message: Message) -> bool:

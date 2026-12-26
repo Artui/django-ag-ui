@@ -411,7 +411,7 @@ def test_a_prompt_is_matched_without_the_inline_file_its_dump_lost() -> None:
     dumped = [UserMessage(id="other", role="user", content=[said]), _text("f", "a cat")]
     stored = [UserMessage(id="u1", role="user", content=[said, image]), _text("a1", "a cat")]
 
-    assert _ids(lend_stored_ids(dumped, stored, named={"other"})) == ["u1", "a1"]
+    assert _ids(lend_stored_ids(dumped, stored)) == ["u1", "a1"]
 
 
 def test_a_reply_under_its_stored_id_brings_the_turns_after_it_back() -> None:

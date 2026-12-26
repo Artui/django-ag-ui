@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.130.0] — 2026-12-26
+
+### Fixed
+
+- **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
+  at the same moment both ran it, posted or resumed, and one resumed again later ran it again, also after
+  the call had failed or been denied. The request now claims the approval in the step store before its run
+  starts, also through a `ScopedStepStore`, and for an anonymous caller whose step store records them. A run
+  that ends before the call starts gives the approval back, and the claim of a killed worker lapses after
+  the run timeout, or after 30 seconds without one.
+- **Two answers are refused that were taken before**, on such a mount. One for a call that has been
+  answered, or that another request is answering, gets the `404` "no call is held for that answer", which
+  names the call in `calls`; a resume of it used to run the call again. One sent under a `runId` that the
+  store already holds gets the `409` "that run id was used before", and takes no approval; it used to end
+  in `RUN_ERROR`. A step store of your own without django-spec-agents' `ApprovalClaiming` methods still
+  runs two approvals sent at the same moment, and an anonymous caller whose step store records nothing is
+  not checked. See
+  [One approval runs a call once](https://artui.github.io/django-ag-ui/tool-approval/#one-approval-runs-a-call-once).
+- **The prompt of a killed run is no longer taken for one of another branch that reads the same.** Where a resume
+  of that run cut a turn from the thread, and the prompt of that turn said the same, the run's own prompt was stored
+  under the id of the one that was cut.
+- **In a thread whose every run was killed, a prompt posted ahead of another in one post keeps its own id.** Such a
+  thread holds nothing yet. This needs a `run_store=` and a signed-in user. With only a `step_store=`, or where the
+  killed run had failed after a tool call, the prompt still gets an id the server made. Either way it is stored
+  without its `metadata` or inline files.
+- **A resume no longer drops stored turns because a run's words match an earlier one.** After a compaction
+  that left a run with no prompt, public tool call or tool result, a resume found the run's turn by what it
+  said. A run that was never saved could so count as an earlier turn that said the same, and the turns after
+  that one were lost. They now stay, unless the run's log shows which turn is the run's.
+- **An older saved run told only by its words keeps the turns after it.** That is so with only a
+  `step_store=`, for an anonymous caller, or once the log is pruned: the thread keeps turns the resumed run
+  never saw, where it dropped them before. With a `run_store=` and a signed-in user they are dropped as
+  before. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A resume stores what a tool enqueued in a run that was killed before its save.** A message sent with
+  `RunContext.enqueue` was lost from the thread when a compaction in that run removed it, or when the run
+  was killed before the model answered it, although the person had seen it. With a `run_store=` and a
+  signed-in user it is now stored as the activity it streamed as, in its place and once, as the run's log
+  holds it, also when that run is resumed again. Where a prompt sent again to a later killed run cut the thread
+  at the run or before it, the message is dropped with the run's other steps. After a compaction it can also be lost
+  where the run was sent a stored prompt again and a second run after it was killed too. A resume of an unsaved run now
+  reads that run's whole log, where it read its start.
+- **Without the run's log, such a message is still not stored.** That is so with only a `step_store=`, for
+  an anonymous caller, or once the log is pruned. See [conversation
+  persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.69.0**, in the core dependency and in every extra that names
+  it. That release lets one run claim an approval, and tells a parent of a refused work item once.
+
 ## [0.129.0] — 2026-12-26
 
 ### Added
@@ -7141,7 +7192,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...HEAD
+[0.130.0]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...v0.130.0
 [0.129.0]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0
 [0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0

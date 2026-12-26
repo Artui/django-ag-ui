@@ -132,6 +132,25 @@ async def test_a_killed_branch_of_an_older_run_keeps_later_turns_only_if_unanswe
     assert names == (["m1", "m2", "m3", "m4"] if fails else ["m1", "m3", "m4"])
 
 
+async def test_a_resume_of_a_run_the_thread_holds_drops_the_turns_after_it() -> None:
+    thread = await _two_turns("holder", keep=None)
+    await thread.turn("m3", source="m2", notes=[])
+
+    await thread.turn("m4", source="m2", notes=[])
+
+    assert [name for name, _ in _asked(thread)] == ["m1", "m2", "m4"]
+
+
+async def test_a_resume_of_a_saved_run_that_was_cut_drops_the_turns_it_never_had() -> None:
+    thread = await _two_turns("returner", keep=None)
+    await thread.turn("m3", source="m1", notes=[])
+    assert [name for name, _ in _asked(thread)] == ["m1", "m3"]
+
+    await thread.turn("m4", source="m2", notes=[])
+
+    assert [name for name, _ in _asked(thread)] == ["m1", "m2", "m4"]
+
+
 @pytest.mark.parametrize("again", ["m2", "edited"])
 @pytest.mark.parametrize(("strategy", "keep"), [(_sliding, 3), (_copying, 1), (_copying, 3)])
 async def test_a_saved_prompt_posted_again_to_unanswered_runs_keeps_the_turns_before_it(
@@ -176,7 +195,8 @@ async def test_a_saved_run_that_was_posted_nothing_is_stored_once(
     await thread.turn("m5", source="m4", notes=[])
 
     assert _said(thread.row).count("Answer 4.") == 1
-    assert [run_id for run_id, _ in thread.runs.reads] == ["m4", "answers-m3"]
+    # The start of each log, and the rest of the one whose run the thread lacks.
+    assert thread.runs.reads == [("m4", 2), ("m4", None), ("answers-m3", 2)]
 
 
 @pytest.mark.parametrize("strategy", [_sliding, _summarizing])

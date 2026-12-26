@@ -383,6 +383,58 @@ class TestTheIdentifierCheck:
         assert caught.value is bare
 
 
+class _ClaimingStore(_MemoryStore):
+    """A ledger that hands out approvals, noting what each method was asked with."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[tuple[str, dict[str, Any]]] = []
+        self.answer = True
+
+    async def claim_approval(self, **claim: Any) -> bool:
+        self.asked.append(("claim", claim))
+        return self.answer
+
+    async def release_approval(self, **claim: Any) -> bool:
+        self.asked.append(("release", claim))
+        return self.answer
+
+    async def settle_approval(self, **claim: Any) -> bool:
+        self.asked.append(("settle", claim))
+        return self.answer
+
+
+class TestTheApprovalClaims:
+    def test_a_store_without_the_claims_is_not_offered_them(self) -> None:
+        store = _scoped(_MemoryStore(), "s")
+        names = ("claim_approval", "release_approval", "settle_approval")
+        assert [name for name in names if hasattr(store, name)] == []
+
+    @pytest.mark.parametrize("answer", [True, False])
+    async def test_both_run_ids_carry_the_prefix_and_the_call_is_as_sent(
+        self, answer: bool
+    ) -> None:
+        inner = _ClaimingStore()
+        inner.answer = answer
+        store = _scoped(inner, "s")
+        claim = {"run_id": "r1", "tool_call_id": "c1", "claimed_by": "r2"}
+        lease = timedelta(seconds=5)
+
+        answers = [
+            await store.claim_approval(**claim, lease=lease),
+            await store.release_approval(**claim),
+            await store.settle_approval(**claim),
+        ]
+
+        kept = {"run_id": "s:r1", "tool_call_id": "c1", "claimed_by": "s:r2"}
+        assert answers == [answer] * 3
+        assert inner.asked == [
+            ("claim", {**kept, "lease": lease}),
+            ("release", kept),
+            ("settle", kept),
+        ]
+
+
 class TestThroughTheMount:
     """The recipe the finding is about: two endpoints, one shared factory."""
 

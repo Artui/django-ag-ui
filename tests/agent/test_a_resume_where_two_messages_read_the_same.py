@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import pytest
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai import FunctionToolset, RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
@@ -41,13 +42,14 @@ def _keeping(keep: int) -> AbstractCapability[Any]:
 _STRATEGIES = pytest.mark.parametrize("strategy", [_sliding, _summarizing, _keeping])
 _LOSING = pytest.mark.parametrize("strategy", [_sliding, _summarizing])
 _KEEPS = pytest.mark.parametrize("keep", [1, 2, 3])
+_LOGS = pytest.mark.parametrize("logs", [lambda: None, DefaultRunStore], ids=["steps", "log"])
 _KILLED = pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
 
 
 class _Thread:
     """A thread whose runs compact before each request, with a private tool that returns much."""
 
-    def __init__(self, user: Any, strategy: AbstractCapability[Any]) -> None:
+    def __init__(self, user: Any, strategy: AbstractCapability[Any], **options: Any) -> None:
         self.store = _KilledStore()
         self.seen: list[list[ModelMessage]] = []
         self._calls = self._called = 0
@@ -61,6 +63,7 @@ class _Thread:
             get_user=lambda _request: user,
             capabilities=[strategy, CompactionThreshold(tokens=60)],
             toolsets=[FunctionToolset([Tool(self._look, name="look", ui_visibility="private")])],
+            **options,
         )
 
     def _look(self, ctx: RunContext[Any]) -> str:
@@ -88,7 +91,9 @@ class _Thread:
         self._answer = options.get("answer", "Done.")
         self.store.killed = options.get("killed", False)
         prompt = {**_user(name, ""), "content": content or name}
-        body = _post(_body([*options.get("before", []), prompt], run_id=name))
+        body = _post(
+            _body([*options.get("before", []), prompt], run_id=options.get("run_id", name))
+        )
         source = options.get("source")
         answered = await self._view(body, **({"resume_from": source} if source else {}))
         frames = _frames(await _drain(answered))
@@ -96,8 +101,8 @@ class _Thread:
         assert not [frame for frame in frames if frame["type"] == "RUN_ERROR"]
 
 
-async def _thread(strategy: AbstractCapability[Any]) -> _Thread:
-    return _Thread(await _user_named("resumer"), strategy)
+async def _thread(strategy: AbstractCapability[Any], **options: Any) -> _Thread:
+    return _Thread(await _user_named("resumer"), strategy, **options)
 
 
 def _prompt_ids(row: Sequence[dict[str, Any]]) -> list[str]:
@@ -213,19 +218,40 @@ async def test_an_older_run_that_answered_like_a_later_one_keeps_the_turns_after
     assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
 
 
+@_LOGS
+@_LOSING
 @pytest.mark.django_db(transaction=True)
-async def test_an_unsaved_run_that_answered_like_one_turn_still_counts_as_that_turn() -> None:
-    # What is left: nothing in the history or the thread tells this from a resume of m1.
-    thread = await _thread(_summarizing(1))
-    await thread.turn("m1")
-    first = thread.row
-    await thread.turn("m2", source="m1", answer="It is blue.")
-    await thread.turn("unsaved", source="m2", calls=2, killed=True)
+async def test_an_unsaved_run_that_answered_like_one_turn_keeps_the_turns_after_it(
+    strategy: Any, logs: Any
+) -> None:
+    thread = await _thread(strategy(1), run_store=logs())
+    await thread.turn("m1", answer="Hello.")
+    await thread.turn("m2", source="m1")
+    await thread.turn("m3", source="m2", answer="It is blue.")
+    before = thread.row
+    await thread.turn("unsaved", source="m3", calls=2, killed=True)
 
-    await thread.turn("m3", source="unsaved")
+    await thread.turn("m4", source="unsaved")
 
-    assert thread.row[: len(first)] == first
-    assert _prompt_ids(thread.row) == ["m1", "m3"]
+    assert "unsaved" not in _prompts(thread.seen[-1])
+    assert thread.row[: len(before)] == before
+    _assert_no_id_twice(thread.row)
+
+
+@_LOSING
+@pytest.mark.django_db(transaction=True)
+async def test_an_older_run_only_its_words_tell_keeps_the_turns_after_it(strategy: Any) -> None:
+    thread = await _thread(strategy(1))
+    await thread.turn("m1", answer="Hello.")
+    await thread.turn("m2", source="m1", calls=2, answer="It is blue.")
+    await thread.turn("m3", source="m2")
+    before = thread.row
+
+    await thread.turn("m4", source="m2")
+
+    assert thread.row[: len(before)] == before
+    assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
+    assert _contents(thread.row, "assistant") == ["Hello.", "It is blue.", "Done.", "Done."]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -243,17 +269,17 @@ async def test_a_note_that_ends_like_a_shortened_prompt_is_not_a_copy_of_a_store
     assert thread.row[: len(before)] == before
 
 
-# --- A resume of a saved run still drops the turns after it ---
+# --- A resume of a run an id or its log places drops the turns after it ---
 
 
 @pytest.mark.parametrize("note", [None, "a note"], ids=["plain", "note"])
 @_KEEPS
 @_STRATEGIES
 @pytest.mark.django_db(transaction=True)
-async def test_a_resume_of_a_saved_run_drops_the_turns_after_it(
+async def test_a_resume_of_a_run_its_log_shows_saved_drops_the_turns_after_it(
     strategy: Any, keep: int, note: str | None
 ) -> None:
-    thread = await _thread(strategy(keep))
+    thread = await _thread(strategy(keep), run_store=DefaultRunStore())
     await thread.turn("m1")
     await thread.turn("m2", source="m1", calls=3, note=note, answer="It is blue.")
     saved = thread.row
@@ -263,6 +289,23 @@ async def test_a_resume_of_a_saved_run_drops_the_turns_after_it(
 
     assert thread.row[: len(saved)] == saved
     assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_asked_again_that_answered_like_an_earlier_turn_keeps_every_turn() -> None:
+    # The log says the run was posted m2, and its answer reads like that of m1.
+    thread = await _thread(_summarizing(1), run_store=DefaultRunStore())
+    await thread.turn("m1")
+    await thread.turn("m2", source="m1", answer="It is blue.")
+    await thread.turn("m3", source="m2", answer="It is red.")
+    before = thread.row
+    again = {"before": [], "source": "m1", "calls": 2, "killed": True}
+    await thread.turn("m2", run_id="again", **again)
+
+    await thread.turn("m4", source="again")
+
+    assert thread.row[: len(before)] == before
+    assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
 
 
 @_KEEPS
@@ -281,3 +324,38 @@ async def test_a_run_that_still_has_its_prompt_drops_the_turns_that_answer_the_s
 
     assert thread.row[: len(saved)] == saved
     assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGS
+async def test_a_killed_prompt_is_not_taken_for_one_of_another_branch_that_reads_the_same(
+    logs: Any,
+) -> None:
+    store = _KilledStore()
+    replies = list("abcd")
+
+    async def stream(_messages: list[ModelMessage], _info: Any) -> Any:
+        yield replies.pop(0)
+
+    user = await _user_named("twin")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream),
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+        run_store=logs(),
+    )
+
+    async def turn(run: str, name: str, content: str, **resume: str) -> None:
+        body = _body([_user(name, content)], run_id=run)
+        await _drain(await view(_post(body), **resume))
+
+    await turn("r1", "u1", "one")
+    await turn("r2", "u2", "same", resume_from="r1")
+    store.killed = True
+    await turn("r3", "u3", "same", resume_from="r1")
+    store.killed = False
+    await turn("r4", "u4", "four", resume_from="r3")
+
+    assert [row["id"] for row in _row(store) if row["role"] == "user"] == ["u1", "u3", "u4"]
