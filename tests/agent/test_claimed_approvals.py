@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, cast
 
 import pytest
@@ -27,6 +28,24 @@ class _Noting:
     async def settle_approval(self, **claim: Any) -> bool:
         self.noted.append("settled")
         return "released" not in self.noted
+
+
+class _Shared:
+    """Claims as a step store keeps them: written at once, and answered a turn later."""
+
+    def __init__(self) -> None:
+        self.holders: dict[str, str] = {}
+
+    async def claim_approval(self, *, tool_call_id: str, claimed_by: str, **claim: Any) -> bool:
+        taken = self.holders.setdefault(tool_call_id, claimed_by) == claimed_by
+        await asyncio.sleep(0)
+        return taken
+
+    async def release_approval(self, *, tool_call_id: str, claimed_by: str, **claim: Any) -> bool:
+        if self.holders.get(tool_call_id) != claimed_by:
+            return False
+        del self.holders[tool_call_id]
+        return True
 
 
 def _claims_on(steps: Any) -> ClaimedApprovals:
@@ -90,3 +109,17 @@ async def test_a_run_that_gave_its_approval_back_does_not_run_the_call() -> None
         )
 
     assert ran == []
+
+
+async def test_of_two_requests_naming_the_same_calls_in_opposite_order_one_takes_both() -> None:
+    steps = _Shared()
+    requests = [
+        ClaimedApprovals(steps, asked_by="first", calls=calls, run_id="second", lease=RUN_LEASE)
+        for calls in (["c-1", "c-2"], ["c-2", "c-1"])
+    ]
+
+    lost = await asyncio.gather(*(request.take() for request in requests))
+
+    assert lost == [None, "c-1"]
+    assert sorted(steps.holders) == ["c-1", "c-2"]
+    assert len(set(steps.holders.values())) == 1

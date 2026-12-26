@@ -327,6 +327,109 @@ async def test_a_client_that_leaves_between_two_events_gives_the_approval_back(w
     assert thread.ran == ["old"]
 
 
+class _UnansweredStore(DefaultStepStore):
+    """Makes the write named ``at``, and never says how it went."""
+
+    at = ""
+    made: asyncio.Event
+
+    async def claim_approval(self, **claim: Any) -> bool:
+        return await self._unanswered("claim", await super().claim_approval(**claim))
+
+    async def settle_approval(self, **claim: Any) -> bool:
+        return await self._unanswered("settle", await super().settle_approval(**claim))
+
+    async def _unanswered(self, write: str, said: bool) -> bool:
+        if write == self.at:
+            self.made.set()
+            await asyncio.Event().wait()
+        return said
+
+
+async def _left_at(write: str, asking: Callable[[], Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The client of ``asking`` leaves while ``write`` has been made and not answered."""
+    monkeypatch.setattr(_UnansweredStore, "at", write)
+    monkeypatch.setattr(_UnansweredStore, "made", asyncio.Event(), raising=False)
+    left = asyncio.ensure_future(asking())
+    async with asyncio.timeout(5):
+        await _UnansweredStore.made.wait()
+    left.cancel()
+    await asyncio.gather(left, return_exceptions=True)
+    monkeypatch.setattr(_UnansweredStore, "at", "")
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["free", "taken-elsewhere"])
+@_each_way
+async def test_a_client_that_leaves_while_its_approval_is_claimed_holds_nothing(
+    way: str, elsewhere: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = await _thread(store=_UnansweredStore)
+    steps = DefaultStepStore(SimpleNamespace(user=thread.options["get_user"](None)))
+    theirs = {"run_id": "first", "tool_call_id": "c-purge", "claimed_by": "elsewhere"}
+    if elsewhere:
+        assert await steps.claim_approval(**theirs, lease=RUN_LEASE)
+
+    await _left_at("claim", lambda: _answered(thread, "second", way), monkeypatch)
+
+    kept = [claim.idempotency_key async for claim in _claims()]
+    assert kept == (["elsewhere"] if elsewhere else [])
+    if elsewhere:
+        assert await steps.release_approval(**theirs)
+    assert await _ended(await _answered(thread, "third", way)) == "RUN_FINISHED"
+    assert thread.ran == ["old"]
+
+
+@_each_way
+async def test_a_client_that_leaves_as_its_approval_is_settled_has_used_it_up(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = await _thread(store=_UnansweredStore)
+
+    async def approve() -> None:
+        await _drain(await _answered(thread, "second", way))
+
+    await _left_at("settle", approve, monkeypatch)
+
+    assert _refusal(await _answered(thread, "third", way)) == _not_held()
+    assert thread.ran == []
+
+
+class _Lingers(AbstractCapability[Any]):
+    """Holds the run inside the first purge, once it has done its work."""
+
+    def __init__(self) -> None:
+        self.reached = asyncio.Event()
+
+    async def wrap_tool_execute(self, ctx: Any, *, call: Any, args: Any, **kwargs: Any) -> Any:
+        result = await kwargs["handler"](args)
+        if call.tool_call_id == "c-purge":
+            self.reached.set()
+            await asyncio.Event().wait()
+        return result
+
+
+@_each_way
+async def test_after_a_stop_in_the_first_of_two_sequential_calls_the_thread_approves_the_second(
+    way: str,
+) -> None:
+    lingers = _Lingers()
+    thread = await _thread(_PURGE, _WIPE, purge={"sequential": True}, capabilities=[lingers])
+    reading = asyncio.ensure_future(_drain(await _both(way, thread, "second")))
+    async with asyncio.timeout(5):
+        await lingers.reached.wait()
+    reading.cancel()
+    await asyncio.gather(reading, return_exceptions=True)
+    wipe = _answer("c-wipe", approved=True)
+
+    second = await thread.answered("third", answers=[wipe], source="first")
+    assert await _ended(second) == "RUN_ERROR"
+    assert _refusal(await _both("resumed", thread, "fourth")) == _not_held("c-purge")
+    posted = await thread.answered("fifth", _ASKED, _asks_both(), answers=[wipe])
+
+    assert await _ended(posted) == "RUN_FINISHED"
+    assert thread.ran == ["old", "logs"]
+
+
 @pytest.mark.parametrize(
     ("seconds", "lease"), [(120, timedelta(seconds=120)), (0, RUN_LEASE)], ids=["bound", "unbound"]
 )
@@ -373,13 +476,17 @@ async def test_a_run_whose_approval_another_one_took_does_not_run_the_call(
     assert [run_id.removeprefix("inner:") for run_id in ran] == ["third"]
 
 
+def _asks_both() -> dict[str, Any]:
+    """The one message that asked for both purges, as a client posts it."""
+    wipe = _asks("c-wipe", "purge", {"target": "logs"})["toolCalls"]
+    return {**_POSTED[1], "toolCalls": [*_POSTED[1]["toolCalls"], *wipe]}
+
+
 def _both(way: str, thread: _Purges, run_id: str) -> Any:
     answers = [_APPROVED, _answer("c-wipe", approved=True)]
     if way == "resumed":
         return thread.answered(run_id, answers=answers, source="first")
-    wipe = _asks("c-wipe", "purge", {"target": "logs"})["toolCalls"]
-    asks = {**_POSTED[1], "toolCalls": [*_POSTED[1]["toolCalls"], *wipe]}
-    return thread.answered(run_id, _ASKED, asks, answers=answers)
+    return thread.answered(run_id, _ASKED, _asks_both(), answers=answers)
 
 
 @_each_way

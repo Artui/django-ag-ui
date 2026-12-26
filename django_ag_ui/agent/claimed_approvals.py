@@ -30,13 +30,13 @@ class ClaimedApprovals(AbstractCapability[Any]):
         self._held: set[str] = set()
 
     async def take(self) -> str | None:
-        """Claim every call, or none and name the one that another request has."""
+        """Claim all or name another's; held before each await, so a cut-off claim goes back."""
         try:
             for call in self._calls:
+                self._held.add(call)
                 if not await self._steps.claim_approval(**self._claim(call), lease=self._lease):
                     await self.give_back()
                     return call
-                self._held.add(call)
         except BaseException:
             await self.give_back()
             raise
