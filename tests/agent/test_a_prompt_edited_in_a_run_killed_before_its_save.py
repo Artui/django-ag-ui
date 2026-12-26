@@ -11,6 +11,7 @@ from django_spec_agents.contrib.store.models import StoredRunLog
 
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.is_compacted import is_compacted
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _shape
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _INLINE,
@@ -210,7 +211,7 @@ async def test_an_edit_a_worker_ran_is_stored_too(strategy: Any) -> None:
 
 @_KEEPS
 @pytest.mark.parametrize("mount", ["steps-alone", "anonymous", "pruned"])
-async def test_a_mount_with_no_log_of_the_run_keeps_the_stored_text(
+async def test_a_mount_with_no_log_of_the_run_stores_the_edit_its_steps_still_hold(
     mount: str, keep: int | None
 ) -> None:
     options: dict[str, Any] = {} if mount == "pruned" else {"run_store": None}
@@ -231,7 +232,9 @@ async def test_a_mount_with_no_log_of_the_run_keeps_the_stored_text(
 
     await thread.turn("m4", source="m3", notes=[])
 
-    assert _asked(thread) == [("m1", "m1"), ("m2", "m2"), ("m4", "m4")]
+    # Where a compaction dropped the edited prompt, no copy of it is left anywhere.
+    held = "m2" if keep == 1 else "m2 edited"
+    assert _asked(thread) == [("m1", "m1"), ("m2", held), ("m4", "m4")]
     assert ("Answer 2." in _said(thread.row)) is (keep == 1)
 
 
@@ -247,6 +250,7 @@ async def test_a_thread_already_stored_with_the_old_text_is_not_changed(then: st
     # As a release before this one stored it.
     held = [{**m, "content": "m2"} if m["id"] == "m2" else m for m in thread.row]
     thread.store.rows["t1"] = replace(thread.store.rows["t1"], messages=held)
+    await saved_by_an_older_release()
 
     await thread.turn("m5", source=source, notes=[])
 

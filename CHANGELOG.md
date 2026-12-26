@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A resume keeps every prompt of the thread, with its id, its files and its metadata.** After a resume of an
+  earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its image, its
+  `metadata` or its id: the first of two sent in one turn, one that a capability had added a prompt to, one whose
+  run failed before any reply, and one sent after a run that failed past a tool call. Each step snapshot now lists
+  the thread's prompts in order, and the stored thread follows that list. The list takes about 180 bytes for a
+  prompt with one file, in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
+
+### Changed
+
+- **A turn that only another branch holds leaves the thread on a resume**, unless the resumed run's history was
+  compacted or that run was killed before the model answered. Some of them stayed before.
+- **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
+  ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
+- **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
+  id it is told by. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
 ## [0.130.0] — 2026-12-26
 
 ### Fixed

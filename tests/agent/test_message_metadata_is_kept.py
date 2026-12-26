@@ -347,9 +347,9 @@ async def test_the_models_messages_hold_none_of_it() -> None:
     assert len(model.seen) == 4
     for messages in model.seen:
         requests = [message for message in messages if isinstance(message, ModelRequest)]
-        carried = "django_ag_ui_client_metadata"
+        carried = ("django_ag_ui_client_metadata", "django_ag_ui_client_prompts")
         beside = [
-            {key: value for key, value in (request.metadata or {}).items() if key != carried}
+            {key: value for key, value in (request.metadata or {}).items() if key not in carried}
             for request in requests
         ]
         held = repr([[request.parts for request in requests], beside])
@@ -384,7 +384,7 @@ async def test_two_prompts_of_one_cut_turn_never_swap_what_they_carry() -> None:
     prompts = [m for m in await _read(server) if m["role"] == "user"]
     assert [(m["content"], m.get("metadata")) for m in prompts] == [
         ("ask u1", None),
-        ("ask u2", None),
+        ("ask u2", _metadata("u2")),
         ("ask u3", _metadata("u3")),
         ("ask u4", None),
     ]

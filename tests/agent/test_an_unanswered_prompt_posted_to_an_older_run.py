@@ -129,17 +129,8 @@ async def test_a_prompt_two_killed_runs_were_sent_stays_ahead_of_what_followed_i
     assert _ids(thread) == ["m1", "m2", "m3", "m4", "m5"]
 
 
-@pytest.mark.parametrize(
-    ("keep", "stored"),
-    [
-        (1, ["m1", "Answer 1.", "m2", "Answer 2.", "m5", "m3"]),
-        (50, ["m1", "Answer 1.", "m2", "m3"]),
-    ],
-    ids=["compacted", "whole"],
-)
-async def test_an_answered_prompt_posted_between_new_ones_to_an_older_killed_run(
-    keep: int, stored: list[str]
-) -> None:
+@pytest.mark.parametrize("keep", [1, 50], ids=["compacted", "whole"])
+async def test_an_answered_prompt_posted_between_new_ones_to_an_older_killed_run(keep: int) -> None:
     thread = await _thread("poster", _sliding(keep))
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", notes=[])
@@ -147,7 +138,8 @@ async def test_an_answered_prompt_posted_between_new_ones_to_an_older_killed_run
     await thread.turn("m3", source="m1", posted=posted, killed=True)
     await thread.turn("m4", source="m3", notes=[])
 
-    assert [m.get("content") for m in thread.row][: len(stored)] == stored
+    said = [m.get("content") for m in thread.row]
+    assert said[:5] == ["m1", "Answer 1.", "m5", "m2", "m3"]
 
 
 async def test_the_turn_of_a_killed_run_stays_ahead_of_a_prompt_it_never_read() -> None:
@@ -175,13 +167,15 @@ async def test_only_the_prompt_a_compaction_dropped_is_refused(strategy: Any) ->
     assert _asked(thread) == [(f"m{n}", f"m{n}") for n in range(1, 6)]
 
 
-async def test_a_prompt_the_run_read_with_a_later_one_is_still_refused() -> None:
+async def test_a_prompt_the_run_read_with_a_later_one_can_be_edited() -> None:
     thread = await _thread("editor", _sliding(50))
     await thread.turn("m1", notes=[])
     both = [_user("m2", "m2"), _user("m3", "m3")]
     await thread.turn("m3", source="m1", posted=both, notes=[])
 
-    assert _refusal("m2") in await _error(thread, "m3", [_user("m2", "edited")])
+    await thread.turn("m4", source="m3", posted=[_user("m2", "edited")], notes=[])
+
+    assert _asked(thread) == [("m1", "m1"), ("m2", "edited")]
 
 
 @pytest.mark.parametrize("said", ["ok", None], ids=["answered-alike", "answered-apart"])
