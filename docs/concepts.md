@@ -1162,7 +1162,8 @@ file refs included, from a copy in the step store's snapshot. The copy is beside
 the prompt, in pydantic-ai's `ModelRequest.metadata`, and is never sent to the
 model. It has two limits: a run recorded before django-ag-ui 0.113.0 has no copy,
 and of several user messages posted in one turn only the last gets its `metadata`
-back.
+back from a run recorded before its [thread's prompts were
+listed](#which-run-a-resume-continues).
 
 ### Bytes reach the model, not the row
 
@@ -1194,9 +1195,10 @@ queued message carried. So resuming a run whose prompt was a pasted image keeps 
 image, even after a resume of an earlier run in the same thread has cut that turn
 from the row.
 
-Once the row has lost such a file, a resume cannot bring it back from:
+Once the row has lost such a file, a resume cannot bring it back from a run recorded
+before 0.109.0, which has no digests. From a later run that was recorded before its
+[thread's prompts were listed](#which-run-a-resume-continues), it cannot bring back:
 
-- a run recorded before 0.109.0, which has no digests;
 - several prompts sent in one turn, of which only the last keeps its inline
   files, and an earlier one that was only a file is left out of the thread;
 - a prompt that resumed a run the model never finished answering, such as one
