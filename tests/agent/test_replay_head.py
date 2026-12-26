@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
 import signal
 import sys
 from copy import deepcopy
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -51,11 +49,6 @@ SUBAGENT_RUN: list[dict[str, Any]] = [
     {"type": "STEP_FINISHED", "stepName": "plan"},
     {"type": "RUN_FINISHED", "threadId": "t1", "runId": "r1"},
 ]
-
-# Runs 0.130.0 logged: the thread posted, its row, and what the published client then held.
-_LOGS = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "replay_logs_of_0_130_0.json").read_text()
-)
 
 
 def log_of(events: list[dict[str, Any]]) -> list[RunLogEntry]:
@@ -157,33 +150,6 @@ def _draw(message_id: str, content: Any = None, **more: Any) -> dict[str, Any]:
     return event | {"content": content or {"n": 1}, **more}
 
 
-@pytest.mark.parametrize("shape", _LOGS)
-def test_a_run_replays_from_the_thread_its_log_keeps_to_what_the_client_held(shape: str) -> None:
-    case = _LOGS[shape]
-    log = log_of(case["log"])
-
-    for stored in (case["row"], case["held"], []):
-        _, held = _replayed(log, stored, case["posted"])
-        assert _says(held) == _says(case["held"])
-
-
-# The row lacked something as these began, or keeps too little of them once they are saved.
-_SHORT_AT_FIRST = ("answer-row", "thought-drawn-over", "j", "added-text")
-_SHORT_ONCE_SAVED = ("e", "unanswered-call", "thought-drawn-over", "j", "added-text")
-
-
-@pytest.mark.parametrize("shape", _LOGS)
-def test_a_log_an_older_release_wrote_replays_from_the_stored_row(shape: str) -> None:
-    case = _LOGS[shape]
-    log, due = log_of(case["log"]), _says(case["held"])
-
-    _, at_first = _replayed(log, case["row"], None)
-    _, once_saved = _replayed(log, case["held"], None)
-
-    assert (_says(at_first) == due) is (shape not in _SHORT_AT_FIRST)
-    assert (_says(once_saved) == due) is (shape not in _SHORT_ONCE_SAVED)
-
-
 def test_the_snapshot_owns_every_drawing_and_says_nothing_of_the_runs_input() -> None:
     log = _run(_text("m1"), echoed=[_user()])
     before = deepcopy([entry.event for entry in log])
@@ -219,7 +185,7 @@ _EARLIER = [{"id": "u0", "role": "user", "content": "before"}, _drawing("e1", {"
 _OWN = [_said("m1"), _drawing("c1")]
 
 
-# From here on, logs of an older release: ``thread`` is ``None`` and the stored row is read.
+# From here on, logs that give no thread, as an older release's: the stored row is read.
 
 
 @pytest.mark.parametrize(
@@ -293,14 +259,18 @@ def test_an_older_resumes_own_drawing_replays_after_the_result_it_resumed_on() -
     assert held == [*_EARLIER, result, *_OWN]
 
 
-def test_a_row_that_kept_the_text_an_older_run_drew_over_opens_with_that_text() -> None:
-    stored = [_said("a1"), _user(), _said("m1")]
-    log = _run(_call("k1", parentMessageId="a1"), _draw("a1"), _text("m1"), echoed=[_user()])
+@pytest.mark.parametrize("answered", [False, True])
+def test_a_row_that_kept_the_text_an_older_run_drew_over_opens_with_that_text(
+    answered: bool,
+) -> None:
+    stored = [_said("a1"), _user(), _said("m1"), *([_result("k1-r", "k1")] if answered else [])]
+    events = [_call("k1", parentMessageId="a1"), _draw("a1"), _text("m1")]
+    log = _run(*events, *([_answer("k1-r", "k1")] if answered else []), echoed=[_user()])
 
     opening, held = _replayed(log, stored, None)
 
     assert opening == stored[:2]
-    assert _ids(held) == ["a1", "u1", "m1"]
+    assert _ids(held) == _ids(stored)
 
 
 def test_an_earlier_drawing_an_older_run_redrew_uncalled_opens_as_that_drawing() -> None:

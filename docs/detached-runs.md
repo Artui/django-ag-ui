@@ -217,7 +217,12 @@ messages that a client which watched the run holds. These cases are left:
 - **A file posted inline.** Its bytes show only where the stored thread still holds the message
   unchanged.
 - **A log an older release wrote.** It does not hold the thread, so the replay works it out from
-  the stored one, and can get messages out of order or twice. This ends when the log is pruned.
+  the stored one, and can get messages out of order, twice or without the text they had before the
+  run. This ends when the log is pruned. The same can happen where the store refused the log's copy
+  of the thread.
+- **A turn from a mount with no `run_store=`**, where two mounts share a conversation store. The
+  replay is of the last run that has a log. The later turn can show before what that run did, and
+  a call that run made can be missing.
 
 ### What a run's log keeps
 
