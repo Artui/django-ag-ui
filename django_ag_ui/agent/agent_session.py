@@ -614,7 +614,7 @@ class AgentSession:
         ran = self._resumed[_last_run(self._resumed) :]
         answered = any(isinstance(message, ModelResponse) for message in ran)
         if not answered and keeps_turns_stored_since(row, resumed, before, self._killed):
-            cut = sent | (marked | unsaved | theirs) - before - {message.id for message in row}
+            cut = sent | unsaved - before
             return with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False), new_turn
         theirs |= marked | unsaved
         cut = sent | theirs - before

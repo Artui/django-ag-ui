@@ -16,14 +16,14 @@ def keeps_turns_stored_since(
 ) -> bool:
     """Whether the ``killed`` runs only add to ``row``, and the new turn cuts nothing it holds."""
     named = [prompt.id for prompt in listed]
-    unsaved = {prompt.id for run in killed for prompt in run.prompts}
     stored = [message.id for message in row if isinstance(message, UserMessage)]
+    own = {prompt.id for run in killed[-1:] for prompt in run.prompts if prompt.id not in stored}
     shared = [name for name in stored if name in named]
     return (
-        bool(unsaved.intersection(named[-1:]))
+        bool(own.intersection(named[-1:]))
         and all(run.prompts for run in killed)
         and stored[: len(shared)] == shared
-        and all(name in before or name not in stored for name in named)
+        and all(name in before or name in own for name in named)
     )
 
 

@@ -4,6 +4,7 @@ import pytest
 
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import _sliding, _thread
 from tests.agent.test_a_resume_keeps_the_stored_turns import _said
+from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import _AddsAPromptEarly, _image
 from tests.agent.test_resumed_history_through_the_view import _user
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -93,3 +94,32 @@ async def test_a_thread_whose_first_prompt_was_edited_since_is_brought_back_whol
     await thread.turn("last", source="failed", notes=[])
 
     assert _said(thread.row) == ["m1", "m2", "Answer 1.", "failed", "last", "Answer 4."]
+
+
+async def test_an_edit_keeps_the_tool_result_before_it_after_the_thread_was_cut_again() -> None:
+    thread = await _thread("looker", _sliding(), capabilities=[])
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", fails=True, killed=True)
+    both = [_user("m3", "m3"), _user("m4", "m4")]
+    await thread.turn("m4", source="m2", posted=both, notes=[], killed=True)
+    edit = [_user("m3", "m3 edited")]
+    await thread.turn("edit", source="m4", posted=edit, notes=[])
+    whole = [message["role"] for message in thread.row]
+    again = [_user("m2", "m2")]
+    await thread.turn("again", source="edit", posted=again, notes=[], fails=True)
+
+    await thread.turn("last", source="edit", notes=[])
+
+    assert whole == ["user", "assistant", "user", "assistant", "tool", "user", "assistant"]
+    assert [message["role"] for message in thread.row] == [*whole, "user", "assistant"]
+
+
+async def test_an_answer_is_stored_once_where_a_host_adds_a_prompt_to_an_unanswered_run() -> None:
+    thread = await _thread("host", _sliding(), capabilities=[_AddsAPromptEarly()])
+    await thread.turn("m1", [_image()], notes=[])
+    await thread.turn("failed", source="m1", notes=[], fails=True, killed=True)
+
+    await thread.turn("last", source="failed", notes=[])
+
+    roles = ["user", "assistant", "user", "user", "assistant"]
+    assert [message["role"] for message in thread.row] == roles
