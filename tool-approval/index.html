@@ -553,6 +553,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#one-approval-runs-a-call-once" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One approval runs a call once
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-long-a-record-counts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long a record counts
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1303,6 +1325,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#one-approval-runs-a-call-once" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One approval runs a call once
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-long-a-record-counts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long a record counts
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1548,11 +1592,15 @@ and <code>1</code> count as different values. Expect these answers:</p>
 </tr>
 <tr>
 <td><code>404</code> with <code>error</code>, <code>calls</code> and <code>thread_id</code></td>
-<td>The record holds no call for the answers named in <code>calls</code>: the call is another one, has already been answered, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held.</td>
+<td>The record holds no call for the answers named in <code>calls</code>: the call is another one, has already been answered, is being answered by another request, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held.</td>
 </tr>
 <tr>
 <td><code>409</code> with <code>run_id</code></td>
 <td>The thread has a run in progress, which <code>run_id</code> names. Needs a <code>run_store=</code>.</td>
+</tr>
+<tr>
+<td><code>409</code> with <code>error</code> "that run id was used before" and <code>run_id</code></td>
+<td>The request's own <code>runId</code> is one the store already holds. No approval is taken: send the answer again under a new <code>runId</code>. With only a <code>step_store=</code>, this needs one that <a href="#one-approval-runs-a-call-once">hands an approval to one run</a>, and an answer to a held call.</td>
 </tr>
 </tbody>
 </table>
@@ -1579,10 +1627,9 @@ approval is: a new prompt in it is neither read nor stored, and has to be sent a
 <p>On a mount with only a <code>step_store=</code>, new arguments are taken this way and not by a resume: one that
 carries <code>editedArgs</code> <a href="../concepts/#conversation-persistence">runs nothing</a>, for a first approval and for
 one of a call that asked again.</p>
-<p>An approval posted this way counts once: after the call has run, the same approval gets the
-<code>404</code>. A step store alone does not stop approvals sent at the same moment, or <a href="../concepts/#conversation-persistence">a resume that
-approves the call again</a>; a <code>run_store=</code> does, for a
-signed-in user.</p>
+<p>An approval counts once: after the call has run, the same approval gets the <code>404</code>, also when it
+was sent at the same moment as the first. <a href="#one-approval-runs-a-call-once">One approval runs a call
+once</a> says on which mounts.</p>
 <p><strong>A tool can raise <code>ApprovalRequired</code> again once approved.</strong> The call is then held again, and is
 approved again the same way. If an earlier approval edited its arguments, it is held with the
 edited ones where approvals are checked: the interrupt's <code>message</code> shows them, and an approval
@@ -1672,8 +1719,8 @@ of this check. Any other resume follows
 <a href="../concepts/#conversation-persistence">its own rules</a>.</p>
 <p>To turn the check on:</p>
 <ul>
-<li><strong>For signed-in users</strong>, give the mount a <code>step_store=</code> or a <code>run_store=</code>. With a
-  <code>run_store=</code>, two approvals sent at the same moment also run the call once.</li>
+<li><strong>For signed-in users</strong>, give the mount a <code>step_store=</code> or a <code>run_store=</code>. Either one also runs
+  the call once for two approvals sent at the same moment.</li>
 <li>
 <p><strong>For anonymous callers</strong>, a step store is enough only if it records them. A plain
   <code>step_store=DefaultStepStore</code> does not. Build it with <code>allow_anonymous=True</code>, which keeps
@@ -1688,6 +1735,40 @@ of this check. Any other resume follows
 run is never owned through it.</p>
 </li>
 </ul>
+<h3 id="one-approval-runs-a-call-once">One approval runs a call once<a class="headerlink" href="#one-approval-runs-a-call-once" title="Permanent link">&para;</a></h3>
+<p>With a <code>run_store=</code> and a signed-in user, the thread is handed to one answer. For any other request, on
+a mount with a <code>step_store=</code> that records the caller, the step store hands the approval to one: the
+request claims it before its run starts, so of two sent at the same moment, posted or resumed, one runs
+the call and the other gets the <code>404</code>. django-spec-agents' <code>DefaultStepStore</code> does this, and so does a
+<a class="autorefs autorefs-internal" title="ScopedStepStore" href="../api/#django_ag_ui.ScopedStepStore"><code>ScopedStepStore</code></a> around it.</p>
+<ul>
+<li><strong>An answer is used up when the approved call starts</strong>, whether the call then succeeds or fails. A
+  denial is used up when the model begins to reply to it, or the run completes. A later approval of that
+  call gets the <code>404</code>, so it cannot run after it was denied.</li>
+<li><strong>A run that ends before that gives the answer back</strong>: it failed, timed out or was stopped before the
+  call started. The person can then approve or deny the call again. The exception is a run stopped during
+  the one database write that settles the answer, just before its call starts: the answer is used up
+  although the call never ran, and a later approval of it gets the <code>404</code>.</li>
+<li><strong>A worker that is killed gives nothing back</strong>, so its claim lapses once the longest a run may take
+  (<code>RUN_TIMEOUT_SECONDS</code>) has passed since the answer, or after 30 seconds on a mount with no such limit.
+  Until then the approval gets the <code>404</code>. If a run is still on its way to the call when its claim lapses
+  and another request takes the approval, the first run ends in <code>RUN_ERROR</code> without running the call.</li>
+<li><strong>Several answers in one request are taken together.</strong> If one of them cannot be, none is, and <code>calls</code>
+  names it. On a mount with no <code>run_store=</code>, if a run is stopped during the first of two approved calls
+  of a <code>sequential=True</code> tool, a resume with only the second approval ends in <code>RUN_ERROR</code> and one with
+  both gets the <code>404</code> for the first, so post the whole thread with only the second approval.</li>
+<li><strong>A call whose tool asks again</strong> is held by the run in which it asked, so that is another approval.</li>
+</ul>
+<p>Two kinds of mount do not have this:</p>
+<ul>
+<li><strong>A step store of your own without <code>claim_approval</code>, <code>release_approval</code> and <code>settle_approval</code></strong>, the
+  methods of django-spec-agents' <code>ApprovalClaiming</code>. Two approvals sent at the same moment both run the
+  call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
+  failed, still gets the <code>404</code>, as the step store's record of the call shows it.</li>
+<li><strong>An anonymous caller whose step store records nothing.</strong> The approval is taken as it was sent, each
+  time it is sent.</li>
+</ul>
+<h3 id="how-long-a-record-counts">How long a record counts<a class="headerlink" href="#how-long-a-record-counts" title="Permanent link">&para;</a></h3>
 <p>A record counts only while the store keeps it. A mount with a run store and no step store
 reads the held call from the run's log, so pruning that log ends the check's proof, and the
 approval gets a <code>404</code>. For a call held again after an approval, that takes the log of the run

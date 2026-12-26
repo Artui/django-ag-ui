@@ -18162,6 +18162,8 @@ unchanged; only the storage key carries the prefix.</p>
 when the inner store has it, so <code>preflight_identifiers</code> skips a store without
 one. A <code>run_id</code> refused there is reported at the length the client sent,
 against the room the prefix leaves.</p>
+<p>So are <code>claim_approval</code>, <code>release_approval</code> and <code>settle_approval</code>, over a store that
+hands an approval to one run, with the prefix on the run that asked and the one that answers.</p>
 <p><strong>Opt in explicitly.</strong> A transport does not wrap by itself: doing so from its
 namespace would orphan every run an existing single-endpoint project had
 already recorded, the moment it set one. For the same reason, adding a scope
