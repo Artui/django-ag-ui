@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
   also be lost. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A client that rejoins a run sees the charts and surfaces that opening the thread shows.** What
+  `thread_activity_source=` returns was missing from the messages a rejoin starts with, also for a client that
+  had them on screen. They are now in their places there, as on `threads/<id>/`. One the run itself draws
+  shows once, where the run draws it, or in its earlier place where an earlier turn drew it first. So the source is
+  now also asked when a client rejoins a run, with the thread that run began on as `messages`. If it raises, the
+  error is logged and the replay goes on without its charts. Without a source, a client that rejoins a later turn
+  still loses a chart an earlier turn pushed, and with one, a patch other than a `replace` that a later turn
+  sends such a chart is applied twice on a rejoin. See [Putting a pushed chart back on
+  reload](https://artui.github.io/django-ag-ui/charts/#putting-a-pushed-chart-back-on-reload).
 
 ### Changed
 
@@ -51,15 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
   id it is told by. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-- **A client that rejoins a run sees the charts and surfaces that opening the thread shows.** What
-  `thread_activity_source=` returns was missing from the messages a rejoin starts with, also for a client that
-  had them on screen. They are now in their places there, as on `threads/<id>/`. One the run itself draws
-  shows once, where the run draws it, or in its earlier place where an earlier turn drew it first. So the source is
-  now also asked when a client rejoins a run, with the thread that run began on as `messages`. If it raises, the
-  error is logged and the replay goes on without its charts. Without a source, a client that rejoins a later turn
-  still loses a chart an earlier turn pushed, and with one, a patch other than a `replace` that a later turn
-  sends such a chart is applied twice on a rejoin. See [Putting a pushed chart back on
-  reload](https://artui.github.io/django-ag-ui/charts/#putting-a-pushed-chart-back-on-reload).
 
 ## [0.132.0] — 2026-12-26
 
