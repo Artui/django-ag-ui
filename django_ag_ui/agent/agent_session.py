@@ -81,6 +81,7 @@ from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
+from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
@@ -100,6 +101,7 @@ from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.saved_run import SavedRun
@@ -533,11 +535,16 @@ class AgentSession:
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
                 again = _prompts_run_past(self._dumped(history)[0], new_turn)
                 new_turn = [message for message in new_turn if message.id not in again]
-                self._row = _to_a_later_prompt(self._row, new_turn, self._dumped(whole)[0])
+                known = self._dumped(whole)[0]
+                full = self._dumped(prompts_apart(self._message_history))[0]
+                read = self._last_read() if _is_branched(self._row, full) else {}
+                self._row = _to_a_later_prompt(self._row, new_turn, known)
                 if self._cut or _is_compacted(whole):
                     resubmitted = {message.id for message in new_turn}
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
+                else:
+                    self._row = _to_a_moved_prompt(self._row, self._sent_once(known))
                 if self._noted:
                     whole = with_unsaved_notes(whole, self._noted, self._row)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
@@ -549,6 +556,7 @@ class AgentSession:
                 if len(saved) < len(new_turn):
                     new_turn = saved
                     kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
+                kept = [_as_read(m, *read[m.id]) if m.id in read else m for m in kept]
                 kept = [_as_posted(message, again.get(message.id)) for message in kept]
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
@@ -603,6 +611,22 @@ class AgentSession:
         said = _said_texts([*self._dumped(history)[0], *self._row])
         edited = {m.id: m for m in new_turn if isinstance(m, UserMessage) and _is_edit(m, said)}
         return [edited[name] for name in said if name in edited][:1]
+
+    def _last_read(self) -> dict[str, tuple[UserMessage, list[str]]]:
+        """Each recorded prompt as the resumed run last read it, and its inline files, by id."""
+        marked = [m for m in self._message_history or [] if ClientPrompt.KEY in (m.metadata or {})]
+        apart = [one for message in marked for one in prompts_apart([message])]
+        files = {get_ui_message_id(m): (m.metadata or {}).get(CLIENT_FILES_KEY) for m in apart}
+        dumped = [m for m in self._dumped(apart)[0] if isinstance(m, UserMessage)]
+        return {m.id: (m, files[m.id] or []) for m in dumped if m.id in files}
+
+    def _sent_once(self, known: Sequence[Message]) -> list[Message]:
+        """The prompts of ``known`` that the resumed run's history records as sent only once."""
+        records = [
+            (m.metadata or {}).get(ClientPrompt.KEY) or [] for m in self._message_history or []
+        ]
+        times = Counter(prompt["id"] for record in records for prompt in record)
+        return [message for message in known if times[message.id] == 1]
 
     def _unsaved_ids(self) -> set[str]:
         return {run.run_id for run in self._posts}
@@ -918,6 +942,42 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     sent, held = said_prompts(posted)[0], said_prompts(stored)[0]
     same = sent.text == held.text and (not sent.files or sent.files == held.files)
     return stored if same else posted
+
+
+def _is_branched(row: Sequence[Message], known: Sequence[Message]) -> bool:
+    """Whether the prompt that follows in ``row`` on those it shares with ``known`` is not there."""
+    held, asked = _said_texts(known), _said_texts(m for m in row if not is_sent_by_tool(m))
+    shared = [at for at, name in enumerate(asked) if held.get(name) == asked[name]]
+    following = list(asked)[max(shared, default=-1) + 1 :]
+    return bool(following) and following[0] not in held
+
+
+def _as_read(stored: Message, read: UserMessage, files: Collection[str]) -> Message:
+    """``stored``, or the prompt ``read`` with its ``files`` if it says the same with other ones."""
+    parts = stored.content if isinstance(stored.content, list) else []
+    shown = {digest for part in parts if (digest := file_digest(part))}
+    same_text = said_prompts(stored)[0].text == said_prompts(read)[0].text
+    return read if same_text and shown != set(files) else stored
+
+
+def _to_a_moved_prompt(row: Sequence[Message], known: Sequence[Message]) -> list[Message]:
+    """``row`` up to where it lacks a prompt that ``known`` has there, and it edited further on."""
+    places = {
+        message.id: at
+        for at, message in enumerate(row)
+        if isinstance(message, UserMessage) and not is_sent_by_tool(message)
+    }
+    shared = [
+        (places[message.id], said_prompts(message) != said_prompts(row[places[message.id]]))
+        for message in known
+        if message.id in places
+    ]
+    later = [at for at, _ in shared]
+    moved = (i for i, (at, edited) in enumerate(shared) if edited and at > min(later[i:]))
+    if (first := next(moved, None)) is None:
+        return list(row)
+    after = later[first - 1] if first else -1
+    return list(row[: min(at for at in places.values() if at > after)])
 
 
 def _said_texts(messages: Iterable[Message]) -> dict[str, str]:

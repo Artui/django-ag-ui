@@ -50,11 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt of a turn can still be edited, and so can any prompt in a post of the whole thread. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A prompt sent again with the same text and another image shows the new image.** Sent beside a new prompt, it
-  kept the first image in the thread, although the model read the new one.
+  kept the first image in the thread, although the model read the new one. A branch from a run before that shows
+  the first image again.
 - **A prompt that two killed runs left in the thread is cut where it is sent again.** Edited in the first of them
   and sent again after the second, it was moved to the end, and the prompts that had followed it stayed.
-- **A thread whose every run was killed is stored with every prompt under its own id, too.** Such a thread holds
-  nothing yet, and 0.129.0 covers only one that already holds a turn. It needs a `run_store=` and a signed-in user.
+- **A thread whose every run was killed is stored with every prompt under its own id.** Without a compaction,
+  0.129.0 stored a prompt posted ahead of the last in its post under an id the server made, with or without a
+  `run_store=`, and a `step_store=` is now enough to keep its own. After a compaction, 0.129.0 already kept the
+  ids on a mount with a `run_store=` and a signed-in user, and that stays so.
+- **A prompt is no longer taken for one of another branch that reads the same.** Where a resume cut a turn from
+  the thread, the prompt of a later run, killed or not, could be stored under the id of an equal prompt in the
+  turn that was cut.
 - **An edit that is only an image stays where a capability adds a prompt of its own.** After a later run was
   killed, a resume could store the prompt from before the edit, on a mount with a `run_store=`.
 - **A prompt that a capability adds is no longer stored by a resume.** It could be stored under the id of

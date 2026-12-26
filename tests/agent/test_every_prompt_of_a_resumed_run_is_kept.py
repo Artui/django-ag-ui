@@ -380,13 +380,13 @@ def _shouted(part: UserPromptPart) -> UserPromptPart:
     return UserPromptPart([str(text).upper(), image])
 
 
-async def _rewritten(rewrite: Any, *sent: Any) -> list[dict[str, Any]]:
-    """The prompts a resume brings back of a run that was ``sent`` them on such a host."""
+async def _rewritten(rewrite: Any, *sent: Any, again: str = "r1") -> list[dict[str, Any]]:
+    """The prompts of a run ``sent`` them on such a host, resumed after a branch from ``again``."""
     store = _ThreadStore()
     view = _view(await _user_named("host"), store, *"abcd", capabilities=[_Rewrites(rewrite)])
     await _run(view, "r1", _prompt("u1", "one"))
     await _run(view, "r2", *sent, source="r1")
-    await _run(view, "r3", _prompt("u4", "branch"), source="r1")
+    await _run(view, "r3", _prompt("u4", "branch"), source=again)
     await _run(view, "r4", _prompt("u5", "five"), source="r2")
     return _users(store)[1:-1]
 
@@ -507,6 +507,165 @@ async def test_a_prompt_sent_again_with_another_image_beside_a_new_one_shows_tha
     await _run(view, "r3", swapped, four := _prompt("u4", "four"), source="r2")
 
     assert _users(store) == [one, swapped, *beside, four]
+
+
+_LOGGED = pytest.mark.parametrize("logged", [False, True], ids=["steps", "runs"])
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGGED
+@pytest.mark.parametrize(
+    "first", ["one", _captioned("one"), [_image()]], ids=["none", "text", "bare"]
+)
+async def test_a_branch_from_before_another_image_was_sent_shows_what_its_model_read(
+    first: Any, logged: bool
+) -> None:
+    store = _ThreadStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    view = _view(await _user_named("brancher"), store, *"abcd", **options)
+    text = [] if isinstance(first, list) and len(first) == 1 else [{"type": "text", "text": "one"}]
+    one, swapped = _prompt("u1", first), _prompt("u1", [*text, _image(_OTHER_PNG)])
+    two, three, four = (_prompt(f"u{at}", "next") for at in (2, 3, 4))
+    await _run(view, "r1", one)
+    await _run(view, "r2", swapped, two, source="r1")
+    assert _users(store) == [swapped, two]
+    await _run(view, "r3", three, source="r1")
+    assert _users(store) == [one, three]
+    await _run(view, "r4", four, source="r2")
+
+    assert _users(store) == [swapped, two, four]
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGGED
+async def test_a_killed_edit_of_the_next_prompt_keeps_the_image_sent_ahead_of_it(
+    logged: bool,
+) -> None:
+    store = _KilledStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    view = _view(await _user_named("keeper"), store, _SEND, *"abcde", **options)
+    swapped = _prompt("u1", _captioned("one", _OTHER_PNG))
+    await _run(view, "r1", _prompt("u1", _captioned("one")))
+    await _run(view, "r2", swapped, _prompt("u2", "two"), source="r1")
+    await _run(view, "r3", _prompt("u3", "three"), source="r2")
+    store.killed = True
+    await _run(view, "r4", _prompt("u2", "two, edited"), source="r3")
+    store.killed = False
+    await _run(view, "r5", _prompt("u4", "four"), source="r4")
+
+    assert _users(store)[0] == swapped
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_branch_from_the_first_of_two_killed_runs_keeps_what_a_tool_sent() -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("sender"), store, _SEND, *"abcde")
+    sent = _prompt("u1", "one"), _prompt("u2", "two")
+    await _run(view, "r0", _prompt("u0", "zero"))
+    turn = _row(store)
+    store.killed = True
+    await _run(view, "r1", *sent, source="r0")
+    await _run(view, "r2", _prompt("u1", "one, edited"), source="r1")
+    store.killed = False
+    await _run(view, "r3", _prompt("u1", "one, edited again"), source="r2")
+    await _run(view, "r4", five := _prompt("u5", "five"), source="r1")
+
+    assert _row(store)[: len(turn)] == turn
+    assert _users(store)[-3:] == [*sent, five]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_image_a_host_left_out_of_the_history_stays_in_the_thread() -> None:
+    def leaves_the_image_out(parts: Any) -> Any:
+        return [UserPromptPart(parts[0].content[0]), parts[1]]
+
+    kept = await _rewritten(leaves_the_image_out, _LOOK, _prompt("u3", "three"), again="r2")
+
+    assert kept == [_LOOK, _prompt("u3", "three")]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("middle", "logged"),
+    [("two", False), ([_image()], False), ([_image()], True)],
+    ids=["text", "image", "image-with-runs"],
+)
+async def test_a_branch_from_the_first_of_two_killed_runs_holds_each_answer_once(
+    middle: Any, logged: bool
+) -> None:
+    store = _KilledStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    steps = "hello", "first", "second", "third", "fourth"
+    view = _view(await _user_named("rewinder"), store, *steps, **options)
+    edit = [_image(_OTHER_PNG)] if isinstance(middle, list) else "two, edited"
+    zero, five = _prompt("u0", "zero"), _prompt("u5", "five")
+    sent = _prompt("u1", "one"), _prompt("u2", middle), _prompt("u3", "three")
+    await _run(view, "r0", zero)
+    store.killed = True
+    await _run(view, "r1", *sent, source="r0")
+    await _run(view, "r2", _prompt("u2", edit), source="r1")
+    store.killed = False
+    await _run(view, "r3", _prompt("u2", "two, edited again"), source="r2")
+    await _run(view, "r4", five, source="r1")
+
+    assert _users(store) == [zero, *sent, five]
+    answers = [message["content"] for message in _row(store) if message["role"] == "assistant"]
+    assert answers == ["hello", "first", "fourth"]
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGGED
+@pytest.mark.parametrize("hosts", [[], [_AddsAPrompt]], ids=["plain", "host"])
+async def test_a_killed_prompt_is_not_taken_for_one_of_another_branch_that_reads_the_same(
+    hosts: Any, logged: bool
+) -> None:
+    store = _KilledStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    caps = [host() for host in hosts]
+    view = _view(await _user_named("twin"), store, *"abcd", capabilities=caps, **options)
+    one, five = _prompt("u1", "one"), _prompt("u5", "five")
+    twin, own = _prompt("u2", _captioned("same")), _prompt("u3", _captioned("same"))
+    await _run(view, "r1", one)
+    await _run(view, "r2", twin, source="r1")
+    store.killed = True
+    await _run(view, "r3", own, source="r1")
+    store.killed = False
+    await _run(view, "r4", five, source="r3")
+
+    assert _users(store) == [one, own, five]
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGGED
+async def test_a_thread_whose_every_run_was_killed_keeps_the_id_of_each_prompt(
+    logged: bool,
+) -> None:
+    store = _KilledStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    view = _view(await _user_named("unlucky"), store, *"abc", **options)
+    first = _prompt("u1", _captioned("one")), _prompt("u2", "two")
+    second = _prompt("u3", _captioned("three")), _prompt("u4", "four")
+    store.killed = True
+    await _run(view, "r1", *first)
+    await _run(view, "r2", *second, source="r1")
+    store.killed = False
+    await _run(view, "r3", five := _prompt("u5", "five"), source="r2")
+
+    assert _users(store) == [*first, *second, five]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_prompt_its_run_never_saw_is_not_stored_for_one_that_reads_the_same() -> None:
+    store = _ThreadStore()
+    options = {"run_store": DefaultRunStore(), "capabilities": [_AddsAPrompt()]}
+    view = _view(await _user_named("twin"), store, *"abc", **options)
+    one, five = _prompt("u1", _captioned("same")), _prompt("u5", "five")
+    ahead = _prompt("u2", "two"), _prompt("u3", _captioned("same"))
+    await _run(view, "r1", one)
+    await _run(view, "r2", *ahead, one, source="r1")
+    await _run(view, "r3", five, source="r1")
+
+    assert _users(store) == [one, five]
 
 
 @pytest.mark.django_db(transaction=True)
