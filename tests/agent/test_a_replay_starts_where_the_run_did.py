@@ -149,3 +149,32 @@ async def test_a_client_that_rejoins_a_run_holds_what_the_run_showed(
     # One snapshot cannot place a thought a client lacks: it goes after what the client holds.
     excused = "-row-" if shape in _ROW_LACKS_A_THOUGHT else None
     assert [name for name in amiss if excused is None or excused not in name] == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_client_that_rejoins_shows_a_view_whose_row_lacks_the_thought_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = {"id": "k1", "type": "function", "function": {"name": "draw", "arguments": "{}"}}
+    before = [
+        {"id": "u0", "role": "user", "content": "draw it"},
+        {"id": "g1", "role": "reasoning", "content": "hm"},
+        {"id": "a1", "role": "assistant", "toolCalls": [call]},
+        {"id": "r1", "role": "tool", "toolCallId": "k1", "content": "drew it"},
+        {"id": "x1", "role": "activity", "activityType": "chart", "content": {"points": [1]}},
+        {"id": "u1", "role": "user", "content": "go on"},
+    ]
+    run = [
+        {"type": "RUN_STARTED", "threadId": "t1", "runId": "r1"},
+        {"type": "TEXT_MESSAGE_START", "messageId": "m1", "role": "assistant"},
+        {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "done"},
+        {"type": "TEXT_MESSAGE_END", "messageId": "m1"},
+        {"type": "RUN_FINISHED", "threadId": "t1", "runId": "r1"},
+    ]
+
+    found = await through_the_view(
+        {"run": run, "held": before, "row_lacks": ("g1",)}, tmp_path, monkeypatch
+    )
+
+    assert found["refused"] == {}
+    assert [name for name in wrong(found) if "-row-" not in name] == []

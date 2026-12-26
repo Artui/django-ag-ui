@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   message, called a tool from one, added text to one or answered an earlier call. A few cases are left, and logs
   written by an older release replay as before. See [Where the messages can
   differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ).
+- **A tool's view from a failed run stays in the thread after the next turn.** Where the model had thought before
+  it called the tool, the next run dropped the view from the stored thread, and a client that loaded the thread or
+  rejoined the run lost it. This happened with a client that posts its reasoning messages, as `@ag-ui/client` does.
 
 ### Changed
 
