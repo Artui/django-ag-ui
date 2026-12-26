@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
+from ag_ui.core import RunErrorEvent, RunFinishedEvent, RunStartedEvent
+from django.http import HttpRequest
 from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
@@ -12,7 +16,9 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredRunEvent
 from django_spec_agents.persistence.types.conversation import Conversation
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai import CancellationToken
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
@@ -20,6 +26,8 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
+from django_ag_ui.agent.live_feed import LiveFeed
+from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 from tests.agent import test_headless_runner as headless
@@ -39,6 +47,8 @@ from tests.agent.test_events_view import (
     _started,
 )
 from tests.agent.test_reattach import _OtherUserFactory
+from tests.agent.test_run_owner import _events as _yields
+from tests.agent.test_run_owner import _Store as RecordingStore
 from tests.authed_request_factory import authenticated_user
 from tests.stored_messages import load_messages, save_messages
 
@@ -250,6 +260,135 @@ async def test_the_kept_thread_is_sent_to_no_reader() -> None:
         assert _KEPT not in str(sent)
     assert [page["after"] for page in pages] == [1, 2, 3, 4]
     assert [len(page["events"]) for page in pages] == [1, 0, 1, 1]
+
+
+class _RefusesTheCopy(DefaultRunStore):
+    """A store that cannot write what an earlier message says."""
+
+    async def append(self, run_id: str, events: list[Any], *, request: Any) -> int | None:
+        if any(event.get("name") == _KEPT for event in events):
+            raise ValueError("a NUL character cannot be stored")
+        return await super().append(run_id, events, request=request)
+
+
+async def test_a_thread_copy_the_store_refuses_does_not_fail_the_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = _server(TestModel(), _RefusesTheCopy())
+    await _saved(_EARLIER)
+
+    streamed = await _posted(server, [*_EARLIER, _NEW])
+
+    assert _events(streamed)[-1]["type"] == "RUN_FINISHED"
+    log = await _log()
+    assert [log[0]["type"], log[-1]["type"]] == ["RUN_STARTED", "RUN_FINISHED"]
+    assert _KEPT not in json.dumps(log)
+    assert _opening(await _replayed(server)) == [*_EARLIER, _NEW]
+    assert "run r1 logs no copy of its thread" in caplog.text
+
+
+class _NoCopies(RecordingStore):
+    async def append(self, run_id: str, events: list[Any], *, request: Any) -> int | None:
+        if any(event.get("name") == _KEPT for event in events):
+            raise ValueError("a NUL character cannot be stored")
+        return await super().append(run_id, events, request=request)
+
+
+def _owner(store: Any, began_on: Any, feed: LiveFeed | None = None) -> RunOwner:
+    started = RunStartedEvent(thread_id="t1", run_id="r1")
+    finished = RunFinishedEvent(thread_id="t1", run_id="r1")
+    return RunOwner(
+        _yields(started, finished),
+        native_events=_yields(),
+        on_cancel=AsyncMock(),
+        on_failure=AsyncMock(return_value=RunErrorEvent(message="failed")),
+        ended=lambda: None,
+        token=CancellationToken(),
+        run_store=store,
+        request=HttpRequest(),
+        thread_id="t1",
+        run_id="r1",
+        began_on=began_on,
+        live_runs=None if feed is None else SimpleNamespace(open=lambda *_: feed),
+    )
+
+
+def _unbuildable() -> list[Any]:
+    raise ValueError("no thread to copy")
+
+
+@pytest.mark.parametrize(
+    ("store", "began_on"),
+    [(RecordingStore, _unbuildable), (_NoCopies, list)],
+    ids=["not built", "not appended"],
+)
+async def test_a_follower_gets_a_start_logged_alone_under_the_number_the_store_gave_it(
+    store: type[RecordingStore], began_on: Any
+) -> None:
+    kept, feed = store(), LiveFeed(asyncio.get_running_loop(), on_close=lambda: None)
+    queue = feed.subscribe()
+    assert queue is not None
+
+    await _owner(kept, began_on, feed).wait()
+
+    published: list[Any] = []
+    while (batch := queue.get_nowait()) is not None:
+        published += [(entry.seq, entry.event) for entry in batch]
+    assert [event["type"] for event in kept.logged] == ["RUN_STARTED", "RUN_FINISHED"]
+    assert published == list(enumerate(kept.logged, 1))
+    assert kept.finished == [RunOutcome.COMPLETED]
+
+
+async def test_a_store_that_refuses_the_start_itself_still_fails_the_run() -> None:
+    store = RecordingStore()
+    store.append_raises = True
+
+    await _owner(store, list).wait()
+
+    assert store.finished == [RunOutcome.ERROR]
+
+
+async def test_a_cancel_while_the_copy_is_written_does_not_log_the_start_alone() -> None:
+    asked = asyncio.Event()
+
+    class _Stuck(RecordingStore):
+        async def append(self, run_id: str, events: list[Any], *, request: Any) -> int | None:
+            if any(event.get("name") == _KEPT for event in events):
+                asked.set()
+                await asyncio.Event().wait()
+            return await super().append(run_id, events, request=request)
+
+    store = _Stuck()
+    owner = _owner(store, list)
+    owner.start()
+    await asked.wait()
+
+    await owner.cancel()
+
+    assert store.logged == []
+    assert store.finished == [RunOutcome.CANCELLED]
+
+
+async def test_an_owner_told_of_no_thread_logs_no_failure(caplog: pytest.LogCaptureFixture) -> None:
+    store = RecordingStore()
+
+    await _owner(store, None).wait()
+
+    assert [event["type"] for event in store.logged] == ["RUN_STARTED", "RUN_FINISHED"]
+    assert "logs no copy" not in caplog.text
+
+
+async def test_a_run_that_lost_its_thread_appends_its_start_once() -> None:
+    store = RecordingStore()
+    store.refuse_append = True
+    store.append = AsyncMock(wraps=store.append)  # type: ignore[method-assign]
+
+    await _owner(store, list).wait()
+
+    starts = [
+        call for call in store.append.await_args_list if call.args[1][0]["type"] == "RUN_STARTED"
+    ]
+    assert len(starts) == 1
 
 
 async def test_a_queued_run_logs_the_thread_its_worker_began_on() -> None:

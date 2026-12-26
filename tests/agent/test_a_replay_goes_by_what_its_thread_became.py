@@ -25,6 +25,7 @@ from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _EARLIER,
     _NEW,
     _ids,
+    _log,
     _opening,
     _posted,
     _replayed,
@@ -163,6 +164,60 @@ async def test_a_thread_whose_row_names_an_answer_otherwise_replays_as_its_row_h
     row = await load_messages("t1")
     assert "own" not in _ids(row)
     assert _opening(await _replayed(server)) == row[:3]
+
+
+_ASIDE = [
+    {"id": "u5", "role": "user", "content": "never mind"},
+    {"id": "g0", "role": "reasoning", "content": "a passing thought"},
+]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("removed", "opening"),
+    [({"u5", "g0"}, ["u0", "a0", "u1"]), (None, ["u1"])],
+    ids=["the prompt and its thought", "the thread emptied"],
+)
+async def test_a_removed_thought_a_prompt_follows_does_not_come_back(
+    removed: set[str] | None, opening: list[str]
+) -> None:
+    server = _server(TestModel(), DefaultRunStore())
+    await _posted(server, [*_EARLIER, *_ASIDE, _NEW])
+    row = await load_messages("t1")
+    assert "g0" in _ids(row)
+    logged = await _log()
+    await save_messages("t1", [] if removed is None else [m for m in row if m["id"] not in removed])
+
+    assert _ids(_opening(await _replayed(server))) == opening
+    assert await _log() == logged
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_drawing_that_began_an_emptied_thread_does_not_come_back() -> None:
+    server = _server(TestModel(), DefaultRunStore())
+    await _posted(server, [_CHART, *_EARLIER, _NEW])
+    await save_messages("t1", [])
+
+    assert _opening(await _replayed(server)) == [_NEW]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_drawing_a_host_adds_to_the_thread_does_not_show() -> None:
+    server = _server(TestModel(), DefaultRunStore())
+    await _posted(server, [*_EARLIER, _NEW])
+    await save_messages("t1", [*await load_messages("t1"), _CHART])
+
+    assert _opening(await _replayed(server)) == [*_EARLIER, _NEW]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_message_a_host_adds_without_an_id_replays() -> None:
+    server = _server(TestModel(), DefaultRunStore())
+    await _posted(server, [*_EARLIER, _NEW])
+    added = {"role": "assistant", "content": "added by the host"}
+    await save_messages("t1", [*await load_messages("t1"), added])
+
+    assert "added by the host" in json.dumps(await _replayed(server))
 
 
 _CALLED_FROM_A_PROMPT = [

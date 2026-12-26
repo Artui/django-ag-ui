@@ -244,12 +244,19 @@ class RunOwner:
             await self._append(batch)
 
     async def _append(self, events: list[BaseEvent]) -> None:
-        assert self._store is not None and self._request is not None
         echoed = [self._echoing(e) for e in events]
         dumped = [e.model_dump(mode="json", by_alias=True, exclude_none=True) for e in echoed]
         if self._began_on is not None and isinstance(events[-1], RunStartedEvent):
-            # In the same append, so that no reader sees the start without it.
-            dumped.append(ThreadBeforeRun.entry(self._began_on()))
+            try:
+                # One append, so no reader sees the start without the copy; else it goes alone.
+                await self._write([*dumped, ThreadBeforeRun.entry(self._began_on())])
+                return
+            except Exception:
+                _logger.exception("django-ag-ui: run %s logs no copy of its thread", self._run_id)
+        await self._write(dumped)
+
+    async def _write(self, dumped: list[dict[str, Any]]) -> None:
+        assert self._store is not None and self._request is not None
         appended = await self._store.append(self._run_id, dumped, request=self._request)
         if appended is None:
             _logger.warning("django-ag-ui: run %s lost its thread; cancelling it", self._run_id)

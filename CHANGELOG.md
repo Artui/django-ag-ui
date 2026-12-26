@@ -24,6 +24,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what that run did. With only a `step_store=`, for an anonymous caller, or once the log is pruned, the
   message can still be lost.
 
+## [0.131.0] — 2026-12-26
+
+### Fixed
+
+- **Rejoining a run shows its messages as they were.** They could come out of order, twice or without their
+  text, or the browser could refuse the whole replay. It happened mostly where a run drew over an earlier
+  message, called a tool from one, added text to one or answered an earlier call. A few cases are left, and logs
+  written by an older release replay as before. See [Where the messages can
+  differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ). A chart or thought
+  removed on its own from the stored thread still shows until the log is pruned.
+- **A tool's view from a failed run stays in the thread after the next turn.** Where the model had thought before
+  it called the tool, the next run dropped the view from the stored thread, and a client that loaded the thread or
+  rejoined the run lost it. This happened with a client that posts its reasoning messages, as `@ag-ui/client` does.
+
+### Changed
+
+- **Each run's log now holds a copy of the thread the run began on**, without inline file bytes, so logs grow
+  with the thread. Deleting a thread does not delete the copy. It goes when the log is pruned, which happens
+  only if you schedule `manage.py agent_store_prune_run_logs`. See [What a run's log
+  keeps](https://artui.github.io/django-ag-ui/detached-runs/#what-a-runs-log-keeps).
+- **An event stream of `threads/<id>/events/` sends the whole run whatever `after` says**: one snapshot of the
+  thread the run began on, then every event. The JSON page still starts after `after`.
+- **A client that rejoins a run drops the activities the server does not send.** A pushed chart goes unless it was
+  posted to the run or is in the stored thread, also when a `thread_activity_source=` returns it. Reading the
+  thread again brings that one back.
+- **Code that reads the run log finds a new entry after `RUN_STARTED`**, a `CUSTOM` event named
+  `ag_ui.thread_before_run`. The events route sends it to nobody, so the `seq` numbers it returns have a gap.
+
 ## [0.130.0] — 2026-12-26
 
 ### Fixed
@@ -7209,7 +7237,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.131.0...HEAD
+[0.131.0]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...v0.131.0
 [0.130.0]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...v0.130.0
 [0.129.0]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0

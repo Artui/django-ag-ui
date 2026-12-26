@@ -19,11 +19,41 @@ def replay_head(
     if thread is None:
         thread = messages_before_run(log, stored)
     events = [e.event for e in log[1:]]
-    opening = _with_blanks(_less_doubled(thread, events), events)
+    opening = _with_blanks(_less_doubled(_less_taken(thread, events), events), events)
     started = {k: v for k, v in log[0].event.items() if k != "input"}
     metadata = {"@ag-ui/client": {"authoritativeActivityTypes": None}}
     snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": opening, "metadata": metadata}
     return [started, snapshot], ClientFold(opening)
+
+
+def _less_taken(
+    thread: Sequence[dict[str, Any]], events: Sequence[dict[str, Any]]
+) -> Sequence[dict[str, Any]]:
+    """``thread`` less each call whose id another agent takes, but for one the run answers first."""
+    callers: dict[str, Any] = {}
+    for event in reversed(events):
+        if event.get("type") == "TOOL_CALL_START":
+            callers[event["toolCallId"]] = event.get("subagentRunId")
+        elif event.get("type") == "TOOL_CALL_RESULT":
+            callers.pop(event["toolCallId"], None)
+    taken = {
+        call["id"]
+        for message in thread
+        for call in message.get("toolCalls") or ()
+        if callers.get(call["id"], message.get("subagentRunId")) != message.get("subagentRunId")
+    }
+    kept = []
+    for message in thread:
+        calls = message.get("toolCalls") or []
+        left = [call for call in calls if call["id"] not in taken]
+        if len(left) < len(calls):
+            message = {k: v for k, v in message.items() if k != "toolCalls"}
+            message |= {"toolCalls": left} if left else {}
+            if not left and not message.get("content"):
+                continue
+        if message.get("toolCallId") not in taken:
+            kept.append(message)
+    return kept
 
 
 def _less_doubled(
@@ -60,7 +90,7 @@ def _with_blanks(
                 opening.insert(place, blanks[message_id])
                 ids.insert(place, message_id)
             place = ids.index(message_id) + 1 if message_id in ids else place
-        if _moves(opening, held) or _disowned(opening, held, events):
+        if _moves(opening, held) or _disowned(opening, thread, events):
             continue
         if _order(opening, events) == whole:
             return opening
@@ -107,17 +137,17 @@ def _moves(opening: Sequence[dict[str, Any]], held: set[Any]) -> bool:
 
 
 def _disowned(
-    opening: Sequence[dict[str, Any]], held: set[Any], events: Sequence[dict[str, Any]]
+    opening: Sequence[dict[str, Any]],
+    thread: Sequence[dict[str, Any]],
+    events: Sequence[dict[str, Any]],
 ) -> bool:
-    """Whether an event names a blank for another agent, which the client refuses a stream for."""
-    owners = {m["id"]: m.get("subagentRunId") for m in opening if m.get("id") not in held}
-    fold = ClientFold(opening)
-    for event in map(fold.sent, events):
-        owner, kind = event.get("subagentRunId"), str(event.get("type"))
-        field = "messageId" if kind.startswith(("TEXT_", "REASONING_")) else "parentMessageId"
-        if owner is not None and owners.get(event.get(field), owner) != owner:
-            return True
-    return False
+    """Whether a blank costs an event its agent, for it names one that another agent makes."""
+
+    def agents(messages: Sequence[dict[str, Any]]) -> list[Any]:
+        fold = ClientFold(messages)
+        return [fold.sent(event).get("subagentRunId") for event in events]
+
+    return agents(opening) != agents(thread)
 
 
 __all__ = ["replay_head"]

@@ -51,7 +51,7 @@ class ThreadBeforeRun:
         value = next((e.event["value"] for e in log if cls.is_entry(e.event)), None)
         if value is None or (ended and stored is None):
             return None
-        row = {m.get("id"): m for m in stored or ()}
+        row = {_key(m): m for m in stored or ()}
         whole = {k: row[k] for k, digest in value["cut"].items() if _digest(row.get(k)) == digest}
         thread = [whole.get(m["id"], m) for m in value["messages"]]
         left = _as_left(thread, row, [e.event for e in log]) if ended else thread
@@ -81,18 +81,33 @@ def _as_left(
         else:
             messages.append(row.get(message_id, message))
         kept = calls & called or any(message_id in ids for ids in (named, row, turn))
-        gone.append(False if kept else None if _is_unsaved(message) else True)
-    last = accumulate(gone, _latest)
-    after = reversed([*accumulate(reversed(gone), _latest)])
+        gone.append(False if kept else None if row and _is_unsaved(message) else True)
     return [
         message
-        for message, led, leads in zip(messages, last, after, strict=True)
-        if not (leads if message.get("role") == "reasoning" else led)
+        for message, led, leads in zip(
+            messages, accumulate(gone, _latest), _led_to(messages, gone), strict=True
+        )
+        if not (led if leads is None or message.get("role") != "reasoning" else leads)
     ]
 
 
+def _led_to(messages: Sequence[dict[str, Any]], gone: Sequence[bool | None]) -> list[bool | None]:
+    """For each message, whether what it led to went: the next one decided, short of a prompt."""
+    led_to: list[bool | None] = []
+    after: bool | None = None
+    for message, now in zip(reversed(messages), reversed(gone), strict=True):
+        after = None if message.get("role") == "user" else _latest(after, now)
+        led_to.append(after)
+    return led_to[::-1]
+
+
+def _key(message: dict[str, Any]) -> str | int:
+    """Its id; one added without an id gets a key of its own, so that it counts as new."""
+    return id(message) if message.get("id") is None else message["id"]
+
+
 def _latest(last: bool | None, now: bool | None) -> bool | None:
-    """What a row may lack goes with a neighbour: a thought with the next, a drawing the last."""
+    """What a row may lack goes with a neighbour: a drawing the last, a thought what it led to."""
     return last if now is None else now
 
 
