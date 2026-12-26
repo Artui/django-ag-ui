@@ -1447,8 +1447,8 @@ not start with it, or the route and the browser would take its views for a conne
 records a second event, the toolset's own: the connector's tool name, <code>started_by="view"</code>,
 <code>connector_id</code>, <code>connector_host</code> and the caller's <code>ip_address</code>.</p>
 <p>The run marks the view as the connector's: its <code>mcp-apps</code> activity carries
-<code>content.connector</code>, the same <code>{id, name, host, editable, sharedCredential}</code> the tool
-call's <code>metadata.connector</code> carries, and <code>content.connectDomains</code>, the origins
+<code>content.connector</code>, the <code>{id, name, host, editable, sharedCredential}</code> of the tool
+call's <code>metadata.connector</code>, without its <code>canAlwaysAllow</code>, and <code>content.connectDomains</code>, the origins
 <code>ConnectorMount(view_connect_domains=)</code> returns for that connector (none by default).
 The browser draws only stamped connector views; a mount without <code>views=True</code> stamps
 nothing. The stored activity keeps the stamp, as the connector and its <code>connectDomains</code>

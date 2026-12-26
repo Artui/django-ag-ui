@@ -1261,13 +1261,23 @@ interrupt carry the connector under the <code>connector</code> metadata key
 (<code>django_ag_ui.connectors.CONNECTOR_FIELD</code>):</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"TOOL_CALL_START"</span><span class="p">,</span><span class="w"> </span><span class="nt">"toolCallId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"toolCallName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"linear__search"</span><span class="p">,</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w"> </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"connector"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">                            </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}}</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">                            </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">                            </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}}</span>
 </span></code></pre></div>
 <p>The interrupt in <code>RUN_FINISHED</code>'s outcome carries the same object in its <code>metadata</code>, so
 an approval card can say whose server is asking without a second lookup. <code>editable</code> is
 the caller's <code>can_write</code> for that connector: "your connector" only when it is true, a
 shared connector otherwise, whose card offers no "Always allow". <code>sharedCredential</code> says
 the call connects with the connector's one credential rather than the caller's.</p>
+<p><code>canAlwaysAllow</code> is about the call's own tool: whether the caller may always allow it, so a
+card offers "Always allow" only where the save would be taken. It is <code>false</code> for a caller
+<code>can_write</code> refuses, and otherwise the policy's <code>can_always_allow</code>, asked with the server's
+own tool name (<code>search</code>, not <code>linear__search</code>). A run asks once for each tool it offers from a
+connector the caller may edit, before the model first sees the tools and off the event loop,
+so a policy that queries per tool makes that many queries. A widget's own requests stamp no call
+and do not ask for it. If the policy raises, the error is logged and the key is left out. Calls
+streamed by an earlier version have no key either; read a missing key as unknown, and the save
+still decides.</p>
 <p><strong>When connectors change.</strong> The page refetches its list on the <code>ag_ui.connectors_changed</code>
 CUSTOM event (<code>CONNECTORS_CHANGED_EVENT_NAME</code>), <code>{"id", "name"}</code>. No tool this package
 offers writes a connector, and a save does not announce itself, so a tool of yours that
@@ -1296,7 +1306,8 @@ all if it rolls back; outside a run the call does nothing. For a delete, call it
 credential (a per-member connector they never connected, or a shared one whose keyless
 connection failed) offers no tools, so no call names it. The run says so once, after
 <code>RUN_STARTED</code> and before <code>RUN_FINISHED</code>, with the <code>ag_ui.connectors_need_connect</code> CUSTOM
-event (<code>CONNECTORS_NEED_CONNECT_EVENT_NAME</code>), each entry the <code>connector</code> object above:</p>
+event (<code>CONNECTORS_NEED_CONNECT_EVENT_NAME</code>), each entry the <code>connector</code> object above
+without <code>canAlwaysAllow</code>:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CUSTOM"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ag_ui.connectors_need_connect"</span><span class="p">,</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">                           </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}]}}</span>
@@ -1354,7 +1365,8 @@ is a <code>404</code>. Errors are <code>{"error": ...}</code>, with <code>"field
 </tbody>
 </table>
 <p>A <code>PUT</code> leaves <code>enabled</code> alone: only a <code>PATCH</code> turns a connector off or on. A <code>PUT</code> or <code>PATCH</code>
-on a connector that was removed while the request ran is a <code>404</code>.</p>
+on a connector that was removed while the request ran is a <code>404</code>, unless the request fails before
+it saves: a <code>PUT</code> that has to list the server's tools and cannot answers with that error.</p>
 <p>A create records the signed-in user in the connector's <code>created_by</code>, before <code>can_write</code> is
 asked, unless your <code>new_connector</code> already set one. It is left empty for an anonymous create,
 and for a caller your <code>get_user</code> returns that is not a saved instance of your user model. It is for

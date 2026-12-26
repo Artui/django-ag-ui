@@ -9977,16 +9977,22 @@ authoring tools apply:</p>
 <li><code>POST   skills/editor/</code>      → create from a whole skill (<code>201</code>);</li>
 <li><code>PUT    skills/editor/&lt;id&gt;/</code> → replace name, description, body and flags;</li>
 <li><code>PATCH  skills/editor/&lt;id&gt;/</code> → <code>{"enabled": false}</code> turns it off,
-  <code>{"enabled": true}</code> back on.</li>
+  <code>{"enabled": true}</code> back on, and <code>{"scope": "shared"}</code> or
+  <code>{"scope": "personal"}</code> moves it there. The body holds exactly one of the two.</li>
 </ul>
 <p>A skill is <code>{"id", "name", "description", "body", "userInvocable",
 "modelInvocable", "enabled"}</code>, plus <code>scope</code> (<code>"personal"</code> or <code>"shared"</code>)
 when the policy has a <code>scope(request, skill)</code> method that returns one. A write
 takes the same keys less <code>id</code>, <code>enabled</code> and <code>scope</code>; the two flags default
-to <code>true</code>. An <code>&lt;id&gt;</code> the caller cannot see or write is a <code>404</code>, whichever it
-is. A broken rule is a <code>400</code>, the skill cap a <code>409</code> and a refused write a
-<code>403</code>, each <code>{"error": "..."}</code> with no body in it. A <code>400</code> adds <code>"field"</code>,
-the write's key that broke the rule, when one did.</p>
+to <code>true</code>. A <code>POST</code> may add <code>scope</code>, and a <code>PUT</code> ignores it. An <code>&lt;id&gt;</code> the
+caller cannot see or write is a <code>404</code>, whichever it is. A broken rule is a
+<code>400</code>, the skill cap a <code>409</code> and a refused write a <code>403</code>, each
+<code>{"error": "..."}</code> with no body in it. A <code>400</code> adds <code>"field"</code>, the write's key
+that broke the rule, when one did.</p>
+<p>When the policy also has <code>place</code>, each skill carries <code>scopes</code>, those this caller
+may move it to, and the list <code>createScopes</code>, those a create may use with
+<code>new_skill</code>'s own first. Neither asks about names, reserved names or the scanner:
+only the write does, so its refusal gives the reason.</p>
 <p>The authentication seam and closed default are
 <a class="autorefs autorefs-internal" title="ThreadsView" href="#django_ag_ui.ThreadsView"><code>ThreadsView</code></a>'s. Like the threads endpoints it is
 CSRF-checked by default, unlike the threads endpoints: an unstated <code>csrf_exempt</code>
@@ -10476,7 +10482,9 @@ clear (else <code>403</code>). See the <a href="../connectors/">Connectors</a> p
         <p>The <code>metadata</code> key a connector tool's <code>TOOL_CALL_START</code> and approval interrupt carry.</p>
 <p>Its value is <code>{"id", "name", "host", "editable", "sharedCredential"}</code>: the connector's primary
 key, name and URL host, whether the caller's <code>can_write</code> admits it, and whether it connects with
-one shared credential.</p>
+one shared credential. <code>canAlwaysAllow</code> beside them says whether the caller may always allow
+the call's own tool, and is left out when the policy raised. No other place that names a connector
+has it.</p>
 
     </div>
 
@@ -10707,7 +10715,8 @@ call it before <code>delete()</code>, which clears the primary key::</p>
 
         <p><code>name</code> of the <code>CUSTOM</code> event a run sends when connectors left it for want of a credential.</p>
 <p>The value is <code>{"connectors": [...]}</code>, each entry the object a connector tool call's
-<code>CONNECTOR_FIELD</code> carries. The page offers Connect for each; it is never stored with the thread.</p>
+<code>CONNECTOR_FIELD</code> carries, less <code>canAlwaysAllow</code>. The page offers Connect for each; it
+is never stored with the thread.</p>
 
     </div>
 
@@ -13347,7 +13356,8 @@ only the client's new turn from <code>run_input</code>. <code>source_messages</c
 the source thread's stored conversation, if there is one, and the snapshot's
 messages are stored under the ids it holds for them rather than fresh ones.
 <code>unsaved_runs</code> are the runs in it that <code>source_messages</code> lacks: a prompt of theirs
-that a compaction dropped is stored in its place, and the model is not sent it.</p>
+that a compaction dropped is stored in its place, and the model is not sent it. One that
+<code>source_messages</code> holds was edited: it replaces the stored one and what followed that.</p>
 <p>The session trusts <code>run_input</code>. A caller that fills it from a client's post must
 first take out its <code>pydantic_ai_file</code> and <code>pydantic_ai_uploaded_file</code>
 activities, as <code>DjangoAGUIView</code> does, or the client can give the model a file.</p>
