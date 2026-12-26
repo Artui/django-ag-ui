@@ -53,6 +53,7 @@ from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
     CompactionPart,
+    FileUrl,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -64,6 +65,7 @@ from pydantic_ai.ui._adapter import enqueued_messages_for_client, pending_tool_c
 from pydantic_ai.ui._utils import get_ui_message_id, set_ui_message_id
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
+from django_ag_ui.agent.address_digest import address_digest
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
@@ -98,6 +100,7 @@ from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.agent.to_changed_files import to_changed_files
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
@@ -536,12 +539,14 @@ class AgentSession:
                 files = self._config.preserve_file_data
                 whole = self._with_own_ids(self._kept_history)
                 posted = self._run_input.messages
+                read, _ = continued_history(self._message_history, posted, preserve_file_data=files)
                 history, new_turn = continued_history(whole, posted, preserve_file_data=files)
                 if edited := self._edited_ahead(history, new_turn):
                     posted = edited
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
                 again = _prompts_run_past(self._dumped(history)[0], new_turn)
                 new_turn = [message for message in new_turn if message.id not in again]
+                self._row = self._to_changed_files(read, again.values())
                 self._row = _to_a_later_prompt(self._row, new_turn, self._dumped(whole)[0])
                 if self._cut or _is_compacted(whole):
                     resubmitted = {message.id for message in new_turn}
@@ -601,6 +606,18 @@ class AgentSession:
             lost=lost.values(),
         )
         return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
+
+    def _to_changed_files(
+        self, read: list[ModelMessage], posted: Iterable[Message]
+    ) -> list[Message]:
+        """The row up to a prompt whose files are not those the model reads, shown with those."""
+        return to_changed_files(
+            self._row,
+            read,
+            posted=posted,
+            sent=lambda message: (message.metadata or {}).get(_CLIENT_FILES) or (),
+            dump=lambda messages: self._dumped(messages)[0],
+        )
 
     def _edited_ahead(
         self, history: list[ModelMessage], new_turn: list[Message]
@@ -859,7 +876,7 @@ _CLIENT_METADATA = "django_ag_ui_client_metadata"
 
 @dataclass
 class _ClientFilesAdapter(OutcomeAGUIAdapter):
-    """Marks each request it loads with the client's inline file digests and message metadata."""
+    """Marks each request it loads with the client's files and message metadata."""
 
     @classmethod
     def load_messages(cls, messages: Sequence[Message], **kwargs: Any) -> list[ModelMessage]:
@@ -870,7 +887,7 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
                 message.metadata = {**(message.metadata or {}), _CLIENT_METADATA: held}
             metadata = message.metadata or {}
             # A request already marked came out of an enqueued-messages activity (server bytes).
-            digests = [] if _CLIENT_FILES in metadata else _client_digests(message)
+            digests = [] if _CLIENT_FILES in metadata else _client_files(message)
             if digests or _CLIENT_FILES in metadata:
                 message.metadata = {**metadata, _CLIENT_FILES: digests}
         return loaded
@@ -1134,14 +1151,16 @@ def _without_compactions(history: Sequence[ModelMessage]) -> list[ModelMessage]:
     ]
 
 
-def _client_digests(message: ModelMessage) -> list[str]:
-    """The digests of the inline files in the user prompts of ``message``."""
+def _client_files(message: ModelMessage) -> list[str]:
+    """What names each file in the user prompts of ``message``: its digest, or its address's."""
     return [
         sha256(item.data).hexdigest()
+        if isinstance(item, BinaryContent)
+        else address_digest(item.url)
         for part in message.parts
         if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
         for item in part.content
-        if isinstance(item, BinaryContent)
+        if isinstance(item, (BinaryContent, FileUrl))
     ]
 
 

@@ -20,6 +20,7 @@ from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.with_paired_results import with_paired_results
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 
@@ -44,7 +45,8 @@ def full_transcript(
     past = _past_calls(row, answered)
     if unsaved is not None:
         added = _added([*kept, *unsaved], row, positions, named, prompts, lost)
-        return [*(row[:past] if past and not added else row), *added]
+        whole = [*(row[:past] if past and not added else row), *added]
+        return with_paired_results(whole, (), stored=positions)
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     last = max(shared, key=lambda index: positions[kept[index].id], default=-1)
     end = _end_of_step(row, positions[kept[last].id] + 1) if shared else 0
@@ -55,7 +57,7 @@ def full_transcript(
         if message.id not in positions
         and (message.id in named or [one.text for one in said_prompts(message)] not in told)
     ]
-    return [*row[: max(end, past)], *tail]
+    return with_paired_results([*row[: max(end, past)], *tail], kept, stored=positions)
 
 
 def _past_calls(row: Sequence[Message], answered: Collection[str]) -> int:
