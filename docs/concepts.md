@@ -877,9 +877,10 @@ run's history does not tell which files the client sent with that prompt:
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 
-On a mount with a `run_store=`, a prompt that is only an image can also drop out of the thread where it was posted
-together with others. That happens where the last of three such prompts is sent again with another image and the first
-run is then resumed. It can also happen after two runs that were killed before their save.
+On a mount with a `run_store=`, a prompt that is only an image sent as bytes can also drop out of the thread where it
+was posted together with others, ahead of the last. That happens where at least one of them has text, at most one
+prompt with text follows the image, the last is sent again and the run they were posted to is then resumed. It can
+also happen where that run was killed before its save.
 
 The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its
 new prompt and what followed it may not be stored in these cases.
