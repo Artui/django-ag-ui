@@ -67,10 +67,12 @@ class _AskingThread(_Thread):
         resume: list[dict[str, Any]] | None = None,
         killed: bool = False,
         looks: bool = False,
+        note: str | None = None,
         fails: bool = False,
     ) -> int:
         """Post to run ``name``, which calls the other tool first where it ``looks``."""
-        self.begins(killed=killed, fails=fails, notes=[()] if looks else [])
+        notes = [() if note is None else (note,)] if looks else []
+        self.begins(killed=killed, fails=fails, notes=notes)
         extra = {} if source is None else {"resume_from": source}
         body = _body(posted, run_id=name)
         if resume is not None:
@@ -184,9 +186,12 @@ async def test_the_answered_call_follows_its_prompt_that_a_branch_asked_again(
     assert await _stored(thread) == expected
 
 
+@pytest.mark.parametrize("note", [None, "a note"])
 @pytest.mark.parametrize("capabilities", ["sliding-1", "sliding-3"])
-async def test_a_result_is_dropped_where_an_edit_cut_its_call(capabilities: str) -> None:
-    """The killed run is seeded without the call, whose turn the edit of m2 removes."""
+async def test_a_result_is_dropped_where_an_edit_cut_its_call(
+    capabilities: str, note: str | None
+) -> None:
+    """The edit of m2 removes the turn of the call, and the killed run that answered it."""
     options = _options(capabilities, True)
     thread = _AskingThread(await _user_named("asker"), ask=_question, **options)
 
@@ -198,8 +203,8 @@ async def test_a_result_is_dropped_where_an_edit_cut_its_call(capabilities: str)
     thread.asks, thread.call = True, _CALL
     assert await thread.send("m3", [_user("m3", "m3")], "r0") == 200
     result, _ = _answer(_question)
-    assert await thread.send("r1", result, "m3", killed=True, looks=True, fails=True) == 200
+    assert (
+        await thread.send("r1", result, "m3", killed=True, looks=True, fails=True, note=note) == 200
+    )
     assert await thread.send("r2", [_user("m2", "m2 edited")], "r1") == 200
-    ran = ["call:c2", "result:c2"]
-    expected = ["m1:m1", "assistant", "m3:m3", *ran, "m2:m2 edited", "assistant"]
-    assert await _stored(thread) == expected
+    assert await _stored(thread) == ["m1:m1", "assistant", "m2:m2 edited", "assistant"]
