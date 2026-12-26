@@ -6,14 +6,16 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from ag_ui.core import BaseEvent, Event
+from ag_ui.core import ActivityDeltaEvent, ActivitySnapshotEvent, BaseEvent, Event
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic import TypeAdapter
+from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
@@ -234,3 +236,55 @@ async def test_calls_answered_past_a_later_prompt_replay_as_their_row_holds_them
     said = [message[2] for message in _says(held)]
     assert said == ["ask 0", "", "to k11", "to k10", "ask 1", "second", "ask 2", "third"]
     assert _says(held)[1][3:] == (("k11", '{"q":1}'), ("k10", '{"q":1}'))
+
+
+def _nest(depth: int) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for _ in range(depth):
+        value = {"a": value}
+    return value
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_drawing_ever_deeper_content_replays_to_its_end() -> None:
+    tools = FunctionToolset()
+
+    @tools.tool_plain
+    def draw() -> ToolReturn:
+        """Draw."""
+        drawn = ActivitySnapshotEvent(message_id="c1", activity_type="deep", content=_nest(200))
+        deltas = [
+            ActivityDeltaEvent(
+                message_id="c1",
+                activity_type="deep",
+                patch=[{"op": "add", "path": "/a" * (200 * k) + "/a", "value": _nest(199)}],
+            )
+            for k in (1, 2, 3)
+        ]
+        return ToolReturn(return_value="ok", metadata=[drawn, *deltas])
+
+    turns = {"n": 0}
+
+    async def stream_fn(messages: list, info: Any) -> Any:
+        turns["n"] += 1
+        if turns["n"] == 1:
+            yield {0: DeltaToolCall(name="draw", json_args="{}", tool_call_id="k1")}
+        else:
+            yield "done"
+
+    run_store = DefaultRunStore()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=FunctionModel(stream_function=stream_fn),
+        csrf_exempt=True,
+        conversation_store=DefaultConversationStore(),
+        run_store=run_store,
+        toolsets=[tools],
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+    )
+    await _posted(server, [_NEW])
+
+    events = await _replayed(server)
+
+    assert sum(e["type"] == "ACTIVITY_DELTA" for e in events) == 3
+    assert events[-1]["type"] == "RUN_FINISHED"

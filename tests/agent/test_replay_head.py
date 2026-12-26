@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import signal
+import sys
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
 from django_ag_ui.agent.client_fold import ClientFold
+from django_ag_ui.agent.messages_before_run import messages_before_run
 from django_ag_ui.agent.replay_head import replay_head
 
 _S = {"subagentRunId": "s1"}
@@ -328,7 +330,17 @@ def test_a_drawing_with_no_usable_id_in_an_older_saved_run_leaves_the_replay_sta
     assert _ids(held) == ["u1", "m1"]
 
 
-def test_a_patch_that_cannot_be_applied_leaves_an_older_logs_drawing_to_its_row() -> None:
+@pytest.mark.parametrize("too_deep", [False, True], ids=["a missing path", "content too deep"])
+def test_a_patch_that_cannot_be_applied_leaves_an_older_logs_drawing_to_its_row(
+    too_deep: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gives_up(*_: object) -> None:
+        raise RecursionError
+
+    if too_deep:
+        monkeypatch.setattr(
+            sys.modules[messages_before_run.__module__], "apply_json_patch", gives_up
+        )
     patch = {"type": "ACTIVITY_DELTA", "messageId": "c1", "activityType": "chart"}
     patch |= {"patch": [{"op": "remove", "path": "/missing"}]}
     stored = [_user(), _drawing("c1")]
