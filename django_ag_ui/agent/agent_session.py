@@ -615,7 +615,8 @@ class AgentSession:
         asked = [message for run in self._killed for message in run.prompts]
         resumed = thread_prompts_of(self._resumed) or []
         theirs = {prompt.id for prompt in resumed}
-        marked = {message.id for message, posted in every if posted}
+        told = [(message.id, str(message.content)) for message, posted in every if posted]
+        marked = {name for name, _ in told}
         row = self._source_messages or []
         ran = self._resumed[_last_run(self._resumed) :]
         answered = any(isinstance(message, ModelResponse) for message in ran)
@@ -630,6 +631,7 @@ class AgentSession:
         known = named | {message.id for message in row}
         as_listed &= all(m.id in known for m in kept if isinstance(m, UserMessage))
         as_listed &= is_unbranched(row, resumed, dumped, whole=whole)
+        as_listed &= not whole or len(told) == len(set(told))
         if as_listed and (
             not whole or is_unbranched(kept, resumed, dumped, whole=True, ended=True)
         ):

@@ -155,3 +155,25 @@ async def test_an_edit_after_a_compaction_keeps_the_prompt_of_a_killed_run_befor
 
     prompts = [("m1", "m1"), ("m2", "m2"), ("n", "n"), ("m3", "edited"), ("m4", "m4")]
     assert _prompts(thread) == prompts
+
+
+@_STORES
+@pytest.mark.parametrize("edits", [False, True], ids=["resumed", "after-a-killed-edit"])
+async def test_a_killed_prompt_sent_again_ahead_of_another_keeps_its_answer_after_it(
+    edits: bool, stores: dict[str, Any]
+) -> None:
+    thread = await _thread("again", _sliding(), capabilities=[], **stores)
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[], killed=True)
+    posted = [_user("m2", "m2"), _user("n", "n")]
+    await thread.turn("k", source="m2", posted=posted, notes=[], killed=True)
+    if edits:
+        edited = [_user("m1", "edited")]
+        await thread.turn("e", source="k", posted=edited, notes=[], killed=True)
+
+    await thread.turn("m3", source="k", notes=[])
+
+    said = [entry["content"] for entry in thread.row]
+    last = "Answer 5." if edits else "Answer 4."
+    answers = ["m1", "Answer 1.", "m2", "Answer 2.", "n", "Answer 3.", "m3", last]
+    assert said == answers
