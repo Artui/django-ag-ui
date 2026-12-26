@@ -210,14 +210,45 @@ async def test_a_drawing_a_host_adds_to_the_thread_does_not_show() -> None:
     assert _opening(await _replayed(server)) == [*_EARLIER, _NEW]
 
 
+NAMELESS = {"role": "assistant", "content": "added by the host"}
+_NAMELESS_DRAWING = {"role": "activity", "activityType": "chart", "content": {}}
+
+
+@pytest.mark.parametrize(
+    "added",
+    [[NAMELESS], [NAMELESS | {"id": None}], [NAMELESS, _NAMELESS_DRAWING]],
+    ids=["no id", "a null id", "a drawing after it"],
+)
 @pytest.mark.django_db(transaction=True)
-async def test_a_message_a_host_adds_without_an_id_replays() -> None:
+async def test_a_message_a_host_adds_without_an_id_replays_under_one_of_its_own(
+    added: list[dict[str, Any]],
+) -> None:
     server = _server(TestModel(), DefaultRunStore())
     await _posted(server, [*_EARLIER, _NEW])
-    added = {"role": "assistant", "content": "added by the host"}
-    await save_messages("t1", [*await load_messages("t1"), added])
+    row = await load_messages("t1")
+    await save_messages("t1", [*row, *added])
 
-    assert "added by the host" in json.dumps(await _replayed(server))
+    opening, again = _opening(await _replayed(server)), _opening(await _replayed(server))
+
+    made = [f"t1-{len(row) + at}" for at in range(len(added))]
+    assert again == opening
+    assert [m.get("id") for m in opening[-len(added) :]] == made
+    assert opening[-len(added)] == NAMELESS | {"id": made[0]}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_message_without_an_id_is_given_none_the_thread_holds() -> None:
+    server = _server(TestModel(), DefaultRunStore())
+    await _posted(server, [*_EARLIER, _NEW])
+    row = await load_messages("t1")
+    made = f"t1-{len(row)}"
+    own = {"role": "assistant", "content": "the host's own"}
+    theirs = [own | {"id": made}, own | {"id": f"{made}-"}]
+    await save_messages("t1", [*row, NAMELESS, *theirs])
+
+    opening = _opening(await _replayed(server))
+
+    assert opening[-3:] == [NAMELESS | {"id": f"{made}--"}, *theirs]
 
 
 _CALLED_FROM_A_PROMPT = [
