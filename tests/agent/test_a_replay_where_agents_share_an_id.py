@@ -12,8 +12,10 @@ from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai_harness.sub_agents import SubAgent, SubAgents
 
 from django_ag_ui import SubAgentObserver
+from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.client_fold import ClientFold
 from django_ag_ui.agent.replay_head import replay_head
+from tests.agent.test_a_replay_goes_by_what_its_thread_became import NAMELESS
 from tests.agent.test_a_replay_starts_where_the_run_did import _CutShort, _ran
 from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _ids,
@@ -24,6 +26,7 @@ from tests.agent.test_a_run_logs_the_thread_it_began_on import (
 )
 from tests.agent.test_events_view import _server
 from tests.agent.test_replay_head import _Client, log_of
+from tests.stored_messages import load_messages, save_messages
 
 _S1, _S2 = {"subagentRunId": "s1"}, {"subagentRunId": "s2"}
 _U0 = {"id": "u0", "role": "user", "content": "before"}
@@ -130,6 +133,16 @@ ANSWERED_FIRST: tuple[list[Any], list[Any]] = ([_U0, _asking("a1", "k1")], _ANSW
 SHARED_IN_THE_RUN: tuple[list[Any], list[Any]] = (
     [_U0, _SAID, _U1],
     _run(*_call("k2", **_S2), *_call("k2", parentMessageId="a1")),
+)
+
+
+# One id a sub-agent's call and the main agent's both hold, which the main agent starts again.
+_MINE = [_asking("a0", "k1"), _answer("r0", "k1")]
+_HELPERS = [_asking("k1", "k1", **_S1), _answer("r1", "k1", **_S1)]
+HELD_TWICE: tuple[list[Any], list[Any], list[str]] = (
+    [_U0, *_MINE, _SAID, *_HELPERS, _U1],
+    _run(*_call("k1", parentMessageId="m9")),
+    ["u0", "a0", "r0", "a1", "u1"],
 )
 
 
@@ -275,6 +288,75 @@ def test_a_call_its_own_agent_starts_again_stays_in_the_opening() -> None:
         assert [fold.sent(event) for event in run[1:]] == run[1:]
 
 
+@pytest.mark.django_db(transaction=True)
+async def test_only_the_taken_call_and_its_answer_leave_where_two_agents_hold_one_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before, run, shown = HELD_TWICE
+
+    events = await _replay(before, run, monkeypatch)
+
+    assert _ids(_opening(events)) == shown
+    assert _opening(events)[1:3] == _MINE
+
+
+@pytest.mark.parametrize(
+    ("owner", "kept"),
+    [({}, _MINE), (_S1, _HELPERS), (_S2, [])],
+    ids=["by the main agent", "by the sub-agent", "by a third"],
+)
+def test_the_agent_that_starts_an_id_again_keeps_its_own_call(
+    owner: dict[str, Any], kept: list[dict[str, Any]]
+) -> None:
+    thread = [_U0, *_MINE, *_HELPERS, _U1]
+
+    head, _ = replay_head(log_of(_run(*_call("k1", **owner))), [], thread)
+
+    assert head[1]["messages"] == [_U0, *kept, _U1]
+
+
+def test_an_answer_to_an_id_no_call_is_left_under_goes_whoever_gave_it() -> None:
+    # As a client holds it after a sub-agent used the main agent's id: two answers, one call.
+    thread = [_U0, *_MINE, _answer("r1", "k1", **_S1), _U1]
+
+    head, _ = replay_head(log_of(_run(*_call("k1", **_S2))), [], thread)
+
+    assert head[1]["messages"] == [_U0, _U1]
+
+
+async def _rewritten(
+    before: list[Any], row: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> list[dict[str, Any]]:
+    """What a rejoin opens with after ``s2`` took ``k1`` and a host left ``row`` of the thread."""
+    run_store = DefaultRunStore()
+    await _saved([m for m in before if "subagentRunId" not in m][:-1])
+    await _ran(_server(TestModel(), run_store), _run(*_call("k1", **_S2)), before, monkeypatch)
+    await save_messages("t1", row)
+    return _opening(await _replayed(_server(TestModel(), run_store)))
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_removed_chart_stays_out_though_a_later_sub_agent_reuses_a_call_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = [_U0, _asking("d", "d1"), _answer("rd", "d1"), *_HELPERS, _CHART, _SAID, _U1]
+
+    assert await _rewritten(before, [_U1], monkeypatch) == [_U1]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_edited_message_opens_as_edited_though_a_sub_agent_reuses_its_call_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said = {**_asking("a0", "k1"), "content": "the secret is 7"}
+    edited = {**said, "content": "[redacted]"}
+    before = [_U0, said, _answer("r0", "k1"), _U1]
+
+    opening = await _rewritten(before, [_U0, edited, _answer("r0", "k1"), _U1], monkeypatch)
+
+    assert opening == [_U0, {"id": "a0", "role": "assistant", "content": "[redacted]"}, _U1]
+
+
 def _scripted(*steps: Any) -> FunctionModel:
     left = list(steps)
 
@@ -288,24 +370,49 @@ def _look(phrase: str) -> str:
     return f"found {phrase}"
 
 
-@pytest.mark.django_db(transaction=True)
-async def test_a_second_delegation_whose_agent_repeats_a_call_id_shows_its_own_call() -> None:
-    def calls(name: str, call_id: str, **args: str) -> dict[int, DeltaToolCall]:
-        return {0: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call_id)}
+def _calls(name: str, call_id: str, **args: str) -> dict[int, DeltaToolCall]:
+    return {0: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call_id)}
 
-    child = _scripted(
-        calls("_look", "sub-1", phrase="one"), "ok", calls("_look", "sub-1", phrase="two"), "ok"
-    )
-    task = {"agent_name": "researcher", "task": "Find it."}
-    parent = _scripted(
-        calls("delegate_task", "call-1", **task),
-        "One.",
-        calls("delegate_task", "call-2", **task),
-        "Two.",
-    )
+
+_TASK = {"agent_name": "researcher", "task": "Find it."}
+
+
+def _delegating(child: FunctionModel, parent: FunctionModel) -> AGUIServer:
     helper = Agent(child, name="researcher", toolsets=[FunctionToolset([_look])])
     delegates = SubAgents(agents=[SubAgent(helper)], agent_folders=None)
-    server = _server(parent, DefaultRunStore(), capabilities=[SubAgentObserver(delegates)])
+    return _server(parent, DefaultRunStore(), capabilities=[SubAgentObserver(delegates)])
+
+
+async def beside_a_nameless_message() -> list[dict[str, Any]]:
+    """A replay of a delegation once a host added a message with no id to the thread."""
+    child = _scripted(_calls("_look", "sub-1", phrase="one"), "ok")
+    parent = _scripted(_calls("delegate_task", "call-1", **_TASK), "One.")
+    server = _delegating(child, parent)
+    await _posted(server, [_U0])
+    await save_messages("t1", [*await load_messages("t1"), NAMELESS])
+    return await _replayed(server)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_sub_agents_call_keeps_its_agent_beside_a_message_without_an_id() -> None:
+    events = await beside_a_nameless_message()
+
+    theirs = [e.get("subagentRunId") for e in events if e.get("toolCallId") == "sub-1"]
+    assert theirs == ["subagent-call-1"] * 4
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_second_delegation_whose_agent_repeats_a_call_id_shows_its_own_call() -> None:
+    child = _scripted(
+        _calls("_look", "sub-1", phrase="one"), "ok", _calls("_look", "sub-1", phrase="two"), "ok"
+    )
+    parent = _scripted(
+        _calls("delegate_task", "call-1", **_TASK),
+        "One.",
+        _calls("delegate_task", "call-2", **_TASK),
+        "Two.",
+    )
+    server = _delegating(child, parent)
     await _posted(server, [_U0])
     first = held(await _replayed(server)).messages
     await _posted(server, [*first, _U1], "r2")

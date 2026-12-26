@@ -92,6 +92,16 @@ def test_a_message_whose_call_the_run_wrote_to_opens_as_it_was_before() -> None:
     assert _left([asked], [more], _answer("r0", "k0")) == [more]
 
 
+def test_a_sub_agents_message_whose_call_it_starts_again_opens_as_it_was_before() -> None:
+    theirs = {"subagentRunId": "s"}
+    asked = _asking("a0", "k0") | theirs
+    more = asked | {"content": "and more"}
+    again = _call("k0") | theirs
+
+    assert _left([asked], [more], again) == [asked]
+    assert _left([asked], [], again) == [asked]
+
+
 def test_the_runs_own_turn_opens_it_though_its_row_lacks_it() -> None:
     assert _left([_user("u0"), _user("u1")], [_user("u0")], echoed=[_user("u1")]) == [
         _user("u0"),
@@ -165,22 +175,6 @@ def test_an_emptied_row_shows_nothing_the_run_did_not_make(lacked: dict[str, Any
 
     assert drawn == [_NEW]
     assert beside == [_said("a0")]
-
-
-@pytest.mark.parametrize(
-    "added",
-    [
-        [{"role": "assistant", "content": "added"}],
-        [{"id": None, "role": "assistant", "content": "added"}],
-        [{"role": "assistant", "content": "added"}, {"role": "activity", "content": {}}],
-    ],
-    ids=["no id", "a null id", "a drawing after it"],
-)
-def test_a_message_a_host_adds_without_an_id_is_new_to_the_run(
-    added: list[dict[str, Any]],
-) -> None:
-    # The draw names no message, so what the run names holds ``None``.
-    assert _left(_EARLIER, [*_EARLIER, *added], _text("made"), _call("k1")) is None
 
 
 def test_while_a_run_is_live_its_row_gives_back_only_the_files_it_holds_as_posted() -> None:

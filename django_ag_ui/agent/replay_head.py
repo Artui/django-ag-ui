@@ -36,22 +36,24 @@ def _less_taken(
             callers[event["toolCallId"]] = event.get("subagentRunId")
         elif event.get("type") == "TOOL_CALL_RESULT":
             callers.pop(event["toolCallId"], None)
-    taken = {
-        call["id"]
+    held = {
+        (message.get("subagentRunId"), call["id"])
         for message in thread
         for call in message.get("toolCalls") or ()
-        if callers.get(call["id"], message.get("subagentRunId")) != message.get("subagentRunId")
     }
+    taken = {(agent, call) for agent, call in held if callers.get(call, agent) != agent}
+    unasked = {call for _, call in taken} - {call for _, call in held - taken}
     kept = []
     for message in thread:
+        agent, answered = message.get("subagentRunId"), message.get("toolCallId")
         calls = message.get("toolCalls") or []
-        left = [call for call in calls if call["id"] not in taken]
+        left = [call for call in calls if (agent, call["id"]) not in taken]
         if len(left) < len(calls):
             message = {k: v for k, v in message.items() if k != "toolCalls"}
             message |= {"toolCalls": left} if left else {}
             if not left and not message.get("content"):
                 continue
-        if message.get("toolCallId") not in taken:
+        if (agent, answered) not in taken and answered not in unasked:
             kept.append(message)
     return kept
 

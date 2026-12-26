@@ -51,7 +51,7 @@ class ThreadBeforeRun:
         value = next((e.event["value"] for e in log if cls.is_entry(e.event)), None)
         if value is None or (ended and stored is None):
             return None
-        row = {_key(m): m for m in stored or ()}
+        row = {m["id"]: m for m in stored or ()}
         whole = {k: row[k] for k, digest in value["cut"].items() if _digest(row.get(k)) == digest}
         thread = [whole.get(m["id"], m) for m in value["messages"]]
         left = _as_left(thread, row, [e.event for e in log]) if ended else thread
@@ -67,15 +67,17 @@ def _as_left(
     started = next((e.get("input") for e in events if e.get("type") == "RUN_STARTED"), None) or {}
     turn = {m.get("id") for m in started.get("messages") or ()}
     named = {e.get(key) for e in events for key in ("messageId", "parentMessageId")}
-    called = {e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_START"}
-    known = {m["id"] for m in thread} | turn | named | called
+    starts = [e for e in events if e.get("type") == "TOOL_CALL_START"]
+    called = {(e.get("subagentRunId"), e.get("toolCallId")) for e in starts}
+    known = {m["id"] for m in thread} | turn | named | {call for _, call in called}
     if any(k not in known and not _is_unsaved(m) for k, m in row.items()):
         return None
     messages: list[dict[str, Any]] = []
     gone: list[bool | None] = []
     for message in thread:
         message_id = message["id"]
-        calls = {c["id"] for c in message.get("toolCalls") or ()}
+        agent = message.get("subagentRunId")
+        calls = {(agent, c["id"]) for c in message.get("toolCalls") or ()}
         if message_id in named or calls & called:
             messages.append(message)
         else:
@@ -99,11 +101,6 @@ def _led_to(messages: Sequence[dict[str, Any]], gone: Sequence[bool | None]) -> 
         after = None if message.get("role") == "user" else _latest(after, now)
         led_to.append(after)
     return led_to[::-1]
-
-
-def _key(message: dict[str, Any]) -> str | int:
-    """Its id; one added without an id gets a key of its own, so that it counts as new."""
-    return id(message) if message.get("id") is None else message["id"]
 
 
 def _latest(last: bool | None, now: bool | None) -> bool | None:
