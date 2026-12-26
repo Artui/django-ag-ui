@@ -219,10 +219,10 @@ async def test_every_event_arrives_once_across_the_replay_to_live_seam() -> None
     steps, store = _Steps(), DefaultRunStore()
     server = _server(steps.model(), store)
     request, stream = await _start(server)
-    replays: list[tuple[int, int, asyncio.Future[str]]] = []
+    replays: list[tuple[int, asyncio.Future[str]]] = []
     for gate in steps.gates[0]:
-        logged = await _logged(store, request, 2)
-        replays += [(after, logged, _replay(server, after)) for after in range(logged + 2)]
+        logged = await _logged(store, request, 3)
+        replays += [(after, _replay(server, after)) for after in range(logged + 2)]
         await asyncio.sleep(0.05)
         gate.set()
         await asyncio.sleep(0.05)
@@ -230,12 +230,10 @@ async def test_every_event_arrives_once_across_the_replay_to_live_seam() -> None
         pass
     log = {entry.seq: entry.event for entry in await store.read("r1", request=request)}
 
-    for after, logged, replay in replays:
+    # The second entry is the thread the run began on, which no reader is sent.
+    for after, replay in replays:
         tail = [(seq, event) for seq, event in _frames(await replay) if seq is not None]
-        seqs = [seq for seq, _ in tail]
-        if after <= logged:
-            assert seqs[0] == max(after, 1) + 1, after
-        assert seqs == list(range(seqs[0], max(log) + 1))
+        assert [seq for seq, _ in tail] == list(range(3, max(log) + 1)), after
         assert all(event == log[seq] for seq, event in tail)
 
 
@@ -346,7 +344,8 @@ async def test_entries_logged_while_the_replay_reads_are_followed_not_lost() -> 
     seqs = [seq for seq, _ in _frames(await replay) if seq is not None]
 
     log = await DefaultRunStore().read("r1", request=request)
-    assert seqs == list(range(2, log[-1].seq + 1))
+    # The second entry is the thread the run began on, which no reader is sent.
+    assert seqs == list(range(3, log[-1].seq + 1))
 
 
 @pytest.mark.django_db(transaction=True)

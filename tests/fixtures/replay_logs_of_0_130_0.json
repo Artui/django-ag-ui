@@ -1,0 +1,1715 @@
+{
+ "a": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [
+      {
+       "id": "u1",
+       "role": "user",
+       "content": "p"
+      }
+     ],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "k1-result",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      2
+     ]
+    }
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      2
+     ]
+    }
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   },
+   {
+    "id": "k1-result",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "k1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "b": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [
+      {
+       "id": "u1",
+       "role": "user",
+       "content": "p"
+      }
+     ],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "k1-result",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r2",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "id": "k1-result",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "r2",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ]
+ },
+ "c": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "TOOL_CALL_ARGS",
+    "toolCallId": "k1",
+    "delta": "{}"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      2
+     ]
+    }
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      2
+     ]
+    }
+   },
+   {
+    "id": "k1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "d": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "a1",
+    "toolCallName": "ask"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "a1"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "a1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "e": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [
+      {
+       "id": "u1",
+       "role": "user",
+       "content": "p"
+      }
+     ],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "id": "r1",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ]
+ },
+ "f": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "SUBAGENT_STARTED",
+    "subagentRunId": "s1",
+    "name": "helper"
+   },
+   {
+    "type": "SUBAGENT_STARTED",
+    "subagentRunId": "s2",
+    "name": "helper"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "a1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      2
+     ]
+    }
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "subagentRunId": "s2",
+    "toolCallId": "k2",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "subagentRunId": "s2",
+    "toolCallId": "k2"
+   },
+   {
+    "type": "SUBAGENT_FINISHED",
+    "subagentRunId": "s1"
+   },
+   {
+    "type": "SUBAGENT_FINISHED",
+    "subagentRunId": "s2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      2
+     ]
+    }
+   },
+   {
+    "id": "k2",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k2",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ],
+    "subagentRunId": "s2"
+   }
+  ]
+ },
+ "h": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k2",
+    "toolCallName": "ask",
+    "parentMessageId": "m2"
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "m2",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "m2",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "m2",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k2",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "i": {
+  "posted": [],
+  "row": [],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "SUBAGENT_STARTED",
+    "subagentRunId": "s1",
+    "name": "helper"
+   },
+   {
+    "type": "SUBAGENT_STARTED",
+    "subagentRunId": "s2",
+    "name": "helper"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "subagentRunId": "s1",
+    "toolCallId": "k1",
+    "toolCallName": "ask",
+    "parentMessageId": "m2"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "subagentRunId": "s1",
+    "toolCallId": "k1"
+   },
+   {
+    "type": "TEXT_MESSAGE_START",
+    "subagentRunId": "s2",
+    "messageId": "m2",
+    "role": "assistant"
+   },
+   {
+    "type": "TEXT_MESSAGE_CONTENT",
+    "subagentRunId": "s2",
+    "messageId": "m2",
+    "delta": "d"
+   },
+   {
+    "type": "TEXT_MESSAGE_END",
+    "subagentRunId": "s2",
+    "messageId": "m2"
+   },
+   {
+    "type": "SUBAGENT_FINISHED",
+    "subagentRunId": "s1"
+   },
+   {
+    "type": "SUBAGENT_FINISHED",
+    "subagentRunId": "s2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "m2",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ],
+    "subagentRunId": "s1",
+    "content": "d"
+   }
+  ]
+ },
+ "j": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "role": "tool",
+    "content": "old",
+    "toolCallId": "k1"
+   },
+   {
+    "id": "c1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "role": "tool",
+    "content": "old",
+    "toolCallId": "k1"
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "TEXT_MESSAGE_START",
+    "messageId": "m2",
+    "role": "assistant"
+   },
+   {
+    "type": "TEXT_MESSAGE_CONTENT",
+    "messageId": "m2",
+    "delta": "d"
+   },
+   {
+    "type": "TEXT_MESSAGE_END",
+    "messageId": "m2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "role": "tool",
+    "content": "ok",
+    "toolCallId": "k1"
+   },
+   {
+    "id": "c1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   },
+   {
+    "id": "m2",
+    "role": "assistant",
+    "content": "d"
+   }
+  ]
+ },
+ "answer-only": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   }
+  ]
+ },
+ "answer-row": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [
+      {
+       "id": "u1",
+       "role": "user",
+       "content": "p"
+      }
+     ],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "TEXT_MESSAGE_START",
+    "messageId": "m2",
+    "role": "assistant"
+   },
+   {
+    "type": "TEXT_MESSAGE_CONTENT",
+    "messageId": "m2",
+    "delta": "d"
+   },
+   {
+    "type": "TEXT_MESSAGE_END",
+    "messageId": "m2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   },
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   },
+   {
+    "id": "m2",
+    "role": "assistant",
+    "content": "d"
+   }
+  ]
+ },
+ "thought-drawn-over": {
+  "posted": [
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "g1",
+    "role": "reasoning",
+    "content": "hm"
+   },
+   {
+    "id": "u2",
+    "role": "user",
+    "content": "q"
+   }
+  ],
+  "row": [
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "u2",
+    "role": "user",
+    "content": "q"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [
+      {
+       "id": "u2",
+       "role": "user",
+       "content": "q"
+      }
+     ],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k1",
+    "content": "ok"
+   },
+   {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "g1",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "type": "TEXT_MESSAGE_START",
+    "messageId": "m2",
+    "role": "assistant"
+   },
+   {
+    "type": "TEXT_MESSAGE_CONTENT",
+    "messageId": "m2",
+    "delta": "d"
+   },
+   {
+    "type": "TEXT_MESSAGE_END",
+    "messageId": "m2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "u1",
+    "role": "user",
+    "content": "p"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "toolCallId": "k1",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "g1",
+    "role": "activity",
+    "activityType": "chart",
+    "content": {
+     "p": [
+      1
+     ]
+    }
+   },
+   {
+    "id": "u2",
+    "role": "user",
+    "content": "q"
+   },
+   {
+    "id": "m2",
+    "role": "assistant",
+    "content": "d"
+   }
+  ]
+ },
+ "parent-text": {
+  "posted": [
+   {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k0",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "row": [
+   {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k0",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k0",
+    "content": "ok"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k2",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k0",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "toolCallId": "k0",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier",
+    "toolCalls": [
+     {
+      "id": "k2",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "unanswered-call": {
+  "posted": [
+   {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k0",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  ],
+  "row": [
+   {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k0",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TOOL_CALL_RESULT",
+    "messageId": "r1",
+    "toolCallId": "k0",
+    "content": "ok"
+   },
+   {
+    "type": "TOOL_CALL_START",
+    "toolCallId": "k2",
+    "toolCallName": "ask",
+    "parentMessageId": "a1"
+   },
+   {
+    "type": "TOOL_CALL_END",
+    "toolCallId": "k2"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a0",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k0",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "toolCallId": "k0",
+    "role": "tool",
+    "content": "ok"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "toolCalls": [
+     {
+      "id": "k1",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": "{}"
+      }
+     },
+     {
+      "id": "k2",
+      "type": "function",
+      "function": {
+       "name": "ask",
+       "arguments": ""
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "added-text": {
+  "posted": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "row": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier"
+   }
+  ],
+  "log": [
+   {
+    "type": "RUN_STARTED",
+    "threadId": "t1",
+    "runId": "r1",
+    "input": {
+     "threadId": "t1",
+     "runId": "r1",
+     "messages": [],
+     "tools": [],
+     "context": []
+    }
+   },
+   {
+    "type": "TEXT_MESSAGE_START",
+    "messageId": "a1",
+    "role": "assistant"
+   },
+   {
+    "type": "TEXT_MESSAGE_CONTENT",
+    "messageId": "a1",
+    "delta": " and more"
+   },
+   {
+    "type": "TEXT_MESSAGE_END",
+    "messageId": "a1"
+   },
+   {
+    "type": "RUN_FINISHED",
+    "threadId": "t1",
+    "runId": "r1"
+   }
+  ],
+  "held": [
+   {
+    "id": "a1",
+    "role": "assistant",
+    "content": "earlier and more"
+   }
+  ]
+ }
+}

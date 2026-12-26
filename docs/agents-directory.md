@@ -129,7 +129,7 @@ fields left out.
 | Key | Declared | From |
 | --- | --- | --- |
 | `transport.streaming` | `true` | always: the endpoint answers in SSE |
-| `transport.resumable` | `true` / `false` | a `run_store` and `RUN_TIMEOUT_SECONDS`: a run survives a dropped stream only when it detaches, which needs both, and `threads/<id>/events/?after=` then replays its log from a sequence number (an authenticated run's; an anonymous run is not logged) |
+| `transport.resumable` | `true` / `false` | a `run_store` and `RUN_TIMEOUT_SECONDS`: a run survives a dropped stream only when it detaches, which needs both, and `threads/<id>/events/` then replays the whole run and follows it (an authenticated run's; an anonymous run is not logged) |
 | `tools` | `supported`, `clientProvided` | always: a browser run's posted tools reach the agent |
 | `humanInTheLoop` | `supported`, `approvals`, `interrupts` | `TOOL_GUARD` enabled and no `agent_factory=` (a factory builds the agent the guard is composed into), `routine_authoring=True`, whose writes always ask, or `connectors=`, whose tools ask unless always allowed and which a run composes beside an `agent_factory=` agent too |
 | `reasoning` | `{"supported": false}` | `FORWARD_REASONING` off, which drops every reasoning event |

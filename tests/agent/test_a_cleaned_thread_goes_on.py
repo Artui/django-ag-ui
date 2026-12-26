@@ -40,6 +40,7 @@ from tests.agent.test_files_a_model_makes import (
     _DrawingModel,
     _files,
     _made,
+    _shown,
     _turn,
     _view,
 )
@@ -122,9 +123,9 @@ async def test_a_finished_run_of_a_cleaned_thread_still_replays() -> None:
         _drain(await routes["thread_events"](follow, thread_id="t1")), timeout=10
     )
 
-    snapshot = next(e for e in _frames(replay) if e["type"] == "MESSAGES_SNAPSHOT")
-    _assert_no_id_twice(snapshot["messages"])
-    assert [m["role"] for m in snapshot["messages"]] == ["user", "activity", "assistant"]
+    shown = _shown(replay)
+    _assert_no_id_twice(shown)
+    assert [m["role"] for m in shown] == ["user", "activity", "assistant"]
     assert _frames(replay)[-1]["type"] == "RUN_FINISHED"
 
 

@@ -191,7 +191,11 @@ jobs:
       - name: pytest, none skipped
         run: |
           uv run --no-sync pytest tests/agent/test_replay_against_client.py \
-            tests/agent/test_replay_redraw_metadata.py --no-cov --junitxml=replay.xml
+            tests/agent/test_replay_redraw_metadata.py \
+            tests/agent/test_replay_parent_text.py \
+            tests/agent/test_queued_browser_replay.py \
+            tests/agent/test_a_replay_starts_where_the_run_did.py \
+            tests/agent/test_shared_ids_against_client.py --no-cov --junitxml=replay.xml
           python3 - <<'PY'
           import sys
           import xml.etree.ElementTree as ET
