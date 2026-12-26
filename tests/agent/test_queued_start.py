@@ -30,6 +30,7 @@ from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.queued_start import start_from_sync
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
@@ -435,4 +436,6 @@ async def test_a_queued_starts_kept_mark_is_never_replayed() -> None:
 
     assert is_queued_input(log[0].event)
     assert log[0].event["value"] == {"inbox_mark": 0}
-    assert [e["seq"] for e in page["events"]] == [entry.seq for entry in log[1:]]
+    # Nor is the thread the run began on, which it logs after its start.
+    assert ThreadBeforeRun.is_entry(log[2].event)
+    assert [e["seq"] for e in page["events"]] == [entry.seq for entry in (log[1], *log[3:])]

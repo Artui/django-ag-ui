@@ -400,6 +400,7 @@ async def test_a_refused_edit_leaves_the_threads_status_and_the_next_turn_runs(
     assert [frame["type"] for frame in _frames(refused)][-1] == "RUN_ERROR"
     assert ((await runs.get_many(["t1"], request=request))["t1"], _row(store)) == before
     assert (queue.queued, runs.finished) == ([], ["r1"])
+    assert await runs.read("r2", request=request) == []
 
     body = await _drain(
         await view(_post(_body([_user("u-3", "next")], run_id="r3")), resume_from="r1")

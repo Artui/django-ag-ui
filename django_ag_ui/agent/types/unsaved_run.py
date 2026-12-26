@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ag_ui.core import UserMessage
 
@@ -11,6 +11,8 @@ class UnsavedRun:
 
     run_id: str
     prompts: tuple[UserMessage, ...]
+    answers: bool = field(default=False, kw_only=True)
+    """Whether the client also answered a call that waited for it."""
 
 
 __all__ = ["UnsavedRun"]

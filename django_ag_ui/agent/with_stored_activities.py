@@ -13,7 +13,7 @@ _FILES = (FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE, STRIPPED_FILE_ACTIVIT
 
 
 def with_stored_activities(posted: Sequence[Message], stored: Sequence[Message]) -> list[Message]:
-    """``posted`` with the stored activities a client left out, where the posted turns agree."""
+    """``posted`` with the stored activities it lacks, where its turns agree, thoughts aside."""
     files = {message.id for message in posted if _is_file(message)}
     if not stored or any(isinstance(m, ActivityMessage) and not _is_file(m) for m in posted):
         return list(posted)
@@ -21,16 +21,23 @@ def with_stored_activities(posted: Sequence[Message], stored: Sequence[Message])
     ids = {message.id for message in posted}
     stored = [m for m in stored if not (isinstance(m, ReasoningMessage) and m.id not in ids)]
     turns = [message for message in stored if not isinstance(message, ActivityMessage)]
+    known = {message.id for message in stored}
+    places = [
+        at
+        for at, message in enumerate(posted)
+        if message.id in known or not isinstance(message, ReasoningMessage)
+    ]
     agreed = 0
-    while agreed < min(len(turns), len(posted)) and turns[agreed].id == posted[agreed].id:
+    while agreed < min(len(turns), len(places)) and turns[agreed].id == posted[places[agreed]].id:
         agreed += 1
     out: list[Message] = []
-    seen = 0
+    seen = taken = 0
     for index, message in enumerate(stored):
         if not isinstance(message, ActivityMessage):
             if seen == agreed:
                 break
-            out.append(posted[seen])
+            out += posted[taken : places[seen] + 1]
+            taken = places[seen] + 1
             seen += 1
             continue
         if _is_file(message):
@@ -39,7 +46,7 @@ def with_stored_activities(posted: Sequence[Message], stored: Sequence[Message])
         after = next((m for m in stored[index + 1 :] if not isinstance(m, ActivityMessage)), None)
         if after is None or seen < agreed or isinstance(after, UserMessage):
             out.append(message)
-    return [*out, *posted[agreed:]]
+    return [*out, *posted[taken:]]
 
 
 def _is_file(message: Message) -> bool:

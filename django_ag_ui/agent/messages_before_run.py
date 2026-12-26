@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import suppress
 from itertools import product
 from typing import Any
 
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 
+from django_ag_ui.agent.apply_json_patch import apply_json_patch
 from django_ag_ui.agent.client_fold import ClientFold
 
 # Events that begin a message at the end, and the field with its id; a result may land earlier.
@@ -20,8 +22,8 @@ _MAKES = {**_BEGINS, "TOOL_CALL_RESULT": "messageId"}
 
 def messages_before_run(
     log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], set[Any], set[Any]]:
-    """The first reading of ``stored`` a run ends in it from, its doubled ids, and any it made."""
+) -> list[dict[str, Any]]:
+    """The first reading of ``stored`` a run ends in it from, for a log that kept no thread."""
     echoed = (log[0].event.get("input") or {}).get("messages") or []
     sent = {m.get("id"): m for m in echoed if m.get("role") != "activity"}
     before = [sent.get(m.get("id"), m) if m["role"] == "activity" else m for m in stored]
@@ -38,17 +40,16 @@ def messages_before_run(
         made = _folded(log, [m for m in held if m.get("id") not in own]).made
         prior = [m for m in held if m.get("id") not in made]
         end = _folded(log, prior).messages
-        doubled = {k for k, n in Counter(m.get("id") for m in end).items() if n > 1}
-        readings.append((prior, doubled))
+        readings.append(prior)
         ids = {m.get("id") for m in stored}
         ended = [(m.get("id"), m["role"]) for m in end if m.get("id") in ids]
         if ended == [(m.get("id"), m["role"]) for m in stored]:
-            return prior, doubled, made
-    return *readings[0], set()
+            return prior
+    return readings[0]
 
 
 def _folded(log: Sequence[RunLogEntry], messages: Sequence[dict[str, Any]]) -> ClientFold:
-    fold = ClientFold(messages, ids_only=True)
+    fold = ClientFold(messages)
     for entry in log[1:]:
         fold.add(entry.event)
     return fold
@@ -57,10 +58,16 @@ def _folded(log: Sequence[RunLogEntry], messages: Sequence[dict[str, Any]]) -> C
 def _drew(log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]]) -> set[Any]:
     """Ids of the stored drawings that hold what the run's own last left in them."""
     held = {m.get("id"): m.get("content") for m in stored if m["role"] == "activity"}
-    fold = ClientFold([])
-    for event in (e.event for e in log if str(e.event.get("type")).startswith("ACTIVITY")):
-        fold.add(event)
-    return {m["id"] for m in fold.messages if m["id"] in held and held[m["id"]] == m["content"]}
+    left: dict[Any, Any] = {}
+    for event in (e.event for e in log):
+        with suppress(RecursionError, KeyError, TypeError, ValueError):
+            if event["type"] == "ACTIVITY_SNAPSHOT":
+                if event.get("replace") is not False or event["messageId"] not in left:
+                    left[event["messageId"]] = event["content"]
+            elif event["type"] == "ACTIVITY_DELTA":
+                content = left[event["messageId"]] or {}
+                left[event["messageId"]] = apply_json_patch(content, event.get("patch") or [])
+    return {k for k, content in left.items() if k in held and held[k] == content}
 
 
 def _own(

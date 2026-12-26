@@ -20,6 +20,7 @@ from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
+from django_ag_ui.agent.with_paired_results import with_paired_results
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
 
@@ -44,7 +45,8 @@ def full_transcript(
     past = _past_calls(row, answered)
     if unsaved is not None:
         added = _added([*kept, *unsaved], row, positions, named, prompts, lost)
-        return [*(row[:past] if past and not added else row), *added]
+        whole = [*(row[:past] if past and not added else row), *added]
+        return with_paired_results(whole, (), stored=positions)
     shared = [index for index, message in enumerate(kept) if message.id in positions]
     last = max(shared, key=lambda index: positions[kept[index].id], default=-1)
     end = _end_of_step(row, positions[kept[last].id] + 1) if shared else 0
@@ -55,7 +57,7 @@ def full_transcript(
         if message.id not in positions
         and (message.id in named or [one.text for one in said_prompts(message)] not in told)
     ]
-    return [*row[: max(end, past)], *tail]
+    return with_paired_results([*row[: max(end, past)], *tail], kept, stored=positions)
 
 
 def _past_calls(row: Sequence[Message], answered: Collection[str]) -> int:
@@ -100,19 +102,20 @@ def _added(
     later = [one for message in row[end + 1 :] for one in said_prompts(message)]
     posted = [one for message in lost for one in said_prompts(message)]
     held = {*positions, *(one.id for message in row for one in said_prompts(message))}
+    results = {message.tool_call_id for message in row if isinstance(message, ToolMessage)}
     out: list[Message] = []
     for index, message in enumerate(history):
-        if message.id in held:
+        if message.id in held or _answers(message, results):
             continue
         if isinstance(message, UserMessage) and message.id not in named:
             if index < last:
                 continue
-            said = prompts.get(message.id) or _shown(message)
-            stored = next((one for one in later if is_copied_prompt(said, one)), None)
-            if stored is not None:
-                later.remove(stored)
-                continue
             if not _is_delivery(message):
+                said = prompts.get(message.id) or _shown(message)
+                stored = next((one for one in later if is_copied_prompt(said, one)), None)
+                if stored is not None:
+                    later.remove(stored)
+                    continue
                 copied = next((one for one in posted if _copies_logged(said, one)), None)
                 if copied is not None:
                     posted.remove(copied)
@@ -122,6 +125,7 @@ def _added(
 
 
 def _is_delivery(message: Message) -> bool:
+    """Whether its id tells ``message``, whose words another tool can have enqueued too."""
     return isinstance((message.metadata or {}).get(Delivery.KEY), Delivery)
 
 

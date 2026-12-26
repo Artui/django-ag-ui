@@ -42,7 +42,7 @@ from pydantic_ai.usage import RequestUsage
 from django_ag_ui.agent.agent_session import (
     _CLIENT_FILES,
     AgentSession,
-    _client_digests,
+    _client_files,
     _ClientFilesAdapter,
     _without_server_files,
 )
@@ -1638,4 +1638,4 @@ class _NeverWalked(str):
 def test_a_text_prompt_is_not_walked_for_files() -> None:
     request = ModelRequest(parts=[UserPromptPart(_NeverWalked("hello"))])
 
-    assert _client_digests(request) == []
+    assert _client_files(request) == []

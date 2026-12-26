@@ -119,44 +119,28 @@ that is not theirs.
 ### Read a run's events
 
 `GET <mount>threads/<id>/events/?after=<seq>` reads the log of the thread's current run,
-or its last one once it has ended. `after` is a sequence number within that run, `0` to
-read from the start. Any process can answer, since everything it needs is in the run
-store. How it follows a live run is in [How a reader follows a run](#how-a-reader-follows-a-run).
+or its last one once it has ended. Any process can answer, since everything it needs is in
+the run store. How it follows a live run is in [How a reader follows a run](#how-a-reader-follows-a-run).
 
-With `Accept: text/event-stream` the answer is an AG-UI stream that replays the run and
+With `Accept: text/event-stream` the answer is an AG-UI stream that replays the whole run and
 then follows it to its end:
 
 1. The run's `RUN_STARTED`, without its `input`. A client adds the messages of an `input`
    before it reads the snapshot, so one that held nothing would show the new prompt above
    the earlier history. The JSON answer below keeps the `input`.
-2. A `MESSAGES_SNAPSHOT`: the stored conversation, then the run's new turn (the messages
-   after the last answer the client posted, without inline file bytes) where the row does
-   not hold it yet, without the messages this run streams, followed by the run's messages
-   as they stood at `after`. A run still in flight shows the question it is answering this
-   way, before the conversation row is saved. When the run reasons after `after`, the
-   snapshot can also hold [blank messages](#a-client-that-already-holds-the-run) for the
-   events to fill.
-3. Any tool call the client would move an answer to if the snapshot held it: its
-   `TOOL_CALL_START`, its arguments in one `TOOL_CALL_ARGS`, and its `TOOL_CALL_END`. Most
-   replays have none.
-4. Any answer to a call of an earlier turn that the thread holds a later message after: its
-   `TOOL_CALL_RESULT`, and its opaque value if it has one. A client that holds the thread
-   would put it below that message if the snapshot held it. Most replays have none.
-5. The start event of each item still open at `after`: a text message, a tool call with
-   its arguments so far in one `TOOL_CALL_ARGS`, a reasoning span or message, a step, or
-   a subagent.
-6. Every logged event after `after`, each with an SSE `id:` holding its sequence number,
-   until `RUN_FINISHED` or `RUN_ERROR`.
+2. One `MESSAGES_SNAPSHOT`: the thread the run began on, its new turn included. The run logs
+   that thread as it starts, so the question shows before the conversation row is saved.
+3. Every later event of the run, each with an SSE `id:` holding its sequence number, until
+   `RUN_FINISHED` or `RUN_ERROR`. A tool call that names a parent which is not an assistant
+   message is sent without that parent, since the client would refuse it. An event that names a
+   message, tool call or activity which the snapshot holds for another agent is sent without its
+   `subagentRunId`, for the same reason. The client then changes the one it holds, as a client
+   that watched the run did.
 
-The replay passes `@ag-ui/client`'s `verifyEvents` from any `after`, and leaves a fresh
-client with the messages a client that watched the whole run holds. The same is true of a
-client that loaded the stored conversation first, except for the place of an activity that
-conversation does not hold and of some late answers: see
-[A client that already holds the run](#a-client-that-already-holds-the-run). A client
-that reconnects can send the last `id:` it received. The items are re-opened after the
-snapshot, not before, because the client's reducer would otherwise mark a tool call
-it already holds for argument replacement. AG-UI 1.0 has no resumption, so this route is
-an extension of the protocol.
+**A stream starts over whatever `after` says.** A client that reconnects may send the last
+`id:` it received, and still gets the snapshot and every event: the snapshot takes it back to
+where the run began, and the events bring it forward again. Only the JSON page starts after
+`after`. AG-UI 1.0 has no resumption, so this route is an extension of the protocol.
 
 `after=0` is also the first view of a run queued for a worker. The stream waits for the
 run's first event. If a run ends with no `RUN_FINISHED` or `RUN_ERROR` in its log, the
@@ -164,99 +148,112 @@ stream closes on a `RUN_ERROR` with the message `the run ended without finishing
 `code` that is the thread's end reason, or its status. A lapsed lease, for example,
 gives `interrupted`.
 
+#### Once the run has ended
+
+While a run is live, its replay opens with the thread as the run logged it, and an edit or a
+deletion of the stored thread does not show. Once the run has ended, the opening follows the
+stored thread:
+
+- **A deleted thread's earlier turns do not come back.** The replay shows the run's own new
+  turn (the messages after the last answer the client posted) and what the run did. A run whose
+  save failed, on a thread with no row, reads the same.
+- **Messages a host removed, edited or added show as the row has them**, with these exceptions:
+    - What the run streamed is replayed as it was streamed, and an earlier message the run wrote
+      to, called a tool from or drew over opens as it was before the run. Neither an edit to such
+      a message nor its removal shows.
+    - The run's own new turn stays if it is removed. An edit to it shows.
+    - A thought, an activity (such as a chart) or a subagent's message removed on its own stays,
+      since a row may lack one that nobody removed. It goes when the message it belongs to is
+      removed, or when the whole thread is emptied.
+    - An activity a host adds to the stored thread on its own, with no message, does not show.
+    - A message added after the run's answer comes before that answer.
+
+A mount with no conversation store has no row to follow, so its replays always open with the
+logged thread.
+
 #### A client that already holds the run
 
-`@ag-ui/client` drops the messages it holds that a snapshot leaves out, except those of a
-role the snapshot has none of: it keeps its own `reasoning` and `activity` messages then. A
-client that loaded the finished run's row, or that saw the reasoning live and replays from
-before it, would keep the run's reasoning, and the replayed events would write the same text
-into it again. Two additions to the snapshot prevent that:
+`@ag-ui/client` drops the messages it holds that a snapshot leaves out, so the run's events
+write them again from the start. It makes an exception for `reasoning` and `activity` messages
+when the snapshot has none, which would write a held thought twice. So:
 
-- **The snapshot also holds the run's messages after `after` as blanks, up to and including its
-  next reasoning message, or its last activity if that comes later.** It does so for reasoning
-  when the snapshot as described above has none and the log holds some after `after`, and for
-  activities on the same terms, whether or not the conversation row is saved. So a replay from
-  `after=0` of a first turn that reasons or draws opens with blank messages, for a client that
-  held nothing too. A text or reasoning message has an empty `content`, an assistant message has
-  no tool calls yet, and a blank keeps the `subagentRunId` of its message. An activity is an
-  empty assistant message under its id when the blanks end at the reasoning message, and is
-  there with the content it was first drawn with when they run on to the last activity, or when
-  the run first names its id with a `replace: false` drawing. A call that shares its message's
-  id is there with empty arguments. A message the run later draws over stands in as it first
-  was, or as an empty activity where the client would otherwise refuse a later call or move an
-  answer. A tool result is there only where its own event would put it elsewhere. Each blank
-  sits where a client that stayed connected has that message. The blanks stop early at a message
-  that would make the client refuse a later call, or whose id the run ends with twice.
-  A message drawn over while a call in it is still open is a blank too, and the replay reopens
-  the call in it and then draws the activity again, as a client that stayed connected saw it.
-  No event is skipped: each blank is filled by the run's own events, which
-  follow, and a client holding the run keeps its copies where they are.
-- **For activities, when the stored conversation holds some and the snapshot as described above
-  has none, the snapshot's `metadata` is
-  `{"@ag-ui/client": {"authoritativeActivityTypes": [...]}}`**, naming the types of the stored
-  activities. It tells the client that an activity of these types which the snapshot leaves out
-  is gone, and the run's events draw it again in its place. When only the blanks hold an
-  activity, the list is empty, so the client keeps the activities of earlier turns it holds.
-
-A replayed client holds the run's messages in the order a client that stayed connected holds
-them: text, reasoning, tool calls, activities patched once, and each tool result after the call
-it answers. Three cases are not covered:
-
-- **An activity the stored conversation leaves out, for a client that loaded the thread.** A
-  chart a tool pushed, for example, is
-  [not in it](charts.md#a-pushed-chart-is-not-in-the-stored-thread). Such a client gets the
-  activity once, but not always in the order the run drew it.
-- **An activity of an earlier turn that the stored conversation leaves out**, for a client that
-  holds it, when the replay opens after the run drew an activity of its own, or the stored
-  conversation holds one of the same type. The client drops it.
-- **A late answer to a call of an earlier turn, where the stored conversation does not show where
-  it belongs**, for a client that holds a message after that call. This happens when the run is
-  saved and did nothing but answer, when the stored conversation lacks the thought or prompt after
-  the call, or when the run answers again under a result id the thread already holds. The answer
-  can then come after that message. In the last case, when the stored conversation also lacks an
-  activity that came after the first result, such as a pushed chart, the chart and the tool result
-  can swap places. Pydantic-AI gives each result an id of its own.
+- **The snapshot can hold blank messages**, up to and including the run's first thought, when
+  the thread itself holds no thought. The run's events fill them. A client that held nothing
+  gets them too.
+- **The snapshot's `metadata` is `{"@ag-ui/client": {"authoritativeActivityTypes": null}}`**, which
+  tells the client to drop every activity the snapshot leaves out. The run's events draw the
+  run's own again.
 
 #### Where the messages can differ
 
-The messages can also differ when a run draws an activity under an id that something else in
-the thread uses:
+Unless the stored thread changed after the run, a client that starts with nothing ends with the
+messages that a client which watched the run holds. These cases are left:
 
-- **A tool call whose own id is also the activity's id.** A host tool can stream such an activity
-  through `ToolReturn.metadata`. A client that watched the run holds both under that id. A
-  replay can drop the call, show the activity twice, or put messages in a different order.
-- **A tool call id the run starts twice, with an activity drawn under the id of the message that
-  holds the call.** A replay can show an answer out of place, the call twice, or the arguments of
-  the first start. At some points in such a run 0.112.0 replayed the messages correctly and later
-  versions do not. Pydantic-AI gives each response a message id of its own, so its runs do not
-  do this; a host that rewrites the event stream can.
-- **An activity drawn over a message of an earlier turn.** Once the run is saved, the stored
-  conversation holds the activity and not the message it replaced, so the replay works out what
-  was there from the run's events, and cannot always tell. Before that too, a tool's answer can
-  come after the messages that followed its call, instead of right after the call.
-- **An activity drawn twice over a message of the main agent, with a subagent's tool call naming
-  that message afterwards.** The client can refuse the whole replay, with an error that the
-  call's `subagentRunId` does not match its parent message, and show none of it.
+- **A pushed chart the run was not given.** A client loses an activity that was neither in the
+  messages posted to the run nor in the stored thread, where a pushed chart
+  [is not kept](charts.md#a-pushed-chart-is-not-in-the-stored-thread). That includes one only
+  [`thread_activity_source=`](charts.md#putting-a-pushed-chart-back-on-reload) returns; reading
+  `threads/<id>/` again brings that one back.
+- **A client that loaded a stored thread without one of its thoughts.** If it keeps its own
+  messages, the thought, or an activity the run drew over it, comes after them instead of in its
+  place.
+- **A tool call whose id another agent used earlier in the thread**, as when the subagents of two
+  delegations both number their calls from one. A client that watched the run shows one call for
+  both, in the earlier place. A replay leaves the earlier call and its answer out, and shows the
+  run's own call where the run made it. It keeps the earlier call, and shows what the watching
+  client does, if it opened before the run started its own, or if the run first answered the
+  earlier one.
+- **A tool call id the run starts twice, with activities drawn over two messages**, for a client
+  that already holds messages of the run. A thought can come out of its place. A host that
+  rewrites the event stream can cause this.
+- **A file posted inline.** Its bytes show only where the stored thread still holds the message
+  unchanged.
+- **A log an older release wrote.** It does not hold the thread, so the replay works it out from
+  the stored one, and can get messages out of order or twice. This ends when the log is pruned.
 
-Give each activity an id that nothing else in the thread uses, and have a subagent's tool calls
-name only the subagent's own messages. Then none of these can happen.
+### What a run's log keeps
 
-Four more cases need no activity, only a message id used twice:
+**Each run's log holds a copy of the thread it began on**, without inline file bytes, beside the
+run's own events, so a long thread is copied once per run. Code of yours that reads the log
+through the run store finds it after `RUN_STARTED`, as a `CUSTOM` entry named
+`ag_ui.thread_before_run`. The events can hold file bytes, and so can the input a
+[queued run](queued-runs.md#a-detached-browser-start) keeps as its first entry.
 
-- **A tool result under the id of the message that holds an open call.** A replay can put the
-  messages in a different order, leave out the open call, or show the call or the result twice.
-- **A subagent's text under the id of a message that another agent's tool call opened.** A client
-  that watched the run accepts it. A client that replays it can refuse the whole replay, with an
-  error that the text's `subagentRunId` does not match the message's opener.
-- **A tool call that names the thread's last message as its parent, when that message has no text and
-  holds a call with no answer yet.** If the same run also answers a call from before that message, then
-  once the run is saved a replay shows the message with the new call and without the one it held.
-- **Text a run adds to a message of an earlier turn.** A client that watched the run adds the new text
-  to the message. A replay shows only the new text, without what the message held before, whether or
-  not the run is saved.
+All of it stays until the log is pruned, and **nothing prunes a log unless you schedule it**:
 
-Give each tool result and each agent's message an id of its own, and have a run write text and start
-calls only in its own messages. Then none of these can happen.
+```bash
+python manage.py agent_store_prune_run_logs --older-than 24h
+```
+
+It deletes the logs of `DefaultRunStore` whose run ended longer ago than that, and never a live
+run's. A run store of your own needs its own pruning.
+
+Removing or editing one message does not change the logs of runs that began while it was there.
+
+A copy the store refuses is left out with an error in the log. The run goes on, and its replay
+opens from the stored thread.
+
+During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
+the thread's owner with the run's other events, on the JSON page too.
+
+**Deleting a thread does not delete its runs' logs.** After a deletion, this package still serves
+the thread's owner the last run, until its log is pruned:
+
+- The stream sends that run's new turn and its events.
+- The JSON page sends the same, with the new turn in the `input` of `RUN_STARTED`.
+
+Neither sends the logged copy of the thread, and the logs of earlier runs are not served. They are
+all still in your database. With no conversation store there is nothing to tell a deletion by, and
+the stream sends the logged thread too.
+
+If you must erase what a person deletes:
+
+- Schedule the command, with an `--older-than` within the time you have to erase it. To erase at
+  once, delete the thread's `StoredRunLog` rows, by `owner_id` and `thread_id`.
+- Cancel a live run and let it end before you delete its thread. A run that ends after the
+  deletion saves the thread again.
+- Remember the other copies. A step store's snapshots hold the run's history too, and the command
+  does not touch them.
 
 ### How a reader follows a run
 
@@ -296,7 +293,9 @@ Without that `Accept` header the answer is one JSON page of raw entries:
 ```
 
 Pass `after` back to read the next page. `limit` caps a page at 100 entries by default,
-and at 500 at most. `done` is `true` on the last page of a run that has ended. Each page
+and at 500 at most. `done` is `true` on the last page of a run that has ended. Entries that no
+client is sent, such as the thread the run began on, are left out, so `seq` has gaps and a page
+can hold fewer events than `limit`, or none, before the last. Each page
 carries an `ETag`, and a request that sends it back in `If-None-Match` gets a `304` while
 nothing has changed. An `after` or `limit` that is not a whole number in range gets a `400`.
 

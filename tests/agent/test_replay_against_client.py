@@ -225,20 +225,9 @@ def test_a_subagents_replay_from_every_seq_passes_the_real_client(
     tmp_path: Path, stamp: dict[str, Any]
 ) -> None:
     run = [e | stamp if e["type"] == "TOOL_CALL_START" else e for e in SUBAGENT_RUN]
-    log = log_of(run)
-    cases: dict[str, Any] = {"live": {"streams": [_sse(run)], "messages": []}}
-    for after in range(len(log) + 1):
-        head, cut = replay_head(log, [], after=after)
-        replay = _sse([*head, *(e.event for e in log[cut:])])
-        cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
-        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay]}
+    messages = _every_cut(run, [], tmp_path)
 
-    results = _verify(cases, tmp_path)["results"]
-
-    assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
-    for name, result in results.items():
-        assert result["messages"] == results["live"]["messages"], name
-    calls = [c for m in results["live"]["messages"] for c in m.get("toolCalls", [])]
+    calls = [c for m in messages for c in m.get("toolCalls", [])]
     assert [c.get("metadata") for c in calls] == [stamp.get("metadata")] * 3
 
 
@@ -315,35 +304,41 @@ def _text(message_id: str, text: str) -> list[dict[str, Any]]:
     ]
 
 
+def _replay_of(
+    run: list[dict[str, Any]],
+    stored: list[dict[str, Any]],
+    thread: list[dict[str, Any]] | None = None,
+) -> str:
+    """What a replay of ``run`` streams, whose log keeps ``thread`` unless an older one wrote it."""
+    head, held = replay_head(log_of(run), stored, thread)
+    return _sse([*head, *map(held.sent, run[1:])])
+
+
 def _rewound(
-    run: list[dict[str, Any]], replays: list[str], before: list[dict[str, Any]]
+    run: list[dict[str, Any]], replay: str, before: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """A client that saw events 1 to k live, replaying from each ``after`` below k."""
+    """A client that saw events 1 to k live, then the replay, for every k."""
     return {
-        f"saw-{k}-after-{after}": {"streams": [_sse(run[:k]), replays[after]], "messages": before}
+        f"saw-{k}": {"streams": [_sse(run[:k]), replay], "messages": before}
         for k in range(1, len(run) + 1)
-        for after in range(k)
     }
 
 
 def _every_cut(
     run: list[dict[str, Any]], stored: list[dict[str, Any]], tmp_path: Path
 ) -> list[dict[str, Any]]:
-    log = log_of(run)
-    live = {"streams": [_sse(run)], "messages": stored}
-    cases: dict[str, Any] = {"live": live}
-    for after in range(len(log) + 1):
-        head, cut = replay_head(log, stored, after=after)
-        replay = _sse([*head, *(e.event for e in log[cut:])])
-        cases[f"fresh-{after}"] = {"streams": [replay], "messages": stored}
-        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": stored}
+    cases: dict[str, Any] = {"live": {"streams": [_sse(run)], "messages": stored}}
+    for name, thread in (("kept", stored), ("guessed", None)):
+        replay = _replay_of(run, stored, thread)
+        cases[f"{name}-fresh"] = {"streams": [replay], "messages": stored}
+        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replay, stored).items()}
 
     results = _verify(cases, tmp_path)["results"]
 
     assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
-    for name, result in results.items():
-        assert result["messages"] == results["live"]["messages"], name
-    return results["live"]["messages"]
+    live = results["live"]["messages"]
+    assert [name for name, r in results.items() if r["messages"] != live] == []
+    return live
 
 
 def test_a_run_that_draws_and_redraws_activities_replays_from_every_seq(tmp_path: Path) -> None:
@@ -542,14 +537,12 @@ def _after_the_run(
 ) -> list[dict[str, Any]]:
     live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, path)
     stored = live["results"]["live"]["messages"]
-    log = log_of(run)
     cases: dict[str, Any] = {}
-    for after in range(len(log) + 1):
-        head, cut = replay_head(log, stored, after=after)
-        replay = _sse([*head, *(e.event for e in log[cut:])])
-        cases[f"fresh-{after}"] = {"streams": [replay], "messages": fresh}
-        cases[f"row-{after}"] = {"streams": [replay], "messages": stored}
-        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": before}
+    for name, thread in (("kept", before), ("guessed", None)):
+        replay = _replay_of(run, stored, thread)
+        cases[f"{name}-fresh"] = {"streams": [replay], "messages": fresh}
+        cases[f"{name}-row"] = {"streams": [replay], "messages": stored}
+        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replay, before).items()}
 
     results = _verify(cases, path)["results"]
 
@@ -653,10 +646,9 @@ async def _with_no_row(
     log = await run_store.read("r1", request=request)
     run, cases = [e.event for e in log], {"live": {"streams": [live], "messages": [_USER]}}
     replays = [await _replay(server, after) for after in range(len(log) + 1)]
-    for after, replay in enumerate(replays):
-        cases[f"fresh-{after}"] = {"streams": [replay], "messages": []}
-        cases[f"reconnect-{after}"] = {"streams": [_sse(run[:after]), replay], "messages": [_USER]}
-    cases |= _rewound(run, replays, [_USER])
+    assert len({*replays}) == 1
+    cases["fresh"] = {"streams": replays[:1], "messages": []}
+    cases |= _rewound([e for e in run if e["type"] != "CUSTOM"], replays[0], [_USER])
 
     results = _verify(cases, tmp_path)["results"]
 
@@ -859,7 +851,7 @@ async def test_reasoning_only_a_host_tool_sends_replays_once_to_a_client_holding
 
 @pytest.mark.parametrize("tool_first", [False, True], ids=["text first", "call first"])
 @pytest.mark.django_db(transaction=True)
-async def test_a_client_holding_the_row_keeps_two_results_in_call_order_when_the_second_ran_first(
+async def test_a_client_holding_the_row_has_two_results_in_the_order_they_came(
     tmp_path: Path, tool_first: bool
 ) -> None:
     held = await _thread_whose_model_never_thinks(tmp_path, thought(), tool_first, "emit")
@@ -868,13 +860,7 @@ async def test_a_client_holding_the_row_keeps_two_results_in_call_order_when_the
     roles = [m["role"] for m in live]
     assert roles == ["user", "assistant", "tool", "tool", "reasoning", "assistant"]
     assert [m["toolCallId"] for m in live if m["role"] == "tool"] == ["k2", "k1"]
-    called = [*live[:2], live[3], live[2], *live[4:]]
-    stored = {name: messages for name, messages in held.items() if messages != live}
-    assert [name for name, messages in stored.items() if messages != called] == []
-    # Only a replay opened past both results leaves them as the row has them, up to the log's end.
-    cuts = sorted(int(name.removeprefix("row-")) for name in stored)
-    rows = sum(name.startswith("row-") for name in held)
-    assert cuts and cuts == list(range(cuts[0], rows))
+    assert [name for name, messages in held.items() if messages != live] == []
 
 
 @pytest.mark.django_db(transaction=True)
@@ -979,13 +965,12 @@ def test_a_client_that_saw_part_of_an_unsaved_run_rewinds_to_any_seq_and_holds_i
     sent = {"threadId": "t1", "runId": "r1", "messages": [_NEW], "tools": [], "context": []}
     late = [*_reasoning("r1", "a thought"), *_text("m8", "so"), *_reasoning("r2", "another")]
     run = [*_begin(), *before_reasoning, *late, *_text("m9", "Done"), *_finish()]
-    log, held = log_of([{**run[0], "input": sent}, *run[1:]]), [*stored, _NEW]
-    replays = []
-    for after in range(len(log) + 1):
-        head, cut = replay_head(log, stored, after=after)
-        replays.append(_sse([*head, *(e.event for e in log[cut:])]))
-    cases = {"live": {"streams": [_sse(run)], "messages": held}} | _rewound(run, replays, held)
-    cases |= {f"empty-{i}": {"streams": [r], "messages": []} for i, r in enumerate(replays)}
+    begun, held = [{**run[0], "input": sent}, *run[1:]], [*stored, _NEW]
+    cases = {"live": {"streams": [_sse(run)], "messages": held}}
+    for name, thread in (("kept", held), ("guessed", None)):
+        replay = _replay_of(begun, stored, thread)
+        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replay, held).items()}
+        cases[f"{name}-empty"] = {"streams": [replay], "messages": []}
 
     results = _verify(cases, tmp_path)["results"]
 
@@ -1001,12 +986,8 @@ def test_an_activity_seen_live_with_no_row_is_held_once_and_patched_once(
 ) -> None:
     patch = _patch("c1", _op("add", "/series/0/points/-", value=2))
     run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1], **more), patch, *_finish()]
-    log = log_of(run)
-    cases = {}
-    for after in range(run.index(patch) - 1):
-        head, cut = replay_head(log, [], after=after)
-        replay = _sse([*head, *(e.event for e in log[cut:])])
-        cases[str(after)] = {"streams": [_sse(run), replay], "messages": [_NEW]}
+    replays = {"kept": _replay_of(run, [], [_NEW]), "guessed": _replay_of(run, [])}
+    cases = {k: {"streams": [_sse(run), r], "messages": [_NEW]} for k, r in replays.items()}
 
     results = _verify(cases, tmp_path)["results"]
 
@@ -1025,39 +1006,32 @@ def test_a_run_that_drew_the_threads_first_activity_replays_it_in_its_place(tmp_
     assert [m["id"] for m in messages] == ["u1", "m1", "c1", "m2"]
 
 
-def test_a_chart_of_an_earlier_turn_the_row_lacks_stays_with_the_client_that_holds_it(
-    tmp_path: Path,
+@pytest.mark.parametrize("last", [_chart("n1", [1], activityType="note"), _chart("c1", [1])])
+def test_a_chart_the_server_never_had_is_all_a_client_that_held_it_loses(
+    tmp_path: Path, last: dict[str, Any]
 ) -> None:
     earlier = {"id": "c0", "role": "activity", "activityType": "chart", "content": {"points": [0]}}
     users = [{"id": f"u{n}", "role": "user", "content": "hi"} for n in (0, 1)]
-    note = _chart("n1", [1], activityType="note")
-    run = [*_begin(), *_reasoning("r1", "hm"), *_text("m1", "Noted"), note, *_finish()]
+    run = [*_begin(), *_reasoning("r1", "hm"), *_text("m1", "Noted"), last, *_finish()]
     held = [users[0], earlier, users[1]]
-    live = {"live": {"streams": [_sse(run)], "messages": held}}
-    expected = _verify(live, tmp_path)["results"]["live"]["messages"]
-    log, row = log_of(run), [m for m in expected if m["id"] != "c0"]
-    cases = {}
-    for after in range(run.index(note) + 1):
-        head, cut = replay_head(log, row, after=after)
-        replay = _sse([*head, *(e.event for e in log[cut:])])
-        cases[str(after)] = {"streams": [replay], "messages": expected}
+    cases = {"live": {"streams": [_sse(run)], "messages": held}}
+    cases |= _rewound(run, _replay_of(run, users, users), held)
 
     results = _verify(cases, tmp_path)["results"]
 
-    assert [m["id"] for m in expected] == ["u0", "c0", "u1", "r1", "m1", "n1"]
-    for after, result in results.items():
-        assert result["messages"] == expected, after
+    live = results.pop("live")["messages"]
+    assert [m["id"] for m in live] == ["u0", "c0", "u1", "r1", "m1", last["messageId"]]
+    left = [m for m in live if m["id"] != "c0"]
+    assert [name for name, r in results.items() if r["messages"] != left] == []
 
 
 def _seen_then_rewound(run: list[dict[str, Any]], tmp_path: Path) -> dict[str, Any]:
     """The live client's messages, and each client that saw part of ``run`` and rewound."""
-    log = log_of(run)
-    replays = []
-    for after in range(len(log) + 1):
-        head, cut = replay_head(log, [], after=after)
-        replays.append(_sse([*head, *(e.event for e in log[cut:])]))
-    cases = {"live": {"streams": [_sse(run)], "messages": []}} | _rewound(run, replays, [])
-    cases |= {f"fresh-{i}": {"streams": [r], "messages": []} for i, r in enumerate(replays)}
+    cases = {"live": {"streams": [_sse(run)], "messages": []}}
+    for name, thread in (("kept", []), ("guessed", None)):
+        replay = _replay_of(run, [], thread)
+        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replay, []).items()}
+        cases[f"{name}-fresh"] = {"streams": [replay], "messages": []}
     results = _verify(cases, tmp_path)["results"]
     assert {name: r.get("error") for name, r in results.items() if not r["ok"]} == {}
     live = results["live"]["messages"]
@@ -1080,19 +1054,10 @@ def test_a_resumed_call_of_an_earlier_turn_keeps_the_chart_after_the_text_it_fol
 ) -> None:
     stored = [_THREAD[0], _ASKED_BEFORE]
     run = [*_begin(), _answered("k0"), *_text("m1", "Plotted"), _chart("c1", [1]), *_finish()]
-    log = log_of(run)
-    replays = []
-    for after in range(len(log) + 1):
-        head, cut = replay_head(log, stored, after=after)
-        replays.append(_sse([*head, *(e.event for e in log[cut:])]))
-    cases = {"live": {"streams": [_sse(run)], "messages": stored}} | _rewound(run, replays, stored)
-    cases |= {f"fresh-{i}": {"streams": [r], "messages": stored} for i, r in enumerate(replays)}
 
-    results = _verify(cases, tmp_path)["results"]
+    live = _every_cut(run, stored, tmp_path)
 
-    live = results["live"]["messages"]
     assert [m["id"] for m in live] == ["u0", "a0", "k0-result", "m1", "c1"]
-    assert [name for name, r in results.items() if r["messages"] != live] == []
 
 
 def test_a_late_tool_result_replays_next_to_its_call_not_past_a_thought(tmp_path: Path) -> None:
@@ -1114,28 +1079,6 @@ def test_a_call_answered_twice_replays_its_second_answer_after_its_first(tmp_pat
 
     assert [m["id"] for m in held["live"]] == ["k1", "k1-result", "k1-again", "g1"]
     assert held["wrong"] == []
-
-
-@pytest.mark.parametrize("more", [{}, {"replace": False}], ids=["replaces", "merges"])
-def test_a_run_that_draws_a_chart_keeps_an_earlier_turns_chart_the_row_lacks(
-    tmp_path: Path, more: dict[str, Any]
-) -> None:
-    earlier = {"id": "c0", "role": "activity", "activityType": "chart", "content": {"points": [0]}}
-    users = [{"id": f"u{n}", "role": "user", "content": "hi"} for n in (0, 1)]
-    run = [*_begin(), *_text("m1", "Plotted"), _chart("c1", [1], **more), *_finish()]
-    live = {"live": {"streams": [_sse(run)], "messages": [users[0], earlier, users[1]]}}
-    expected = _verify(live, tmp_path)["results"]["live"]["messages"]
-    log, row = log_of(run), users
-    cases = {}
-    for after in range(run.index(run[-1])):
-        head, cut = replay_head(log, row, after=after)
-        replay = _sse([*head, *(e.event for e in log[cut:])])
-        cases[str(after)] = {"streams": [replay], "messages": expected}
-
-    results = _verify(cases, tmp_path)["results"]
-
-    assert [m["id"] for m in expected] == ["u0", "c0", "u1", "m1", "c1"]
-    assert [after for after, r in results.items() if r["messages"] != expected] == []
 
 
 def test_a_call_answered_twice_before_a_thought_replays_both_answers_from_every_seq(
@@ -1201,13 +1144,10 @@ def test_an_answer_to_a_call_two_earlier_messages_hold_is_left_to_its_event(
     stored = [_THREAD[0], _ASKED_BEFORE, {**_ASKED_BEFORE, "id": "a1"}, answered]
     later = _answered("k0") | {"messageId": "k0-later"}
     run = [*_begin(), later, _chart("c1", [1]), *_reasoning("g1", "hm"), *_finish()]
-    log = log_of(run)
 
     held = _every_cut(run, stored, tmp_path)
 
     assert [m["id"] for m in held] == ["u0", "a0", "k0-later", "a1", "k0-result", "c1", "g1"]
-    head, _ = replay_head(log, stored, after=1)
-    assert "k0-later" not in [m["id"] for m in head[1]["messages"]]
 
 
 def test_a_late_result_past_a_drawing_replays_after_the_drawing(tmp_path: Path) -> None:
@@ -1433,8 +1373,7 @@ def test_a_saved_run_that_asked_again_after_drawing_over_the_call_replays_from_t
     before = [_THREAD[0], _ASKED_BEFORE]
     live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, tmp_path)
     stored = live["results"]["live"]["messages"]
-    head, cut = replay_head(log_of(run), stored, after=0)
-    replay = {"streams": [_sse([*head, *run[cut:]])], "messages": before}
+    replay = {"streams": [_replay_of(run, stored)], "messages": before}
 
     held = _verify({"fresh": replay}, tmp_path)["results"]["fresh"]["messages"]
 
@@ -1585,23 +1524,22 @@ def _from_everywhere(
     before: list[dict[str, Any]],
     tmp_path: Path,
     stored: list[dict[str, Any]] | None = None,
+    *,
+    old: bool = False,
 ) -> dict[str, Any]:
-    """``run`` replayed from every seq to each client, over ``stored`` or the row saved or not."""
-    live = _verify({"live": {"streams": [_sse(run)], "messages": before}}, tmp_path)
-    held, log, cases = live["results"]["live"]["messages"], log_of(run), {}
+    """``run`` replayed to each client, against the run after the thread as a client posts it."""
+    known, echoed = {m["id"] for m in before}, (run[0].get("input") or {}).get("messages", [])
+    new = [m for m in echoed if m["id"] not in known]
+    whole = {"type": "MESSAGES_SNAPSHOT", "messages": [*before, *new]}
+    posted = _sse([_begin()[0], whole, *_finish()])
+    live = _verify({"live": {"streams": [posted, _sse(run)]}}, tmp_path)
+    held, cases = live["results"]["live"]["messages"], {}
     rows = [("unsaved", before), ("saved", held)] if stored is None else [("altered", stored)]
     for name, row in rows:
-        replays = []
-        for after in range(len(log) + 1):
-            head, cut = replay_head(log, row, after=after)
-            replays.append(_sse([*head, *(e.event for e in log[cut:])]))
+        replay = _replay_of(run, row, None if old else [*before, *new])
         for client, holds in (("fresh", before), ("empty", []), ("row", row)):
-            if name != "unsaved" or client != "row":
-                found = {f"{client}-{i}": [r] for i, r in enumerate(replays)}
-                cases |= {
-                    f"{name}-{k}": {"streams": s, "messages": holds} for k, s in found.items()
-                }
-        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replays, before).items()}
+            cases[f"{name}-{client}"] = {"streams": [replay], "messages": holds}
+        cases |= {f"{name}-{k}": c for k, c in _rewound(run, replay, before).items()}
     results = _verify(cases, tmp_path)["results"]
     refused = {name: r["error"] for name, r in results.items() if not r["ok"]}
     return {
@@ -1611,28 +1549,40 @@ def _from_everywhere(
     }
 
 
+# One snapshot puts a thought it lacks where the client has it, and one the client lacks last. So
+# a client that keeps what it held can have a thought out of place; one that starts empty cannot.
+_EXCUSED = {
+    "asked again under its own id once its message is drawn over": r".*-saw-1[5-9]|saved-row",
+    "an answer past a thought the row lacks, given again": "altered-row",
+    "a late answer, the row without the thought before its call": "altered-row",
+}
+
+
+def _unexcused(wrong: list[str], request: pytest.FixtureRequest) -> list[str]:
+    excused = _EXCUSED.get(request.node.callspec.id, "none")
+    return [name for name in wrong if not re.fullmatch(excused, name)]
+
+
 _HELD_CALL = {**_ASKED_BEFORE, "id": "a1"}
 _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
 
 
 @pytest.mark.parametrize(
-    ("run", "before", "ids", "cuts"),
+    ("run", "before", "ids"),
     [
-        ([_answered("k0"), *_asked("k0")], [], ["k0-result", "k0"], ""),
+        ([_answered("k0"), *_asked("k0")], [], ["k0-result", "k0"]),
         (
             [_answered("k0"), _chart("a1", [1]), *_asked("k0", parentMessageId="a1")],
             [_HELD_CALL],
             ["a1", "k0-result", "k0"],
-            "",
         ),
-        ([*_asked("k0"), _chart("a1", [1])], [_HELD_CALL], ["a1"], "unsaved"),
+        ([*_asked("k0"), _chart("a1", [1])], [_HELD_CALL], ["a1"]),
         (
             [*_asked("k1", parentMessageId="u-r1"), *_called("k3", ["{}"], parentMessageId="a1")],
             [_HELD_TEXT, _USER],
             ["a1", "k3-result", "u-r1", "k1"],
-            "",
         ),
-        ([_asked("k3")[0], _chart("k3", [1]), *_asked("k3")[1:]], [], ["k3"], ""),
+        ([_asked("k3")[0], _chart("k3", [1]), *_asked("k3")[1:]], [], ["k3"]),
         (
             [
                 *[_chart("a1", [1]), _asked("k0")[0], _chart("k0", [2]), *_asked("k0")[1:]],
@@ -1640,7 +1590,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [],
             ["a1", "k0", "c2", "k0"],
-            "unsaved-saw-.*-after-3$",
         ),
         (
             [
@@ -1649,7 +1598,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [_HELD_CALL],
             ["a1", "k0-result", "k0-again", "k0"],
-            "",
         ),
         (
             [
@@ -1658,7 +1606,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [_HELD_TEXT, _USER],
             ["a1", "k2-result", "u-r1", "k5"],
-            "saved-(saw|row|empty)",
         ),
         (
             [
@@ -1668,7 +1615,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [_USER, _HELD_CALL],
             ["u-r1", "a1", "k0-result", "k3", "k0"],
-            "",
         ),
         (
             [
@@ -1680,7 +1626,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [_HELD_CALL],
             ["a1", "k0-result", "k0", "c2", "k3", "k0-again", "k3-result"],
-            "",
         ),
         (
             [
@@ -1690,7 +1635,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [_HELD_TEXT, _USER],
             ["a1", "k2-result", "u-r1", "g1", "k5", "k5-result"],
-            "(?!.*fresh-1[1-7]$)",
         ),
         (
             [
@@ -1702,7 +1646,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [],
             ["k0-result", "k0"],
-            "",
         ),
         (
             [
@@ -1712,7 +1655,6 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
             ],
             [_HELD_CALL],
             ["a1", "k0", "k3", "k0-result", "g5"],
-            "",
         ),
     ],
     ids=[
@@ -1732,26 +1674,25 @@ _HELD_TEXT = {"id": "a1", "role": "assistant", "content": "earlier"}
     ],
 )
 def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     run: list[dict[str, Any]],
     before: list[dict[str, Any]],
     ids: list[str],
-    cuts: str,
 ) -> None:
     seen = _from_everywhere([*_begin(), *run, *_finish()], before, tmp_path)
 
-    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(cuts, name)] == []
+    assert (seen["refused"], _unexcused(seen["wrong"], request)) == ({}, [])
     assert [m["id"] for m in seen["live"]] == ids
 
 
 @pytest.mark.parametrize(
-    ("run", "before", "ids", "cuts"),
+    ("run", "before", "ids"),
     [
         (
             [_chart("a1", [1]), *_asked("k4", parentMessageId="a1"), _chart("a1", [2])],
             [_HELD_TEXT],
             ["a1", "k4"],
-            "",
         ),
         (
             [
@@ -1760,7 +1701,6 @@ def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
             ],
             [],
             ["c2", "g4", "k5"],
-            "",
         ),
         (
             [
@@ -1769,7 +1709,6 @@ def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
             ],
             [_HELD_CALL],
             ["a1", "k0-result", "k4"],
-            "",
         ),
         (
             [
@@ -1782,7 +1721,6 @@ def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
             ],
             [_HELD_TEXT],
             ["a1", "k4"],
-            ".*-([0-5]|[89]|1.)$",
         ),
         (
             [
@@ -1794,7 +1732,6 @@ def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
             ],
             [_HELD_TEXT],
             ["a1", "k1", "k1-result", "c2", "g4", "k5"],
-            "",
         ),
         (
             [
@@ -1803,7 +1740,6 @@ def test_a_reused_or_redrawn_call_replays_to_every_client_from_every_seq(
             ],
             [_HELD_TEXT],
             ["a1", "k7"],
-            "",
         ),
     ],
     ids=[
@@ -1820,11 +1756,10 @@ def test_a_call_naming_a_message_of_another_owner_once_drawn_over_is_not_refused
     run: list[dict[str, Any]],
     before: list[dict[str, Any]],
     ids: list[str],
-    cuts: str,
 ) -> None:
     seen = _from_everywhere(_delegated(*run), _owned(before), tmp_path)
 
-    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(cuts, name)] == []
+    assert (seen["refused"], seen["wrong"]) == ({}, [])
     assert [m["id"] for m in seen["live"]] == ids
 
 
@@ -2126,12 +2061,12 @@ _MORE_THOUGHTS = [
         (
             _plain(_reply("x", "k10"), *_text("p14", "d")),
             [_result_row("h", "k10"), _CALL_THEN_THOUGHT[0], _USER],
-            ["h", "a9", "x", "u-r1", "p14"],
+            ["a9", "h", "x", "u-r1", "p14"],
         ),
         (
             _plain(_reply("x", "k10"), *_text("p14", "d")),
             [_asking("a9", "k11", "k10"), _USER, _result_row("h", "k11"), _CALL_THEN_THOUGHT[1]],
-            ["a9", "x", "u-r1", "h", "g11", "p14"],
+            ["a9", "h", "x", "u-r1", "g11", "p14"],
         ),
         (
             _plain(_reply("x", "k10"), *_text("p14", "d")),
@@ -2182,7 +2117,7 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
 
 
 @pytest.mark.parametrize(
-    ("run", "before", "stored", "agreed"),
+    ("run", "before", "stored"),
     [
         pytest.param(
             _plain(
@@ -2193,7 +2128,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_THREAD[0]],
             [],
-            "(altered-fresh-2|altered-saw-5-after-0)$",
             id="a result under the id an open call names as its parent",
         ),
         pytest.param(
@@ -2205,7 +2139,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_asking("a3", "k0", subagentRunId="s1"), _asking("a1", "a1", subagentRunId="s2")],
             None,
-            "(saved-fresh-2|saved-fresh-0)$",
             id="two results under one id, then a merge onto it",
         ),
         pytest.param(
@@ -2218,7 +2151,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [],
             None,
-            "(saved-fresh-0)$",
             id="a subagent's call onto an open call's drawn-over message",
         ),
         pytest.param(
@@ -2233,7 +2165,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [],
             None,
-            "(saved-fresh-6|unsaved-fresh-0)$",
             id="a call onto a drawn message beside a drawing under a call id",
         ),
         pytest.param(
@@ -2246,7 +2177,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [],
             None,
-            "(saved-fresh-2)$",
             id="results under the id of the drawing over them",
         ),
         pytest.param(
@@ -2263,7 +2193,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
                 _chart_row("k2", 1),
                 _NEW,
             ],
-            "",
             id="answers to two earlier calls, one message drawn over",
         ),
         pytest.param(
@@ -2280,7 +2209,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_chart_row("c0", 0), _asking("a1", "a1")],
             [],
-            "",
             id="texts under the ids of two drawings the run made",
         ),
         pytest.param(
@@ -2292,7 +2220,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_asking("a1", "k0", content="earlier", subagentRunId="s2")],
             None,
-            "",
             id="a merge ahead of a subagent's call on the same message",
         ),
         pytest.param(
@@ -2304,7 +2231,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_result_row("t2", "k1")],
             [_chart_row("t2", 3, metadata={"x": 2}, activityType="table"), _asking("k2", "k2")],
-            "(altered-row-0)$",
             id="a call naming a result's id the run then draws",
         ),
         pytest.param(
@@ -2318,7 +2244,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_asking("a1", "k0", content="earlier"), _result_row("k0-r", "k0"), _NEW],
             None,
-            "(unsaved-fresh-4)$",
             id="a late answer past a drawing over a called message",
         ),
         pytest.param(
@@ -2333,7 +2258,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_THREAD[0]],
             [_chart_row("u0", 2, metadata={"y": 3}), _asking("k1", "k1")],
-            "(altered-row-0)$",
             id="a call started twice on a prompt drawn over",
         ),
         pytest.param(
@@ -2351,14 +2275,12 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
                 _chart_row("k1", 1),
                 _NEW,
             ],
-            "(altered-fresh-0)$",
             id="a merge under the id of an answered call",
         ),
         pytest.param(
             _plain(_opened("k1", parentMessageId="a1"), _closed("k1"), _chart("a1", [1])),
             [_asking("a1", "k0"), _asking("a2", "k0"), _THREAD[0], _result_row("k0-r", "k0")],
             None,
-            "(unsaved-fresh-3)$",
             id="a drawn-over call after two messages holding an earlier one",
         ),
         pytest.param(
@@ -2370,7 +2292,6 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [_asking("a1", "k0", content="earlier", subagentRunId="s1"), _NEW],
             None,
-            "(unsaved-fresh-0)$",
             id="a subagent's earlier message drawn over, then called",
         ),
         pytest.param(
@@ -2385,35 +2306,30 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [{"id": "a1", "role": "assistant", "content": "e"}],
             None,
-            "(unsaved-saw-4-after-2)$",
             id="results and merges sharing an id around an open call",
         ),
         pytest.param(
             _plain(_reply("x", "k10"), _draw("x", 1)),
             [_CALL_THEN_THOUGHT[0], _USER],
             None,
-            "unsaved-(fresh-2|saw-[34]-after-2)$",
             id="a late answer the run then draws over",
         ),
         pytest.param(
             _plain(_reply("r", "k10"), *_text("p14", "d")),
             [*_CALL_THEN_THOUGHT, _result_row("r", "k10"), _USER],
             None,
-            "(unsaved|saved)-(fresh|row)-[2-6]$",
             id="an answer the thread holds past a thought, given again",
         ),
         pytest.param(
             _plain(_reply("x", "k10"), _reply("r", "k10")),
             [_CALL_THEN_THOUGHT[0], _result_row("r", "k10"), _USER],
             None,
-            "unsaved-saw-4-after-3$",
             id="a late answer, then one the thread holds given again",
         ),
         pytest.param(
             _plain(_reply("r", "k10")),
             [*_CALL_THEN_THOUGHT, _result_row("r", "k10"), _USER],
             [_CALL_THEN_THOUGHT[0], _result_row("r", "k10"), _USER],
-            "altered-fresh-[23]$",
             id="an answer past a thought the row lacks, given again",
         ),
         pytest.param(
@@ -2425,33 +2341,29 @@ def test_a_row_holding_a_drawing_where_the_run_put_its_call_replays_from_every_s
             ),
             [*_CALL_THEN_THOUGHT, _MORE_THOUGHTS[0]],
             None,
-            "unsaved-saw-(5-after-4|6-after-[45])$",
             id="a late answer before a thought the run then draws over",
         ),
         pytest.param(
             _plain(_reply("x", "k10"), *_asked("k1"), _reply("y", "k1"), _draw("y", 1)),
             _CALL_THEN_THOUGHT,
             None,
-            "(unsaved|saved)-fresh",
             id="a late answer, then one the run draws over",
         ),
         pytest.param(
             _echoing(_plain(_reply("x", "k10"), _draw("c1", 1)), _CALL_THEN_THOUGHT[::-1]),
             _CALL_THEN_THOUGHT[::-1],
             [_CALL_THEN_THOUGHT[0], _result_row("x", "k10"), _chart_row("c1", 1)],
-            "altered-fresh-[234]$",
             id="a late answer, the row without the thought before its call",
         ),
     ],
 )
 def test_the_cases_the_client_accepts_of_a_run_reusing_ids_stay_accepted(
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     run: list[dict[str, Any]],
     before: list[dict[str, Any]],
     stored: list[dict[str, Any]] | None,
-    agreed: str,
 ) -> None:
-    # A pattern names single cases where other replays of the same run still differ from it.
     seen = _from_everywhere(run, before, tmp_path, stored=stored)
 
-    assert [name for name in [*seen["refused"], *seen["wrong"]] if re.match(agreed, name)] == []
+    assert (seen["refused"], _unexcused(seen["wrong"], request)) == ({}, [])

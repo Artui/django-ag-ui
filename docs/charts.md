@@ -156,6 +156,9 @@ A **client-side store** persists activities and needs nothing from you. On a
 server-side store — the recommended setup — a pushed chart comes back only if
 you put it back, which is what the next section is for.
 
+A client that [rejoins a run](detached-runs.md#where-the-messages-can-differ) also loses a
+chart an earlier run pushed, unless the chart was in the messages posted to the run.
+
 Follow-up chips pushed with
 [`suggestions_activity()`][django_ag_ui.suggestions_activity] are not in the
 stored thread either. On a server-side store a reload redraws them only if

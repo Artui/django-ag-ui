@@ -33,6 +33,7 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVI
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.client_fold import ClientFold
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
@@ -298,8 +299,16 @@ async def _followed(config: Any) -> tuple[list[dict[str, Any]], list[dict[str, A
     )
     request = AuthedAsyncRequestFactory().get("/")
     row = (await DefaultConversationStore().load("t1", request=request)).messages
-    snapshot = next(e for e in _frames(replay) if e["type"] == "MESSAGES_SNAPSHOT")
-    return snapshot["messages"], row
+    return _shown(replay), row
+
+
+def _shown(replay: str) -> list[dict[str, Any]]:
+    """What a client that joined with nothing holds once it has read the whole replay."""
+    _, snapshot, *events = _frames(replay)
+    client = ClientFold(snapshot["messages"])
+    for event in events:
+        client.add(event)
+    return client.messages
 
 
 async def test_a_runs_log_opens_with_its_new_turn_after_an_answer_that_was_one_file() -> None:

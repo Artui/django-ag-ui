@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run failed before any reply, and one sent after a run that failed past a tool call. Each step snapshot now lists
   the thread's prompts in order, and the stored thread follows that list. The list takes about 180 bytes for a
   prompt with one file, in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
+- **A prompt of a killed run is no longer lost where a later run was sent a stored prompt.** A run that resumed one
+  before the thread's last, and was killed, could lose its new prompt once the next run was killed too. So could an
+  image posted ahead of another prompt. This lifts that limit of 0.132.0.
+- **A resume of an earlier run shows the text and the image that run was sent** where a branch edited both, where the
+  prompt was only an image, and where a capability had added a prompt. The thread kept the branch's version before.
+- **An answered question or approval keeps its call and its result** where a branch that was sent the same new prompt
+  got the same answer.
+- **A tool's message is stored where a compaction in a later, killed run removed it.** The run that enqueued it had
+  failed on the tool's result, and the message was lost.
 
 ### Changed
 
@@ -25,6 +34,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
   id it is told by. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A resume is no longer misled by two answers that read the same.** Where the resumed run's answer was
+  worded like another one in the thread, such as a short "Done", the run could be taken as stored when the
+  thread did not hold it. Going back to an answer that a Retry had replaced then left the other branch and its
+  turns in the thread, and resuming a killed Retry that had called a tool stored the thread without the call and
+  its result. In both the thread now follows the resumed run. That takes a `run_store=` and a signed-in user,
+  and a thread already stored wrongly is not changed.
+- **An edited prompt keeps its new text in the thread after a killed run.** Where a person edited a prompt, and that
+  run or one before it was killed before its save, the old text could come back in the stored thread, or the turns the edit had
+  replaced could stay. That was so where the prompt had got no answer, where a compaction had dropped it from the
+  resumed history, and where the run before had failed after a tool call. The thread now holds the new text, once, and
+  what it replaced is gone. After such a failed run, a prompt posted ahead of another also keeps its own id, and a
+  message that a tool enqueued in the killed run is stored. That takes a `run_store=` and a signed-in user, and a thread
+  already stored wrongly is not changed.
+  Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
+  client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
+  also be lost. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
+## [0.132.0] — 2026-12-26
+
+### Fixed
+
+- **A resume no longer stores a tool result without its call.** Where another branch was stored over the thread
+  of a run that had answered a question or an approval, and both had been sent the same prompt, a resume of
+  that run stored the result and lost the call before that prompt. A client that then posted the whole thread got a
+  `400`. The call now comes back before its result, with the prompt that led to it. A result that
+  a resume would add, and whose call neither the thread nor the resumed run's history holds, is dropped. A
+  thread that already holds a result without its call is not changed.
+- **A resume keeps what a tool enqueued in a killed Retry.** Where a client sent a stored prompt again, and that
+  run was killed before its save, the message its tool had enqueued was missing from the thread once a later run
+  was resumed. That was so after a compaction in a second killed run, and also without either where both answers
+  read the same. With a `run_store=` and a signed-in user the message is now stored once and in its place. Where the
+  compaction removed that run's answer, the message follows the answer the thread already had. To tell, a resume
+  now also reads the whole log of the last run it finds in the thread, unless the resumed history still shows
+  what that run did. With only a `step_store=`, for an anonymous caller, or once the log is pruned, the
+  message can still be lost.
+- **A branch from before a prompt's image changed shows the image its model reads.** Where a prompt was sent again with
+  the same text and another image, a resume of a run from before that still showed the new image in the thread, with
+  only a `step_store=`, and with a `run_store=` where the prompt was an image with no text or both answers read the same.
+  The thread now shows the image that run was sent, or none where it was sent text alone, and the new one again when
+  the run that was sent it is resumed. With a `run_store=`, going back and forth between two such branches could also
+  leave the turns of one in the thread of the other, which no longer happens. A linked file is covered for runs sent
+  it from this release on, whose request records a digest of its address.
+  Known limit: with a `run_store=`, where several prompts were posted together, one ahead of the last that is only an
+  image sent as bytes can drop out of the thread. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
+## [0.131.0] — 2026-12-26
+
+### Fixed
+
+- **Rejoining a run shows its messages as they were.** They could come out of order, twice or without their
+  text, or the browser could refuse the whole replay. It happened mostly where a run drew over an earlier
+  message, called a tool from one, added text to one or answered an earlier call. A few cases are left, and logs
+  written by an older release replay as before. See [Where the messages can
+  differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ). A chart or thought
+  removed on its own from the stored thread still shows until the log is pruned.
+- **A tool's view from a failed run stays in the thread after the next turn.** Where the model had thought before
+  it called the tool, the next run dropped the view from the stored thread, and a client that loaded the thread or
+  rejoined the run lost it. This happened with a client that posts its reasoning messages, as `@ag-ui/client` does.
+
+### Changed
+
+- **Each run's log now holds a copy of the thread the run began on**, without inline file bytes, so logs grow
+  with the thread. Deleting a thread does not delete the copy. It goes when the log is pruned, which happens
+  only if you schedule `manage.py agent_store_prune_run_logs`. See [What a run's log
+  keeps](https://artui.github.io/django-ag-ui/detached-runs/#what-a-runs-log-keeps).
+- **An event stream of `threads/<id>/events/` sends the whole run whatever `after` says**: one snapshot of the
+  thread the run began on, then every event. The JSON page still starts after `after`.
+- **A client that rejoins a run drops the activities the server does not send.** A pushed chart goes unless it was
+  posted to the run or is in the stored thread, also when a `thread_activity_source=` returns it. Reading the
+  thread again brings that one back.
+- **Code that reads the run log finds a new entry after `RUN_STARTED`**, a `CUSTOM` event named
+  `ag_ui.thread_before_run`. The events route sends it to nobody, so the `seq` numbers it returns have a gap.
 
 ## [0.130.0] — 2026-12-26
 
@@ -7211,7 +7294,9 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.132.0...HEAD
+[0.132.0]: https://github.com/Artui/django-ag-ui/compare/v0.131.0...v0.132.0
+[0.131.0]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...v0.131.0
 [0.130.0]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...v0.130.0
 [0.129.0]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0

@@ -310,7 +310,7 @@ class _AnswerEventsView(EventsView):
 
     async def _transcript(
         self, request: HttpRequest, thread_id: str, run_id: str
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, Any]] | None:
         assert isinstance(self._conversations, AnswerConversations)
         if not await self._conversations.wrote(thread_id, run_id, request=request):
             return []

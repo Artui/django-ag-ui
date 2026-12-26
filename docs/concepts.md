@@ -723,14 +723,15 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   bytes is left out, as when a run saves itself. A tool call that the compaction removed is not stored,
   and the message then follows what is left of the run before it. The model is not sent a message its
   history lacks. Where a prompt sent again to a later run [cut the thread](#which-run-a-resume-continues) at the
-  run or before it, the message is dropped with the run's other steps. After a compaction, one from a killed run
-  that was sent a stored prompt again can be lost too, with the tool's call, once a second run after it was killed
-  as well.
+  run or before it, the message is dropped with the run's other steps. One from a killed run
+  that was sent a stored prompt again, as a client's Retry sends it, is stored too. Where a compaction in a later run
+  removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it.
+  One from a saved run that failed on its tool's result goes to the model with the next prompt. It is stored with
+  the next run that saves itself, also where a compaction in a killed run in between removed it.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
-  run after it was killed as well. Any other is stored as that activity, with what a compaction kept of it. A
-  `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers
-  is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
+  run after it was killed as well. Any other is stored as that activity, with what a compaction kept of it. A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what
+  it delivers is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
 
 A resume of a run that was killed before 0.130.0 stores such a message too, if the log still holds it. A
 thread that a resume already stored without it does not get it back.
@@ -748,6 +749,11 @@ answers nothing continues from before the call.
 A stored prompt posted again before the answer keeps its place, with the call after it, and takes the new
 text if it was edited. One posted after the answer is asked again: the thread is cut at it, and the answer
 is not stored, since its call is gone.
+
+A later resume of the run that answered keeps the two together, also after another branch was stored over the
+thread: where the thread keeps a prompt posted with the answer but lost the call, the call comes back before
+the answer, with the prompt that led to it. Where the resumed run's history has lost the call too, as when an
+edit of an earlier prompt cut it, the result is dropped.
 
 The call and its arguments come from the step store, where the server records what a run was left
 waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
@@ -869,26 +875,21 @@ edited or not. A post of the whole thread that resumes no run leaves out the ans
 prompt too, but if its run was killed after a compaction, that answer stays.
 After a compaction that left the prompt of a killed run out of that run's history, the same prompt sent again to a run
 that resumes it goes after the killed run's steps, which stay in the thread. Where the compaction kept the prompt, those
-steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited and
-the second run was killed too.
+steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited.
 
-A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that
-with a new prompt, and the thread still shows the new image there, although the model reads the first one. That is so
-with only a `step_store=`, and with a `run_store=` where the prompt is an image with no text.
+Only the stored thread is put right. A run that is sent an edited prompt goes on from the resumed run's history, and the
+model can still read the old text there, before the new one: where the old one got no answer, and where the edited
+prompt was posted ahead of another. Each resume after it sends the old text again. Post the whole thread, without
+resuming a run, and the model reads the new text alone.
 
-One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
-not stored once the stored one alone is posted to a second such run.
-The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its
-new prompt and what followed it may not be stored in these cases.
+A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that,
+and the thread shows the image that run was sent, or none if it had none: the one the model reads there. Resume the
+run that was sent the new image, and the thread shows that one again. That is so for a file sent as bytes and for a
+linked one, on either mount. The turns that followed the other image go with it.
 
-- It was sent a later stored prompt ahead of the new one, and the next run, which was saved, was sent that stored
-  prompt again, edited or as its last. One killed run is enough here.
-- The next run was killed too, and was sent a later stored prompt unedited, ahead of a new one.
-- The next run was killed too, and was sent a later stored prompt edited or as its last, where the first had got
-  no answer.
-
-Where the killed run was compacted, the next run ends in `RUN_ERROR` when it is sent such a prompt, and a resume of
-that one gets a `404`.
+That is so too where the text was edited as well, and where a capability of your own added a prompt. For a run recorded
+before 0.134.0, which kept no list of the thread's prompts, the thread can still show the other image or the edited
+text, or lose a prompt that was posted ahead of another.
 
 A prompt the thread stores after the resumed run can be posted again too, such as one that got no answer because
 the provider failed. A post of the whole thread and a new prompt to an earlier run is accepted, the model reads
@@ -914,24 +915,12 @@ One post can still lose a prompt: an answered one posted between two new ones, t
 then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
 new prompt ahead of it is not stored.
 
-A killed run is taken for a saved one where the run before its prompt failed after a tool call, because the
-tool's result and that prompt are then one request. A stored prompt edited in such a killed run can keep its old
-text or its old answer. A prompt ahead of the last one in that run's post, or the prompt of a run that failed just
-before it, can get an id the server made or be stored twice. One killed run is enough.
-
-A resume of a killed run can store a thread wrongly in these cases too:
+A resume of a killed run can store a thread wrongly in these cases:
 
 - **A stored prompt was sent again with another file as bytes, or held only such a file.** The run's log leaves
   the file out. The prompt can keep its old file, or what followed it can stay.
-- **A stored prompt was edited in a killed run after a compaction.** The old text, or a turn the edit had
-  replaced, can stay in the thread.
-- **A prompt that got no answer was edited after a later run was killed.** Its old text can come back, under an
-  id the server made.
-- **The killed run was sent a stored prompt again and answered it as a stored turn reads.** The run counts as
-  that turn: the old answer stays, and the tool calls of the killed run are not stored.
-- **Nothing of the thread is stored yet, and a resume sends the last prompt of a killed run's post again, edited
-  or not.** The prompts posted ahead of it are lost with only a `step_store=`, for an anonymous
-  caller, once the log is pruned, or where the killed run had failed after a tool call. Post the whole thread instead.
+- **A stored prompt was edited after a compaction, and the killed run before that had resumed a run from before
+  the prompt.** That killed run's prompt is stored, but not the answer that the compaction removed.
 
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.

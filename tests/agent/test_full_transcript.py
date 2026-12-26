@@ -16,6 +16,7 @@ from ag_ui.core import (
 
 from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
+from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, SENT_BY_TOOL_FIELD
 
 
@@ -358,3 +359,154 @@ def test_what_a_tool_left_after_an_answer_stays_without_the_note_the_model_answe
 
     assert _ids(full_transcript(_ROW, row)) == [*_ids(_ROW), "t1"]
     assert _ids(full_transcript(_ROW, row[:-1])) == _ids(row[:-1])
+
+
+def _step(message: Message) -> str:
+    calls = [call.id for call in getattr(message, "tool_calls", None) or ()]
+    return f"{message.id}({','.join(calls)})" if calls else message.id
+
+
+def _steps(*args: list[Message], **options: object) -> list[str]:
+    return [_step(message) for message in full_transcript(*args, **options)]
+
+
+_TWO = _ROW[:2]
+# A branch the row keeps: u5 was posted again, without the call that came before it.
+_BRANCHED: list[Message] = [*_TWO, _user("u5", "five"), _answer("a9")]
+_ENDED: list[Message] = [_user("u5", "five"), _result("r1", "x"), _answer("a5")]
+
+
+def test_a_result_whose_call_the_row_lacks_brings_the_turn_of_the_call() -> None:
+    asked: list[Message] = [
+        _user("u4", "four"),
+        _user("u4b", "and this"),
+        _call("s0", "look"),
+        _result("r0", "look"),
+        _call("s1", "x"),
+    ]
+    turn = ["u4", "u4b", "s0(look)", "r0", "s1(x)"]
+
+    assert _steps([*_TWO, *asked, *_ENDED], _BRANCHED) == [*_ids(_TWO), *turn, "u5", "r1", "a5"]
+    earlier: list[Message] = [_user("u3", "three"), _answer("a3")]
+    assert _steps([*_TWO, *earlier, *asked, *_ENDED], _BRANCHED) == [
+        *_ids(_TWO),
+        *turn,
+        "u5",
+        "r1",
+        "a5",
+    ]
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [{SENT_BY_TOOL_FIELD: True}, {Delivery.KEY: Delivery("e1")}],
+    ids=["sent", "enqueued"],
+)
+def test_what_a_tool_said_does_not_start_the_turn_of_a_call(metadata: dict[str, object]) -> None:
+    told = UserMessage(id="t1", role="user", content="told", metadata=metadata)
+    asked: list[Message] = [_user("u4", "four"), _call("s0", "look"), _result("r0", "look"), told]
+
+    assert _steps([*_TWO, *asked, _call("s1", "x"), *_ENDED], _BRANCHED) == [
+        *_ids(_TWO),
+        "u4",
+        "s0(look)",
+        "r0",
+        "t1",
+        "s1(x)",
+        "u5",
+        "r1",
+        "a5",
+    ]
+
+
+def test_a_call_whose_prompt_the_row_holds_follows_that_prompt() -> None:
+    row: list[Message] = [*_TWO, _answer("other"), _user("u4", "four"), _user("u5", "five")]
+    kept: list[Message] = [*_TWO, _call("s1", "x"), _user("u4", "four"), *_ENDED]
+
+    assert _steps(kept, row) == ["u1", "a1", "s1(x)", "other", "u4", "u5", "r1", "a5"]
+
+
+def test_a_call_a_compacted_history_starts_with_goes_before_what_followed_it() -> None:
+    assert _steps([_call("s1", "x"), *_ENDED], _BRANCHED) == [
+        *_ids(_TWO),
+        "s1(x)",
+        "u5",
+        "r1",
+        "a5",
+    ]
+
+
+def test_a_step_of_several_calls_comes_back_once_with_each_of_their_results() -> None:
+    asked: list[Message] = [_user("u4", "four"), _call("s1", "x", "y", "z"), _result("ry", "y")]
+    ended: list[Message] = [_user("u5", "five"), _result("rz", "z"), *_ENDED[1:]]
+
+    assert _steps([*_TWO, *asked, *ended], _BRANCHED) == [
+        *_ids(_TWO),
+        "u4",
+        "s1(x,y,z)",
+        "ry",
+        "u5",
+        "rz",
+        "r1",
+        "a5",
+    ]
+
+
+@pytest.mark.parametrize("held", ["s1", "s9"])
+def test_a_step_the_row_holds_in_part_gets_only_the_calls_it_lacks(held: str) -> None:
+    row: list[Message] = [_user("u4", "four"), _call(held, "y"), _result("ry", "y"), _ENDED[0]]
+    step = _call("s1", "x", "y", "z")
+    kept: list[Message] = [row[0], step, _result("ry", "y"), _result("rz", "z"), *_ENDED]
+
+    assert _steps(kept, row) == ["u4", f"{held}(y,x,z)", "rz", "ry", "u5", "r1", "a5"]
+
+
+def test_a_step_the_row_holds_without_its_calls_gets_them() -> None:
+    row: list[Message] = [_user("u4", "four"), _answer("s1"), _ENDED[0]]
+
+    assert _steps([row[0], _call("s1", "x"), *_ENDED], row) == ["u4", "s1(x)", "u5", "r1", "a5"]
+
+
+def test_a_result_whose_call_the_row_holds_brings_nothing() -> None:
+    row: list[Message] = [_user("u4", "four"), _call("s9", "x"), _user("u5", "five")]
+
+    assert _steps([row[0], _call("s1", "x"), *_ENDED], row) == ["u4", "s9(x)", "u5", "r1", "a5"]
+
+
+def test_a_turn_that_starts_with_a_result_brings_the_turn_of_its_call_too() -> None:
+    older: list[Message] = [_user("u2", "two"), _call("s0", "w"), _user("u3", "three")]
+    row: list[Message] = [*_TWO, _user("u3", "three"), _user("u5", "five")]
+
+    assert _steps([*_TWO, *older, _result("r0", "w"), _call("s1", "x"), *_ENDED], row) == [
+        *_ids(_TWO),
+        "u2",
+        "s0(w)",
+        "u3",
+        "r0",
+        "s1(x)",
+        "u5",
+        "r1",
+        "a5",
+    ]
+
+
+@pytest.mark.parametrize("options", [{}, {"unsaved": [_user("u6", "six")], "named": {"u6"}}])
+def test_a_result_whose_call_nothing_holds_is_dropped(options: dict[str, object]) -> None:
+    added = ["u6"] if options else []
+
+    assert _steps([*_TWO, *_ENDED], _TWO, **options) == [*_ids(_TWO), "u5", "a5", *added]
+
+
+def test_a_lone_result_the_row_already_holds_stays_as_it_is() -> None:
+    row: list[Message] = [*_TWO, _result("r1", "x"), _answer("a5")]
+    kept: list[Message] = [*_TWO, _user("u4", "four"), _call("s1", "x"), *row[2:]]
+
+    assert _steps(kept, row) == _ids(row)
+    assert _steps(_TWO, row, unsaved=[]) == _ids(row)
+
+
+def test_a_call_that_comes_back_does_not_bring_a_result_the_row_holds() -> None:
+    row: list[Message] = [*_TWO, _result("ry", "y"), _user("u5", "five")]
+    kept: list[Message] = [*_TWO, _user("u4", "four"), _call("s1", "x", "y"), row[2], *_ENDED]
+
+    assert _steps(kept, row) == [*_ids(_TWO), "u4", "s1(x,y)", "ry", "u5", "r1", "a5"]
