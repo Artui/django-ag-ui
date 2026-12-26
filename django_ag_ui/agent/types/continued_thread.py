@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 
@@ -11,6 +11,8 @@ class ContinuedThread:
 
     before: list[ThreadPrompt]
     sent: list[ThreadPrompt]
+    # Read before the run: once it starts, the list moves off the messages it goes on from.
+    resumed: list[ThreadPrompt] = field(default_factory=list)
 
 
 __all__ = ["ContinuedThread"]

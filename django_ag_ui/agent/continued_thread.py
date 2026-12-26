@@ -17,6 +17,19 @@ def continued_thread(
     *,
     answers: bool = False,
 ) -> ContinuedThread | None:
+    thread = _continued(history, posted, new_turn, answers=answers)
+    names = [prompt.id for prompt in (*thread.before, *thread.sent)] if thread else []
+    # The list tells its prompts by id, so a client that gives one twice gets no list.
+    return thread if len(names) == len(set(names)) else None
+
+
+def _continued(
+    history: Sequence[ModelMessage] | None,
+    posted: Sequence[Message],
+    new_turn: Sequence[Message],
+    *,
+    answers: bool,
+) -> ContinuedThread | None:
     if history is None:
         return ContinuedThread([], _by_turn(posted))
     listed = thread_prompts_of(history)
@@ -28,7 +41,8 @@ def continued_thread(
         edited = {one.id: one for one in new}
         before = [edited.get(prompt.id, prompt).in_turn(prompt.turn) for prompt in listed]
         turn = 1 + max((prompt.turn for prompt in before), default=0)
-        return ContinuedThread(before, [one.in_turn(turn) for one in new if one.id not in held])
+        sent = [one.in_turn(turn) for one in new if one.id not in held]
+        return ContinuedThread(before, sent, listed)
     # Sent again as it was, ahead of another prompt, one keeps its place and cuts nothing.
     again = {one.id for one in new[:-1] if one.id in held and one != held[one.id].in_turn(0)}
     again |= {one.id for one in new[-1:]}
@@ -36,7 +50,8 @@ def continued_thread(
     before = listed[:cut]
     names = {prompt.id for prompt in before}
     turn = 1 + max((prompt.turn for prompt in before), default=0)
-    return ContinuedThread(before, [one.in_turn(turn) for one in new if one.id not in names])
+    sent = [one.in_turn(turn) for one in new if one.id not in names]
+    return ContinuedThread(before, sent, listed)
 
 
 def _by_turn(posted: Sequence[Message]) -> list[ThreadPrompt]:

@@ -20,6 +20,9 @@ def with_client_prompts(
     for message in enqueued:
         marks = message.metadata or {}
         message.metadata = {k: v for k, v in marks.items() if k != ClientPrompt.KEY}
+    names = [message.id for message in posted if isinstance(message, UserMessage)]
+    if len(names) > len(set(names)):
+        return loaded
     sent = [message for message in loaded if not any(message is one for one in enqueued)]
     parts = [part for message in sent for part in _prompts(message)]
     asked = [message for message in posted if _may_load_a_prompt(message)]

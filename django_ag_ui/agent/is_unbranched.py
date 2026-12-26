@@ -18,6 +18,7 @@ def is_unbranched(
     """Whether ``run`` went on from ``thread``, whose other turns were there when it was saved."""
     names = [prompt.id for prompt in listed]
     left = [reply for message in run if (reply := _reply(message)) is not None]
+    read = {str(message.content) for message in run if isinstance(message, UserMessage)}
     asked: list[str] = []
     last: object = None
     said: object = None
@@ -34,7 +35,8 @@ def is_unbranched(
             left.pop(0)
             by_tool = isinstance(message, ToolMessage)
         elif isinstance(message, UserMessage) or (whole and reply is not None):
-            other = not by_tool and reply is None
+            sent = by_tool and str(message.content) in read
+            other = not sent and reply is None
             skipped |= other
             if not by_tool and reply is not None and reply != said:
                 return False
