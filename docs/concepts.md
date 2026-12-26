@@ -878,6 +878,11 @@ thread does not show which of the two it is:
 
 Post the new prompt alone there, or resume a run the thread holds.
 
+The last of several prompts sent in one turn can be sent again to a resumed run, edited or not. One ahead of it
+cannot, while the thread holds it: the run ends in the same `RUN_ERROR`, which says that the prompt was compacted out
+of the history even where nothing was. Nor can a prompt whose run failed before any reply, once another was sent after
+it: the two are then one turn. Post the whole thread up to the prompt instead, without resuming a run.
+
 One post can still lose a prompt: an answered one posted between two new ones, to a run older than it that is
 then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
 new prompt ahead of it is not stored.
