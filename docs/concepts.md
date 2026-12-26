@@ -837,18 +837,21 @@ followed it. Where the run it was sent to was killed before its save, the mount 
   compaction, a prompt sent again to a second killed run can cost the thread the turns before it.
 
 Where a post holds several prompts, they are stored where a run that saves itself stores them. The last one is
-asked again: the thread is cut at it, and it goes after a new prompt that was posted ahead of it. A stored
-prompt posted ahead of the last one keeps its place and its answer, if its text is the stored one; sent with
-other files, it shows those. A resume of a run from before that shows the files sent as bytes that its model read,
-but a linked file stays the one sent last. If its text was edited, it replaces the stored one and drops what followed it, as
-when it is sent alone. Only a post that also answers the call the run waits on keeps the call: the new text is
-then stored in the old one's place, and what followed it stays. If that run was killed, and a compaction dropped
-the answer from its history, this is so too where a stored prompt was posted last, after the answer, edited or
-not, and the call is stored without its result, as before 0.129.0. A post of the whole thread that resumes no run
-leaves out the answer of an unedited prompt too, but if its run was killed after a compaction, that answer stays.
-Where a compaction left the prompt of a killed run out of that run's history, and the prompt is sent again to a
-run that resumes it, it goes after that run's steps, which stay in the thread as before. Where the history still
-holds the prompt, those steps are dropped, as without a compaction.
+asked again: the thread is cut at it, and it goes after a new prompt that was posted ahead of it. A stored prompt
+posted ahead of the last one keeps its place and its answer, if its text is the stored one; sent with other files,
+it shows those. If its text was edited, it replaces the stored one and drops what followed it, as when it is sent
+alone. Only a post that also answers the call the run waits on keeps the call: the new text is then stored in the
+old one's place, and what followed it stays. If that run was killed, and a compaction dropped the answer from its
+history, this is so too where a stored prompt was posted last, after the answer, edited or not, and the call is
+stored without its result, as before 0.129.0. A post of the whole thread that resumes no run leaves out the answer
+of an unedited prompt too, but if its run was killed after a compaction, that answer stays. Where a compaction left
+the prompt of a killed run out of that run's history, and the prompt is sent again to a run that resumes it, it
+goes after that run's steps, which stay in the thread as before. Where the history still holds the prompt, those
+steps are dropped, as without a compaction.
+A branch from a run before a prompt's image changed, a new prompt sent to a run that resumes it, can show the new
+image although the branch's model reads the prompt as it was before. It does where the prompt was sent again beside
+a new one, with a `run_store=` or with only a `step_store=`; where it was sent again alone, it does with only a
+`step_store=`, and with a `run_store=` only if the prompt is an image with no text.
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its

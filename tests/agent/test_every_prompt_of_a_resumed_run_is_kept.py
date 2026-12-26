@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-from pydantic_ai import ModelRequestNode, RunContext
+from pydantic_ai import ModelRequestNode, RunContext, ToolReturn
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
 from pydantic_ai.messages import BinaryContent, ModelRequest, TextContent, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
@@ -17,10 +17,12 @@ from django_ag_ui.agent.agui_view import DjangoAGUIView
 from tests.agent.test_a_resume_keeps_the_stored_turns import _KilledStore
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import _body, _row, _user_named
+from tests.agent.test_tool_messages_are_stored import said
 
 _PNG, _OTHER_PNG = "aGkK", "Ym9v"
 _NOTE = {0: DeltaToolCall(name="note", json_args="{}", tool_call_id="c1")}
 _SEND = {0: DeltaToolCall(name="send", json_args="{}", tool_call_id="c2")}
+_TELL = {0: DeltaToolCall(name="tell", json_args="{}", tool_call_id="c3")}
 _DOWN = object()
 
 
@@ -48,6 +50,8 @@ def _view(user: Any, store: _ThreadStore, *steps: Any, **options: Any) -> Django
 
     toolset: FunctionToolset[Any] = FunctionToolset()
     toolset.tool_plain(lambda: "noted", name="note")
+    told = said("m1", "told", role="user")
+    toolset.tool_plain(lambda: ToolReturn("told", metadata=told), name="tell")
 
     @toolset.tool
     def send(ctx: RunContext[Any]) -> str:
@@ -380,13 +384,13 @@ def _shouted(part: UserPromptPart) -> UserPromptPart:
     return UserPromptPart([str(text).upper(), image])
 
 
-async def _rewritten(rewrite: Any, *sent: Any, again: str = "r1") -> list[dict[str, Any]]:
-    """The prompts of a run ``sent`` them on such a host, resumed after a branch from ``again``."""
+async def _rewritten(rewrite: Any, *sent: Any) -> list[dict[str, Any]]:
+    """The prompts a resume brings back of a run that was ``sent`` them on such a host."""
     store = _ThreadStore()
     view = _view(await _user_named("host"), store, *"abcd", capabilities=[_Rewrites(rewrite)])
     await _run(view, "r1", _prompt("u1", "one"))
     await _run(view, "r2", *sent, source="r1")
-    await _run(view, "r3", _prompt("u4", "branch"), source=again)
+    await _run(view, "r3", _prompt("u4", "branch"), source="r1")
     await _run(view, "r4", _prompt("u5", "five"), source="r2")
     return _users(store)[1:-1]
 
@@ -513,53 +517,9 @@ _LOGGED = pytest.mark.parametrize("logged", [False, True], ids=["steps", "runs"]
 
 
 @pytest.mark.django_db(transaction=True)
-@_LOGGED
-@pytest.mark.parametrize(
-    "first", ["one", _captioned("one"), [_image()]], ids=["none", "text", "bare"]
-)
-async def test_a_branch_from_before_another_image_was_sent_shows_what_its_model_read(
-    first: Any, logged: bool
-) -> None:
-    store = _ThreadStore()
-    options = {"run_store": DefaultRunStore()} if logged else {}
-    view = _view(await _user_named("brancher"), store, *"abcd", **options)
-    text = [] if isinstance(first, list) and len(first) == 1 else [{"type": "text", "text": "one"}]
-    one, swapped = _prompt("u1", first), _prompt("u1", [*text, _image(_OTHER_PNG)])
-    two, three, four = (_prompt(f"u{at}", "next") for at in (2, 3, 4))
-    await _run(view, "r1", one)
-    await _run(view, "r2", swapped, two, source="r1")
-    assert _users(store) == [swapped, two]
-    await _run(view, "r3", three, source="r1")
-    assert _users(store) == [one, three]
-    await _run(view, "r4", four, source="r2")
-
-    assert _users(store) == [swapped, two, four]
-
-
-@pytest.mark.django_db(transaction=True)
-@_LOGGED
-async def test_a_killed_edit_of_the_next_prompt_keeps_the_image_sent_ahead_of_it(
-    logged: bool,
-) -> None:
-    store = _KilledStore()
-    options = {"run_store": DefaultRunStore()} if logged else {}
-    view = _view(await _user_named("keeper"), store, _SEND, *"abcde", **options)
-    swapped = _prompt("u1", _captioned("one", _OTHER_PNG))
-    await _run(view, "r1", _prompt("u1", _captioned("one")))
-    await _run(view, "r2", swapped, _prompt("u2", "two"), source="r1")
-    await _run(view, "r3", _prompt("u3", "three"), source="r2")
-    store.killed = True
-    await _run(view, "r4", _prompt("u2", "two, edited"), source="r3")
-    store.killed = False
-    await _run(view, "r5", _prompt("u4", "four"), source="r4")
-
-    assert _users(store)[0] == swapped
-
-
-@pytest.mark.django_db(transaction=True)
 async def test_a_branch_from_the_first_of_two_killed_runs_keeps_what_a_tool_sent() -> None:
     store = _KilledStore()
-    view = _view(await _user_named("sender"), store, _SEND, *"abcde")
+    view = _view(await _user_named("sender"), store, _TELL, *"abcde")
     sent = _prompt("u1", "one"), _prompt("u2", "two")
     await _run(view, "r0", _prompt("u0", "zero"))
     turn = _row(store)
@@ -570,18 +530,9 @@ async def test_a_branch_from_the_first_of_two_killed_runs_keeps_what_a_tool_sent
     await _run(view, "r3", _prompt("u1", "one, edited again"), source="r2")
     await _run(view, "r4", five := _prompt("u5", "five"), source="r1")
 
+    assert [message["content"] for message in turn if message["role"] == "user"][1] == "told"
     assert _row(store)[: len(turn)] == turn
     assert _users(store)[-3:] == [*sent, five]
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_an_image_a_host_left_out_of_the_history_stays_in_the_thread() -> None:
-    def leaves_the_image_out(parts: Any) -> Any:
-        return [UserPromptPart(parts[0].content[0]), parts[1]]
-
-    kept = await _rewritten(leaves_the_image_out, _LOOK, _prompt("u3", "three"), again="r2")
-
-    assert kept == [_LOOK, _prompt("u3", "three")]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -611,6 +562,95 @@ async def test_a_branch_from_the_first_of_two_killed_runs_holds_each_answer_once
     assert _users(store) == [zero, *sent, five]
     answers = [message["content"] for message in _row(store) if message["role"] == "assistant"]
     assert answers == ["hello", "first", "fourth"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_branch_from_a_killed_first_run_cuts_the_thread_from_its_first_prompt() -> None:
+    store = _KilledStore()
+    view = _view(await _user_named("opener"), store, "first", "second", "third", "fourth")
+    sent = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u3", "three")
+    store.killed = True
+    await _run(view, "r1", *sent)
+    await _run(view, "r2", _prompt("u1", "one, edited"), source="r1")
+    store.killed = False
+    await _run(view, "r3", _prompt("u1", "one, edited again"), source="r2")
+    await _run(view, "r4", five := _prompt("u5", "five"), source="r1")
+
+    assert _users(store) == [*sent, five]
+    answers = [message["content"] for message in _row(store) if message["role"] == "assistant"]
+    assert answers == ["first", "fourth"]
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGGED
+async def test_a_resume_keeps_the_order_the_run_it_resumes_stored(logged: bool) -> None:
+    store = _ThreadStore()
+    options = {"run_store": DefaultRunStore()} if logged else {}
+    view = _view(await _user_named("orderer"), store, *"abcd", **options)
+    one = _prompt("u1", "one")
+    await _run(view, "r1", one)
+    await _run(view, "r2", _prompt("u2", "two"), source="r1")
+    await _run(view, "r3", _prompt("u2", "two, edited"), one, source="r2")
+    stored = _row(store)
+    await _run(view, "r4", _prompt("u3", "three"), source="r3")
+
+    assert _row(store)[: len(stored)] == stored
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_branch_after_a_compaction_drops_the_edit_of_the_other_branch() -> None:
+    store = _KilledStore()
+    window = [SlidingWindowCompaction(keep_messages=1), CompactionThreshold(tokens=1)]
+    view = _view(await _user_named("compacted"), store, *"abcde", capabilities=window)
+    zero, five = _prompt("u0", "zero"), _prompt("u5", "five")
+    sent = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u3", "three")
+    await _run(view, "r0", zero)
+    store.killed = True
+    await _run(view, "r1", *sent, source="r0")
+    await _run(view, "r2", _prompt("u2", "two, edited"), source="r1")
+    store.killed = False
+    await _run(view, "r3", _prompt("u2", "two, edited again"), source="r2")
+    await _run(view, "r4", five, source="r1")
+
+    assert _users(store) == [zero, *sent, five]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_prompt_the_resumed_run_was_sent_twice_is_not_taken_for_a_moved_one() -> None:
+    store = _KilledStore()
+    runs = DefaultRunStore()
+    view = _view(await _user_named("repeater"), store, *"abcde", run_store=runs)
+    await _run(view, "r1", _prompt("u1", "one"))
+    store.killed = True
+    await _run(view, "r2", _prompt("u2", "two"), _prompt("u1", "one, edited"), source="r1")
+    await _run(view, "r3", two := _prompt("u2", "two, edited"), source="r2")
+    store.killed = False
+    sent = _prompt("u1", "one, edited again"), _prompt("u3", "three")
+    await _run(view, "r4", *sent, source="r3")
+    await _run(view, "r5", four := _prompt("u4", "four"), source="r4")
+
+    assert _users(store) == [two, *sent, four]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_cut_from_the_history_still_counts_as_one_that_was_sent_the_prompt() -> None:
+    store = _KilledStore()
+    runs = DefaultRunStore()
+    view = _view(await _user_named("counter"), store, *"abcdef", run_store=runs)
+    one, eight = _prompt("u1", "one"), _prompt("u8", "eight")
+    two, eleven = _prompt("u2", "two, edited"), _prompt("u11", "eleven")
+    await _run(view, "r1", one)
+    store.killed = True
+    await _run(view, "r2", _prompt("u2", "two"), _prompt("u1", [_image()]), source="r1")
+    await _run(view, "r3", two, eight, _prompt("u9", "nine"), source="r2")
+    store.killed = False
+    await _run(view, "r4", eight, source="r3")
+    store.killed = True
+    await _run(view, "r5", eleven, source="r4")
+    store.killed = False
+    await _run(view, "r6", eleven, source="r5")
+
+    assert _users(store) == [one, two, eight, eleven]
 
 
 @pytest.mark.django_db(transaction=True)

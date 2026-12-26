@@ -50,10 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt of a turn can still be edited, and so can any prompt in a post of the whole thread. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A prompt sent again with the same text and another image shows the new image.** Sent beside a new prompt, it
-  kept the first image in the thread, although the model read the new one. A branch from a run before that shows
-  the first image again.
+  kept the first image in the thread, although the model read the new one.
 - **A prompt that two killed runs left in the thread is cut where it is sent again.** Edited in the first of them
   and sent again after the second, it was moved to the end, and the prompts that had followed it stayed.
+- **A branch from the first of two killed runs keeps that run's prompts, and each answer once.** The second
+  had edited one of those prompts, and a later run edited it again. 0.129.0 lost a prompt that was only an image
+  there, and with only a `step_store=` stored the first prompt under an id the server made.
 - **A thread whose every run was killed is stored with every prompt under its own id.** Without a compaction,
   0.129.0 stored a prompt posted ahead of the last in its post under an id the server made, with or without a
   `run_store=`, and a `step_store=` is now enough to keep its own. After a compaction, 0.129.0 already kept the
