@@ -18,6 +18,7 @@ from collections.abc import (
 )
 from contextlib import aclosing
 from dataclasses import dataclass, replace
+from functools import partial
 from hashlib import sha256
 from itertools import takewhile
 from types import MappingProxyType
@@ -67,8 +68,10 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
+from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.continued_thread import continued_thread
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.enqueued_dump_adapter import EnqueuedDumpAdapter
 from django_ag_ui.agent.event_timestamp import event_timestamp
@@ -85,6 +88,7 @@ from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.mark_client_prompts import MarkClientPrompts
 from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
@@ -98,12 +102,17 @@ from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.agent.thread_prompts_of import thread_prompts_of
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.client_prompt import ClientPrompt
+from django_ag_ui.agent.types.continued_thread import ContinuedThread
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.saved_run import SavedRun
+from django_ag_ui.agent.types.sent_prompt import SentPrompt
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
+from django_ag_ui.agent.under_sent_ids import under_sent_ids
 from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
@@ -112,9 +121,14 @@ from django_ag_ui.agent.utils import (
     raise_escaped_cancel,
     without_answered_by,
 )
+from django_ag_ui.agent.with_client_prompts import with_client_prompts
+from django_ag_ui.agent.with_listed_prompts import with_listed_prompts
 from django_ag_ui.agent.with_logged_notes import with_logged_notes
+from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
+from django_ag_ui.agent.with_sent_prompts import with_sent_prompts
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
+from django_ag_ui.agent.with_stored_turns import with_stored_turns
 from django_ag_ui.agent.with_unsaved_notes import with_unsaved_notes
 from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
 from django_ag_ui.agent.without_dropped_results import without_dropped_results
@@ -124,6 +138,7 @@ from django_ag_ui.agent.without_subagent_messages import without_subagent_messag
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.constants import CLIENT_FILES_KEY, CLIENT_METADATA_KEY
 from django_ag_ui.mentions.posted_mentions import posted_mentions
 from django_ag_ui.mentions.resolve_from_source import resolve_from_source
 from django_ag_ui.mentions.resolve_mentions import resolve_mentions
@@ -240,8 +255,13 @@ class AgentSession:
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
+        self._thread: ContinuedThread | None = None
         if self._step_persistence() is not None:
             self._capabilities.append(MarkEnqueued(message_history or ()))
+            _, self._sent = continued_history(message_history or [], run_input.messages)
+            self._thread = continued_thread(message_history, run_input.messages, self._sent)
+            listed = [*self._thread.before, *self._thread.sent] if self._thread else None
+            self._capabilities.append(MarkClientPrompts(listed))
         self._park = park
         self._waiting: tuple[RunWaiting, ...] = ()
         self._deps = deps
@@ -252,6 +272,11 @@ class AgentSession:
         self._mentions = tuple(m for m in mentions if not isinstance(m, AgentMentionSource))
         self._agents = tuple(m for m in mentions if isinstance(m, AgentMentionSource))
         self._act = act
+        asked_for = message_history
+        self._resumed = message_history or []
+        self._killed = unsaved_runs
+        if message_history is not None:
+            message_history = with_prompts_ahead(message_history, run_input.messages)
         self._message_history = message_history
         self._source_messages = source_messages
         saved = [run for run in unsaved_runs if isinstance(run, SavedRun)]
@@ -270,7 +295,7 @@ class AgentSession:
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
         self._refusal = compacted_away_turn(
-            message_history,
+            asked_for,
             source_messages,
             run_input.messages,
             preserve_file_data=config.preserve_file_data,
@@ -538,8 +563,40 @@ class AgentSession:
                     new_turn = saved
                     kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
                 kept = [_as_posted(message, again.get(message.id)) for message in kept]
+                kept = with_sent_prompts(kept, posted={message.id for message in new_turn})
+                if self._thread is not None:
+                    kept, new_turn = self._as_listed(self._thread, kept, new_turn)
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
+
+    def _as_listed(
+        self, thread: ContinuedThread, kept: list[Message], new_turn: list[Message]
+    ) -> tuple[list[Message], list[Message]]:
+        before = {prompt.id for prompt in thread.before}
+        sent = {prompt.id for prompt in thread.sent} | {m.id for m in new_turn} - before
+        new_turn = [message for message in self._sent if message.id in sent]
+        every = _every_copy(self._dumped(self._resumed)[0])
+        asked = [message for run in self._killed for message in run.prompts]
+        theirs = {prompt.id for prompt in thread_prompts_of(self._resumed) or []}
+        marked = {message.id for message, posted in every if posted}
+        row = self._source_messages or []
+        copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
+        # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
+        if _is_compacted(self._resumed) or not theirs <= marked:
+            cut = sent | theirs - before
+            return with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False), new_turn
+        theirs |= marked | {message.id for message in asked}
+        cut = sent | theirs - before
+        held = [message for message, _ in every]
+        listed = with_listed_prompts(held, thread.before, copies, cut=cut, whole=True)
+        listed = with_logged_notes(listed, self._noted, self._row)
+        shown = {str(m.content) for m in kept if isinstance(m, UserMessage)}
+        listed = [
+            m
+            for m in listed
+            if not isinstance(m, UserMessage) or m.id in before or str(m.content) in shown
+        ]
+        return with_stored_turns(listed, [self._row, kept], before), new_turn
 
     def _with_stored(
         self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]
@@ -552,6 +609,7 @@ class AgentSession:
         said = without_tool_messages(row)
         kept = lend_answered_by(kept, row)
         named = {name for message in history if (name := get_ui_message_id(message))}
+        named |= {message.id for message in kept if SentPrompt.of(message)}
         unsaved: list[Message] | None = None
         since = unsaved_since(whole, row, unsaved=self._unsaved_ids(), cut=self._cut)
         if since is None and _is_compacted(history):
@@ -632,7 +690,8 @@ class AgentSession:
         shown = self._for_client(_without_compactions(history))
         files = self._config.preserve_file_data
         dumped = EnqueuedDumpAdapter.dump_messages(shown, preserve_file_data=files)
-        return _without_server_files(shown, dumped), history_prompts(shown, dumped)
+        named = under_sent_ids(dumped)
+        return _without_server_files(shown, named), history_prompts(shown, named)
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
@@ -832,8 +891,8 @@ class AgentSession:
 
 _Told = Callable[[], Awaitable[str | None]]
 _FED_BACK = frozenset({"tool-return", "retry-feedback"})
-_CLIENT_FILES = "django_ag_ui_client_files"
-_CLIENT_METADATA = "django_ag_ui_client_metadata"
+_CLIENT_FILES = CLIENT_FILES_KEY
+_CLIENT_METADATA = CLIENT_METADATA_KEY
 
 
 @dataclass
@@ -852,7 +911,7 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
             digests = [] if _CLIENT_FILES in metadata else _client_digests(message)
             if digests or _CLIENT_FILES in metadata:
                 message.metadata = {**metadata, _CLIENT_FILES: digests}
-        return loaded
+        return with_client_prompts(loaded, messages, partial(super().load_messages, **kwargs))
 
     def sanitize_messages(
         self, messages: Sequence[ModelMessage], **kwargs: Any
@@ -1053,6 +1112,8 @@ def _apart(
     marks = {key: mark for key, mark in (message.metadata or {}).items() if key != _CLIENT_METADATA}
     out: list[ModelMessage] = []
     parts: list[Any] = []
+    recorded = ClientPrompt.KEY in marks
+    sent = {id(part): held.id for part, held in client_prompts_of(message) if held and recorded}
     for part in message.parts[:-1]:
         parts.append(part)
         if not isinstance(part, UserPromptPart):
@@ -1067,7 +1128,7 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif alike or alone:
+        elif (alike or alone) and sent.get(id(part), "") != get_ui_message_id(message):
             parts.pop()
     return [*out, replace(message, parts=[*parts, message.parts[-1]])]
 
@@ -1128,32 +1189,46 @@ def _without_server_files(
     history: Sequence[ModelMessage], dumped: Sequence[Message]
 ) -> list[Message]:
     """``history`` as ``dumped``, its prompts keeping only the inline files the client sent."""
-    sent = {
-        get_ui_message_id(message): digests
-        for message in history
-        if (digests := (message.metadata or {}).get(_CLIENT_FILES))
-    }
+    marks = {get_ui_message_id(message): message.metadata or {} for message in history}
     kept: list[Message] = []
     for message in dumped:
-        if message.id not in sent or not isinstance(message.content, list):
-            kept += strip_binary_content([message])
-            continue
-        left = Counter(sent[message.id])
-        parts = []
-        for part in message.content:
-            digest = file_digest(part)
-            if digest is None or left[digest]:
-                left[digest] -= 1
-                parts.append(part)
-        if parts:
-            kept.append(message.model_copy(update={"content": parts}))
-    carried = {get_ui_message_id(m): (m.metadata or {}).get(_CLIENT_METADATA) for m in history}
-    return [
-        message.model_copy(update={"metadata": {**held, **(message.metadata or {})}})
-        if (held := carried.get(message.id))
-        else message
-        for message in kept
-    ]
+        held = marks.get(message.id, {})
+        files, metadata = held.get(_CLIENT_FILES), held.get(_CLIENT_METADATA)
+        if mark := SentPrompt.of(message):
+            files = mark.prompt.files if mark.prompt else None
+            metadata = mark.prompt.metadata if mark.prompt else None
+        if files and isinstance(message.content, list):
+            left: Counter[str | None] = Counter(files)
+            parts = []
+            for part in message.content:
+                digest = file_digest(part)
+                if digest is None or left[digest]:
+                    left[digest] -= 1
+                    parts.append(part)
+            shown = [message.model_copy(update={"content": parts})] if parts else []
+        else:
+            shown = strip_binary_content([message])
+        if metadata:
+            shown = [
+                one.model_copy(update={"metadata": {**metadata, **(one.metadata or {})}})
+                for one in shown
+            ]
+        kept += shown
+    return kept
+
+
+def _every_copy(dumped: Sequence[Message]) -> list[tuple[Message, bool]]:
+    """Each message of ``dumped``, a prompt under the id it was posted by, and if a client did."""
+    out: list[tuple[Message, bool]] = []
+    for message in dumped:
+        mark = SentPrompt.of(message)
+        if mark is None:
+            out.append((message, False))
+        elif mark.prompt is not None:
+            held = {k: v for k, v in (message.metadata or {}).items() if k != SentPrompt.KEY}
+            update = {"id": mark.prompt.id or message.id, "metadata": held or None}
+            out.append((message.model_copy(update=update), bool(mark.prompt.id)))
+    return out
 
 
 __all__ = ["AgentSession"]
