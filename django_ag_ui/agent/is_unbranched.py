@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from ag_ui.core import AssistantMessage, Message, ToolMessage, UserMessage
 
+from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 
 
@@ -35,7 +36,7 @@ def is_unbranched(
             left.pop(0)
             by_tool = isinstance(message, ToolMessage)
         elif isinstance(message, UserMessage) or (whole and reply is not None):
-            sent = by_tool and str(message.content) in read
+            sent = by_tool and (is_sent_by_tool(message) or str(message.content) in read)
             other = not sent and reply is None
             skipped |= other
             if not by_tool and reply is not None and reply != said:
