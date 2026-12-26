@@ -68,7 +68,7 @@ async def unsaved_runs(
             events += [entry.event for entry in rest]
         logged = logged_run(UnsavedRun(at, prompts), events)
         if in_row and not _lacks_a_note(logged, kept):
-            if is_saved:
+            if is_saved and not found:
                 break
             cut_by_a_prompt_asked_again = not (
                 run or compacted or _is_joined(prompts[-1], history, found)

@@ -291,3 +291,20 @@ async def test_a_note_after_a_saved_run_that_failed_on_its_tools_result_is_still
 
     assert len(await thread.sent("m3")) == 1
     assert thread.short()[2:] == ["m2", "call", "result", "m3", "call", "result", "m4", "answer"]
+
+
+@pytest.mark.parametrize("prompts", [["one", "two"], ["one", "two", "three"]], ids=["two", "three"])
+@pytest.mark.parametrize("keep", [1, 3])
+@_EACH
+async def test_prompts_posted_beside_the_retried_one_stay_in_the_thread(
+    strategy: Any, keep: int, prompts: list[str]
+) -> None:
+    thread = await _retried(strategy, keep)
+    posted = [_user(f"p{at}", said) for at, said in enumerate(prompts)]
+    await thread.turn("first", posted=posted, notes=[])
+    await thread.turn("again", source="first", posted=posted[-1:], killed=True, notes=[["a note"]])
+
+    await thread.turn("next", source="again", posted=[_user("next", "next")], notes=[])
+
+    turn = [*prompts, "call", "result", "a note", "answer", "next", "answer"]
+    assert thread.short() == turn
