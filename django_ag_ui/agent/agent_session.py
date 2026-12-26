@@ -95,7 +95,6 @@ from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.proven_run import proven_run
-from django_ag_ui.agent.reads_the_same import reads_the_same
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.said_prompts import said_prompts
@@ -594,7 +593,10 @@ class AgentSession:
         named = theirs | sent
         held = [m for m in kept if isinstance(m, UserMessage) and m.id in named]
         as_listed = [ThreadPrompt.of(m) for m in held] == [p.in_turn(0) for p in thread.before]
-        if as_listed and is_unbranched(row, resumed, dumped):
+        whole = not _is_compacted(self._resumed)
+        known = named | {message.id for message in row}
+        as_listed &= all(m.id in known for m in kept if isinstance(m, UserMessage))
+        if as_listed and is_unbranched(row, resumed, dumped, whole=whole):
             return kept, new_turn
         copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
@@ -618,7 +620,7 @@ class AgentSession:
         marks = [(message, SentPrompt.of(message)) for message in dumped]
         added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
         listed = with_stored_turns(listed, [self._row, kept], before, added=added)
-        return kept if reads_the_same(kept, listed) else listed, new_turn
+        return listed, new_turn
 
     def _with_stored(
         self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]

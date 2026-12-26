@@ -21,12 +21,19 @@ def with_listed_prompts(
     places = {prompt.id: at for at, prompt in enumerate(order)}
     stands = _stands(messages, order)
     out: list[Message] = []
+    calls: set[str] = set()
     ends = _ends(order, stands)
     told, gone, asked = 0, False, -1
     for at, message in enumerate(messages):
         if not isinstance(message, UserMessage):
             replies = isinstance(message, AssistantMessage | ToolMessage | ReasoningMessage)
-            out += [] if gone or (replies and at < asked) else [message]
+            gone = gone or (
+                whole and isinstance(message, ToolMessage) and message.tool_call_id not in calls
+            )
+            if gone or (replies and at < asked):
+                continue
+            out.append(message)
+            calls |= {call.id for call in getattr(message, "tool_calls", None) or []}
         elif message.id in cut:
             gone = True
         elif message.id not in places:

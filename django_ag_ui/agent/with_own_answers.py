@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from itertools import takewhile
 
-from ag_ui.core import ActivityMessage, Message, UserMessage
+from ag_ui.core import Message, UserMessage
 
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 
@@ -37,8 +37,6 @@ def with_own_answers(
         if ends[prompts[prompt.id].turn] == prompt.id:
             if not _answer(after):
                 out += [m for m in answers.get(prompt.id, []) if m.id not in held]
-        elif stop < len(messages) and any(map(_replies, after)):
-            continue
         else:
             after = after[len(_answer(after)) :]
         out += after
@@ -47,10 +45,6 @@ def with_own_answers(
 
 def _answer(messages: Sequence[Message]) -> list[Message]:
     return list(takewhile(lambda message: not isinstance(message, UserMessage), messages))
-
-
-def _replies(message: Message) -> bool:
-    return not isinstance(message, (ActivityMessage, UserMessage))
 
 
 __all__ = ["with_own_answers"]
