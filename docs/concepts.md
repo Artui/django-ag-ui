@@ -848,8 +848,10 @@ followed it stays. If that run was killed, and a compaction dropped the answer f
 stored without its result, as before 0.129.0, whether a new prompt was posted beside the answer or a stored one,
 edited or not. A post of the whole thread that resumes no run leaves out the answer of an unedited
 prompt too, but if its run was killed after a compaction, that answer stays.
-After a compaction, the prompt of a killed run that is sent again, to a run that resumes it, goes after that run's
-steps, which stay in the thread as before.
+After a compaction that left the prompt of a killed run out of that run's history, the same prompt sent again to a run
+that resumes it goes after the killed run's steps, which stay in the thread. Where the compaction kept the prompt, those
+steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited and
+the second run was killed too.
 
 A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that
 with a new prompt, and the thread still shows the new image there, although the model reads the first one. That is so
