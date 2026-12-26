@@ -5,6 +5,8 @@ from itertools import takewhile
 
 from ag_ui.core import ActivityMessage, Message, ReasoningMessage, UserMessage
 
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
+
 _NO_REPLY = (ActivityMessage, ReasoningMessage, UserMessage)
 
 
@@ -73,12 +75,17 @@ def _with_notes_of(answer: Sequence[Message], held: Sequence[Message]) -> list[M
     for message in answer:
         if not isinstance(message, _NO_REPLY):
             last = message
-        elif isinstance(message, ActivityMessage) and message.id not in told:
+        elif _is_enqueued(message) and message.id not in told:
             reads = None if last is None else _reads(last)
             at = next((n for n, one in enumerate(out, 1) if _reads(one) == reads), 0)
             at += len(list(takewhile(lambda one: isinstance(one, ActivityMessage), out[at:])))
             out.insert(at, message)
     return out
+
+
+def _is_enqueued(message: Message) -> bool:
+    enqueued = ENQUEUED_MESSAGES_ACTIVITY_TYPE
+    return isinstance(message, ActivityMessage) and message.activity_type == enqueued
 
 
 def _is_unsaid(message: Message, said: Collection[str]) -> bool:
