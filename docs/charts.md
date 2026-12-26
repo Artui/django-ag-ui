@@ -156,8 +156,9 @@ A **client-side store** persists activities and needs nothing from you. On a
 server-side store — the recommended setup — a pushed chart comes back only if
 you put it back, which is what the next section is for.
 
-A client that [rejoins a run](detached-runs.md#where-the-messages-can-differ) also loses a
-chart an earlier run pushed, unless the chart was in the messages posted to the run.
+The same goes for a client that [rejoins a run](detached-runs.md#read-a-runs-events). Without
+`thread_activity_source=` it loses a chart an earlier turn pushed, even one it has on screen,
+unless the chart was in the messages posted to the run.
 
 Follow-up chips pushed with
 [`suggestions_activity()`][django_ag_ui.suggestions_activity] are not in the
@@ -166,8 +167,8 @@ stored thread either. On a server-side store a reload redraws them only if
 
 ## Putting a pushed chart back on reload
 
-`thread_activity_source=` is asked, on every thread read, which pushed
-activities belong to that thread. It hands back
+`thread_activity_source=` is asked, on every thread read and each time a client
+rejoins a run, which pushed activities belong to that thread. It hands back
 [`chart_activity`][django_ag_ui.chart_activity] events — the same ones the run
 pushed — and the endpoint merges them into the messages it serves, where the
 browser redraws them like any other restored turn.
@@ -208,6 +209,13 @@ followed and it lands there; leave it out and it lands at the end. The stored
 messages are handed to `activities_for` for exactly this reason — the tool
 result the chart accompanied is among them. An anchor the thread no longer has
 falls back to the end rather than dropping the chart.
+
+**On a rejoin the run draws its own charts.** `messages` is then the thread the
+run began on, so the answers of the run itself are not in it. Return the run's
+charts all the same: one is left out while the run's own events draw it, unless
+its `after_message_id` names a message from before the run, as for a chart an
+earlier turn drew and this one draws again. That one keeps its place. A source
+that raises is logged, and the replay goes on without its charts.
 
 **Materialise, do not replay.** `activities_for` returns snapshots, and only
 snapshots — a chart you moved with `chart_points_delta` comes back as a fresh

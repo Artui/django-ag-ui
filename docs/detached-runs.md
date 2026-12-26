@@ -129,7 +129,9 @@ then follows it to its end:
    before it reads the snapshot, so one that held nothing would show the new prompt above
    the earlier history. The JSON answer below keeps the `input`.
 2. One `MESSAGES_SNAPSHOT`: the thread the run began on, its new turn included. The run logs
-   that thread as it starts, so the question shows before the conversation row is saved.
+   that thread as it starts, so the question shows before the conversation row is saved. The
+   charts and surfaces that [`thread_activity_source=`](charts.md#putting-a-pushed-chart-back-on-reload)
+   returns are in it, as on `threads/<id>/`, except what the run draws itself.
 3. Every later event of the run, each with an SSE `id:` holding its sequence number, until
    `RUN_FINISHED` or `RUN_ERROR`. A tool call that names a parent which is not an assistant
    message is sent without that parent, since the client would refuse it. An event that names a
@@ -156,7 +158,8 @@ stored thread:
 
 - **A deleted thread's earlier turns do not come back.** The replay shows the run's own new
   turn (the messages after the last answer the client posted) and what the run did. A run whose
-  save failed, on a thread with no row, reads the same.
+  save failed, on a thread with no row, reads the same. `thread_activity_source=` is not asked
+  for either.
 - **Messages a host removed, edited or added show as the row has them**, with these exceptions:
     - What the run streamed is replayed as it was streamed, and an earlier message the run wrote
       to, called a tool from or drew over opens as it was before the run. Neither an edit to such
@@ -189,14 +192,19 @@ when the snapshot has none, which would write a held thought twice. So:
 Unless the stored thread changed after the run, a client that starts with nothing ends with the
 messages that a client which watched the run holds. These cases are left:
 
-- **A pushed chart the run was not given.** A client loses an activity that was neither in the
-  messages posted to the run nor in the stored thread, where a pushed chart
-  [is not kept](charts.md#a-pushed-chart-is-not-in-the-stored-thread). That includes one only
-  [`thread_activity_source=`](charts.md#putting-a-pushed-chart-back-on-reload) returns; reading
-  `threads/<id>/` again brings that one back.
-- **A client that loaded a stored thread without one of its thoughts.** If it keeps its own
-  messages, the thought, or an activity the run drew over it, comes after them instead of in its
-  place.
+- **An earlier turn's pushed chart, with no source to return it.** A client that rejoins a later
+  turn loses a chart an earlier turn pushed, even one it has on screen, during the run and after
+  it. The stored thread [does not keep it](charts.md#a-pushed-chart-is-not-in-the-stored-thread),
+  and the client drops what the snapshot lacks. It stays if the chart was in the messages posted to
+  the run, or if [`thread_activity_source=`](charts.md#putting-a-pushed-chart-back-on-reload)
+  returns it.
+- **A chart the source returns without a place.** One with no `after_message_id` comes after the
+  run's new prompt. While the run is live, one the run has stored but not yet sent can show there
+  too, before the run draws it. One placed after a message the thread does not have is left out
+  until the run has ended.
+- **A client that loaded a stored thread without one of its thoughts or charts.** If it keeps its
+  own messages, what it lacked, or an activity the run drew over it, comes after them instead of
+  in its place.
 - **A tool call whose id another agent used earlier in the thread**, as when the subagents of two
   delegations both number their calls from one. A client that watched the run shows one call for
   both, in the earlier place. A replay leaves the earlier call and its answer out, and shows the

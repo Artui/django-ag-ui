@@ -99,7 +99,9 @@ def _replayed(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """What the replay's snapshot holds, and what its events then leave a client with."""
     before = deepcopy((stored, [entry.event for entry in log]))
-    (started, snapshot), held = replay_head(log, stored, thread)
+    if thread is None:
+        thread = messages_before_run(log, stored)
+    (started, snapshot), held = replay_head(log, thread)
     client = _Client(deepcopy(snapshot["messages"]))
     for entry in log[1:]:
         client.add(held.sent(entry.event))
@@ -186,7 +188,7 @@ def test_the_snapshot_owns_every_drawing_and_says_nothing_of_the_runs_input() ->
     log = _run(_text("m1"), echoed=[_user()])
     before = deepcopy([entry.event for entry in log])
 
-    [started, snapshot], _ = replay_head(log, [], [_user()])
+    [started, snapshot], _ = replay_head(log, [_user()])
 
     assert started == SUBAGENT_RUN[0]
     assert snapshot == {
@@ -460,7 +462,7 @@ def test_no_blank_opens_that_the_client_would_refuse_another_agents_event_for(
 
 def test_only_a_call_is_sent_without_a_parent_the_client_would_refuse() -> None:
     begun = SUBAGENT_RUN[2] | {"parentMessageId": "u1"}
-    _, fold = replay_head(_run(), [], [_user()])
+    _, fold = replay_head(_run(), [_user()])
 
     assert fold.sent(begun) == begun
     assert fold.sent(_call("k1", parentMessageId="u1")) == _call("k1")
@@ -579,7 +581,9 @@ def test_results_and_calls_started_over_drawings_open_a_replay_that_settles(kept
     signal.alarm(10)  # An opening that never settles fails here rather than hanging the run.
     try:
         heads = [
-            replay_head(log[:end], [call], [held, call] if kept else None)[0]
+            replay_head(
+                log[:end], [held, call] if kept else messages_before_run(log[:end], [call])
+            )[0]
             for end in range(1, len(log) + 1)
         ]
     finally:
@@ -614,7 +618,8 @@ def test_answers_no_call_holds_are_settled_without_a_fold_for_each(
     for answers in (3, 12):
         folds.clear()
         events = [event for i in range(answers) for event in answer(i)]
-        replay_head(_run(*events, _thought("g1")), [], [] if kept else None)
+        log = _run(*events, _thought("g1"))
+        replay_head(log, [] if kept else messages_before_run(log, []))
         counts.append(len(folds))
 
     assert counts[0] == counts[1]

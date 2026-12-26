@@ -267,7 +267,8 @@ someone delete such a widget. Any other error of the policy fails the list.
 
 A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
 [`conversation_store=`](configuration.md#conversation_store) a reloaded chat shows no surface to
-save. One line puts them back, `thread_activity_source=`:
+save. One line puts them back, `thread_activity_source=`, also for a client that
+[rejoins a run](detached-runs.md#read-a-runs-events):
 
 ```python
 from django_ag_ui import DrawnSurfaces
@@ -306,7 +307,7 @@ AGUIServer(registry, step_store=steps, thread_activity_source=DrawnSurfaces(step
 - A capability that drops messages from the model's history without leaving a pydantic-ai
   `CompactionPart`, as a `ProcessHistory` that keeps only the last few does, also loses the surfaces
   drawn before the fork: the fork's history no longer shows that it made the call.
-- Reading a thread costs at most two more reads of the step store for each of its runs, however many
+- Reading a thread or rejoining its run costs at most two more reads of the step store for each of its runs, however many
   tools they called. When a tool call of a fork drew nothing in the fork's own runs, the read goes on
   through the earlier runs of the thread it was forked from, at the same cost for each run. Each
   thread it goes back through adds one run lookup and one listing of that thread's runs.
