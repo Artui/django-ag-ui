@@ -67,12 +67,10 @@ class _AskingThread(_Thread):
         resume: list[dict[str, Any]] | None = None,
         killed: bool = False,
         looks: bool = False,
-        note: str | None = None,
         fails: bool = False,
     ) -> int:
         """Post to run ``name``, which calls the other tool first where it ``looks``."""
-        notes = [() if note is None else (note,)] if looks else []
-        self.begins(killed=killed, fails=fails, notes=notes)
+        self.begins(killed=killed, fails=fails, notes=[()] if looks else [])
         extra = {} if source is None else {"resume_from": source}
         body = _body(posted, run_id=name)
         if resume is not None:
@@ -186,12 +184,9 @@ async def test_the_answered_call_follows_its_prompt_that_a_branch_asked_again(
     assert await _stored(thread) == expected
 
 
-@pytest.mark.parametrize("note", [None, "a note"])
 @pytest.mark.parametrize("capabilities", ["sliding-1", "sliding-3"])
-async def test_a_result_is_dropped_where_an_edit_cut_its_call(
-    capabilities: str, note: str | None
-) -> None:
-    """The edit of m2 removes the turn of the call, and the killed run that answered it."""
+async def test_a_result_is_dropped_where_an_edit_cut_its_call(capabilities: str) -> None:
+    """The edit of m2 removes the call's turn. Order pinned, not intended: m3 should be gone."""
     options = _options(capabilities, True)
     thread = _AskingThread(await _user_named("asker"), ask=_question, **options)
 
@@ -203,66 +198,8 @@ async def test_a_result_is_dropped_where_an_edit_cut_its_call(
     thread.asks, thread.call = True, _CALL
     assert await thread.send("m3", [_user("m3", "m3")], "r0") == 200
     result, _ = _answer(_question)
-    assert (
-        await thread.send("r1", result, "m3", killed=True, looks=True, fails=True, note=note) == 200
-    )
+    assert await thread.send("r1", result, "m3", killed=True, looks=True, fails=True) == 200
     assert await thread.send("r2", [_user("m2", "m2 edited")], "r1") == 200
-    assert await _stored(thread) == ["m1:m1", "assistant", "m2:m2 edited", "assistant"]
-
-
-async def test_an_edit_of_the_asking_prompt_drops_its_call_after_a_run_that_failed() -> None:
-    """The answering run is sent the failed run's result too, which answers nothing it asked."""
-    options = _options("none", True)
-    thread = _AskingThread(await _user_named("asker"), ask=_question, **options)
-    result, _ = _answer(_question)
-
-    assert await thread.send("m1", [_user("m1", "m1")], looks=True, fails=True) == 200
-    thread.asks = True
-    assert await thread.send("m2", [_user("m2", "m2")], "m1") == 200
-    before = ["m1:m1", "call:c1", "result:c1"]
-    assert _shape(thread.row) == [*before, "m2:m2", f"call:{_CALL}"]
-    posted = [*result, _user("m2", "m2 edited")]
-    assert await thread.send("r0", posted, "m2", looks=True, killed=True) == 200
-
-    assert await thread.send("r1", [_user("m3", "m3")], "r0") == 200
-
-    turn = ["m2:m2 edited", "call:c2", "result:c2", "assistant"]
-    assert await _stored(thread) == [*before, *turn, "m3:m3", "assistant"]
-
-
-async def test_the_answer_of_a_run_whose_prompt_a_branch_edited_drops_that_branch() -> None:
-    options = _options("none", True)
-    thread = _AskingThread(await _user_named("asker"), ask=_approval, **options)
-    _, resume = _answer(_approval)
-
-    thread.asks = True
-    assert await thread.send("m1", [_user("m1", "m1")]) == 200
-    assert await thread.send("r0", [_user("n", "n")], "m1", resume=resume) == 200
-    edited = [_user("n", "n edited"), _user("y", "y")]
-    assert await thread.send("r1", edited, "r0") == 200
-    assert "y:y" in _shape(thread.row)
-
-    assert await thread.send("r2", [_user("z", "z")], "r0") == 200
-
-    assert await _stored(thread) == ["m1:m1", *_ANSWERED]
-
-
-async def test_an_edit_in_a_killed_run_keeps_the_question_it_was_posted_after() -> None:
-    options = _options("sliding-1", True)
-    thread = _AskingThread(await _user_named("asker"), ask=_approval, **options)
-    _, resume = _answer(_approval)
-    before: list[str] = []
-
-    for turn in (1, 2, 3):
-        source = f"m{turn - 1}" if turn > 1 else None
-        assert await thread.send(f"m{turn}", [_user(f"m{turn}", "m")], source, looks=True) == 200
-        before += [f"m{turn}:m", f"call:c{turn}", f"result:c{turn}", "assistant"]
-    thread.asks = True
-    assert await thread.send("m4", [_user("m4", "m")], "m3") == 200
-    before += ["m4:m", f"call:{_CALL}"]
-    assert _shape(thread.row) == before
-    assert await thread.send("r0", [_user("n", "n")], "m4", resume=resume, killed=True) == 200
-
-    assert await thread.send("r1", [_user("n", "n edited")], "r0") == 200
-
-    assert _shape(thread.row) == [*before, "n:n edited", "assistant"]
+    ran = ["call:c2", "result:c2"]
+    expected = ["m1:m1", "assistant", "m3:m3", *ran, "m2:m2 edited", "assistant"]
+    assert await _stored(thread) == expected

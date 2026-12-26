@@ -30,7 +30,7 @@ def logged_run(run: UnsavedRun, events: Iterable[dict[str, Any]]) -> UnsavedRun:
             or step.activity_type == ENQUEUED_MESSAGES_ACTIVITY_TYPE
         ]
     )
-    noted = NotedRun(**vars(run), steps=tuple(steps))
+    noted = NotedRun(run.run_id, run.prompts, tuple(steps))
     return noted if noted.notes else run
 
 

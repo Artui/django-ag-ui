@@ -102,20 +102,19 @@ def _added(
     later = [one for message in row[end + 1 :] for one in said_prompts(message)]
     posted = [one for message in lost for one in said_prompts(message)]
     held = {*positions, *(one.id for message in row for one in said_prompts(message))}
-    results = {message.tool_call_id for message in row if isinstance(message, ToolMessage)}
     out: list[Message] = []
     for index, message in enumerate(history):
-        if message.id in held or _answers(message, results):
+        if message.id in held:
             continue
         if isinstance(message, UserMessage) and message.id not in named:
             if index < last:
                 continue
+            said = prompts.get(message.id) or _shown(message)
+            stored = next((one for one in later if is_copied_prompt(said, one)), None)
+            if stored is not None:
+                later.remove(stored)
+                continue
             if not _is_delivery(message):
-                said = prompts.get(message.id) or _shown(message)
-                stored = next((one for one in later if is_copied_prompt(said, one)), None)
-                if stored is not None:
-                    later.remove(stored)
-                    continue
                 copied = next((one for one in posted if _copies_logged(said, one)), None)
                 if copied is not None:
                     posted.remove(copied)
@@ -125,7 +124,6 @@ def _added(
 
 
 def _is_delivery(message: Message) -> bool:
-    """Whether its id tells ``message``, whose words another tool can have enqueued too."""
     return isinstance((message.metadata or {}).get(Delivery.KEY), Delivery)
 
 
