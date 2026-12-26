@@ -791,7 +791,7 @@ which were sent together. A resume stores the prompts its run lists, each once a
 its files and `metadata`, then the new ones. The list is cut at the first prompt that is sent again, unless
 that one is unchanged and a new prompt follows it. A turn that only another branch holds leaves the
 thread, unless the resumed run was killed before the model answered: then every turn stored since stays, until a
-stored prompt is sent again. The list takes about 180 bytes for a prompt with one file, once in every snapshot.
+stored prompt is sent again. The list takes about 210 bytes for a prompt with one file, once in every snapshot.
 Each request also records which prompts it was made of, with the `metadata` they were posted with. A thread where
 two prompts share an id gets no list.
 

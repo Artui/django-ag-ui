@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its image, its
   `metadata` or its id: the first of two sent in one turn, one that a capability had added a prompt to, one whose
   run failed before any reply, and one sent after a run that failed past a tool call. Each step snapshot now lists
-  the thread's prompts in order, and the stored thread follows that list. The list takes about 180 bytes for a
+  the thread's prompts in order, and the stored thread follows that list. The list takes about 210 bytes for a
   prompt with one file, once in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
 - **A prompt of a killed run is no longer lost where a later run was sent a stored prompt.** A run that resumed one
   before the thread's last, and was killed, could lose its new prompt once the next run was killed too. So could an
