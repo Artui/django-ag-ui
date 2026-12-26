@@ -167,7 +167,9 @@ class EventsView:
     ) -> list[dict[str, Any]] | None:
         """The stored messages a replay of ``run_id`` goes by; ``None`` with no thread stored."""
         stored = await self._conversations.load(thread_id, request=request)
-        return None if stored is None else [m for m in stored.messages if not _is_record(m)]
+        if stored is None:
+            return None
+        return _named([m for m in stored.messages if not _is_record(m)], thread_id)
 
     async def _frames(
         self,
@@ -314,6 +316,20 @@ def _run_error(state: ThreadRunState | None) -> dict[str, Any]:
 def _frame(event: dict[str, Any], *, seq: int | None = None) -> str:
     data = json.dumps(event, separators=(",", ":"))
     return f"data: {data}\n\n" if seq is None else f"id: {seq}\ndata: {data}\n\n"
+
+
+def _named(messages: list[dict[str, Any]], thread_id: str) -> list[dict[str, Any]]:
+    """``messages``, one with no id given its place's, which a client needs to take a replay."""
+    held = {m.get("id") for m in messages}
+    named = []
+    for at, message in enumerate(messages):
+        if message.get("id") is None:
+            made = f"{thread_id}-{at}"
+            while made in held:
+                made += "-"
+            message = {**message, "id": made}
+        named.append(message)
+    return named
 
 
 def _is_record(message: Any) -> bool:
