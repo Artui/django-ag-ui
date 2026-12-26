@@ -42,9 +42,7 @@ async def unsaved_runs(
     request: HttpRequest,
 ) -> list[UnsavedRun]:
     kept, compacted = row or (), is_compacted(history)
-    last = _last_run(history)
-    is_saved = _is_told(last, kept, compacted=compacted)
-    if is_saved and not _shows_untold_steps(last, kept):
+    if _is_told(_last_run(history), kept, compacted=compacted):
         return []
     said = {m.id: _text(m) for m in kept if isinstance(m, UserMessage)}
     found: list[UnsavedRun] = []
@@ -64,14 +62,12 @@ async def unsaved_runs(
         run = _of_run(history, at)
         in_row = same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted)
         may_have_lost_steps = compacted and not held_by(run, kept) & _STEPS
-        reads_on = not in_row or may_have_lost_steps or _shows_untold_steps(run, kept)
+        reads_on = not in_row or may_have_lost_steps
         if reads_on and limit is not None:
             rest = await runs.read(at, request=request, after=entries[-1].seq)
             events += [entry.event for entry in rest]
         logged = logged_run(UnsavedRun(at, prompts), events)
         if in_row and not _lacks_a_note(logged, kept):
-            if is_saved:
-                break
             cut_by_a_prompt_asked_again = not (
                 run or compacted or _is_joined(prompts[-1], history, found)
             )
@@ -112,12 +108,6 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
         return False
     joined_to_the_last = said[-2:-1]
     return any(is_copied_prompt(one, held) for one in joined_to_the_last or said for held in stored)
-
-
-def _shows_untold_steps(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
-    """Whether ``run`` holds a tool's result, and ``row`` none of its calls and results."""
-    called = any(part.part_kind == "tool-return" for message in run for part in message.parts)
-    return called and not held_by(run, row) & _STEPS
 
 
 def _lacks_a_note(run: UnsavedRun, row: Sequence[Message]) -> bool:
