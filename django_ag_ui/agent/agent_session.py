@@ -73,6 +73,7 @@ from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.enqueued_dump_adapter import EnqueuedDumpAdapter
+from django_ag_ui.agent.enqueued_parts import enqueued_parts
 from django_ag_ui.agent.event_timestamp import event_timestamp
 from django_ag_ui.agent.file_digest import file_digest
 from django_ag_ui.agent.full_transcript import full_transcript
@@ -578,6 +579,8 @@ class AgentSession:
         named = {name for message in history if (name := get_ui_message_id(message))}
         unsaved: list[Message] | None = None
         since = unsaved_since(whole, row, unsaved=self._unsaved_ids(), cut=self._cut)
+        if since is None and self._shorter:
+            since = len(history)
         if since is None and _is_compacted(history):
             earlier, run = self._parted(kept, history, _last_run(history))
             run = with_stored_joins(run, said)
@@ -610,8 +613,8 @@ class AgentSession:
         replayed = _replayed(self._source_messages or [], runs, history)
         self._row, self._unsaved_runs, self._kept_history, cut = replayed
         left = {message.run_id for message in self._kept_history}
-        shorter = len(self._kept_history) < len(history)
-        self._cut = shorter or not left.issuperset(self._unsaved_ids())
+        self._shorter = len(self._kept_history) < len(history)
+        self._cut = self._shorter or not left.issuperset(self._unsaved_ids())
         return cut
 
     def _edit_not_held(self) -> UnsavedRun | None:
@@ -666,12 +669,14 @@ class AgentSession:
         added = {run.run_id: row.union(p.id for p in run.prompts) for run in self._unsaved_runs}
         named = {name for message in history if (name := get_ui_message_id(message))}
         whole_row = self._cut or _is_compacted(history)
+        results = {m.tool_call_id for m in self._row if isinstance(m, ToolMessage)}
         out: list[ModelMessage] = []
         for message in history:
             post = get_ui_message_id(message)
             if post in ids or post and message.run_id in added:
                 own = added.get(message.run_id or "", ids) - named
-                split = _apart(message, posted, own, replaced, alone=whole_row)
+                notes = _notes_after(results, message)
+                split = _apart(message, posted, own, replaced, notes=notes, alone=whole_row)
                 named |= {name for one in split if (name := get_ui_message_id(one))}
                 out += split
             else:
@@ -1046,10 +1051,11 @@ def _answering(
 ) -> set[str]:
     """Which ``runs`` answered an open call, and were not just sent what a failed run left."""
     posts = {m.run_id: m for m in history if m.run_id and get_ui_message_id(m)}
+    told = {message.tool_call_id for message in row if isinstance(message, ToolMessage)}
     found = {
         run_id
         for run_id, post in posts.items()
-        if any(isinstance(part, ToolReturnPart) for part in post.parts)
+        if any(isinstance(p, ToolReturnPart) and p.tool_call_id not in told for p in post.parts)
     }
     if runs and runs[0].run_id not in posts and _open_calls(row):
         found.add(runs[0].run_id)
@@ -1114,6 +1120,7 @@ def _apart(
     own: set[str],
     replaced: set[str],
     *,
+    notes: list[Any],
     alone: bool,
 ) -> list[ModelMessage]:
     """``message`` split after its ``own`` prompts, less those of others or ``replaced``."""
@@ -1135,9 +1142,17 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif alike or alone or not replaced.isdisjoint(texts):
+        elif alike or alone and part not in notes or not replaced.isdisjoint(texts):
             parts.pop()
     return [*out, replace(message, parts=[*parts, message.parts[-1]])]
+
+
+def _notes_after(results: Collection[str], message: ModelMessage) -> list[Any]:
+    """What tools enqueued in ``message``, where it also holds one of the ``results``."""
+    if not any(getattr(part, "tool_call_id", None) in results for part in message.parts):
+        return []
+    named = [parts for name, parts in enqueued_parts(message) if name is not None]
+    return [part for parts in named for part in parts]
 
 
 def _uncalled(row: Sequence[Message]) -> list[Message]:
