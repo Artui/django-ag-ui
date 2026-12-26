@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ag_ui.core import Message, ToolMessage, UserMessage
+from ag_ui.core import AssistantMessage, Message, ToolMessage, UserMessage
 
-from django_ag_ui.agent.reply_of import reply_of
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 
 
@@ -18,14 +17,14 @@ def is_unbranched(
 ) -> bool:
     """Whether ``run`` went on from ``thread``, whose other turns were there when it was saved."""
     names = [prompt.id for prompt in listed]
-    left = [reply for message in run if (reply := reply_of(message)) is not None]
+    left = [reply for message in run if (reply := _reply(message)) is not None]
     read = {str(message.content) for message in run if isinstance(message, UserMessage)}
     asked: list[str] = []
     last: object = None
     said: object = None
     by_tool = other = skipped = False
     for message in thread:
-        reply = reply_of(message)
+        reply = _reply(message)
         if isinstance(message, UserMessage) and message.id in names:
             asked.append(message.id)
             by_tool = other = False
@@ -47,6 +46,14 @@ def is_unbranched(
     if ended and (left or asked != names):
         return False
     return not other and asked == held and (last is None or last in left)
+
+
+def _reply(message: Message) -> object:
+    if isinstance(message, ToolMessage):
+        return message.tool_call_id
+    if isinstance(message, AssistantMessage):
+        return message.content or "", [call.id for call in message.tool_calls or []]
+    return None
 
 
 __all__ = ["is_unbranched"]
