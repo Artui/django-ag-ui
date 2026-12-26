@@ -192,10 +192,12 @@ when the snapshot has none, which would write a held thought twice. So:
 Unless the stored thread changed after the run, a client that starts with nothing ends with the
 messages that a client which watched the run holds. These cases are left:
 
-- **A pushed chart nobody returns.** A client loses an activity that was neither in the messages
-  posted to the run nor in the stored thread, where a pushed chart
-  [is not kept](charts.md#a-pushed-chart-is-not-in-the-stored-thread), unless
-  [`thread_activity_source=`](charts.md#putting-a-pushed-chart-back-on-reload) returns it.
+- **An earlier turn's pushed chart, with no source to return it.** A client that rejoins a later
+  turn loses a chart an earlier turn pushed, even one it has on screen, during the run and after
+  it. The stored thread [does not keep it](charts.md#a-pushed-chart-is-not-in-the-stored-thread),
+  and the client drops what the snapshot lacks. It stays if the chart was in the messages posted to
+  the run, or if [`thread_activity_source=`](charts.md#putting-a-pushed-chart-back-on-reload)
+  returns it.
 - **A chart the source returns without a place.** One with no `after_message_id` comes after the
   run's new prompt. While the run is live, one the run has stored but not yet sent can show there
   too, before the run draws it. One placed after a message the thread does not have is left out

@@ -88,7 +88,7 @@ class Drawing:
         self.server = self.serve(self.charts)
 
     def serve(self, source: Any) -> AGUIServer:
-        tools = FunctionToolset([self.plot, self.move, self.paint])
+        tools = FunctionToolset([self.plot, self.move, self.paint, self.look])
         return _server(
             FunctionModel(stream_function=self._stream),
             self.run_store,
@@ -124,6 +124,12 @@ class Drawing:
     async def paint(self, ctx: RunContext[Any], name: str) -> ToolReturn:
         surface = a2ui_activity([{"title": name}], message_id=f"a2ui-surface-{ctx.tool_call_id}")
         return ToolReturn("painted", metadata=[surface])
+
+    async def look(self, name: str) -> str:
+        """Draws nothing."""
+        self.stored.set()
+        await self.shown.wait()
+        return name
 
 
 class _Patching(_Client):

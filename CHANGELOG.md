@@ -44,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   had them on screen. They are now in their places there, as on `threads/<id>/`. One the run itself draws
   shows once, where the run draws it, or in its earlier place where an earlier turn drew it first. So the source is
   now also asked when a client rejoins a run, with the thread that run began on as `messages`. If it raises, the
-  error is logged and the replay goes on without its charts. See [Putting a pushed chart back on
+  error is logged and the replay goes on without its charts. Without a source, a client that rejoins a later turn
+  still loses a chart an earlier turn pushed. See [Putting a pushed chart back on
   reload](https://artui.github.io/django-ag-ui/charts/#putting-a-pushed-chart-back-on-reload).
 
 ## [0.131.0] — 2026-12-26
