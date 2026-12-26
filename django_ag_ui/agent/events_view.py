@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from typing import Any, cast
 
@@ -16,6 +16,7 @@ from django.http import (
 )
 from django.http.response import HttpResponseBase
 from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 from django_spec_agents.persistence.types.run_store import RunStore
@@ -35,6 +36,8 @@ from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
+
+_Opened = Callable[[list[RunLogEntry]], tuple[list[dict[str, Any]], ClientFold]]
 
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _PAGE_LIMIT = 100
@@ -97,7 +100,8 @@ class EventsView:
                 body = {"error": "the thread has no run", "thread_id": thread_id}
                 return JsonResponse(body, status=404)
             if "text/event-stream" in request.headers.get("Accept", ""):
-                return await self._stream(request, thread_id, run_id)
+                ended = state.active_run_id is None
+                return await self._stream(request, thread_id, run_id, ended=ended)
             return await self._page(request, state, run_id, after)
         except AnonymousOperationError:
             return auth_error_response(403)
@@ -133,15 +137,23 @@ class EventsView:
         response["Cache-Control"] = "no-cache"
         return response
 
-    async def _stream(self, request: HttpRequest, thread_id: str, run_id: str) -> HttpResponseBase:
+    async def _stream(
+        self, request: HttpRequest, thread_id: str, run_id: str, *, ended: bool
+    ) -> HttpResponseBase:
         # The transcript first: a run that ends between the reads is then still in its log.
         messages = await self._transcript(request, thread_id, run_id)
+        ended = ended and not isinstance(self._conversations, NullConversationStore)
+
+        def opened(read: list[RunLogEntry]) -> tuple[list[dict[str, Any]], ClientFold]:
+            thread = ThreadBeforeRun.read(read, messages, ended=ended)
+            return replay_head(_kept(read), messages or [], thread)
+
         feed = None if self._live is None else self._live.find(request, thread_id, run_id)
         if feed is not None:
-            frames = self._followed(request, thread_id, run_id, messages, feed)
+            frames = self._followed(request, thread_id, run_id, opened, feed)
         else:
             read = await self._runs.read(run_id, request=request)
-            frames = self._frames(request, thread_id, run_id, read, messages)
+            frames = self._frames(request, thread_id, run_id, read, opened)
         encoded: AsyncIterator[str] = frames
         if self._config.heartbeat_seconds > 0:
             encoded = heartbeat_stream(frames, interval=self._config.heartbeat_seconds)
@@ -152,10 +164,10 @@ class EventsView:
 
     async def _transcript(
         self, request: HttpRequest, thread_id: str, run_id: str
-    ) -> list[dict[str, Any]]:
-        """The stored messages a replay of ``run_id`` opens with."""
+    ) -> list[dict[str, Any]] | None:
+        """The stored messages a replay of ``run_id`` goes by; ``None`` with no thread stored."""
         stored = await self._conversations.load(thread_id, request=request)
-        return [] if stored is None else [m for m in stored.messages if not _is_record(m)]
+        return None if stored is None else [m for m in stored.messages if not _is_record(m)]
 
     async def _frames(
         self,
@@ -163,7 +175,7 @@ class EventsView:
         thread_id: str,
         run_id: str,
         read: list[RunLogEntry],
-        stored: list[dict[str, Any]],
+        opened: _Opened,
     ) -> AsyncIterator[str]:
         woken = False
         while not (log := _kept(read)):
@@ -174,7 +186,7 @@ class EventsView:
                 return
             if not _kept(read):
                 woken = await self._idle(request, run_id, read[-1].seq if read else 0, woken)
-        head, held = replay_head(log, stored, ThreadBeforeRun.read(read, stored))
+        head, held = opened(read)
         for event in head:
             yield _frame(event)
         async for entry in self._tail(request, thread_id, run_id, log[0].seq, held):
@@ -185,14 +197,14 @@ class EventsView:
         request: HttpRequest,
         thread_id: str,
         run_id: str,
-        stored: list[dict[str, Any]],
+        opened: _Opened,
         feed: LiveFeed,
     ) -> AsyncIterator[str]:
         """Subscribed, the log replayed, then the live feed past it, with no further log read."""
         queue = feed.subscribe()
         read = await self._runs.read(run_id, request=request)
         if queue is None:
-            async for frame in self._frames(request, thread_id, run_id, read, stored):
+            async for frame in self._frames(request, thread_id, run_id, read, opened):
                 yield frame
             return
         try:
@@ -200,11 +212,11 @@ class EventsView:
                 first = await queue.get()
                 if first is None:
                     read = await self._runs.read(run_id, request=request)
-                    async for frame in self._frames(request, thread_id, run_id, read, stored):
+                    async for frame in self._frames(request, thread_id, run_id, read, opened):
                         yield frame
                     return
                 read = first
-            head, held = replay_head(log, stored, ThreadBeforeRun.read(read, stored))
+            head, held = opened(read)
             for event in head:
                 yield _frame(event)
             cursor = log[0].seq

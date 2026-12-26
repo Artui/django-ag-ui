@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
+from itertools import accumulate
 from typing import Any
 
 from ag_ui.core import Message
@@ -44,19 +45,68 @@ class ThreadBeforeRun:
 
     @classmethod
     def read(
-        cls, log: Sequence[RunLogEntry], stored: Sequence[dict[str, Any]]
+        cls,
+        log: Sequence[RunLogEntry],
+        stored: Sequence[dict[str, Any]] | None,
+        *,
+        ended: bool,
     ) -> list[dict[str, Any]] | None:
-        """The thread ``log`` keeps, its files from ``stored``; ``None`` if it keeps none."""
+        """The thread ``log`` keeps, as ``stored`` has it once ``ended``; ``None``: go by that."""
         value = next((e.event["value"] for e in log if cls.is_entry(e.event)), None)
-        if value is None:
+        if value is None or (ended and stored is None):
             return None
-        whole = {m.get("id"): m for m in stored if m.get("id") in value["cut"]}
-        whole = {k: m for k, m in whole.items() if _digest(m) == value["cut"][k]}
+        row = {m.get("id"): m for m in stored or ()}
+        whole = {k: row[k] for k, digest in value["cut"].items() if _digest(row.get(k)) == digest}
         thread = [whole.get(m["id"], m) for m in value["messages"]]
-        return [m for m in thread if "role" in m]
+        left = _as_left(thread, row, [e.event for e in log]) if ended else thread
+        return None if left is None else [m for m in left if "role" in m]
 
 
-def _digest(message: dict[str, Any]) -> str:
+def _as_left(
+    thread: Sequence[dict[str, Any]],
+    row: Mapping[Any, dict[str, Any]],
+    events: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """``thread`` as ``row`` left it; ``None`` where that holds a message new to it and the run."""
+    started = next((e.get("input") for e in events if e.get("type") == "RUN_STARTED"), None) or {}
+    turn = {m.get("id") for m in started.get("messages") or ()}
+    named = {e.get(key) for e in events for key in ("messageId", "parentMessageId")}
+    called = {e.get("toolCallId") for e in events if e.get("type") == "TOOL_CALL_START"}
+    known = {m["id"] for m in thread} | turn | named | called
+    if any(k not in known and not _is_unsaved(m) for k, m in row.items()):
+        return None
+    messages: list[dict[str, Any]] = []
+    gone: list[bool | None] = []
+    for message in thread:
+        message_id = message["id"]
+        calls = {c["id"] for c in message.get("toolCalls") or ()}
+        if message_id in named or calls & called:
+            messages.append(message)
+        else:
+            messages.append(row.get(message_id, message))
+        kept = calls & called or any(message_id in ids for ids in (named, row, turn))
+        gone.append(False if kept else None if _is_unsaved(message) else True)
+    last = accumulate(gone, _latest)
+    after = reversed([*accumulate(reversed(gone), _latest)])
+    return [
+        message
+        for message, led, leads in zip(messages, last, after, strict=True)
+        if not (leads if message.get("role") == "reasoning" else led)
+    ]
+
+
+def _latest(last: bool | None, now: bool | None) -> bool | None:
+    """What a row may lack goes with a neighbour: a thought with the next, a drawing the last."""
+    return last if now is None else now
+
+
+def _is_unsaved(message: dict[str, Any]) -> bool:
+    """Whether a row may lack ``message`` with nobody having removed it."""
+    subagents = message.get("subagentRunId") is not None
+    return subagents or message.get("role") in ("activity", "reasoning")
+
+
+def _digest(message: dict[str, Any] | None) -> str:
     return sha256(json.dumps(message, sort_keys=True).encode()).hexdigest()
 
 

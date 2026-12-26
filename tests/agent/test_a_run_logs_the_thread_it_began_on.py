@@ -108,14 +108,6 @@ def _ids(messages: list[dict[str, Any]]) -> list[str]:
     return [m["id"] for m in messages]
 
 
-async def test_a_replay_opens_with_the_posted_thread_whatever_became_of_its_row() -> None:
-    server = _server(TestModel(), DefaultRunStore())
-    await _posted(server, [*_EARLIER, _NEW])
-    await save_messages("t1", (await load_messages("t1"))[2:])
-
-    assert _opening(await _replayed(server)) == [*_EARLIER, _NEW]
-
-
 async def test_a_replay_opens_with_the_drawings_only_the_row_held() -> None:
     server = _server(TestModel(), DefaultRunStore())
     await _saved([*_EARLIER, _CHART])
@@ -217,7 +209,7 @@ async def test_the_bytes_of_a_file_are_never_logged_and_come_back_from_the_row()
     assert json.dumps(opening).count(_BYTES) == 3
 
 
-async def test_a_file_the_row_no_longer_holds_as_it_was_stays_out_of_the_replay() -> None:
+async def test_a_file_changed_in_the_row_replays_changed_and_a_dropped_one_not() -> None:
     config = build_ag_ui_config(
         heartbeat_seconds=0, run_timeout_seconds=300, preserve_file_data=True
     )
@@ -227,7 +219,7 @@ async def test_a_file_the_row_no_longer_holds_as_it_was_stays_out_of_the_replay(
     row = [m for m in await load_messages("t1") if m["id"] != "u2"]
     await save_messages("t1", [changed, *row[1:]])
 
-    assert _opening(await _replayed(server)) == [_user("u1", _SEE)]
+    assert _opening(await _replayed(server)) == [changed]
 
 
 async def test_a_file_a_mount_does_not_keep_is_shown_as_a_reload_shows_it() -> None:
@@ -342,7 +334,7 @@ async def test_the_guides_a_thread_records_are_not_sent_as_a_message() -> None:
     assert _opening(await _replayed(server)) == [*_EARLIER, _CHART, _NEW]
 
 
-async def test_only_the_owner_reads_the_kept_thread_and_still_does_once_it_is_deleted() -> None:
+async def test_only_the_owner_reads_the_kept_thread() -> None:
     server = _server(TestModel(), DefaultRunStore())
     await _posted(server, [*_EARLIER, _NEW])
     other = _OtherUserFactory().get("/x/", headers=_SSE)
@@ -350,7 +342,6 @@ async def test_only_the_owner_reads_the_kept_thread_and_still_does_once_it_is_de
 
     refused = await _route(server, "thread_events")(other, thread_id="t1")
     unasked = await _route(server, "thread_events")(unnamed, thread_id="t1")
-    await DefaultConversationStore().delete("t1", request=_factory().get("/"))
 
     assert (refused.status_code, unasked.status_code) == (404, 401)
     assert await _log(request=other) == []
