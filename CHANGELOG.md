@@ -30,8 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the run that was sent it is resumed. With a `run_store=`, going back and forth between two such branches could also
   leave the turns of one in the thread of the other, which no longer happens. A linked file is covered for runs sent
   it from this release on, whose request records a digest of its address.
-  Known limit: with a `run_store=`, where several prompts were posted together, one that is only an image can drop out
-  of the thread. See [Which run a resume
+  Known limit: with a `run_store=`, where several prompts were posted together, one ahead of the last that is only an
+  image sent as bytes can drop out of the thread. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ## [0.131.0] — 2026-12-26
