@@ -650,20 +650,13 @@ class AgentSession:
             cut = sent | unsaved - before
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
             return listed, new_turn
-        theirs |= marked | unsaved
-        cut = sent | theirs - before
+        cut = sent | marked - before
         ran_here = {message.run_id for message in self._resumed}
         runs = [run for run in self._noted if run.run_id in ran_here]
         noted = with_unsaved_notes(self._resumed, runs, self._row)
         posted = [message for message, _ in _every_copy(self._dumped(noted)[0])]
         listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
         listed = with_logged_notes(listed, self._noted, self._row)
-        shown = {str(m.content) for m in kept if isinstance(m, UserMessage)}
-        listed = [
-            m
-            for m in listed
-            if not isinstance(m, UserMessage) or m.id in before or str(m.content) in shown
-        ]
         marks = [(message, SentPrompt.of(message)) for message in dumped]
         added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
         listed = with_stored_turns(listed, [self._row, kept], before, added=added)

@@ -303,6 +303,54 @@ async def test_a_run_after_killed_ones_is_saved_where_a_compaction_folded_them(
     assert turns[-1][2] in story.told()
 
 
+async def test_what_a_tool_enqueued_goes_with_the_file_prompt_a_killed_run_edited() -> None:
+    turns = [
+        ("r0", None, "u1 u2", "note FAIL"),
+        ("r1", "r0", "u3!", "send A2"),
+        ("r2", "r1", "u3*", "send FAIL", _KILLED),
+        ("r3", "r2", "u5 u6", "send A3"),
+    ]
+
+    story = await _story(turns)
+
+    assert story.told() == "u1 u2 note u3* send +more +again u5 u6 send +more +again A3"
+
+
+@_LOGS
+@pytest.mark.parametrize("keep", [1, 2, 4])
+async def test_an_edit_of_the_first_prompt_after_a_compaction_starts_the_thread_again(
+    keep: int, logged: bool
+) -> None:
+    turns = [
+        ("r0", None, "u1 u2", "send note A1"),
+        ("r1", "r0", "u3", "send FAIL"),
+        ("r2", "r1", "u1*", "A2"),
+    ]
+
+    story = await _story(turns, logged=logged, keep=keep)
+
+    assert story.told() == "u1* A2"
+
+
+@_LOGS
+@pytest.mark.parametrize("keep", [1, 2, 4])
+async def test_a_branch_after_a_compaction_drops_the_turns_the_thread_took_since(
+    keep: int, logged: bool
+) -> None:
+    turns = [
+        ("r0", None, "u1", "send FAIL"),
+        ("r1", "r0", "u2", "send A1"),
+        ("r2", "r1", "u3", "A2"),
+        ("r3", "r2", "u4", "A3"),
+        ("r4", "r2", "u5 u6", "note note A4"),
+        ("r5", "r0", "u7 u8", "note A5"),
+    ]
+
+    story = await _story(turns, logged=logged, keep=keep)
+
+    assert story.told() == "u1 send +more +again u7 u8 note A5"
+
+
 async def test_a_snapshot_holds_the_threads_prompts_once() -> None:
     chain = [(f"r{at}", f"r{at - 1}" if at else None, f"u{at}", "note A") for at in range(5)]
     story = await _story(chain, logged=False)

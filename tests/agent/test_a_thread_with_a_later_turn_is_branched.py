@@ -28,3 +28,19 @@ def test_a_message_the_run_read_after_a_tools_result_is_its_own() -> None:
     run = _failed_after_a_call(UserMessage(id="q1", content="queued"))
 
     assert is_unbranched(run, [ThreadPrompt.of(run[0])], run, whole=True)
+
+
+def test_a_prompt_of_another_branch_at_the_end_is_not_the_compacted_runs() -> None:
+    run = [UserMessage(id="u1", content="one"), AssistantMessage(id="a1", content="A1")]
+    thread = [*run, UserMessage(id="u2", content="two")]
+
+    assert not is_unbranched(thread, [ThreadPrompt.of(run[0])], run, whole=False)
+
+
+def test_an_answer_the_compacted_run_does_not_hold_is_another_branchs() -> None:
+    asked = UserMessage(id="u1", content="one")
+    run = [asked, AssistantMessage(id="a1", content="A1")]
+    thread = [asked, AssistantMessage(id="a2", content="A2")]
+
+    assert is_unbranched(run, [ThreadPrompt.of(asked)], run, whole=False)
+    assert not is_unbranched(thread, [ThreadPrompt.of(asked)], run, whole=False)
