@@ -24,16 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   got the same answer.
 - **A tool's message is stored where a compaction in a later, killed run removed it.** The run that enqueued it had
   failed on the tool's result, and the message was lost.
-
-### Changed
-
-- **A turn that only another branch holds leaves the thread on a resume**, unless the resumed run's history was
-  compacted or that run was killed before the model answered. Some of them stayed before.
-- **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
-  ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
-- **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
-  id it is told by. See [Which run a resume
-  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A resume is no longer misled by two answers that read the same.** Where the resumed run's answer was
   worded like another one in the thread, such as a short "Done", the run could be taken as stored when the
   thread did not hold it. Going back to an answer that a Retry had replaced then left the other branch and its
@@ -50,6 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
   client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
   also be lost. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
+### Changed
+
+- **A turn that only another branch holds leaves the thread on a resume**, unless the resumed run's history was
+  compacted or that run was killed before the model answered. Some of them stayed before.
+- **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
+  ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
+- **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
+  id it is told by. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 ## [0.132.0] — 2026-12-26
