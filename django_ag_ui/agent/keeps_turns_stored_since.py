@@ -22,6 +22,7 @@ def keeps_turns_stored_since(
     return (
         bool(own.intersection(named[-1:]))
         and all(run.prompts for run in killed)
+        and not any(prompt.id in stored for run in killed[:-1] for prompt in run.prompts)
         and stored[: len(shared)] == shared
         and all(name in before or name in own for name in named)
     )

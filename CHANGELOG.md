@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its image, its
   `metadata` or its id: the first of two sent in one turn, one that a capability had added a prompt to, one whose
   run failed before any reply, and one sent after a run that failed past a tool call. Each step snapshot now lists
-  the thread's prompts in order, and the stored thread follows that list. The list takes about 180 bytes for a
-  prompt with one file, in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
+  the thread's prompts in order, and the stored thread follows that list. The list takes about 210 bytes for a
+  prompt with one file, once in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
 - **A prompt of a killed run is no longer lost where a later run was sent a stored prompt.** A run that resumed one
   before the thread's last, and was killed, could lose its new prompt once the next run was killed too. So could an
   image posted ahead of another prompt. This lifts that limit of 0.132.0.
@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compacted or that run was killed before the model answered. Some of them stayed before.
 - **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
   ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
+- **A stored prompt that is posted ahead of a new one with other files replaces the stored one**, and what followed
+  it leaves the thread, as when its text is edited. It kept its place, its files and its answer before.
 - **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
   id it is told by. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).

@@ -727,7 +727,8 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   that was sent a stored prompt again, as a client's Retry sends it, is stored too. Where a compaction in a later run
   removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it.
   One from a saved run that failed on its tool's result goes to the model with the next prompt. It is stored with
-  the next run that saves itself, also where a compaction in a killed run in between removed it.
+  the next run that saves itself, also where a compaction in a killed run in between removed it. It is lost where the
+  prompt of such a run is then sent again, edited or not.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
   run after it was killed as well. Any other is stored as that activity, with what a compaction kept of it. A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what
@@ -790,15 +791,18 @@ which were sent together. A resume stores the prompts its run lists, each once a
 its files and `metadata`, then the new ones. The list is cut at the first prompt that is sent again, unless
 that one is unchanged and a new prompt follows it. A turn that only another branch holds leaves the
 thread, unless the resumed run was killed before the model answered: then every turn stored since stays, until a
-stored prompt is sent again. The list takes about 180 bytes for a prompt with one file, in every snapshot.
+stored prompt is sent again. The list takes about 210 bytes for a prompt with one file, once in every snapshot.
+Each request also records which prompts it was made of, with the `metadata` they were posted with. A thread where
+two prompts share an id gets no list.
 
 Two kinds of run do not follow the list alone, and what the rest of this section says of a killed run, of a
 prompt sent again or of a lost id is about them:
 
 - **A run whose history was compacted.** The thread keeps everything it holds, other branches' turns too, and
   the list puts its own prompts in order. Only prompts that another branch sent in one turn with its own copy of
-  the thread's first prompt go. An answer that the compaction removed, and that a resume of another
-  run has cut from the thread, is lost.
+  the thread's first prompt go. An answer or a tool call that the compaction removed, and that a resume of another
+  run has cut from the thread, is lost, and with only a `step_store=` so can a prompt be. An answer can come back
+  twice where its prompt was sent again ahead of a new one.
 - **A run recorded before the list was kept.** It is resumed as it was before.
 
 A message that a tool enqueued can come back as a user message where the client had posted the whole thread and
@@ -859,10 +863,11 @@ followed it. Where the run it was sent to was killed before its save, the mount 
 - **With a `run_store=` and a signed-in user, the resume stores each prompt of that post once**, under its own
   id and with the text it was sent, as the run's log holds it, then what the run did. That is so whether or
   not a compaction ran, and when later runs of the thread were killed too.
-- **With only a `step_store=`, for an anonymous caller, or once the log is pruned, the prompt keeps its stored
-  text**, and where a compaction left the prompt out of the run's history, its old answer stays too. Of several
-  prompts in one post, one ahead of the last can get an id the server made, or be left out. After a
-  compaction, a prompt sent again to a second killed run can cost the thread the turns before it.
+- **With only a `step_store=`, for an anonymous caller, or once the log is pruned, the run's steps decide.** Where
+  they still hold the prompt, its new text is stored. Where a compaction left it out of them, the prompt keeps its
+  stored text and its old answer. After a compaction, an edit of a prompt that was not the last of its thread can
+  also be lost, or leave the turns it replaced in the thread, and a prompt sent again to a second killed run can
+  cost the thread the turns before it.
 
 Where a post holds several prompts, they are stored where a run that saves itself stores them. The last one is
 asked again: the thread is cut at it, and it goes after a new prompt that was posted ahead of it. A stored
@@ -910,10 +915,6 @@ followed it, ahead of the new one. The same goes for a prompt whose run failed b
 after it. Post the whole thread up to the prompt instead, without resuming a run, and the model reads only that.
 After a compaction, or for a run recorded before the list was kept, such a prompt is refused with the same
 `RUN_ERROR` while the thread holds it.
-
-One post can still lose a prompt: an answered one posted between two new ones, to a run older than it that is
-then killed. After a compaction the answered prompt keeps its old answer and goes before both; without one, the
-new prompt ahead of it is not stored.
 
 A resume of a killed run can store a thread wrongly in these cases:
 

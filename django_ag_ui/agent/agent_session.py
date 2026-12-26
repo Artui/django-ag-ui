@@ -108,7 +108,6 @@ from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
-from django_ag_ui.agent.thread_prompts_of import thread_prompts_of
 from django_ag_ui.agent.to_changed_files import to_changed_files
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
@@ -613,9 +612,10 @@ class AgentSession:
         dumped = self._dumped(self._resumed)[0]
         every = _every_copy(dumped)
         asked = [message for run in self._killed for message in run.prompts]
-        resumed = thread_prompts_of(self._resumed) or []
+        resumed = thread.resumed
         theirs = {prompt.id for prompt in resumed}
-        marked = {message.id for message, posted in every if posted}
+        told = [(message.id, str(message.content)) for message, posted in every if posted]
+        marked = {name for name, _ in told}
         row = self._source_messages or []
         ran = self._resumed[_last_run(self._resumed) :]
         answered = any(isinstance(message, ModelResponse) for message in ran)
@@ -630,10 +630,13 @@ class AgentSession:
         known = named | {message.id for message in row}
         as_listed &= all(m.id in known for m in kept if isinstance(m, UserMessage))
         as_listed &= is_unbranched(row, resumed, dumped, whole=whole)
+        as_listed &= len(told) == len(set(told))
         if as_listed and (
             not whole or is_unbranched(kept, resumed, dumped, whole=True, ended=True)
         ):
-            return kept, new_turn
+            if whole or not before:
+                return kept, new_turn
+            return with_own_answers(kept, thread.before, resumed, self._row), new_turn
         copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
         if _is_compacted(self._resumed) or not theirs <= marked:
@@ -647,17 +650,13 @@ class AgentSession:
             cut = sent | unsaved - before
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
             return listed, new_turn
-        theirs |= marked | unsaved
-        cut = sent | theirs - before
-        posted = [message for message, _ in every]
+        cut = sent | marked - before
+        ran_here = {message.run_id for message in self._resumed}
+        runs = [run for run in self._noted if run.run_id in ran_here]
+        noted = with_unsaved_notes(self._resumed, runs, self._row)
+        posted = [message for message, _ in _every_copy(self._dumped(noted)[0])]
         listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
         listed = with_logged_notes(listed, self._noted, self._row)
-        shown = {str(m.content) for m in kept if isinstance(m, UserMessage)}
-        listed = [
-            m
-            for m in listed
-            if not isinstance(m, UserMessage) or m.id in before or str(m.content) in shown
-        ]
         marks = [(message, SentPrompt.of(message)) for message in dumped]
         added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
         listed = with_stored_turns(listed, [self._row, kept], before, added=added)
@@ -674,7 +673,9 @@ class AgentSession:
         said = without_tool_messages(row)
         kept = lend_answered_by(kept, row)
         named = {name for message in history if (name := get_ui_message_id(message))}
-        named |= {message.id for message in kept if SentPrompt.of(message)}
+        named |= {
+            m.id for m in kept if (mark := SentPrompt.of(m)) and mark.prompt and mark.prompt.id
+        }
         unsaved: list[Message] | None = None
         since = unsaved_since(whole, row, unsaved=self._unsaved_ids(), cut=self._cut)
         if since is None and self._shorter:
@@ -1231,7 +1232,7 @@ def _apart(
     sent = {id(part): held.id for part, held in client_prompts_of(message) if held and recorded}
     for part in message.parts[:-1]:
         parts.append(part)
-        if not isinstance(part, UserPromptPart):
+        if not isinstance(part, UserPromptPart) or part in notes:
             continue
         dumped = OutcomeAGUIAdapter.dump_messages([ModelRequest(parts=[part])])
         texts = [said_prompts(one)[0].text for one in dumped]
@@ -1243,7 +1244,7 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif (alike or alone and part not in notes or not replaced.isdisjoint(texts)) and (
+        elif (alike or alone or not replaced.isdisjoint(texts)) and (
             sent.get(id(part), "") != get_ui_message_id(message)
         ):
             parts.pop()

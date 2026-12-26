@@ -14,9 +14,11 @@ def with_own_answers(
     resumed: Sequence[ThreadPrompt],
     stored: Sequence[Message],
 ) -> list[Message]:
-    """An answer between prompts of one turn is another branch's; a missing one can be stored."""
+    """An answer goes after its turn's last prompt here: a compaction can fold the last one away."""
     prompts = {prompt.id: prompt for prompt in listed}
-    ends = {prompt.turn: prompt.id for prompt in resumed}
+    held = {message.id for message in messages}
+    folded = prompts.keys() - held
+    ends = {prompt.turn: prompt.id for prompt in resumed if prompt.id not in folded}
     answers = {
         message.id: _answer(stored[at:])
         for at, message in enumerate(stored, 1)
@@ -24,7 +26,6 @@ def with_own_answers(
         and isinstance(message, UserMessage)
         and prompts[message.id].likeness(message)[0]
     }
-    held = {message.id for message in messages}
     starts = [at for at, message in enumerate(messages) if message.id in prompts]
     if not starts:
         return list(messages)

@@ -37,6 +37,11 @@ class MarkClientPrompts(AbstractCapability[Any]):
 
     def _mark(self, messages: Sequence[ModelMessage]) -> None:
         last = next((m for m in reversed(messages) if isinstance(m, ModelRequest)), None)
+        # The list of the run before is not this one's, and a snapshot needs no earlier list.
+        for message in messages:
+            if ThreadPrompt.KEY in (message.metadata or {}):
+                held = message.metadata or {}
+                message.metadata = {k: v for k, v in held.items() if k != ThreadPrompt.KEY}
         if last is not None and self._thread is not None:
             last.metadata = {**(last.metadata or {}), ThreadPrompt.KEY: self._thread}
         for message in messages:
