@@ -1,54 +1,75 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 
 from ag_ui.core import ActivityMessage, Message, ReasoningMessage, UserMessage
 
 _NO_REPLY = (ActivityMessage, ReasoningMessage, UserMessage)
-_Turn = tuple[list[Message], list[Message]]
 
 
 def with_stored_turns(
-    messages: Sequence[Message], stored: Iterable[Sequence[Message]], prompts: Collection[str]
+    messages: Sequence[Message],
+    stored: Sequence[Sequence[Message]],
+    prompts: Collection[str],
+    *,
+    added: Collection[str] = (),
 ) -> list[Message]:
     """A turn answered the same in ``stored`` keeps the ids and notes that are stored with it."""
-    held: dict[object, list[Message]] = {}
-    for thread in stored:
-        for asked, answer in _turns(thread, prompts):
-            held.setdefault(_reads(asked, answer), answer)
     out: list[Message] = []
-    for asked, answer in _turns(messages, prompts):
-        said = {str(message.content) for message in answer}
-        stored_answer = held.get(_reads(asked, answer), answer)
-        out += asked
-        out += [
-            m for m in stored_answer if not isinstance(m, UserMessage) or str(m.content) in said
-        ]
+    at = 0
+    while at < len(messages):
+        start = at
+        while at < len(messages) and _asks(messages[at], prompts):
+            at += 1
+        asked = messages[at - 1].id if at > start else None
+        out += messages[start:at]
+        start = at
+        while at < len(messages) and not _asks(messages[at], prompts):
+            at += 1
+        answer = messages[start:at]
+        said = {*added, *(str(message.content) for message in answer)}
+        found = (_stored_answer(asked, answer, thread, said, prompts) for thread in stored)
+        out += next((one for one in found if one is not None), answer)
     return out
 
 
-def _turns(messages: Sequence[Message], prompts: Collection[str]) -> list[_Turn]:
-    turns: list[_Turn] = [([], [])]
-    for message in messages:
-        asks = isinstance(message, UserMessage) and message.id in prompts
-        if asks and turns[-1][1]:
-            turns.append(([], []))
-        turns[-1][0 if asks else 1].append(message)
-    return turns
+def _asks(message: Message, prompts: Collection[str]) -> bool:
+    return isinstance(message, UserMessage) and message.id in prompts
 
 
-def _reads(asked: Sequence[Message], answer: Sequence[Message]) -> object:
-    replies = [m for m in answer if not isinstance(m, _NO_REPLY)]
-    said = [
-        (
-            message.role,
-            str(message.content),
-            tuple(call.id for call in getattr(message, "tool_calls", None) or []),
-            getattr(message, "tool_call_id", None),
-        )
-        for message in replies
-    ]
-    return asked[-1].id if asked else None, tuple(said)
+def _stored_answer(
+    asked: str | None,
+    answer: Sequence[Message],
+    thread: Sequence[Message],
+    said: Collection[str],
+    prompts: Collection[str],
+) -> list[Message] | None:
+    left = [_reads(message) for message in answer if not isinstance(message, _NO_REPLY)]
+    start = next((at for at, m in enumerate(thread, 1) if m.id == asked), None)
+    if not left or (start is None and asked is not None):
+        return None
+    out: list[Message] = []
+    for message in thread[start or 0 :]:
+        if _asks(message, prompts) or _is_unsaid(message, said):
+            if not left:
+                break
+        elif isinstance(message, _NO_REPLY):
+            out.append(message)
+        elif left and _reads(message) == left[0]:
+            out.append(message)
+            left.pop(0)
+        else:
+            break
+    return None if left else out
+
+
+def _is_unsaid(message: Message, said: Collection[str]) -> bool:
+    return isinstance(message, UserMessage) and str(message.content) not in said
+
+
+def _reads(message: Message) -> object:
+    calls = [call.id for call in getattr(message, "tool_calls", None) or []]
+    return message.role, str(message.content), calls, getattr(message, "tool_call_id", None)
 
 
 __all__ = ["with_stored_turns"]

@@ -297,10 +297,10 @@ async def test_a_folded_history_with_different_replies_keeps_the_stored_thread(p
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_folded_history_with_identical_replies_can_lose_stored_turns() -> None:
+async def test_a_folded_history_with_identical_replies_keeps_the_stored_turns() -> None:
     row = await _folded_thread("two", ("same",) * 4)
 
-    assert [content for _, content in _users(row)] == ["one", "four"]
+    assert [content for _, content in _users(row)] == ["one", "two", "three", "four"]
 
 
 @pytest.mark.django_db(transaction=True)

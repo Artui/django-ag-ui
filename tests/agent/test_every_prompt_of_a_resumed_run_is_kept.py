@@ -270,7 +270,7 @@ async def test_an_edit_sent_beside_a_new_prompt_does_not_give_one_id_to_two_prom
     edited, three = _prompt("u2", "two, edited"), _prompt("u3", "three")
     _, kept = await _posted_again([_prompt("u2", "two"), *also], edited, three)
 
-    texts = ["one", "two", *("six" for _ in also), "two, edited", "three"]
+    texts = ["one", "two, edited", "three"]
     assert [message["content"] for message in kept] == texts
     assert len({message["id"] for message in kept}) == len(texts)
 
@@ -448,7 +448,7 @@ async def test_a_file_a_host_added_beside_a_prompt_of_its_own_changes_no_posted_
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_prompt_nothing_tells_from_what_a_host_added_is_not_dropped() -> None:
+async def test_a_prompt_the_host_rewrote_is_told_by_its_image_from_what_the_host_added() -> None:
     def rewrites_and_adds(parts: Any) -> Any:
         return [parts[0], _shouted(parts[1]), UserPromptPart("Today is a Monday.")]
 
@@ -456,8 +456,7 @@ async def test_a_prompt_nothing_tells_from_what_a_host_added_is_not_dropped() ->
 
     assert [message["content"] for message in kept] == [
         _LOOK["content"],
-        [{"type": "text", "text": "THREE"}],
-        "Today is a Monday.",
+        _captioned("THREE"),
     ]
 
 
@@ -510,7 +509,7 @@ async def test_a_prompt_sent_again_with_another_image_beside_a_new_one_shows_tha
     store.killed = False
     await _run(view, "r3", swapped, four := _prompt("u4", "four"), source="r2")
 
-    assert _users(store) == [one, swapped, *beside, four]
+    assert _users(store) == [one, swapped, four]
 
 
 _LOGGED = pytest.mark.parametrize("logged", [False, True], ids=["steps", "runs"])
@@ -650,7 +649,7 @@ async def test_a_run_cut_from_the_history_still_counts_as_one_that_was_sent_the_
     store.killed = False
     await _run(view, "r6", eleven, source="r5")
 
-    assert _users(store) == [one, two, eight, eleven]
+    assert _users(store) == [two, eight, eleven]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -788,7 +787,7 @@ async def test_a_prompt_of_a_killed_run_sent_again_as_it_was_drops_the_one_after
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_an_edit_to_only_an_image_is_not_in_the_log_of_a_killed_run() -> None:
+async def test_an_edit_to_only_an_image_that_a_killed_run_was_sent_is_stored() -> None:
     store = _KilledStore()
     view = _view(await _user_named("logged"), store, *"abcd", run_store=DefaultRunStore())
     one, two, three = _prompt("u1", "one"), _prompt("u2", "two"), _prompt("u3", "three")
@@ -801,11 +800,11 @@ async def test_an_edit_to_only_an_image_is_not_in_the_log_of_a_killed_run() -> N
     await _run(view, "r4", five, source="r3")
 
     texts = [(prompt["id"], prompt["content"]) for prompt in _users(store)]
-    assert texts == [(kept["id"], kept["content"]) for kept in (one, three, four, two, five)]
+    assert texts == [("u1", "one"), ("u4", "four"), ("u2", [_image()]), ("u5", "five")]
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_back() -> None:
+async def test_an_edit_of_the_first_of_two_prompts_a_resume_brought_back_cuts_the_thread() -> None:
     store = _ThreadStore()
     view = _view(await _user_named("rewriter"), store, *"abcde")
     one, two, three = _prompt("u1", "one"), _prompt("u2", _captioned("two")), _prompt("u3", "three")
@@ -813,20 +812,16 @@ async def test_a_resume_refuses_an_edit_of_the_first_of_two_prompts_it_brought_b
     await _run(view, "r2", two, three, source="r1")
     await _run(view, "r3", _prompt("u4", "branch"), source="r1")
     await _run(view, "r4", _prompt("u5", "five"), source="r2")
-    brought_back, edited = _row(store), _prompt("u2", "two, edited")
-    refused = await _run(view, "r5", edited, source="r4")
+    edited = _prompt("u2", "two, edited")
+    await _run(view, "r5", edited, source="r4")
 
-    assert "Message u2 was compacted out of the history this run resumes" in refused
-    assert _row(store) == brought_back
-
-    await _run(view, "r6", *brought_back[:2], edited)
     assert _users(store) == [one, edited]
-    assert _row(store)[-1]["content"] == "e"
+    assert [m["content"] for m in _row(store) if m["role"] == "assistant"] == ["a", "e"]
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("again", [[_image()], "edited"], ids=["same", "edited"])
-async def test_a_resume_refuses_a_prompt_that_failed_once_another_was_sent_after_it(
+async def test_a_prompt_that_failed_is_resent_after_another_was_sent_and_cuts_the_thread(
     again: Any,
 ) -> None:
     store = _ThreadStore()
@@ -836,11 +831,9 @@ async def test_a_resume_refuses_a_prompt_that_failed_once_another_was_sent_after
     await _run(view, "r3", _prompt("u3", "three"), source="r2")
     await _run(view, "r4", _prompt("u4", "branch"), source="r1")
     await _run(view, "r5", _prompt("u5", "five"), source="r3")
-    brought_back = _row(store)
-    refused = await _run(view, "r6", _prompt("u2", again), source="r5")
+    await _run(view, "r6", _prompt("u2", again), source="r5")
 
-    assert "Message u2 was compacted out of the history this run resumes" in refused
-    assert _row(store) == brought_back
+    assert _users(store) == [_prompt("u1", "one"), _prompt("u2", again)]
 
 
 class _Steers(AbstractCapability[Any]):

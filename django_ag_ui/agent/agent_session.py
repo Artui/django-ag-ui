@@ -124,6 +124,7 @@ from django_ag_ui.agent.utils import (
 from django_ag_ui.agent.with_client_prompts import with_client_prompts
 from django_ag_ui.agent.with_listed_prompts import with_listed_prompts
 from django_ag_ui.agent.with_logged_notes import with_logged_notes
+from django_ag_ui.agent.with_own_answers import with_own_answers
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_sent_prompts import with_sent_prompts
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
@@ -575,16 +576,21 @@ class AgentSession:
         before = {prompt.id for prompt in thread.before}
         sent = {prompt.id for prompt in thread.sent} | {m.id for m in new_turn} - before
         new_turn = [message for message in self._sent if message.id in sent]
-        every = _every_copy(self._dumped(self._resumed)[0])
+        dumped = self._dumped(self._resumed)[0]
+        every = _every_copy(dumped)
         asked = [message for run in self._killed for message in run.prompts]
-        theirs = {prompt.id for prompt in thread_prompts_of(self._resumed) or []}
+        resumed = thread_prompts_of(self._resumed) or []
+        theirs = {prompt.id for prompt in resumed}
         marked = {message.id for message, posted in every if posted}
         row = self._source_messages or []
         copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
         if _is_compacted(self._resumed) or not theirs <= marked:
+            if not before:
+                return [], new_turn
             cut = sent | theirs - before
-            return with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False), new_turn
+            listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
+            return with_own_answers(listed, thread.before, resumed, row), new_turn
         theirs |= marked | {message.id for message in asked}
         cut = sent | theirs - before
         held = [message for message, _ in every]
@@ -596,7 +602,9 @@ class AgentSession:
             for m in listed
             if not isinstance(m, UserMessage) or m.id in before or str(m.content) in shown
         ]
-        return with_stored_turns(listed, [self._row, kept], before), new_turn
+        marks = [(message, SentPrompt.of(message)) for message in dumped]
+        added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
+        return with_stored_turns(listed, [self._row, kept], before, added=added), new_turn
 
     def _with_stored(
         self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]

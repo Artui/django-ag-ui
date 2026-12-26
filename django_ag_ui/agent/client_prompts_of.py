@@ -18,7 +18,7 @@ def client_prompts_of(message: ModelMessage) -> list[tuple[UserPromptPart, Clien
     said = [ClientPrompt.of(part) for part in parts]
     name = get_ui_message_id(message)
     found: dict[int, ClientPrompt] = {}
-    for alike in (_same, _reads_the_same):
+    for alike in (_same, _reads_the_same, _shows_the_same):
         for at in reversed(range(len(parts))):
             fits = [held for held in left if alike(said[at], held)]
             if at not in found and fits:
@@ -48,6 +48,10 @@ def _same(said: ClientPrompt, held: ClientPrompt) -> bool:
 
 def _reads_the_same(said: ClientPrompt, held: ClientPrompt) -> bool:
     return said.text == held.text
+
+
+def _shows_the_same(said: ClientPrompt, held: ClientPrompt) -> bool:
+    return bool(said.files) and said.files == held.files
 
 
 __all__ = ["client_prompts_of"]
