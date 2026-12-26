@@ -190,6 +190,18 @@ async def test_an_edit_keeps_every_saved_turn_where_the_host_changed_what_the_mo
     assert _stored(thread) == [*_BEFORE, *_texts(posted), "Answer 4."]
 
 
+async def test_an_edit_of_a_killed_branch_drops_the_turns_the_branch_left_out() -> None:
+    thread = await _thread("killed-branch", _sliding(), capabilities=[])
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("m3", source="m2", notes=[])
+    await thread.turn("f", source="m2", notes=[], killed=True)
+
+    await thread.turn("e", source="f", posted=[_F], notes=[])
+
+    assert _stored(thread) == [*_BEFORE, ("f", "f edited"), "Answer 5."]
+
+
 async def test_an_edit_of_a_prompt_whose_post_a_killed_run_edited_replaces_that_edit() -> None:
     thread = await _thread("joint-post", _sliding(), capabilities=[])
     await thread.turn("m1", notes=[])

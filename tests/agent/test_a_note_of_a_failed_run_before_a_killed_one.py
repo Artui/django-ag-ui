@@ -72,6 +72,19 @@ async def test_the_note_is_not_taken_for_an_earlier_one_of_the_same_words() -> N
     assert _stored(thread) == [*first, *second, "z: z", "Answer 6."]
 
 
+async def test_the_note_is_lost_where_a_compaction_in_the_killed_run_removed_it() -> None:
+    thread = await _thread("note-removed", _sliding())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[["a note"]], fails=True)
+    noted = _stored(thread)
+    await thread.turn("m3", source="m2", killed=True)
+
+    await thread.turn("z", source="m3", notes=[])
+
+    turns = ["m3: m3", "call c2", "result c2", "Answer 5.", "z: z", "Answer 6."]
+    assert _stored(thread) == [*noted, *turns]
+
+
 async def test_the_note_goes_with_its_turn_where_the_killed_run_edited_that_prompt() -> None:
     thread = await _thread("note-of-an-edit", _copying())
     await thread.turn("m1", notes=[["a note"]], fails=True)
