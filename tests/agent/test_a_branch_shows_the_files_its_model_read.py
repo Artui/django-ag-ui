@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import base64
+import json
 from typing import Any
 
 import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models import StoredSnapshot
 from pydantic_ai.messages import BinaryContent, ModelMessage, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from tests.agent.test_a_note_of_a_killed_retry import _Retried
+from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import _copying
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import _body, _row, _user_named
 
@@ -181,3 +185,40 @@ async def test_an_image_sent_after_a_run_that_failed_stays_in_the_thread(logged:
         "u3": ["three", b"b"],
         "u4": ["four"],
     }
+
+
+_DATA_ADDRESS = "data:image/png;base64," + base64.b64encode(b"a" * 3000).decode()
+_SIGNED_ADDRESS = "https://example.com/a.png?signature=secret"
+
+
+@pytest.mark.parametrize(
+    ("address", "read", "times"),
+    # pydantic-ai sends its model no ``data:`` address.
+    [(_DATA_ADDRESS, ["one"], 0), (_SIGNED_ADDRESS, ["one", _SIGNED_ADDRESS], 1)],
+    ids=["data-address", "signed-link"],
+)
+async def test_the_record_of_a_linked_file_does_not_hold_its_address(
+    address: str, read: list[str], times: int
+) -> None:
+    mount = _Mount(await _user_named("brancher"), logged=False)
+    linked = {"type": "image", "source": {"type": "url", "value": address}}
+
+    await mount.run("r1", _prompt("u1", [_ONE, linked]))
+
+    assert mount.read == read
+    saved = [snapshot async for snapshot in StoredSnapshot.objects.filter(run_id="r1")]
+    assert saved
+    assert json.dumps(saved[-1].messages).count(address) == times
+
+
+async def test_a_compaction_that_copied_the_first_image_keeps_it_and_its_answer() -> None:
+    thread = _Retried(await _user_named("brancher"), _copying(3), alike=False)
+    await thread.turn("r1", posted=[_prompt("u1", [_ONE, _image("a")])], notes=[])
+    again = [_prompt("u1", [_ONE, _image("b")]), _prompt("u2", "two")]
+    await thread.turn("r2", source="r1", posted=again, killed=True, notes=[["a note"]])
+
+    await thread.turn("r3", source="r2", posted=[_prompt("u3", "three")], notes=[])
+
+    first, answer = thread.row[:2]
+    assert _shows(first["content"]) == ["one", b"a"]
+    assert answer["content"] == "Answer 1."

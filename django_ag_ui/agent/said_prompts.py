@@ -4,6 +4,7 @@ from typing import Any
 
 from ag_ui.core import ActivityMessage, Message, TextInputContent, UserMessage
 
+from django_ag_ui.agent.address_digest import address_digest
 from django_ag_ui.agent.file_digest import file_digest
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
@@ -32,8 +33,8 @@ def said_prompts(message: Message) -> list[SaidPrompt]:
 
 
 def _file(part: Any) -> str:
-    """What names the file ``part`` shows: the digest of its bytes, or its address."""
-    return file_digest(part) or str(part.source.value)
+    """What names the file ``part`` shows: the digest of its bytes, or of its address."""
+    return file_digest(part) or address_digest(str(part.source.value))
 
 
 __all__ = ["said_prompts"]
