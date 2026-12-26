@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text, or the browser could refuse the whole replay. It happened mostly where a run drew over an earlier
   message, called a tool from one, added text to one or answered an earlier call. A few cases are left, and logs
   written by an older release replay as before. See [Where the messages can
-  differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ).
+  differ](https://artui.github.io/django-ag-ui/detached-runs/#where-the-messages-can-differ). A chart or thought
+  removed on its own from the stored thread still shows until the log is pruned.
 
 ### Changed
 

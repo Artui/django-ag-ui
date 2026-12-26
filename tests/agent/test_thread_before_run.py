@@ -122,6 +122,67 @@ def test_a_row_is_gone_by_alone_only_where_it_holds_a_message_the_run_knows_noth
     assert left == ([_user("u0")] if known else None)
 
 
+_PROMPT = {"id": "u5", "role": "user", "content": "never mind"}
+
+
+def test_a_thought_a_prompt_or_nothing_follows_goes_with_the_message_before_it() -> None:
+    thread = [*_EARLIER, _PROMPT, _THOUGHT]
+
+    assert _left(thread, _EARLIER) == _EARLIER
+    assert _left([*thread, _LATER[0]], [*_EARLIER, _LATER[0]]) == [*_EARLIER, _LATER[0]]
+    assert _left([*thread, _LATER[0]], [_LATER[0]]) == [_LATER[0]]
+
+
+def test_a_thought_stays_with_a_kept_message_though_the_prompt_after_it_went() -> None:
+    thread = [*_EARLIER, _THOUGHT, _PROMPT]
+
+    assert _left(thread, _EARLIER) == [*_EARLIER, _THOUGHT]
+
+
+def test_a_drawing_goes_with_the_message_before_it_and_not_with_the_one_after() -> None:
+    thread = [*_EARLIER, _CHART, _LATER[2]]
+
+    assert _left(thread, _EARLIER) == [*_EARLIER, _CHART]
+    assert _left(thread, [_EARLIER[0], _LATER[2]]) == [_EARLIER[0], _LATER[2]]
+
+
+def test_a_thought_a_row_merely_lacks_stays_beside_the_turns_it_kept() -> None:
+    followed = [*_EARLIER, _THOUGHT, _PROMPT]
+    last = [*_EARLIER, _PROMPT, _THOUGHT]
+    first = [_THOUGHT, _PROMPT, *_EARLIER]
+
+    assert _left(followed, [*_EARLIER, _PROMPT]) == followed
+    assert _left(last, [*_EARLIER, _PROMPT]) == last
+    assert _left(first, [_PROMPT, *_EARLIER]) == first
+
+
+@pytest.mark.parametrize(
+    "lacked", [_CHART, _THOUGHT, _HELPED], ids=["a drawing", "a thought", "a subagent's"]
+)
+def test_an_emptied_row_shows_nothing_the_run_did_not_make(lacked: dict[str, Any]) -> None:
+    drawn = _left([lacked, *_EARLIER, _NEW], [], echoed=[_NEW])
+    beside = _left([_said("a0"), lacked], [], _text("a0"))
+
+    assert drawn == [_NEW]
+    assert beside == [_said("a0")]
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        [{"role": "assistant", "content": "added"}],
+        [{"id": None, "role": "assistant", "content": "added"}],
+        [{"role": "assistant", "content": "added"}, {"role": "activity", "content": {}}],
+    ],
+    ids=["no id", "a null id", "a drawing after it"],
+)
+def test_a_message_a_host_adds_without_an_id_is_new_to_the_run(
+    added: list[dict[str, Any]],
+) -> None:
+    # The draw names no message, so what the run names holds ``None``.
+    assert _left(_EARLIER, [*_EARLIER, *added], _text("made"), _call("k1")) is None
+
+
 def test_while_a_run_is_live_its_row_gives_back_only_the_files_it_holds_as_posted() -> None:
     both = {"id": "u8", "role": "user", "content": [_SEE, _image()]}
     only = {"id": "u2", "role": "user", "content": [_image()]}

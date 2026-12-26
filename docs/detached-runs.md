@@ -156,11 +156,13 @@ stored thread:
   save failed, on a thread with no row, reads the same.
 - **Messages a host removed, edited or added show as the row has them**, with these exceptions:
     - What the run streamed is replayed as it was streamed, and an earlier message the run wrote
-      to, called a tool from or drew over opens as it was before the run. An edit to either does
-      not show.
+      to, called a tool from or drew over opens as it was before the run. Neither an edit to such
+      a message nor its removal shows.
     - The run's own new turn stays if it is removed. An edit to it shows.
-    - A thought, an activity or a subagent's message removed on its own stays, since a row may
-      lack one that nobody removed. It goes when the message it belongs to is removed.
+    - A thought, an activity (such as a chart) or a subagent's message removed on its own stays,
+      since a row may lack one that nobody removed. It goes when the message it belongs to is
+      removed.
+    - An activity a host adds to the stored thread does not show.
     - A message added after the run's answer comes before that answer.
 
 A mount with no conversation store has no row to follow, so its replays always open with the
@@ -216,6 +218,11 @@ python manage.py agent_store_prune_run_logs --older-than 24h
 
 It deletes the logs of `DefaultRunStore` whose run ended longer ago than that, and never a live
 run's. A run store of your own needs its own pruning.
+
+Removing or editing one message does not change the logs of runs that began while it was there.
+
+During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
+the thread's owner with the run's other events, on the JSON page too.
 
 **Deleting a thread does not delete its runs' logs.** After a deletion, this package still serves
 the thread's owner the last run, until its log is pruned:
