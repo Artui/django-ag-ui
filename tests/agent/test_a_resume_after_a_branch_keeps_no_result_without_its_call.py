@@ -228,3 +228,20 @@ async def test_an_edit_of_the_asking_prompt_drops_its_call_after_a_run_that_fail
 
     turn = ["m2:m2 edited", "call:c2", "result:c2", "assistant"]
     assert await _stored(thread) == [*before, *turn, "m3:m3", "assistant"]
+
+
+async def test_the_answer_of_a_run_whose_prompt_a_branch_edited_drops_that_branch() -> None:
+    options = _options("none", True)
+    thread = _AskingThread(await _user_named("asker"), ask=_approval, **options)
+    _, resume = _answer(_approval)
+
+    thread.asks = True
+    assert await thread.send("m1", [_user("m1", "m1")]) == 200
+    assert await thread.send("r0", [_user("n", "n")], "m1", resume=resume) == 200
+    edited = [_user("n", "n edited"), _user("y", "y")]
+    assert await thread.send("r1", edited, "r0") == 200
+    assert "y:y" in _shape(thread.row)
+
+    assert await thread.send("r2", [_user("z", "z")], "r0") == 200
+
+    assert await _stored(thread) == ["m1:m1", *_ANSWERED]
