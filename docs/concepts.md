@@ -865,6 +865,10 @@ followed it. Where the run it was sent to was killed before its save, the mount 
   not a compaction ran, and when later runs of the thread that resumed it were killed too. A log holds only the new
   prompts of its run. Where the next run was posted the whole thread instead, and was killed after a compaction
   removed the edited prompt, the thread keeps that prompt's stored text and its old answer.
+  A second limit takes a compaction and three posts in a row. A prompt is sent to a run that is killed. It is sent
+  again, with a new one after it, to a second run, which is killed too. Then that new prompt is sent again. If the
+  first of those runs was also sent an edit, the thread can lose its answer or its tool step. If not, they can stand
+  above the prompt they belong to.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, the run's steps decide.** Where
   they still hold the prompt, its new text is stored. Where a compaction left it out of them, the prompt keeps its
   stored text and its old answer. After a compaction, an edit of a prompt that was not the last of its thread can
