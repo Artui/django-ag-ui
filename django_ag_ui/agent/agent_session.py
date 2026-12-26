@@ -1007,6 +1007,7 @@ def _replayed(
     branched = {get_ui_message_id(message) for message in before}
     cuts_any = _is_compacted(history)
     dropped: set[str] = set()
+    asked_again: set[str] = set()
     edge: str | None = None
     for at, run in enumerate(runs):
         asked = () if run.run_id in answering else run.prompts
@@ -1020,13 +1021,13 @@ def _replayed(
                 dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
             edge = edge if by else first
             after = list(held)[list(held).index(first) :]
-            spared = left if earlier_never_had_it else ()
+            spared = left | asked_again if earlier_never_had_it else ()
             held = {name: at for name, at in held.items() if name not in after or at in spared}
         for name in [prompt.id for prompt in asked[-1:] if prompt.id in held]:
             after = list(held)[list(held).index(name) :]
             if held[name] is None or not any(held[later] in left for later in after):
                 begun = order.index(by) if (by := held[name]) else 0
-                dropped.update(set(order[begun : order.index(run.run_id)]) - left)
+                asked_again.update(set(order[begun : order.index(run.run_id)]) - left)
                 held = {kept: by for kept, by in held.items() if kept not in after}
         posted = {prompt.id for prompt in run.prompts}
         for name in posted & unanswered.keys():
@@ -1041,9 +1042,9 @@ def _replayed(
         for run in runs
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
-    history = [message for message in history if message.run_id not in dropped]
+    history = [message for message in history if message.run_id not in dropped | asked_again]
     kept_history = _less_cut(history, kept, edge, order) if runs else history
-    return told, added, kept_history, dropped
+    return told, added, kept_history, dropped | asked_again
 
 
 def _answering(
@@ -1130,7 +1131,7 @@ def _apart(
     parts: list[Any] = []
     for part in message.parts[:-1]:
         parts.append(part)
-        if not isinstance(part, UserPromptPart):
+        if not isinstance(part, UserPromptPart) or part in notes:
             continue
         dumped = OutcomeAGUIAdapter.dump_messages([ModelRequest(parts=[part])])
         texts = [said_prompts(one)[0].text for one in dumped]
@@ -1142,7 +1143,7 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif alike or alone and part not in notes or not replaced.isdisjoint(texts):
+        elif alike or alone or not replaced.isdisjoint(texts):
             parts.pop()
     return [*out, replace(message, parts=[*parts, message.parts[-1]])]
 
