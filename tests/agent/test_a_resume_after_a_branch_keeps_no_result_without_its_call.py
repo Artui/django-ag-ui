@@ -186,7 +186,7 @@ async def test_the_answered_call_follows_its_prompt_that_a_branch_asked_again(
 
 @pytest.mark.parametrize("capabilities", ["sliding-1", "sliding-3"])
 async def test_a_result_is_dropped_where_an_edit_cut_its_call(capabilities: str) -> None:
-    """The killed run is seeded without the call, whose turn the edit of m2 removes."""
+    """The edit of m2 removes the call's turn. Order pinned, not intended: m3 should be gone."""
     options = _options(capabilities, True)
     thread = _AskingThread(await _user_named("asker"), ask=_question, **options)
 

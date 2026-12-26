@@ -12,6 +12,8 @@ from pydantic_ai.messages import BinaryContent, ModelMessage, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from tests.agent.test_a_note_of_a_killed_retry import _Retried
+from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import _copying
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import _body, _row, _user_named
 
@@ -207,3 +209,16 @@ async def test_the_record_of_a_linked_file_does_not_hold_its_address(
     saved = [snapshot async for snapshot in StoredSnapshot.objects.filter(run_id="r1")]
     assert saved
     assert json.dumps(saved[-1].messages).count(address) == times
+
+
+async def test_a_compaction_that_copied_the_first_image_keeps_it_and_its_answer() -> None:
+    thread = _Retried(await _user_named("brancher"), _copying(3), alike=False)
+    await thread.turn("r1", posted=[_prompt("u1", [_ONE, _image("a")])], notes=[])
+    again = [_prompt("u1", [_ONE, _image("b")]), _prompt("u2", "two")]
+    await thread.turn("r2", source="r1", posted=again, killed=True, notes=[["a note"]])
+
+    await thread.turn("r3", source="r2", posted=[_prompt("u3", "three")], notes=[])
+
+    first, answer = thread.row[:2]
+    assert _shows(first["content"]) == ["one", b"a"]
+    assert answer["content"] == "Answer 1."
