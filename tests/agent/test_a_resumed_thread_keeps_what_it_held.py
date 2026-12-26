@@ -303,6 +303,55 @@ async def test_a_run_after_killed_ones_is_saved_where_a_compaction_folded_them(
     assert turns[-1][2] in story.told()
 
 
+_REPEATS = [
+    (
+        [
+            ("r0", None, "u1 u2", "note Done", _KILLED),
+            ("r1", "r0", "u2 u3", "A2"),
+            ("r2", "r1", "u3 u4", "FAIL"),
+            ("r3", "r2", "u5 u6", "note A4"),
+        ],
+        "u1 u2 note Done u3 A2 u4 u5 u6 note A4",
+    ),
+    (
+        [
+            ("r0", None, "u1 u2", "note note A1"),
+            ("r2", "r0", "u2 u4", "A2", _KILLED),
+            ("r3", "r2", "u5 u6", "A3"),
+        ],
+        "u1 u2 note note A1 u4 A2 u5 u6 A3",
+    ),
+]
+
+
+@_LOGS
+@pytest.mark.parametrize("keep", [None, 1, 2, 4])
+@pytest.mark.parametrize(("turns", "told"), _REPEATS)
+async def test_an_answer_is_stored_once_where_its_prompt_was_sent_again(
+    turns: Any, told: str, keep: int | None, logged: bool
+) -> None:
+    story = await _story(turns, logged=logged, keep=keep)
+
+    assert story.told() == told
+
+
+@_LOGS
+@pytest.mark.parametrize("keep", [None, 1, 2, 4])
+async def test_two_prompts_that_were_answered_the_same_both_keep_their_answer(
+    keep: int | None, logged: bool
+) -> None:
+    turns = [
+        ("r0", None, "u1", "Done"),
+        ("r1", "r0", "u2", "Done"),
+        ("r2", "r1", "u3", "Done", _KILLED),
+        ("r3", "r2", "u4", "Done"),
+    ]
+
+    story = await _story(turns, logged=logged, keep=keep)
+
+    assert story.told() == "u1 Done u2 Done u3 Done u4 Done"
+
+
 async def test_a_snapshot_holds_the_threads_prompts_once() -> None:
     chain = [(f"r{at}", f"r{at - 1}" if at else None, f"u{at}", "note A") for at in range(5)]
     story = await _story(chain, logged=False)

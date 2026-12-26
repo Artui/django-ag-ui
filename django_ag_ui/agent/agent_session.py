@@ -142,6 +142,7 @@ from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
 from django_ag_ui.agent.without_dropped_results import without_dropped_results
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
+from django_ag_ui.agent.without_repeated_answers import without_repeated_answers
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.agent.without_unread_turns import without_unread_turns
@@ -644,6 +645,8 @@ class AgentSession:
                 return [], new_turn
             cut = sent | theirs - before
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
+            run = [message for message, _ in every]
+            listed = without_repeated_answers(listed, run, row, before)
             return with_own_answers(listed, thread.before, resumed, row), new_turn
         unsaved = {message.id for message in asked}
         if not answered and keeps_turns_stored_since(row, resumed, before, self._killed):
