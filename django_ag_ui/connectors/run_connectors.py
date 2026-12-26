@@ -26,13 +26,14 @@ _logger = logging.getLogger("django_ag_ui.connectors")
 
 @dataclass
 class RunConnectors:
-    """One run's connector toolsets, the connector each offered tool came from, and with
-    `views=True` each connector's view `connectDomains` by id (else `views` stays `None`).
+    """One run's connector toolsets, and what each offered tool and view is stamped with.
+    `stamps=False` asks no `can_always_allow`; `views` stays `None` unless the mount has views.
     """
 
     mount: ConnectorMount
     request: HttpRequest
     claimed: Collection[str]
+    stamps: bool = True
     calls: dict[str, dict[str, Any]] = field(default_factory=dict)
     views: dict[str, list[str]] | None = None
     needs_connect: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -55,6 +56,7 @@ class RunConnectors:
             views=self.views,
             needs_connect=self.needs_connect,
             domains=self._domains,
+            always_allow=self._always_allow,
         )
         return await recording.for_run(ctx)
 
@@ -73,6 +75,22 @@ class RunConnectors:
             _logger.exception("The view domains of connector %s could not be read.", connector_id)
             return []
 
+    def _always_allow(self, connector_id: str, server_name: str) -> dict[str, bool]:
+        """A tool's `canAlwaysAllow`; a policy that raises leaves it out, for the write to say."""
+        if not self.stamps:
+            return {}
+        row = self._rows[connector_id]
+        try:
+            allowed = self.mount.policy.can_always_allow(self.request, row, server_name)
+        except Exception:
+            _logger.exception(
+                "Whether %s of connector %s may be always allowed could not be read.",
+                server_name,
+                row.name,
+            )
+            return {}
+        return {"canAlwaysAllow": allowed}
+
     def _provenance(self, row: Any) -> dict[str, Any]:
         return {
             "name": row.name,
@@ -88,20 +106,40 @@ class _Recording(WrapperToolset[Any]):
     views: dict[str, list[str]] | None = None
     needs_connect: dict[str, dict[str, Any]] = field(default_factory=dict)
     domains: Callable[[str], list[str]] = field(kw_only=True)
+    always_allow: Callable[[str, str], dict[str, bool]] = field(kw_only=True)
+    answers: dict[str, dict[str, bool]] = field(default_factory=dict)
 
     async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
         tools = await self.wrapped.get_tools(ctx)
         for leaf in cast("CombinedToolset[Any]", self.wrapped).toolsets:
             if isinstance(leaf, ConnectorToolset) and leaf.left == "not_connected":
                 self.needs_connect[leaf.connector_id] = self._named(leaf.connector_id, leaf.host)
-        for name, tool in tools.items():
-            marker = (tool.tool_def.metadata or {})[CONNECTOR_METADATA_KEY]
-            self.calls[name] = self._named(marker["id"], marker["host"])
+        markers = {
+            name: (tool.tool_def.metadata or {})[CONNECTOR_METADATA_KEY]
+            for name, tool in tools.items()
+        }
+        unasked = {name: marker for name, marker in markers.items() if name not in self.answers}
+        if unasked:
+            await sync_to_async(self._ask, thread_sensitive=True)(unasked)
+        for name, marker in markers.items():
+            self.calls[name] = {
+                **self._named(marker["id"], marker["host"]),
+                **self.answers[name],
+            }
             if self.views is not None and marker["id"] not in self.views:
                 self.views[marker["id"]] = await sync_to_async(self.domains, thread_sensitive=True)(
                     marker["id"]
                 )
         return tools
+
+    def _ask(self, markers: dict[str, dict[str, str]]) -> None:
+        """Ask the policy about each tool by the server's own name, once a run; it may query."""
+        for name, marker in markers.items():
+            if self.names[marker["id"]]["editable"]:
+                server_name = name.removeprefix(f"{marker['prefix']}__")
+                self.answers[name] = self.always_allow(marker["id"], server_name)
+            else:
+                self.answers[name] = {"canAlwaysAllow": False}
 
     def _named(self, connector_id: str, host: str) -> dict[str, Any]:
         known = self.names[connector_id]

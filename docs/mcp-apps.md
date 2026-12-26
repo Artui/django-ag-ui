@@ -172,8 +172,8 @@ records a second event, the toolset's own: the connector's tool name, `started_b
 `connector_id`, `connector_host` and the caller's `ip_address`.
 
 The run marks the view as the connector's: its `mcp-apps` activity carries
-`content.connector`, the same `{id, name, host, editable, sharedCredential}` the tool
-call's `metadata.connector` carries, and `content.connectDomains`, the origins
+`content.connector`, the `{id, name, host, editable, sharedCredential}` of the tool
+call's `metadata.connector`, without its `canAlwaysAllow`, and `content.connectDomains`, the origins
 `ConnectorMount(view_connect_domains=)` returns for that connector (none by default).
 The browser draws only stamped connector views; a mount without `views=True` stamps
 nothing. The stored activity keeps the stamp, as the connector and its `connectDomains`

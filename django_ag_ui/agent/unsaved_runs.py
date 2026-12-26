@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
-from ag_ui.core import Message, RunAgentInput, UserMessage
+from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 from pydantic_ai.messages import ModelMessage
@@ -11,11 +12,14 @@ from pydantic_ai.messages import ModelMessage
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
+from django_ag_ui.agent.is_copied_prompt import is_copied_prompt
 from django_ag_ui.agent.logged_start import logged_start
+from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
+from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.utils import is_queued_input
 
-_IDS = frozenset({"prompt", "call", "result"})
+_STEPS = frozenset({"call", "result"})
 _ENDS = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 # A queued start keeps the posted input ahead of the run's own first event.
 _TO_ITS_START = 2
@@ -31,10 +35,10 @@ async def unsaved_runs(
     thread_id: str,
     request: HttpRequest,
 ) -> list[UnsavedRun]:
-    last = [message for message in history if message.run_id == history[-1].run_id]
-    if not is_compacted(history) or held_by(last, row or ()) & _IDS:
+    kept, compacted = row or (), is_compacted(history)
+    if not (row or compacted) or _is_told(_last_run(history), kept, compacted=compacted):
         return []
-    stored = {message.id for message in row or ()}
+    said = {m.id: _text(m) for m in kept if isinstance(m, UserMessage)}
     found: list[UnsavedRun] = []
     at: str | None = run_id
     while at is not None and all(at != run.run_id for run in found):
@@ -47,24 +51,73 @@ async def unsaved_runs(
         if row is None and any(event["type"] in _ENDS for event in events):
             break
         prompts = _posted_prompts(events[0], started)
-        lacked = tuple(prompt for prompt in prompts if prompt.id not in stored)
-        if prompts and not lacked:
+        same = prompts and all(said.get(prompt.id) == _text(prompt) for prompt in prompts)
+        run = _of_run(history, at)
+        if same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted):
+            cut_by_a_prompt_asked_again = not (
+                run or compacted or _is_joined(prompts[-1], history, found)
+            )
+            if cut_by_a_prompt_asked_again:
+                found.append(UnsavedRun(at, ()))
             break
-        found.append(UnsavedRun(at, lacked))
+        found.append(UnsavedRun(at, prompts))
         record = await steps.get_run(run_id=at)
         at = None if record is None else record.parent_run_id
-    return _each_prompt_once(found[::-1])
+    return found[::-1]
 
 
-def _each_prompt_once(runs: list[UnsavedRun]) -> list[UnsavedRun]:
-    """``runs``, oldest first, each prompt left to the first of them that posted it."""
-    claimed: set[str] = set()
-    out: list[UnsavedRun] = []
-    for run in runs:
-        own = tuple(prompt for prompt in run.prompts if prompt.id not in claimed)
-        claimed.update(prompt.id for prompt in own)
-        out.append(UnsavedRun(run.run_id, own))
-    return out
+def _last_run(history: Sequence[ModelMessage]) -> Sequence[ModelMessage]:
+    """The messages of the resumed run, which a request that no model answered does not name."""
+    run_id = history[-1].run_id
+    return history[-1:] if run_id is None else _of_run(history, run_id)
+
+
+def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: bool) -> bool:
+    """Whether ``row`` holds the ``run`` as a history, ``compacted`` or not, tells it."""
+    held = held_by(run, row)
+    if held & _STEPS:
+        return True
+    if "prompt" not in held:
+        return bool(held) and not compacted
+    if _lacks_answer(run, row):
+        return False
+    dumped = [m for m in OutcomeAGUIAdapter.dump_messages(run) if isinstance(m, UserMessage)]
+    said = [said_prompts(message)[0] for message in dumped]
+    stored = [one for message in row for one in said_prompts(message)]
+    if any(not is_copied_prompt(one, held) for one in said for held in stored if one.id == held.id):
+        return False
+    joined_to_the_last = said[-2:-1]
+    return any(is_copied_prompt(one, held) for one in joined_to_the_last or said for held in stored)
+
+
+def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
+    """Whether ``run`` called a tool or answered, and ``row`` holds no text it answered."""
+    dumped = OutcomeAGUIAdapter.dump_messages(run)
+    texts = [message.content for message in dumped if isinstance(message, AssistantMessage)]
+    stored = {message.content for message in row if isinstance(message, AssistantMessage)}
+    told = any(text and text in stored for text in texts)
+    return bool(texts) and not told
+
+
+def _is_joined(
+    prompt: UserMessage, history: Sequence[ModelMessage], later: Sequence[UnsavedRun]
+) -> bool:
+    """Whether the first request of the ``later`` runs holds ``prompt`` ahead of their own."""
+    ids = {run.run_id for run in later}
+    first = next((message for message in history if message.run_id in ids), None)
+    if first is None:
+        return False
+    dumped = [m for m in OutcomeAGUIAdapter.dump_messages([first]) if isinstance(m, UserMessage)]
+    own = Counter(_text(one) for run in later for one in run.prompts)
+    return _text(prompt) in Counter(_text(one) for one in dumped) - own
+
+
+def _of_run(history: Sequence[ModelMessage], run_id: str) -> list[ModelMessage]:
+    return [message for message in history if message.run_id == run_id]
+
+
+def _text(prompt: UserMessage) -> str:
+    return said_prompts(prompt)[0].text
 
 
 def _posted_prompts(first: dict[str, Any], started: RunAgentInput) -> tuple[UserMessage, ...]:

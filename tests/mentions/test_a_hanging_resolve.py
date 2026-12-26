@@ -15,6 +15,7 @@ from tests.authed_request_factory import AuthedAsyncRequestFactory
 from tests.mentions.people import People, reference, said
 from tests.mentions.test_a_mount_tells_its_agent_of_mentions import RESOLVED, _Mount
 from tests.mentions.test_mentions_reach_the_run import _Model, _session
+from tests.move_the_clock_on import move_the_clock_on
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -23,9 +24,7 @@ _LIMIT = 60
 
 def _pass_the_run_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """Move the event loop's clock on by ``_LIMIT``, so a run limit of that long passes now."""
-    loop = asyncio.get_running_loop()
-    now = loop.time
-    monkeypatch.setattr(loop, "time", lambda: now() + _LIMIT)
+    move_the_clock_on(monkeypatch, _LIMIT)
 
 
 class _Hung:

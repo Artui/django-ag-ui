@@ -22,6 +22,7 @@ from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
 from tests.mentions.people import People, reference, said
 from tests.mentions.test_a_hanging_resolve import _LIMIT, _Hung, _pass_the_run_limit
+from tests.move_the_clock_on import move_the_clock_on
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -158,24 +159,37 @@ async def test_the_context_tool_says_it_tells_of_mentions_with_only_an_agent_sou
     assert "what the user mentioned" in described[0]
 
 
-async def test_the_run_gets_only_the_time_the_lookup_left(ana: Any) -> None:
-    source = agent_mention_source(TeamAgent)
+async def test_the_run_gets_only_the_time_the_lookup_left(
+    ana: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lookup, asked = _Hung(), asyncio.Event()
 
-    async def slow_lookup(request: HttpRequest, refs: Any) -> Any:
-        await asyncio.sleep(0.7)
-        return await sync_to_async(source.resolve)(request, refs)
-
-    async def slow_model(messages: list[Any], info: AgentInfo) -> Any:
-        await asyncio.sleep(0.7)
+    async def hung_model(messages: list[Any], info: AgentInfo) -> Any:
+        asked.set()
+        await asyncio.Event().wait()
         yield "done"
 
     mount = _mount(
-        replace(source, resolve=slow_lookup),
-        model=FunctionModel(stream_function=slow_model),
-        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=1),
+        replace(agent_mention_source(TeamAgent), resolve=lookup.resolve),
+        model=FunctionModel(stream_function=hung_model),
+        config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=_LIMIT),
     )
+    two_thirds = _LIMIT * 2 / 3
 
-    await mount.turn(ana, "t1", said("m1", _agent("triage")))
+    turn = asyncio.ensure_future(mount.turn(ana, "t1", said("m1", _agent("triage"))))
+    try:
+        await asyncio.wait_for(lookup.asked.wait(), 10)
+
+        move_the_clock_on(monkeypatch, two_thirds)
+        lookup.release.set()
+        await asyncio.wait_for(asked.wait(), 10)
+
+        # Each move is short of the whole limit, so only the two together pass it.
+        move_the_clock_on(monkeypatch, two_thirds)
+        await asyncio.wait_for(turn, 5)
+    finally:
+        lookup.release.set()
+        turn.cancel()
 
     state = await DefaultRunStore().get("t1", request=mount.server.headless_request(ana))
     assert len(mount.ran) == 1

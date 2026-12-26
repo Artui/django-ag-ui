@@ -7,6 +7,172 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.129.0] — 2026-12-26
+
+### Added
+
+- **The skill editor shares a stored skill and takes it back.** `PATCH skills/editor/<id>/` takes
+  `{"scope": "shared"}` or `{"scope": "personal"}` where the policy has django-spec-agents' `place`
+  beside `scope`. A name taken there, a reserved name, a flagged text and a refusal from `place` are
+  each a `400` with the `field`, and a scope the caller may not write is a `403`. Each skill then
+  carries `scopes`, the scopes this caller may move it to, and the list carries `createScopes`, the
+  scopes a create may name, the default first. `POST` takes an optional `scope`; `PUT` ignores one. A
+  policy without `place` sends neither key. A move sends no `ag_ui.skills_changed`, so a page reads
+  the list again after one. See
+  [Sharing a skill and taking it back](https://artui.github.io/django-ag-ui/user-skills/#sharing-a-skill-and-taking-it-back).
+- **The mount passes on the policy's `place` and `name_taken`.** The editor refuses a name that
+  `name_taken` says is taken with a `400` on `name`, the authoring tools refuse it too, and their
+  `create_skill` takes a `scope` where the policy can place a skill.
+- **A connector call says whether the caller may always allow its tool.** The `connector` metadata of a
+  `TOOL_CALL_START` and of its approval interrupt carries `canAlwaysAllow`: the policy's
+  `can_always_allow` for that tool, and `false` for a caller `can_write` refuses. An approval card can
+  now leave out an "Always allow" that the save would answer with a `403`. The policy is asked once a run
+  for each tool offered from a connector the caller may edit, off the event loop, so a `can_always_allow`
+  that queries adds that many queries to a run. A widget's own requests do not ask for it. If it raises,
+  the error is logged, the key is left out and the run goes on. A connector's view and
+  `ag_ui.connectors_need_connect` do not carry the key. See
+  [where a call came from](https://artui.github.io/django-ag-ui/connectors/#in-a-run).
+
+### Fixed
+
+- **A skill deleted while an editor request runs is a `404`.** A `PUT` or a `PATCH` that had found the
+  skill before another request deleted it ended in a server error.
+- **An answer posted with its earlier prompt no longer drops the call from the thread.** A resume may
+  post a stored prompt again beside the result of the call the run waits on, without the message that
+  makes the call. The run took the answer, but the save cut the thread at the prompt and stored the
+  result without its call, so the stored thread posted back with a new prompt answered `400`. The save now
+  follows the run: a prompt the run goes on past keeps its place and what follows it, also when it is
+  posted before a new prompt. If its text was edited, the new text is stored in that place only where the
+  post answers the call: with no answer in the post, an edited prompt still replaces the stored one and
+  what followed it. A prompt that is really asked again still cuts the thread at it, and a result posted
+  with it no longer stays without the call that was cut. Where that run was killed and a compaction dropped
+  the answer from its history, the call still stays, without its result, as in 0.128.0.
+- **Threads already stored without the call are not changed.** Posted back whole, such a thread still
+  answers `400`, which names the call in `calls`: leave that call's result out of the post, or resume the
+  thread's last run.
+- **A prompt edited in a run that was killed before its save is stored with its new text.** When a stored
+  prompt was sent again under its id with new text and that run was killed, resuming it stored the old
+  text, with or without a compaction. Where a compaction had left the prompt out of the run's history, the
+  old answer stayed too, followed by the edited run's steps. On a mount with a `run_store=`, for a signed-in
+  user, the resume now takes the prompt from the run's log: it replaces the stored one and what followed
+  it, and the run's steps come after it, as when a run saves itself. A resume reads the log for this only
+  when its history says a stored prompt otherwise than the thread does, or was compacted. One case is left:
+  where the run before that prompt failed after a tool call, the killed run is taken for a saved one, and
+  the prompt can keep its old text or its old answer.
+- **With only a `step_store=`, for an anonymous caller, or once the log is pruned, such a prompt still keeps
+  its stored text.** Threads already stored with the old text are not changed. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A prompt posted again to killed runs no longer costs the thread its earlier turns.** When a prompt was
+  sent to a run that was killed, and sent again to a second one that was killed too, a compaction could leave
+  that prompt first in the history, and the next resume dropped the answered turns before it. On a mount with a
+  `run_store=`, for a signed-in user, the thread keeps them, and the prompt is stored once. An edit still drops
+  what followed the prompt. Turns already lost are not brought back.
+- **Every prompt of a killed run is stored under its own id, whatever order they were posted in.** When one post
+  held a stored prompt and a new one, a resume of its killed run could store one of them under an id the server
+  made, keep the old text of an edited one, or lose the new one. Each is now stored once, with the text it was
+  sent, where a run that saves itself stores it: a new prompt posted ahead of a stored one goes before it.
+  This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
+  no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
+  without a compaction too.
+- **After a run that failed after a tool call, a prompt sent before the resume is not always stored so.** The
+  killed run is taken for a saved one, and one killed run is enough. A prompt ahead of the last one in its
+  post, or the prompt of a run that failed just before it, can get an id the server made or be stored twice.
+  0.128.0 does the same.
+- **One order can still lose a new prompt.** When it was posted ahead of a stored one to a run killed before
+  the model answered, and the stored one alone was then posted to a second such run, the new one is not
+  stored: the thread reads as it does after a saved run that failed.
+- **The turn of a killed run can still be lost, with no compaction.** The run resumed one before the thread's
+  last run. One killed run is enough: it was sent a later stored prompt ahead of a new one, and the next run,
+  which was saved, was sent that stored prompt again, edited or as its last. Where the next run was killed too,
+  that can happen when it was sent the stored prompt unedited ahead of a new one, or edited or as its last
+  where the first had got no answer. The new prompt of the first run and what followed it are then not stored. Where the
+  first run was compacted, the next one ends in `RUN_ERROR`, and a resume of that one gets a `404`.
+- **A killed run no longer stores a tool result without its call.** Where a run failed after a tool call, and a
+  prompt was then edited beside a new one in a run that failed too, the next run's first request held that
+  result. The edit cut the call, so a resume of that next run, once it was killed, would have stored the result
+  alone, and the stored thread posted back whole would have answered `400`. The result is now left out with its call.
+- **A resume of a killed run can still store the thread wrongly in other cases**: where a stored prompt was sent
+  again with another file as bytes or held only such a file, where one was edited after a compaction, where one
+  that got no answer was edited after a later run was killed, where the run answered a prompt sent again in the
+  words of a stored turn, and where nothing was stored yet and only the last prompt of a killed post was sent
+  again. A message that a tool enqueued can be lost after a compaction and two killed runs. See [which run a
+  resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
+  that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
+  the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
+  stay.
+- **A replay keeps the text of an earlier message a new call names.** When a run answered a call of an
+  earlier turn and then started a call whose `parentMessageId` was a later message with text, the saved
+  run replayed that message with the call and without its text. The stored thread always had the text.
+- **An answer whose interrupt id lacks `int-` no longer uses up the parked run.** An entry of `resume[]`
+  that named the call, `c1` in place of `int-c1`, passed every check, and the run it started ended in
+  `RUN_ERROR`. The thread then no longer waited, so the correct answer had nothing to answer. The request
+  now gets a `400` whose `interrupt_ids` lists those ids as they were sent, for an approval, a denial and a
+  cancelled answer, in a resume and in a post of the whole thread. Nothing runs or is queued, not even for
+  a correct answer beside it, and the call stays open. Such an answer never worked, so a client that sends
+  back the interrupt's own `id` sees no change. See [custom
+  clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **An invalid answer no longer uses up the parked run.** An entry of `resume[]` with no payload, with an
+  `approved` that is not `true` or `false`, with `editedArgs` that is not an object or a `reason` that is
+  not text, and two different answers for one interrupt id, passed every check, and the run they started
+  ended in `RUN_ERROR`. On a mount with a `run_store=` the correct answer then had nothing to answer. Such
+  a request now gets a `400` whose `interrupt_ids` lists those ids, in a resume and in a post of the whole
+  thread. Nothing runs or is queued, not even for a correct answer beside it, and the call stays open. A
+  mount with only a `step_store=` answers the same `400` in place of the stream that ended in `RUN_ERROR`.
+  An invalid answer for a call that is not held gets it too, where it got a `404`.
+  The same answer sent twice is still taken once. A plain approval beside one whose `editedArgs` equal
+  the arguments the call is held with was taken as one answer; it is now two. See [custom
+  clients](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **With only a `run_store=`, a denial of a call that ran is refused too.** While the thread did not wait,
+  such a denial was taken, and the model was told that a call which ran had been denied. A denial, or a
+  cancelled answer, posted with the whole thread now gets the `404` "no call is held for that answer", with
+  the call in `calls`, where the log of the thread's last run, or of a run it answers, holds the call's
+  result. That is so after a run that finished and after one that failed. This lifts the limit that the
+  entry on denials below states for such a mount. A call still open after a stop or a timeout, in its tool
+  too, can be denied as before. A request with no denial reads nothing more, and neither does a mount with a
+  `step_store=`.
+- **A run store cannot always show that a call ran.** Once its log is pruned, or when the thread went on with
+  a run whose `parentRunId` does not lead back to the one that ran the call, the denial is still taken. See
+  [which denials are refused](https://artui.github.io/django-ag-ui/tool-approval/#custom-clients).
+- **The connectors editor answers a `PATCH` with what is stored.** It saved `enabled` and built its
+  answer from the row it had read before, so after a `PUT` in between it showed the old name and tool
+  lists. It now reads the row again after the save, from the database it wrote, as a `PUT` now does
+  too. A connector removed before that read answers `404`, "not found".
+- **A `PUT` on a removed connector whose URL is now refused answers `404`.** A connector removed
+  while the `PUT` ran was validated as a new one, so where the URL policy had come to refuse its URL
+  the answer was a `400` on `url`.
+- **A thread that holds an unanswered prompt can be posted back to an earlier run.** After a provider error, a
+  post of the whole thread and a new prompt to the run before the error was refused with "Message <id> was
+  compacted out of the history this run resumes", although nothing had been compacted. A stored prompt was
+  refused whenever the resumed history lacked it, also when it was posted after that run. Such a post is now
+  accepted, and so is an edit of a later prompt sent to an earlier run. The prompts are stored once, in the
+  order they were posted, also when the run is killed and then resumed, on a mount with a `run_store=` and for a
+  signed-in user. A killed run's own turn stays ahead of a prompt posted after it. One order can still
+  lose a new prompt: ahead of an answered one, in a post to an older run that is then killed.
+- **A prompt a compaction dropped is still refused, with the same message.** So is one where the thread cannot
+  tell: when it does not hold the resumed run and that run's history was compacted, or when it holds nothing of
+  that history and the prompt or a later one was answered. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
+### Changed
+
+- **Resuming a run that the thread does not hold and that the model never answered keeps the later turns.** 0.128.0
+  dropped every turn saved after the last run it shares with the thread. On a mount with a `run_store=`, for a
+  signed-in user, they now stay, also without a compaction. A run
+  the model had answered still drops them where its history holds no compaction. This reaches only a host whose
+  own client resumes an older run: `agents-web-components`, since 0.42.0, offers Resume on the thread's newest
+  run alone. See [resuming a run](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **The skill editor's `PATCH` takes exactly one of `scope` and `enabled`.** A body with neither was
+  already a `400`, and no longer says `"field": "enabled"`. One with both is now a `400`, where `scope`
+  used to be ignored.
+- **A `POST` to the skill editor no longer ignores a `scope`.** A policy that cannot place a skill
+  refuses any but the one `new_skill` gives, with a `400` on `scope`.
+- **The `django-spec-agents` floor is 0.68.0**, in the core dependency and in every extra that names
+  it. With it, saving, enabling or disabling a skill over HTTP no longer undoes what was written since
+  the skill was read, and signing out of a connector while its token refreshes is no longer undone.
+  Read its Breaking notes if your own code calls `update_skill`, `enable_skill` or `disable_skill`, or
+  changes the `url` or `shared_credential` of a saved connector.
+
 ## [0.128.0] — 2026-12-25
 
 ### Fixed
@@ -6975,7 +7141,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...HEAD
+[0.129.0]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0
 [0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
 [0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0

@@ -20,7 +20,9 @@ CONNECTOR_FIELD = "connector"
 
 Its value is ``{"id", "name", "host", "editable", "sharedCredential"}``: the connector's primary
 key, name and URL host, whether the caller's ``can_write`` admits it, and whether it connects with
-one shared credential.
+one shared credential. ``canAlwaysAllow`` beside them says whether the caller may always allow
+the call's own tool, and is left out when the policy raised. No other place that names a connector
+has it.
 """
 
 
@@ -66,7 +68,8 @@ def _view_stamped(
     connector = next((c for c in calls.values() if c["id"] == connector_id), None)
     if connector is None or connector_id not in views:
         return event
-    stamp = {CONNECTOR_FIELD: dict(connector), CONNECT_DOMAINS_FIELD: list(views[connector_id])}
+    shown = {key: value for key, value in connector.items() if key != "canAlwaysAllow"}
+    stamp = {CONNECTOR_FIELD: shown, CONNECT_DOMAINS_FIELD: list(views[connector_id])}
     return event.model_copy(update={"content": {**content, **stamp}})
 
 

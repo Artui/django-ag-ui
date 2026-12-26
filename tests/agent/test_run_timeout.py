@@ -13,6 +13,9 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from tests.move_the_clock_on import move_the_clock_on
+
+_LIMIT = 60
 
 
 class _Store:
@@ -106,10 +109,26 @@ async def test_a_timed_out_run_finishes_bare_for_a_client_that_declares_nothing(
     assert "outcome" not in events[-1]
 
 
-async def test_a_timed_out_run_keeps_the_partial_transcript_and_audits_it() -> None:
+async def test_a_timed_out_run_keeps_the_partial_transcript_and_audits_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     store, audit = _Store(), _Audit()
+    session = _session(protocol_version="1.0", store=store, audit=audit, timeout=_LIMIT)
+    answered = asyncio.Event()
 
-    await _wire(_session(protocol_version="1.0", store=store, audit=audit, timeout=0.05))
+    async def drain() -> None:
+        async for chunk in session.stream():
+            if "partial answer" in chunk:
+                answered.set()
+
+    drained = asyncio.ensure_future(drain())
+    try:
+        await asyncio.wait_for(answered.wait(), 10)
+
+        move_the_clock_on(monkeypatch, _LIMIT)
+        await asyncio.wait_for(drained, 5)
+    finally:
+        drained.cancel()
 
     (conversation,) = store.saved
     assert [m["role"] for m in conversation.messages] == ["user", "assistant"]

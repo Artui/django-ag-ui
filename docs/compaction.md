@@ -152,8 +152,9 @@ that loaded it. pydantic-ai records the load again after the part, and a resumed
 that record, so the guide is still offered there.
 
 An edit or regenerate of a turn the compaction dropped is refused. When the new turn
-resubmits a prompt the row holds but the snapshot no longer does, the run ends in
-`RUN_ERROR` before the model is called. The refused turn claims no run and is never
+resubmits a prompt that the row stores before the end of the resumed run and the snapshot
+no longer holds, the run ends in `RUN_ERROR` before the model is called. So does one
+[where the thread cannot tell](concepts.md#which-run-a-resume-continues). The refused turn claims no run and is never
 queued, so the stored conversation and the thread's run status are left as they were.
 A queued fork the worker refuses, because its source thread moved on after it was
 queued, gives its claim back the same way: where the store can release a claim (a

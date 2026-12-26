@@ -384,13 +384,13 @@ async def test_a_call_that_asks_again_on_a_worker_runs_there_as_edited() -> None
     assert thread.ran == ["older", "older", "older"]
 
 
-async def test_a_malformed_second_approval_ends_in_an_error_and_runs_nothing() -> None:
+async def test_a_malformed_second_approval_is_refused_and_runs_nothing() -> None:
     thread = await _asked_again("steps", _EDITED)
 
     malformed = {"interruptId": "int-c-1", "status": "resolved", "payload": "yes"}
-    frames = await thread.post("third", *_posted(), answers=[malformed])
+    response = await thread.answered("third", *_posted(), answers=[malformed])
 
-    assert (frames[-1]["type"], thread.ran) == ("RUN_ERROR", ["older"])
+    assert (response.status_code, thread.ran) == (400, ["older"])
 
 
 async def test_an_anonymous_caller_whose_step_store_records_them_is_asked_twice() -> None:

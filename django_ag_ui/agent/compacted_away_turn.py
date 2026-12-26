@@ -4,9 +4,14 @@ from collections.abc import Sequence
 from typing import Any
 
 from ag_ui.core import Message, UserMessage
+from pydantic_ai.messages import ModelMessage
 
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.held_by import held_by
+from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
+
+_TOLD_BY_ID = frozenset({"prompt", "call", "result"})
 
 
 def compacted_away_turn(
@@ -16,21 +21,36 @@ def compacted_away_turn(
     *,
     preserve_file_data: bool = False,
 ) -> str | None:
-    """Why a new turn is refused: it edits a prompt the row holds and the snapshot lost."""
+    """Why a new turn is refused: it edits a prompt its history lost to a compaction."""
     if message_history is None or not source_messages:
         return None
-    held = {m.id for m in source_messages if isinstance(m, UserMessage)}
+    held = {m.id: at for at, m in enumerate(source_messages) if isinstance(m, UserMessage)}
     files = preserve_file_data
     dumped = OutcomeAGUIAdapter.dump_messages(message_history, preserve_file_data=files)
     seen = {message.id for message in dumped}
     _, new_turn = continued_history(message_history, run_messages, preserve_file_data=files)
     for message in new_turn:
-        if message.id in held and message.id not in seen:
+        if message.id not in held or message.id in seen:
+            continue
+        if not _is_later(held[message.id], source_messages, message_history):
             return (
                 f"Message {message.id} was compacted out of the history this run resumes,"
                 " so it can no longer be edited or regenerated."
             )
     return None
+
+
+def _is_later(at: int, row: Sequence[Message], history: Sequence[ModelMessage]) -> bool:
+    """Whether ``row`` stores the prompt ``at`` after the run that ``history`` ends on."""
+    told = history
+    if compacted := is_compacted(history):
+        told = [message for message in history if message.run_id == history[-1].run_id]
+    if held_by(told, row[at:]):
+        return False
+    if held_by(told, row[:at]) & _TOLD_BY_ID:
+        return True
+    unanswered = all(isinstance(message, UserMessage) for message in row[at:])
+    return unanswered and not compacted
 
 
 __all__ = ["compacted_away_turn"]
