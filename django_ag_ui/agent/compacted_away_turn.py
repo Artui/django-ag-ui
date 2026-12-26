@@ -11,7 +11,6 @@ from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
-from django_ag_ui.agent.thread_prompts_of import thread_prompts_of
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 
 _TOLD_BY_ID = frozenset({"prompt", "call", "result"})
@@ -34,8 +33,6 @@ def compacted_away_turn(
     _, new_turn = continued_history(message_history, run_messages, preserve_file_data=files)
     recorded = [m for m in message_history if ClientPrompt.KEY in (m.metadata or {})]
     seen |= {sent.id for m in recorded for _, sent in client_prompts_of(m) if sent}
-    if not is_compacted(message_history):
-        seen |= {prompt.id for prompt in thread_prompts_of(message_history) or []}
     for message in new_turn:
         if message.id not in held or message.id in seen:
             continue

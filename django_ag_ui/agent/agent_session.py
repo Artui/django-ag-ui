@@ -85,6 +85,7 @@ from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
+from django_ag_ui.agent.is_unbranched import is_unbranched
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
@@ -94,6 +95,7 @@ from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.proven_run import proven_run
+from django_ag_ui.agent.reads_the_same import reads_the_same
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.said_prompts import said_prompts
@@ -110,6 +112,7 @@ from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.sent_prompt import SentPrompt
+from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.under_sent_ids import under_sent_ids
@@ -260,7 +263,12 @@ class AgentSession:
         if self._step_persistence() is not None:
             self._capabilities.append(MarkEnqueued(message_history or ()))
             _, self._sent = continued_history(message_history or [], run_input.messages)
-            self._thread = continued_thread(message_history, run_input.messages, self._sent)
+            results = any(isinstance(message, ToolMessage) for message in self._sent)
+            approvals = bool(run_input.resume) or deferred_tool_results is not None
+            self._answers = results or approvals
+            self._thread = continued_thread(
+                message_history, run_input.messages, self._sent, answers=self._answers
+            )
             listed = [*self._thread.before, *self._thread.sent] if self._thread else None
             self._capabilities.append(MarkClientPrompts(listed))
         self._park = park
@@ -565,7 +573,7 @@ class AgentSession:
                     kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
                 kept = [_as_posted(message, again.get(message.id)) for message in kept]
                 kept = with_sent_prompts(kept, posted={message.id for message in new_turn})
-                if self._thread is not None:
+                if self._thread is not None and not self._answers:
                     kept, new_turn = self._as_listed(self._thread, kept, new_turn)
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
@@ -583,6 +591,11 @@ class AgentSession:
         theirs = {prompt.id for prompt in resumed}
         marked = {message.id for message, posted in every if posted}
         row = self._source_messages or []
+        named = theirs | sent
+        held = [m for m in kept if isinstance(m, UserMessage) and m.id in named]
+        as_listed = [ThreadPrompt.of(m) for m in held] == [p.in_turn(0) for p in thread.before]
+        if as_listed and is_unbranched(row, resumed, dumped):
+            return kept, new_turn
         copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
         if _is_compacted(self._resumed) or not theirs <= marked:
@@ -593,8 +606,8 @@ class AgentSession:
             return with_own_answers(listed, thread.before, resumed, row), new_turn
         theirs |= marked | {message.id for message in asked}
         cut = sent | theirs - before
-        held = [message for message, _ in every]
-        listed = with_listed_prompts(held, thread.before, copies, cut=cut, whole=True)
+        posted = [message for message, _ in every]
+        listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
         listed = with_logged_notes(listed, self._noted, self._row)
         shown = {str(m.content) for m in kept if isinstance(m, UserMessage)}
         listed = [
@@ -604,7 +617,8 @@ class AgentSession:
         ]
         marks = [(message, SentPrompt.of(message)) for message in dumped]
         added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
-        return with_stored_turns(listed, [self._row, kept], before, added=added), new_turn
+        listed = with_stored_turns(listed, [self._row, kept], before, added=added)
+        return kept if reads_the_same(kept, listed) else listed, new_turn
 
     def _with_stored(
         self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]
@@ -1197,7 +1211,10 @@ def _without_server_files(
     history: Sequence[ModelMessage], dumped: Sequence[Message]
 ) -> list[Message]:
     """``history`` as ``dumped``, its prompts keeping only the inline files the client sent."""
-    marks = {get_ui_message_id(message): message.metadata or {} for message in history}
+    marks: dict[str | None, dict[str, Any]] = {}
+    for message in history:
+        held = {key: value for key, value in (message.metadata or {}).items() if value}
+        marks.setdefault(get_ui_message_id(message), {}).update(held)
     kept: list[Message] = []
     for message in dumped:
         held = marks.get(message.id, {})

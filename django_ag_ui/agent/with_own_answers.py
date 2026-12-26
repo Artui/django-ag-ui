@@ -29,7 +29,8 @@ def with_own_answers(
     if not starts:
         return list(messages)
     head = list(messages[: starts[0]])
-    out = [] if any(isinstance(message, UserMessage) for message in head) else head
+    branched = any(message.id in prompts for message in stored)
+    out = [] if branched and any(isinstance(m, UserMessage) for m in head) else head
     for start, stop in zip(starts, [*starts[1:], len(messages)], strict=True):
         prompt, after = messages[start], list(messages[start + 1 : stop])
         out.append(prompt)

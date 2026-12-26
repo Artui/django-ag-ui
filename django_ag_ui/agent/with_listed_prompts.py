@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
-from ag_ui.core import Message, UserMessage
+from ag_ui.core import AssistantMessage, Message, ReasoningMessage, ToolMessage, UserMessage
 
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 
@@ -15,16 +15,18 @@ def with_listed_prompts(
     cut: Collection[str],
     whole: bool,
 ) -> list[Message]:
-    """In a ``whole`` thread, a prompt that is neither listed nor cut is one the host added."""
+    """No reply stands between the prompts of one turn: that one answered an earlier copy."""
     chosen = _chosen(listed, [*messages, *copies])
     order = [prompt for prompt in listed if prompt.id in chosen]
     places = {prompt.id: at for at, prompt in enumerate(order)}
     stands = _stands(messages, order)
     out: list[Message] = []
-    told, gone = 0, False
+    ends = _ends(order, stands)
+    told, gone, asked = 0, False, -1
     for at, message in enumerate(messages):
         if not isinstance(message, UserMessage):
-            out += [] if gone else [message]
+            replies = isinstance(message, AssistantMessage | ToolMessage | ReasoningMessage)
+            out += [] if gone or (replies and at < asked) else [message]
         elif message.id in cut:
             gone = True
         elif message.id not in places:
@@ -37,6 +39,7 @@ def with_listed_prompts(
                 stop = max(n for n, one in enumerate(order) if one.turn == turn) + 1
                 out += [chosen[one.id] for one in order[told:stop]]
                 told = max(told, stop)
+                asked = ends[turn]
     return [*out, *(chosen[one.id] for one in order[told:])]
 
 
@@ -47,6 +50,13 @@ def _chosen(listed: Sequence[ThreadPrompt], held: Sequence[Message]) -> dict[str
         if isinstance(message, UserMessage):
             copies.setdefault(message.id, []).append(message)
     return {one.id: max(copies[one.id], key=one.likeness) for one in listed if one.id in copies}
+
+
+def _ends(order: Sequence[ThreadPrompt], stands: dict[str, int]) -> dict[int, int]:
+    ends: dict[int, int] = {}
+    for prompt in order:
+        ends[prompt.turn] = max(ends.get(prompt.turn, -1), stands.get(prompt.id, -1))
+    return ends
 
 
 def _stands(messages: Sequence[Message], order: Sequence[ThreadPrompt]) -> dict[str, int]:
