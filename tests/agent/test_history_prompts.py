@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from hashlib import sha256
+
 import pytest
 from pydantic_ai.messages import (
     ImageUrl,
@@ -45,7 +47,8 @@ def test_a_prompts_files_are_told_by_address() -> None:
 
     said = _said(UserPromptPart(["look", ImageUrl(url)]), UserPromptPart("look"))
 
-    assert [one.files for one in said] == [frozenset({url}), frozenset()]
+    named = sha256(url.encode()).hexdigest()
+    assert [one.files for one in said] == [frozenset({named}), frozenset()]
 
 
 def test_a_dump_that_lacks_a_prompt_says_nothing_of_any() -> None:
