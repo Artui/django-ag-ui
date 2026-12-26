@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `400`. The call now comes back before its result, with the prompt that led to it. A result that
   a resume would add, and whose call neither the thread nor the resumed run's history holds, is dropped. A
   thread that already holds a result without its call is not changed.
+- **A branch from before a prompt's image changed shows the image its model reads.** Where a prompt was sent again with
+  the same text and another image, a resume of a run from before that still showed the new image in the thread, with
+  only a `step_store=`, and with a `run_store=` where the prompt was an image with no text or both answers read the same.
+  The thread now shows the image that run was sent, or none where it was sent text alone, and the new one again when
+  the run that was sent it is resumed. With a `run_store=`, going back and forth between two such branches could also
+  leave the turns of one in the thread of the other, which no longer happens. A linked file is covered for runs sent
+  it from this release on, whose request records its address.
 
 ## [0.130.0] — 2026-12-26
 

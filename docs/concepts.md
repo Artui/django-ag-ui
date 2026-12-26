@@ -859,9 +859,18 @@ that resumes it goes after the killed run's steps, which stay in the thread. Whe
 steps are dropped. So are they, on a mount with a `run_store=` and for a signed-in user, where the prompt was edited and
 the second run was killed too.
 
-A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that
-with a new prompt, and the thread still shows the new image there, although the model reads the first one. That is so
-with only a `step_store=`, and with a `run_store=` where the prompt is an image with no text.
+A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that,
+and the thread shows the image that run was sent, or none if it had none: the one the model reads there. Resume the
+run that was sent the new image, and the thread shows that one again. That is so for a file sent as bytes and for a
+linked one, on either mount. The turns that followed the other image go with it.
+
+If the text was edited as well, the thread still shows the edited prompt with only a `step_store=`, and with a
+`run_store=` where the first version was only a file sent as bytes. The thread also keeps the image it shows where the
+run's history does not tell which files the client sent with that prompt:
+
+- A capability of your own rewrote the prompt, took a file out of it, or added a file or a prompt of its own.
+- The run resumed one that failed before any answer, or a compaction joined the prompt to another.
+- The prompt had a linked file and was sent before 0.132.0, which did not record it.
 
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
