@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `400`. The call now comes back before its result, with the prompt that led to it. A result that
   a resume would add, and whose call neither the thread nor the resumed run's history holds, is dropped. A
   thread that already holds a result without its call is not changed.
+- **A resume keeps what a tool enqueued in a killed Retry.** Where a client sent a stored prompt again, and that
+  run was killed before its save, the message its tool had enqueued was missing from the thread once a later run
+  was resumed. That was so after a compaction in a second killed run, and also without either where both answers
+  read the same. With a `run_store=` and a signed-in user the message is now stored once and in its place. Where the
+  compaction removed that run's answer, the message follows the answer the thread already had. To tell, a resume
+  now also reads the whole log of the last run it finds in the thread, unless the resumed history still shows
+  what that run did. With only a `step_store=`, for an anonymous caller, or once the log is pruned, the
+  message can still be lost.
 
 ## [0.130.0] — 2026-12-26
 

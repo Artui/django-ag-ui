@@ -589,10 +589,10 @@ async def test_a_resume_reads_a_log_only_for_a_run_its_thread_lacks(
     assert thread.runs.reads == ([("m2", None), ("m1", None)] if killed else [])
 
 
-async def test_the_log_of_a_run_the_thread_holds_is_read_to_its_start_only() -> None:
+async def test_a_run_whose_steps_a_later_compaction_removed_is_read_whole() -> None:
     _, killed = await _saved_and_killed(_sliding)
 
-    assert killed.runs.reads == [("m2", 2), ("m2", None), ("m1", 2)]
+    assert killed.runs.reads == [("m2", 2), ("m2", None), ("m1", 2), ("m1", None)]
 
 
 async def test_a_mount_that_stores_no_thread_reads_no_log() -> None:
