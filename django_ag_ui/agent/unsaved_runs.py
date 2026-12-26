@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from ag_ui.core import AssistantMessage, Message, RunAgentInput, UserMessage
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai.messages import ModelMessage, ModelResponse
 
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.held_by import held_by
@@ -17,6 +18,7 @@ from django_ag_ui.agent.logged_run import logged_run
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.said_prompts import said_prompts
+from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.saved_run import SavedRun
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.utils import is_queued_input
@@ -38,7 +40,9 @@ async def unsaved_runs(
     request: HttpRequest,
 ) -> list[UnsavedRun]:
     kept, compacted = row or (), is_compacted(history)
-    if _is_told(_last_run(history), kept, compacted=compacted):
+    last = _last_run(history)
+    is_saved = _is_told(last, kept, compacted=compacted)
+    if is_saved and not _shows_untold_steps(last, kept):
         return []
     said = {m.id: _text(m) for m in kept if isinstance(m, UserMessage)}
     found: list[UnsavedRun] = []
@@ -56,7 +60,16 @@ async def unsaved_runs(
         prompts = _posted_prompts(events[0], started)
         same = prompts and all(said.get(prompt.id) == _text(prompt) for prompt in prompts)
         run = _of_run(history, at)
-        if same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted):
+        in_row = same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted)
+        may_have_lost_steps = compacted and not held_by(run, kept) & _STEPS
+        reads_on = not in_row or may_have_lost_steps or _shows_untold_steps(run, kept)
+        if reads_on and limit is not None:
+            rest = await runs.read(at, request=request, after=entries[-1].seq)
+            events += [entry.event for entry in rest]
+        logged = logged_run(UnsavedRun(at, prompts), events)
+        if in_row and not _lacks_a_note(logged, kept):
+            if is_saved:
+                break
             cut_by_a_prompt_asked_again = not (
                 run or compacted or _is_joined(prompts[-1], history, found)
             )
@@ -65,10 +78,11 @@ async def unsaved_runs(
             elif same and at == run_id:
                 found.append(SavedRun(at, prompts))
             break
-        if limit is not None:
-            rest = await runs.read(at, request=request, after=entries[-1].seq)
-            events += [entry.event for entry in rest]
-        found.append(logged_run(UnsavedRun(at, prompts), events))
+        lost_its_answer = not any(isinstance(message, ModelResponse) for message in run)
+        if in_row and lost_its_answer:
+            found = [*map(_placed, found), replace(logged, prompts=())]
+            break
+        found.append(logged)
         record = await steps.get_run(run_id=at)
         at = None if record is None else record.parent_run_id
     return found[::-1]
@@ -96,6 +110,30 @@ def _is_told(run: Sequence[ModelMessage], row: Sequence[Message], *, compacted: 
         return False
     joined_to_the_last = said[-2:-1]
     return any(is_copied_prompt(one, held) for one in joined_to_the_last or said for held in stored)
+
+
+def _shows_untold_steps(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:
+    """Whether ``run`` holds a tool's result, and ``row`` none of its calls and results."""
+    called = any(part.part_kind == "tool-return" for message in run for part in message.parts)
+    return called and not held_by(run, row) & _STEPS
+
+
+def _lacks_a_note(run: UnsavedRun, row: Sequence[Message]) -> bool:
+    """Whether ``row`` lacks a note ``run`` logged, and its calls: a failed run saves only those."""
+    if not isinstance(run, NotedRun) or _calls(run.steps) & _calls(row):
+        return False
+    held = {message.id for message in row}
+    return any(note.id not in held for note in run.notes)
+
+
+def _calls(messages: Iterable[Message]) -> set[str]:
+    made = [m.tool_calls or () for m in messages if isinstance(m, AssistantMessage)]
+    return {call.id for calls in made for call in calls}
+
+
+def _placed(run: UnsavedRun) -> NotedRun:
+    """``run`` as one with notes, so that those of a run before it are put ahead of it."""
+    return run if isinstance(run, NotedRun) else NotedRun(run.run_id, run.prompts, ())
 
 
 def _lacks_answer(run: Sequence[ModelMessage], row: Sequence[Message]) -> bool:

@@ -723,14 +723,16 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   bytes is left out, as when a run saves itself. A tool call that the compaction removed is not stored,
   and the message then follows what is left of the run before it. The model is not sent a message its
   history lacks. Where a prompt sent again to a later run [cut the thread](#which-run-a-resume-continues) at the
-  run or before it, the message is dropped with the run's other steps. After a compaction, one from a killed run
-  that was sent a stored prompt again can be lost too, with the tool's call, once a second run after it was killed
-  as well.
+  run or before it, the message is dropped with the run's other steps. One from a killed run
+  that was sent a stored prompt again, as a client's Retry sends it, is stored too. Where a compaction in a later run
+  removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it. The message
+  can still be lost where the killed run continued a run that had failed on a tool's result.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
-  run after it was killed as well. Any other is stored as that activity, with what a compaction kept of it. A
-  `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what it delivers
-  is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
+  run after it was killed as well. With or without a compaction, so can one from a killed run that was sent a stored
+  prompt again and answered it in the same words as the thread. Any other is stored as that activity, with what a
+  compaction kept of it. A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what
+  it delivers is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
 
 A resume of a run that was killed before 0.130.0 stores such a message too, if the log still holds it. A
 thread that a resume already stored without it does not get it back.
