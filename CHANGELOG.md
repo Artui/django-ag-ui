@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A resume no longer stores a tool result without its call.** Where another branch was stored over the thread
+  of a run that had answered a question or an approval, and both had been sent the same prompt, a resume of
+  that run stored the result and lost the call before that prompt. A client that then posted the whole thread got a
+  `400`. The call now comes back before its result, with the prompt that led to it. A result that
+  a resume would add, and whose call neither the thread nor the resumed run's history holds, is dropped. A
+  thread that already holds a result without its call is not changed.
+
 ## [0.130.0] — 2026-12-26
 
 ### Fixed

@@ -749,6 +749,11 @@ A stored prompt posted again before the answer keeps its place, with the call af
 text if it was edited. One posted after the answer is asked again: the thread is cut at it, and the answer
 is not stored, since its call is gone.
 
+A later resume of the run that answered keeps the two together, also after another branch was stored over the
+thread: where the thread keeps a prompt posted with the answer but lost the call, the call comes back before
+the answer, with the prompt that led to it. Where the resumed run's history has lost the call too, as when an
+edit of an earlier prompt cut it, the result is dropped.
+
 The call and its arguments come from the step store, where the server records what a run was left
 waiting on. A [parked run](detached-runs.md#a-run-that-parks) is answered through its run store. For any
 other run:
