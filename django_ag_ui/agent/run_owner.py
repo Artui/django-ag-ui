@@ -9,6 +9,7 @@ from typing import Any
 
 from ag_ui.core import (
     BaseEvent,
+    Message,
     ReasoningMessageContentEvent,
     RunAgentInput,
     RunErrorEvent,
@@ -33,6 +34,7 @@ from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.live_tasks import RUN_TASKS
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.utils import STREAM_END, claim_thread, discard_tasks, escaped_cancel
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.constants import RUN_LEASE
@@ -68,6 +70,7 @@ class RunOwner:
         thread_id: str = "",
         run_id: str = "",
         run_input: RunAgentInput | None = None,
+        began_on: Callable[[], Sequence[Message]] | None = None,
         live_runs: LiveRuns | None = None,
         preserve_file_data: bool = False,
     ) -> None:
@@ -85,6 +88,7 @@ class RunOwner:
         self._thread_id = thread_id
         self._run_id = run_id
         self._echo = None if run_input is None else _echo(run_input, preserve_file_data)
+        self._began_on = began_on
         self._live: asyncio.Queue[Any] | None = asyncio.Queue()
         self._task: asyncio.Task[RunOutcome] | None = None
         self._live_runs = live_runs
@@ -243,6 +247,9 @@ class RunOwner:
         assert self._store is not None and self._request is not None
         echoed = [self._echoing(e) for e in events]
         dumped = [e.model_dump(mode="json", by_alias=True, exclude_none=True) for e in echoed]
+        if self._began_on is not None and isinstance(events[-1], RunStartedEvent):
+            # In the same append, so that no reader sees the start without it.
+            dumped.append(ThreadBeforeRun.entry(self._began_on()))
         appended = await self._store.append(self._run_id, dumped, request=self._request)
         if appended is None:
             _logger.warning("django-ag-ui: run %s lost its thread; cancelling it", self._run_id)

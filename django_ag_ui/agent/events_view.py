@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from typing import Any, cast
 
@@ -16,6 +16,7 @@ from django.http import (
 )
 from django.http.response import HttpResponseBase
 from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 from django_spec_agents.persistence.types.run_store import RunStore
@@ -23,16 +24,20 @@ from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.persistence.types.watchable_run_store import WatchableRunStore
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
+from django_ag_ui.agent.client_fold import ClientFold
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.agent.subagent_progress import SUBAGENT_EVENT_NAME
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
+
+_Opened = Callable[[list[RunLogEntry]], tuple[list[dict[str, Any]], ClientFold]]
 
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _PAGE_LIMIT = 100
@@ -95,7 +100,8 @@ class EventsView:
                 body = {"error": "the thread has no run", "thread_id": thread_id}
                 return JsonResponse(body, status=404)
             if "text/event-stream" in request.headers.get("Accept", ""):
-                return await self._stream(request, thread_id, run_id, after)
+                ended = state.active_run_id is None
+                return await self._stream(request, thread_id, run_id, ended=ended)
             return await self._page(request, state, run_id, after)
         except AnonymousOperationError:
             return auth_error_response(403)
@@ -132,16 +138,22 @@ class EventsView:
         return response
 
     async def _stream(
-        self, request: HttpRequest, thread_id: str, run_id: str, after: int
+        self, request: HttpRequest, thread_id: str, run_id: str, *, ended: bool
     ) -> HttpResponseBase:
         # The transcript first: a run that ends between the reads is then still in its log.
         messages = await self._transcript(request, thread_id, run_id)
+        ended = ended and not isinstance(self._conversations, NullConversationStore)
+
+        def opened(read: list[RunLogEntry]) -> tuple[list[dict[str, Any]], ClientFold]:
+            thread = ThreadBeforeRun.read(read, messages, ended=ended)
+            return replay_head(_kept(read), messages or [], thread)
+
         feed = None if self._live is None else self._live.find(request, thread_id, run_id)
         if feed is not None:
-            frames = self._followed(request, thread_id, run_id, messages, after, feed)
+            frames = self._followed(request, thread_id, run_id, opened, feed)
         else:
-            log = _kept(await self._runs.read(run_id, request=request))
-            frames = self._frames(request, thread_id, run_id, log, messages, after)
+            read = await self._runs.read(run_id, request=request)
+            frames = self._frames(request, thread_id, run_id, read, opened)
         encoded: AsyncIterator[str] = frames
         if self._config.heartbeat_seconds > 0:
             encoded = heartbeat_stream(frames, interval=self._config.heartbeat_seconds)
@@ -152,34 +164,32 @@ class EventsView:
 
     async def _transcript(
         self, request: HttpRequest, thread_id: str, run_id: str
-    ) -> list[dict[str, Any]]:
-        """The stored messages a replay of ``run_id`` opens with."""
+    ) -> list[dict[str, Any]] | None:
+        """The stored messages a replay of ``run_id`` goes by; ``None`` with no thread stored."""
         stored = await self._conversations.load(thread_id, request=request)
-        return [] if stored is None else [m for m in stored.messages if not _is_record(m)]
+        return None if stored is None else [m for m in stored.messages if not _is_record(m)]
 
     async def _frames(
         self,
         request: HttpRequest,
         thread_id: str,
         run_id: str,
-        log: list[RunLogEntry],
-        stored: list[dict[str, Any]],
-        after: int,
+        read: list[RunLogEntry],
+        opened: _Opened,
     ) -> AsyncIterator[str]:
         woken = False
-        while not log:
+        while not (log := _kept(read)):
             state = await self._runs.get(thread_id, request=request)
             read = await self._runs.read(run_id, request=request)
-            log = _kept(read)
-            if not log and not _live(state, run_id):
+            if not _kept(read) and not _live(state, run_id):
                 yield _frame(_run_error(state))
                 return
-            if not log:
+            if not _kept(read):
                 woken = await self._idle(request, run_id, read[-1].seq if read else 0, woken)
-        head, cursor = replay_head(log, stored, after=after)
+        head, held = opened(read)
         for event in head:
             yield _frame(event)
-        async for entry in self._tail(request, thread_id, run_id, cursor):
+        async for entry in self._tail(request, thread_id, run_id, log[0].seq, held):
             yield entry
 
     async def _followed(
@@ -187,46 +197,51 @@ class EventsView:
         request: HttpRequest,
         thread_id: str,
         run_id: str,
-        stored: list[dict[str, Any]],
-        after: int,
+        opened: _Opened,
         feed: LiveFeed,
     ) -> AsyncIterator[str]:
         """Subscribed, the log replayed, then the live feed past it, with no further log read."""
         queue = feed.subscribe()
-        log = _kept(await self._runs.read(run_id, request=request))
+        read = await self._runs.read(run_id, request=request)
         if queue is None:
-            async for frame in self._frames(request, thread_id, run_id, log, stored, after):
+            async for frame in self._frames(request, thread_id, run_id, read, opened):
                 yield frame
             return
         try:
-            while not log:
+            while not (log := _kept(read)):
                 first = await queue.get()
                 if first is None:
-                    log = _kept(await self._runs.read(run_id, request=request))
-                    async for frame in self._frames(request, thread_id, run_id, log, stored, after):
+                    read = await self._runs.read(run_id, request=request)
+                    async for frame in self._frames(request, thread_id, run_id, read, opened):
                         yield frame
                     return
-                log = _kept(first)
-            head, cursor = replay_head(log, stored, after=after)
+                read = first
+            head, held = opened(read)
             for event in head:
                 yield _frame(event)
+            cursor = log[0].seq
             batch: list[RunLogEntry] | None = log
             while batch is not None:
                 for entry in _kept(batch):
                     if entry.seq <= cursor:
                         continue
-                    yield _frame(entry.event, seq=entry.seq)
+                    yield _frame(held.sent(entry.event), seq=entry.seq)
                     cursor = entry.seq
                     if entry.event.get("type") in _TERMINAL:
                         return
                 batch = await queue.get()
-            async for frame in self._tail(request, thread_id, run_id, cursor):
+            async for frame in self._tail(request, thread_id, run_id, cursor, held):
                 yield frame
         finally:
             feed.unsubscribe(queue)
 
     async def _tail(
-        self, request: HttpRequest, thread_id: str, run_id: str, cursor: int
+        self,
+        request: HttpRequest,
+        thread_id: str,
+        run_id: str,
+        cursor: int,
+        held: ClientFold,
     ) -> AsyncIterator[str]:
         woken = False
         while True:
@@ -234,19 +249,17 @@ class EventsView:
             state = await self._runs.get(thread_id, request=request)
             here = self._stoppable_here(request, thread_id, run_id)
             entries = await self._runs.read(run_id, request=request, after=cursor)
-            for entry in entries:
-                if here or not _stoppable_step(entry.event):
-                    yield _frame(entry.event, seq=entry.seq)
-                cursor = entry.seq
+            for entry in _kept(entries, stoppable=here):
+                yield _frame(held.sent(entry.event), seq=entry.seq)
                 if entry.event.get("type") in _TERMINAL:
                     return
-            if not entries and not _live(state, run_id):
+            if entries:
+                cursor, woken = entries[-1].seq, False
+            elif not _live(state, run_id):
                 yield _frame(_run_error(state))
                 return
-            if not entries:
-                woken = await self._idle(request, run_id, cursor, woken)
             else:
-                woken = False
+                woken = await self._idle(request, run_id, cursor, woken)
 
     def _stoppable_here(self, request: HttpRequest, thread_id: str, run_id: str) -> bool:
         """Whether a stop is served by this process: the run is live here, on any loop."""
@@ -262,11 +275,13 @@ class EventsView:
 
 
 def _kept(entries: list[RunLogEntry], *, stoppable: bool = True) -> list[RunLogEntry]:
-    """``entries`` less the queued inputs, and the stoppable steps unless ``stoppable``."""
+    """``entries`` less what no client is sent, and the stoppable steps unless ``stoppable``."""
     return [
         entry
         for entry in entries
-        if not is_queued_input(entry.event) and (stoppable or not _stoppable_step(entry.event))
+        if not is_queued_input(entry.event)
+        and not ThreadBeforeRun.is_entry(entry.event)
+        and (stoppable or not _stoppable_step(entry.event))
     ]
 
 

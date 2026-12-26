@@ -219,6 +219,7 @@ class AgentSession:
         mentions: Sequence[MentionSource] = (),
         act: Callable[[AgentDeps], Awaitable[AgentDeps]] | None = None,
     ) -> None:
+        self._held = run_input.messages
         run_input = without_subagent_messages(run_input)
         self._posted = run_input.messages
         run_input = run_input.model_copy(update={"messages": without_tool_messages(self._posted)})
@@ -368,6 +369,7 @@ class AgentSession:
             run_input=self._run_input,
             live_runs=live_runs,
             preserve_file_data=self._config.preserve_file_data,
+            began_on=self._began_on,
         )
 
     async def _acting_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
@@ -505,6 +507,25 @@ class AgentSession:
         return event.model_copy(
             update={"message": "The run failed. The failure has been recorded."}
         )
+
+    def _began_on(self) -> list[Message]:
+        thread = self._prior_messages()
+        if self._message_history is not None:
+            row = self._source_messages or []
+            files = self._config.preserve_file_data
+            _, new_turn = continued_history([], self._posted, preserve_file_data=files)
+            first = next((m.id for m in row if not isinstance(m, ActivityMessage)), None)
+            whole = first is None or any(m.id == first for m in self._posted)
+            if whole and len(new_turn) < len(without_tool_messages(self._posted)):
+                thread = with_stored_activities(self._posted, row)
+        thread = split_guides_offered(thread)[0]
+        # A client holds a sub-agent's messages too, which the run is not told.
+        for at, message in enumerate(self._held):
+            if message.subagent_run_id is not None:
+                before = {m.id for m in self._held[max(at - 1, 0) : at]}
+                place = next((i for i, m in enumerate(thread, 1) if m.id in before), 0)
+                thread.insert(place, message)
+        return thread
 
     def _prior_messages(self) -> list[Message]:
         """Everything before this run's own output, in the client's own shape."""

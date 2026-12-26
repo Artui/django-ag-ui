@@ -50,6 +50,9 @@ QUEUED_RUN_LEASE = timedelta(minutes=10)
 QUEUED_INPUT_EVENT = "ag_ui.queued_input"
 """The CUSTOM event name a queued start logs what its worker needs under, ahead of the run."""
 
+THREAD_BEFORE_RUN_EVENT = "ag_ui.thread_before_run"
+"""The CUSTOM event name a run logs the thread it began on under; no client is sent it."""
+
 A2UI_SCHEMA_CONTEXT_DESCRIPTION = (
     "A2UI Component Schema — available components for generating UI surfaces. "
     "Use these component names and properties when creating A2UI operations."
@@ -255,6 +258,7 @@ __all__ = [
     "QUEUED_RUN_LEASE",
     "RUN_HEADLESS_SPEC",
     "RUN_LEASE",
+    "THREAD_BEFORE_RUN_EVENT",
     "SENT_BY_TOOL_FIELD",
     "A2UI_SCHEMA_CONTEXT_DESCRIPTION",
     "MAX_LABELS",
