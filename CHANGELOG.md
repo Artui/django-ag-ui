@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A resume no longer stores a tool result without its call.** Where another branch was stored over the thread
+  of a run that had answered a question or an approval, and both had been sent the same prompt, a resume of
+  that run stored the result and lost the call before that prompt. A client that then posted the whole thread got a
+  `400`. The call now comes back before its result, with the prompt that led to it. A result that
+  a resume would add, and whose call neither the thread nor the resumed run's history holds, is dropped. A
+  thread that already holds a result without its call is not changed.
+- **A resume keeps what a tool enqueued in a killed Retry.** Where a client sent a stored prompt again, and that
+  run was killed before its save, the message its tool had enqueued was missing from the thread once a later run
+  was resumed. That was so after a compaction in a second killed run, and also without either where both answers
+  read the same. With a `run_store=` and a signed-in user the message is now stored once and in its place. Where the
+  compaction removed that run's answer, the message follows the answer the thread already had. To tell, a resume
+  now also reads the whole log of the last run it finds in the thread, unless the resumed history still shows
+  what that run did. With only a `step_store=`, for an anonymous caller, or once the log is pruned, the
+  message can still be lost.
+- **A branch from before a prompt's image changed shows the image its model reads.** Where a prompt was sent again with
+  the same text and another image, a resume of a run from before that still showed the new image in the thread, with
+  only a `step_store=`, and with a `run_store=` where the prompt was an image with no text or both answers read the same.
+  The thread now shows the image that run was sent, or none where it was sent text alone, and the new one again when
+  the run that was sent it is resumed. With a `run_store=`, going back and forth between two such branches could also
+  leave the turns of one in the thread of the other, which no longer happens. A linked file is covered for runs sent
+  it from this release on, whose request records its address.
+  Known limit: with a `run_store=`, where several prompts were posted together, one that is only an image can drop out
+  of the thread. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
 ## [0.131.0] — 2026-12-26
 
 ### Fixed
