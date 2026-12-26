@@ -86,6 +86,7 @@ from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_ev
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
 from django_ag_ui.agent.is_unbranched import is_unbranched
+from django_ag_ui.agent.keeps_turns_stored_since import keeps_turns_stored_since
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
@@ -596,7 +597,10 @@ class AgentSession:
         whole = not _is_compacted(self._resumed)
         known = named | {message.id for message in row}
         as_listed &= all(m.id in known for m in kept if isinstance(m, UserMessage))
-        if as_listed and is_unbranched(row, resumed, dumped, whole=whole):
+        as_listed &= is_unbranched(row, resumed, dumped, whole=whole)
+        if as_listed and (
+            not whole or is_unbranched(kept, resumed, dumped, whole=True, ended=True)
+        ):
             return kept, new_turn
         copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
@@ -606,12 +610,14 @@ class AgentSession:
             cut = sent | theirs - before
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
             return with_own_answers(listed, thread.before, resumed, row), new_turn
-        theirs |= marked | {message.id for message in asked}
-        cut = sent | theirs - before
+        unsaved = {message.id for message in asked}
         ran = self._resumed[_last_run(self._resumed) :]
-        if not any(isinstance(message, ModelResponse) for message in ran):
-            cut -= {message.id for message in row} - sent
+        answered = any(isinstance(message, ModelResponse) for message in ran)
+        if not answered and keeps_turns_stored_since(row, resumed, before, self._killed):
+            cut = sent | (marked | unsaved | theirs) - before - {message.id for message in row}
             return with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False), new_turn
+        theirs |= marked | unsaved
+        cut = sent | theirs - before
         posted = [message for message, _ in every]
         listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
         listed = with_logged_notes(listed, self._noted, self._row)

@@ -13,6 +13,7 @@ def is_unbranched(
     run: Sequence[Message],
     *,
     whole: bool,
+    ended: bool = False,
 ) -> bool:
     """Whether ``run`` went on from ``thread``, whose other turns were there when it was saved."""
     names = [prompt.id for prompt in listed]
@@ -20,7 +21,7 @@ def is_unbranched(
     asked: list[str] = []
     last: object = None
     said: object = None
-    by_tool = other = False
+    by_tool = other = skipped = False
     for message in thread:
         reply = _reply(message)
         if isinstance(message, UserMessage) and message.id in names:
@@ -34,11 +35,15 @@ def is_unbranched(
             by_tool = isinstance(message, ToolMessage)
         elif isinstance(message, UserMessage) or (whole and reply is not None):
             other = not by_tool and reply is None
+            skipped |= other
             if not by_tool and reply is not None and reply != said:
                 return False
         elif reply is not None:
             last, by_tool = reply, isinstance(message, ToolMessage)
-    return not other and asked == names[: len(asked)] and (last is None or last in left)
+    held = names if skipped else names[: len(asked)]
+    if ended and (left or asked != names):
+        return False
+    return not other and asked == held and (last is None or last in left)
 
 
 def _reply(message: Message) -> object:
