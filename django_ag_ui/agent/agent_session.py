@@ -1025,7 +1025,19 @@ def _less_cut(
         elif name in said:
             parts = [part for part in message.parts if part.part_kind not in _FED_BACK]
             kept.append(replace(message, parts=parts))
-    return kept
+    called = {
+        call.id for m in row if isinstance(m, AssistantMessage) for call in m.tool_calls or ()
+    }
+    called |= {p.tool_call_id for m in kept for p in m.parts if p.part_kind == "tool-call"}
+    whole = [
+        [p for p in m.parts if p.part_kind != "tool-return" or p.tool_call_id in called]
+        for m in kept
+    ]
+    return [
+        message if len(parts) == len(message.parts) else replace(message, parts=parts)
+        for message, parts in zip(kept, whole, strict=True)
+        if parts
+    ]
 
 
 def _reads_otherwise(message: ModelMessage, text: str) -> bool:

@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
+  at the same moment both ran it, posted or resumed, and one resumed again later ran it again, also after
+  the call had failed or been denied. The request now claims the approval in the step store before its run
+  starts, also through a `ScopedStepStore`, and for an anonymous caller whose step store records them. A run
+  that ends before the call starts gives the approval back, and the claim of a killed worker lapses after
+  the run timeout, or after 30 seconds without one.
+- **Two answers are refused that were taken before**, on such a mount. One for a call that has been
+  answered, or that another request is answering, gets the `404` "no call is held for that answer", which
+  names the call in `calls`; a resume of it used to run the call again. One sent under a `runId` that the
+  store already holds gets the `409` "that run id was used before", and takes no approval; it used to end
+  in `RUN_ERROR`. A step store of your own without django-spec-agents' `ApprovalClaiming` methods still
+  runs two approvals sent at the same moment, and an anonymous caller whose step store records nothing is
+  not checked. See
+  [One approval runs a call once](https://artui.github.io/django-ag-ui/tool-approval/#one-approval-runs-a-call-once).
+- **The prompt of a killed run is no longer taken for one of another branch that reads the same.** Where a resume
+  of that run cut a turn from the thread, and the prompt of that turn said the same, the run's own prompt was stored
+  under the id of the one that was cut.
+- **In a thread whose every run was killed, a prompt posted ahead of another in one post still gets an id the server
+  made.** Such a thread holds nothing yet. The prompt is stored with its text, without its `metadata` or inline
+  files.
+- **A resume no longer drops stored turns because a run's words match an earlier one.** After a compaction
+  that left a run with no prompt, public tool call or tool result, a resume found the run's turn by what it
+  said. A run that was never saved could so count as an earlier turn that said the same, and the turns after
+  that one were lost. They now stay, unless the run's log shows which turn is the run's.
+- **An older saved run told only by its words keeps the turns after it.** That is so with only a
+  `step_store=`, for an anonymous caller, or once the log is pruned: the thread keeps turns the resumed run
+  never saw, where it dropped them before. With a `run_store=` and a signed-in user they are dropped as
+  before. See [which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A resume stores what a tool enqueued in a run that was killed before its save.** A message sent with
+  `RunContext.enqueue` was lost from the thread when a compaction in that run removed it, or when the run
+  was killed before the model answered it, although the person had seen it. With a `run_store=` and a
+  signed-in user it is now stored as the activity it streamed as, in its place and once, as the run's log
+  holds it, also when that run is resumed again. Where a prompt sent again to a later killed run cut the thread
+  at the run or before it, the message is dropped with the run's other steps. A resume of an unsaved run now
+  reads that run's whole log, where it read its start.
+- **Without the run's log, such a message is still not stored.** That is so with only a `step_store=`, for
+  an anonymous caller, or once the log is pruned. See [conversation
+  persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.69.0**, in the core dependency and in every extra that names
+  it. That release lets one run claim an approval, and tells a parent of a refused work item once.
+
+## [0.129.0] — 2026-12-26
+
 ### Added
 
 - **The skill editor shares a stored skill and takes it back.** `PATCH skills/editor/<id>/` takes
@@ -33,20 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **An approval runs its call once on a mount with only a `step_store=`.** Two approvals of one call sent
-  at the same moment both ran it, posted or resumed, and one resumed again later ran it again, also after
-  the call had failed or been denied. The request now claims the approval in the step store before its run
-  starts, also through a `ScopedStepStore`, and for an anonymous caller whose step store records them. A run
-  that ends before the call starts gives the approval back, and the claim of a killed worker lapses after
-  the run timeout, or after 30 seconds without one.
-- **Two answers are refused that were taken before**, on such a mount. One for a call that has been
-  answered, or that another request is answering, gets the `404` "no call is held for that answer", which
-  names the call in `calls`; a resume of it used to run the call again. One sent under a `runId` that the
-  store already holds gets the `409` "that run id was used before", and takes no approval; it used to end
-  in `RUN_ERROR`. A step store of your own without django-spec-agents' `ApprovalClaiming` methods still
-  runs two approvals sent at the same moment, and an anonymous caller whose step store records nothing is
-  not checked. See
-  [One approval runs a call once](https://artui.github.io/django-ag-ui/tool-approval/#one-approval-runs-a-call-once).
 - **A skill deleted while an editor request runs is a `404`.** A `PUT` or a `PATCH` that had found the
   skill before another request deleted it ended in a server error.
 - **An answer posted with its earlier prompt no longer drops the call from the thread.** A resume may
@@ -86,12 +121,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
-- **The prompt of a killed run is no longer taken for one of another branch that reads the same.** Where a resume
-  of that run cut a turn from the thread, and the prompt of that turn said the same, the run's own prompt was stored
-  under the id of the one that was cut.
-- **In a thread whose every run was killed, a prompt posted ahead of another in one post still gets an id the server
-  made.** Such a thread holds nothing yet. The prompt is stored with its text, without its `metadata` or inline
-  files.
 - **After a run that failed after a tool call, a prompt sent before the resume is not always stored so.** The
   killed run is taken for a saved one, and one killed run is enough. A prompt ahead of the last one in its
   post, or the prompt of a run that failed just before it, can get an id the server made or be stored twice.
@@ -102,9 +131,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The turn of a killed run can still be lost, with no compaction.** The run resumed one before the thread's
   last run. One killed run is enough: it was sent a later stored prompt ahead of a new one, and the next run,
   which was saved, was sent that stored prompt again, edited or as its last. Where the next run was killed too,
-  that can happen when it was sent the stored prompt unedited ahead of a new one, or edited where the first
-  had got no answer. The new prompt of the first run and what followed it are then not stored. Where the
+  that can happen when it was sent the stored prompt unedited ahead of a new one, or edited or as its last
+  where the first had got no answer. The new prompt of the first run and what followed it are then not stored. Where the
   first run was compacted, the next one ends in `RUN_ERROR`, and a resume of that one gets a `404`.
+- **A killed run no longer stores a tool result without its call.** Where a run failed after a tool call, and a
+  prompt was then edited beside a new one in a run that failed too, the next run's first request held that
+  result. The edit cut the call, so a resume of that next run, once it was killed, would have stored the result
+  alone, and the stored thread posted back whole would have answered `400`. The result is now left out with its call.
+- **A resume of a killed run can still store the thread wrongly in other cases**: where a stored prompt was sent
+  again with another file as bytes or held only such a file, where one was edited after a compaction, where one
+  that got no answer was edited after a later run was killed, where the run answered a prompt sent again in the
+  words of a stored turn, and where nothing was stored yet and only the last prompt of a killed post was sent
+  again. A message that a tool enqueued can be lost after a compaction and two killed runs. See [which run a
+  resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A prompt posted again after a compaction is stored once.** A stored prompt posted beside a new one, to a run
   that was killed, was stored a second time under an id the server made. It now keeps its id and its place, on
   the same mount. Prompts are told apart by id, so two that say the same are both stored. Copies already stored
@@ -161,30 +200,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tell: when it does not hold the resumed run and that run's history was compacted, or when it holds nothing of
   that history and the prompt or a later one was answered. See [which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-- **A resume no longer drops stored turns because a run's words match an earlier one.** After a compaction
-  that left a run with no prompt, public tool call or tool result, a resume found the run's turn by what it
-  said. A run that was never saved could so count as an earlier turn that said the same, and the turns after
-  that one were lost. They now stay, unless the run's log shows which turn is the run's.
-- **An older saved run told only by its words keeps the turns after it.** That is so with only a
-  `step_store=`, for an anonymous caller, or once the log is pruned: the thread keeps turns the resumed run
-  never saw, where it dropped them before. With a `run_store=` and a signed-in user they are dropped as
-  before. See [which run a resume
-  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-- **A resume stores what a tool enqueued in a run that was killed before its save.** A message sent with
-  `RunContext.enqueue` was lost from the thread when a compaction in that run removed it, or when the run
-  was killed before the model answered it, although the person had seen it. With a `run_store=` and a
-  signed-in user it is now stored as the activity it streamed as, in its place and once, as the run's log
-  holds it, also when that run is resumed again. Where a prompt sent again to a later killed run cut the thread
-  at the run or before it, the message is dropped with the run's other steps. A resume of an unsaved run now
-  reads that run's whole log, where it read its start.
-- **Without the run's log, such a message is still not stored.** That is so with only a `step_store=`, for
-  an anonymous caller, or once the log is pruned. See [conversation
-  persistence](https://artui.github.io/django-ag-ui/concepts/#conversation-persistence).
 
 ### Changed
 
-- **The `django-spec-agents` floor is 0.69.0**, in the core dependency and in every extra that names
-  it. That release lets one run claim an approval, and tells a parent of a refused work item once.
+- **Resuming a run that the thread does not hold and that the model never answered keeps the later turns.** 0.128.0
+  dropped every turn saved after the last run it shares with the thread. On a mount with a `run_store=`, for a
+  signed-in user, they now stay, also without a compaction. A run
+  the model had answered still drops them where its history holds no compaction. This reaches only a host whose
+  own client resumes an older run: `agents-web-components`, since 0.42.0, offers Resume on the thread's newest
+  run alone. See [resuming a run](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **The skill editor's `PATCH` takes exactly one of `scope` and `enabled`.** A body with neither was
   already a `400`, and no longer says `"field": "enabled"`. One with both is now a `400`, where `scope`
   used to be ignored.
@@ -7164,7 +7188,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.129.0...HEAD
+[0.129.0]: https://github.com/Artui/django-ag-ui/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/Artui/django-ag-ui/compare/v0.127.0...v0.128.0
 [0.127.0]: https://github.com/Artui/django-ag-ui/compare/v0.126.0...v0.127.0
 [0.126.0]: https://github.com/Artui/django-ag-ui/compare/v0.125.0...v0.126.0

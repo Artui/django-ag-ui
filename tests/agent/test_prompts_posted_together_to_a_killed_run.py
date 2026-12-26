@@ -704,3 +704,25 @@ async def test_a_prompt_edited_again_beside_an_answer_brings_no_earlier_turn_bac
 
     said = ["m1 edited twice", "r0 edited", "m5", "Answer 5.", "m4", "Answer 6."]
     assert rows == [said, said]
+
+
+@pytest.mark.parametrize(
+    ("edit", "said"),
+    [(_user("r0", "r0 edited"), ["m2", "Answer 2.", "r0 edited"]), (_EDIT, ["m2 edited"])],
+    ids=["the-prompt-that-called", "the-prompt-before-it"],
+)
+async def test_a_killed_run_stores_no_result_whose_call_a_failed_runs_edit_cut(
+    edit: Any, said: list[str]
+) -> None:
+    thread = await _two_turns("editor", keep=None)
+    await thread.turn("r0", source="m2", fails=True)
+    posted = [edit, _user("r1", "r1")]
+    await thread.turn("r1", source="r0", posted=posted, notes=[], fails=True)
+    await thread.turn("r2", source="r1", notes=[], killed=True)
+
+    await thread.turn("m4", source="r2", notes=[])
+
+    stored = ["m1", "Answer 1.", *said, "r1", "r2", "Answer 6.", "m4", "Answer 7."]
+    assert _said(thread.row) == stored
+    # Posted back whole, a result without its call is refused with a 400.
+    await thread.turn("m5", posted=[*thread.row, _user("m5", "m5")], notes=[])
