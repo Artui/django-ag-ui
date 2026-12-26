@@ -726,6 +726,8 @@ And a message a tool enqueued in an unsaved run is stored from what the mount ke
   run or before it, the message is dropped with the run's other steps. One from a killed run
   that was sent a stored prompt again, as a client's Retry sends it, is stored too. Where a compaction in a later run
   removed that run's answer, the thread keeps the answer it had to that prompt, and the message follows it.
+  One from a saved run that failed on its tool's result goes to the model with the next prompt. It is stored with
+  the next run that saves itself, but lost where a compaction in a killed run in between removed it.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored** in
   those two cases. After a compaction, one from a killed run can be lost too, with the tool's call, once a second
   run after it was killed as well. With or without a compaction, so can one from a killed run that was sent a stored
@@ -880,9 +882,10 @@ run's history does not tell which files the client sent with that prompt:
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 
-On a mount with a `run_store=`, a prompt that is only an image can also drop out of the thread where it was posted
-together with others. That happens where the last of three such prompts is sent again with another image and the first
-run is then resumed. It can also happen after two runs that were killed before their save.
+On a mount with a `run_store=`, a prompt that is only an image sent as bytes can also drop out of the thread where it
+was posted together with others, ahead of the last. That happens where at least one of them has text, at most one
+prompt with text follows the image, the last is sent again and the run they were posted to is then resumed. It can
+also happen where that run was killed before its save.
 
 The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its
 new prompt and what followed it may not be stored in these cases.

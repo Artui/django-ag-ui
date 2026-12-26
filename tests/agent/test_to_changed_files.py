@@ -29,7 +29,7 @@ _LINK = ImageUrl("https://example.com/a.png")
 
 
 def _name(file: BinaryContent | ImageUrl) -> str:
-    return file.url if isinstance(file, ImageUrl) else sha256(file.data).hexdigest()
+    return sha256(file.url.encode() if isinstance(file, ImageUrl) else file.data).hexdigest()
 
 
 def _request(*prompts: list[Any], sent: Sequence[Any], name: str = "u1") -> ModelRequest:

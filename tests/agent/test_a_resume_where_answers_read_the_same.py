@@ -135,3 +135,25 @@ async def test_a_tools_message_before_an_answer_does_not_end_the_turn_of_the_run
         "assistant",
     ]
     assert first[3]["content"] == "from the tool"
+
+
+class _Stalling(_Answering):
+    """A thread whose model first answers with an empty text, which makes the run ask it again."""
+
+    async def _stream(self, messages: list[ModelMessage], info: Any) -> Any:
+        async for delta in super()._stream(messages, info):
+            yield delta if len(self.seen) % 2 == 0 else ""
+
+
+async def test_two_empty_texts_do_not_make_the_answers_of_two_runs_read_the_same() -> None:
+    thread = _Stalling(await _user_named("staller"))
+    await thread.run("r0", "p1", "first")
+    posted = [_user("n", "n"), _user("p1", "p1")]
+    thread._answer = "again"
+    await thread.turn("r1", source="r0", posted=posted, notes=[])
+    asked = "Please return text or call a tool."
+    assert thread.stored == ["n", "p1", asked, "again"]
+
+    await thread.turn("r2", source="r0", posted=[_user("p2", "p2")], notes=[])
+
+    assert thread.stored == ["p1", asked, "first", "p2", asked, "again"]

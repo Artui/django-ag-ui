@@ -24,6 +24,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from django_ag_ui import AGUIServer, ToolRegistry, tool
 from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from tests.agent.job_clock import JobClock
 from tests.authed_request_factory import authenticated_user
 
 _Turn = Callable[[], Awaitable[Any]]
@@ -174,16 +175,16 @@ def test_the_rest_is_read_when_the_resumed_run_ends_past_the_jobs_timeout() -> N
     async def asks() -> Any:
         await planner.tell(InboundKind.ANSWER, "blue")
         await planner.tell(InboundKind.REPORT, "the report")
-        await asyncio.sleep(0.8)
+        await asyncio.sleep(1.6)
         return _calls("ask")
 
     async def goes_on() -> str:
-        await asyncio.sleep(0.8)
+        await asyncio.sleep(1.6)
         return "resumed"
 
     planner = _Planner(asks, goes_on)
 
-    planner.work(timeout=1.5)
+    planner.work(timeout=3)
 
     assert planner.unread() == []
     assert planner.runs.ended == [_PARKED, _DONE, _DONE]
@@ -210,23 +211,21 @@ def test_a_thread_that_asks_again_with_an_answer_waiting_still_reads_its_report(
 
 @pytest.mark.django_db(transaction=True)
 def test_a_thread_answered_each_time_it_asks_ends_with_the_jobs_timeout(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    began = time.monotonic()
+    clock = JobClock(monkeypatch)
 
     async def asks() -> Any:
-        if time.monotonic() - began > 6:  # so that a job with no limit fails, not hangs
-            return "never"
+        if len(planner.runs.ended) == 3:
+            clock.skip(60)
         await planner.tell(InboundKind.ANSWER, "blue")
         return _calls("ask")
 
-    planner = _Planner(*[asks] * 10_000)
+    planner = _Planner(*[asks] * 8)  # not endless, so that a job with no limit fails, not hangs
 
-    assert planner.work(timeout=0.5) is _PARKED
+    assert planner.work(timeout=60) is _PARKED
 
-    assert time.monotonic() - began < 5
-    assert len(planner.runs.ended) > 2
-    assert set(planner.runs.ended) == {_PARKED}
+    assert planner.runs.ended == [_PARKED] * 4
     assert "has run for its timeout=" in caplog.text
     assert planner.unread() == ["blue"]
 
