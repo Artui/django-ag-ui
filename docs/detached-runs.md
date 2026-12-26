@@ -201,7 +201,15 @@ messages that a client which watched the run holds. These cases are left:
 - **A chart the source returns without a place.** One with no `after_message_id` comes after the
   run's new prompt. While the run is live, one the run has stored but not yet sent can show there
   too, before the run draws it. One placed after a message the thread does not have is left out
-  until the run has ended.
+  until the run has ended. A client that rejoined while the run was live does not get it when the
+  run ends, only from another read of the thread. On a rejoin after the end, a chart the run's log
+  does not draw, placed after the run's own answer, comes before that answer, where `threads/<id>/`
+  puts it after.
+- **A patch other than a `replace` to a chart an earlier turn drew.** The source returns the chart
+  with the patch already in it, and the replay sends the patch again, so
+  `{"op": "add", "path": "/points/-", "value": 2}` leaves `[1, 2, 2]` where a client that watched
+  has `[1, 2]`. Patch by replacing values, as
+  [`chart_points_delta`](charts.md#updating-a-chart-in-place) does, or send a new snapshot.
 - **A client that loaded a stored thread without one of its thoughts or charts.** If it keeps its
   own messages, what it lacked, or an activity the run drew over it, comes after them instead of
   in its place.

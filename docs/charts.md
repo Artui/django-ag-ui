@@ -217,6 +217,11 @@ its `after_message_id` names a message from before the run, as for a chart an
 earlier turn drew and this one draws again. That one keeps its place. A source
 that raises is logged, and the replay goes on without its charts.
 
+A patch that a later turn sends to such a chart reaches a rejoining client on top
+of what the source returns, which already has it. Patch by replacing values, as
+`chart_points_delta` does, or send a new snapshot: any other patch, such as
+`{"op": "add", "path": "/points/-", "value": 2}`, is applied twice.
+
 **Materialise, do not replay.** `activities_for` returns snapshots, and only
 snapshots — a chart you moved with `chart_points_delta` comes back as a fresh
 `chart_activity` built from the numbers it currently shows. You hold those

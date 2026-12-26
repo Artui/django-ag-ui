@@ -40,6 +40,7 @@ from tests.agent.test_replay_head import (
     _drawing,
     _result,
     _run,
+    _said,
     _user,
 )
 from tests.stored_messages import load_messages, save_messages
@@ -292,13 +293,22 @@ async def test_a_copy_in_the_logged_thread_takes_the_sources_version_in_place() 
     assert opening == [_EARLIER[0], current, _EARLIER[1], _NEW]
 
 
+async def _raises() -> list[ThreadActivity]:
+    raise RuntimeError("no charts today")
+
+
+async def _returns_none() -> None:
+    return None
+
+
+@pytest.mark.parametrize("answer", [_raises, _returns_none], ids=["raises", "returns None"])
 @pytest.mark.django_db(transaction=True)
 async def test_a_source_that_fails_leaves_the_replay_without_its_charts(
-    caplog: pytest.LogCaptureFixture,
+    answer: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     class _Fails:
-        async def activities_for(self, *_: Any, **__: Any) -> list[ThreadActivity]:
-            raise RuntimeError("no charts today")
+        async def activities_for(self, *_: Any, **__: Any) -> Any:
+            return await answer()
 
     server = _server(TestModel(), DefaultRunStore(), thread_activity_source=_Fails())
     await _posted(server, [*_EARLIER, _NEW])
@@ -367,6 +377,16 @@ def test_a_copy_the_run_writes_to_opens_as_the_run_found_it(event: dict[str, Any
     (_, snapshot), _ = replay_head(_run(event, echoed=_TURN), thread, pushed, ended=True)
 
     assert snapshot["messages"] == thread
+
+
+def test_a_text_message_under_an_activitys_id_is_no_copy_of_it() -> None:
+    thread = [_user("u0"), _said("a0"), _user("u1")]
+    pushed = [ThreadActivity(chart("a0"), after_message_id="u0")]
+
+    (_, snapshot), _ = replay_head(_run(_draw("a0"), echoed=_TURN), thread, pushed, ended=True)
+
+    opened = [(m["id"], m["role"]) for m in snapshot["messages"]]
+    assert opened == [("u0", "user"), ("a0", "activity"), ("a0", "assistant"), ("u1", "user")]
 
 
 def test_a_surface_goes_with_the_call_whose_id_another_agent_takes() -> None:

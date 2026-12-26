@@ -178,12 +178,14 @@ class EventsView:
     async def _pushed(
         self, request: HttpRequest, thread_id: str, thread: list[dict[str, Any]]
     ) -> Sequence[ThreadActivity]:
-        """The activities the source has for ``thread``; none, and logged, where it fails."""
+        """The source's activities for ``thread``, listed here; none, and logged, if it fails."""
         if self._thread_activity_source is None:
             return []
         try:
-            return await self._thread_activity_source.activities_for(
-                thread_id, messages=messages_from_jsonable(thread), request=request
+            return list(
+                await self._thread_activity_source.activities_for(
+                    thread_id, messages=messages_from_jsonable(thread), request=request
+                )
             )
         except Exception:
             _logger.exception("django-ag-ui: a replay of %s has no pushed activities", thread_id)

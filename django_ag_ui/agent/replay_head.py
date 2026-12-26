@@ -36,9 +36,10 @@ def _less_the_runs(
     *,
     ended: bool,
 ) -> list[ThreadActivity]:
-    """``pushed`` less what the run's events show themselves, or may yet show until it ``ended``."""
+    """``pushed`` less what the run shows, or may yet; a posted tool result can predate it."""
     events = [e.event for e in log]
-    turn = {m.get("id") for m in (events[0].get("input") or {}).get("messages") or ()}
+    posted = (events[0].get("input") or {}).get("messages") or ()
+    turn = {m.get("id") for m in posted if m.get("role") != "tool"}
     earlier = {m.get("id") for m in thread} - turn
     held = {m.get("id") for m in thread if m["role"] == "activity"}
     drawn = [e.get("messageId") for e in events if e.get("type") == "ACTIVITY_SNAPSHOT"]
