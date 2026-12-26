@@ -324,3 +324,38 @@ async def test_a_run_that_still_has_its_prompt_drops_the_turns_that_answer_the_s
 
     assert thread.row[: len(saved)] == saved
     assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+
+
+@pytest.mark.django_db(transaction=True)
+@_LOGS
+async def test_a_killed_prompt_is_not_taken_for_one_of_another_branch_that_reads_the_same(
+    logs: Any,
+) -> None:
+    store = _KilledStore()
+    replies = list("abcd")
+
+    async def stream(_messages: list[ModelMessage], _info: Any) -> Any:
+        yield replies.pop(0)
+
+    user = await _user_named("twin")
+    view = DjangoAGUIView(
+        _registry(),
+        model=FunctionModel(stream_function=stream),
+        step_store=DefaultStepStore,
+        conversation_store=store,
+        get_user=lambda _request: user,
+        run_store=logs(),
+    )
+
+    async def turn(run: str, name: str, content: str, **resume: str) -> None:
+        body = _body([_user(name, content)], run_id=run)
+        await _drain(await view(_post(body), **resume))
+
+    await turn("r1", "u1", "one")
+    await turn("r2", "u2", "same", resume_from="r1")
+    store.killed = True
+    await turn("r3", "u3", "same", resume_from="r1")
+    store.killed = False
+    await turn("r4", "u4", "four", resume_from="r3")
+
+    assert [row["id"] for row in _row(store) if row["role"] == "user"] == ["u1", "u3", "u4"]

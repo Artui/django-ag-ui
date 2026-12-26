@@ -837,7 +837,8 @@ followed it. Where the run it was sent to was killed before its save, the mount 
 
 Where a post holds several prompts, they are stored where a run that saves itself stores them. The last one is
 asked again: the thread is cut at it, and it goes after a new prompt that was posted ahead of it. A stored
-prompt posted ahead of the last one keeps its place and its answer, if its text is the stored one. If it was
+prompt posted ahead of the last one keeps its place and its answer, if its text is the stored one. Sent with
+other files, it still shows the ones it was first sent with, although the model reads the new ones. If its text was
 edited, it replaces the stored one and drops what followed it, as when it is sent alone. Only a post that also
 answers the call the run waits on keeps the call: the new text is then stored in the old one's place, and what
 followed it stays. If that run was killed, and a compaction dropped the answer from its history, this is so
@@ -846,6 +847,11 @@ result, as before 0.129.0. A post of the whole thread that resumes no run leaves
 prompt too, but if its run was killed after a compaction, that answer stays.
 After a compaction, the prompt of a killed run that is sent again, to a run that resumes it, goes after that run's
 steps, which stay in the thread as before.
+
+A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that
+with a new prompt, and the thread still shows the new image there, although the model reads the first one. That is so
+with only a `step_store=`, and with a `run_store=` where the prompt is an image with no text.
+
 One order loses a prompt: a new one posted ahead of a stored one, to a run killed before the model answered, is
 not stored once the stored one alone is posted to a second such run.
 The turn of a killed run that resumed one before the thread's last run can be lost too, with no compaction: its

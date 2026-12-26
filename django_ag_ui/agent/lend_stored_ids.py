@@ -43,7 +43,8 @@ def lend_stored_ids(
         if isinstance(message, ActivityMessage):
             lent = activities.get(position)
         elif isinstance(message, UserMessage):
-            lent = _user_match(rows, cursors, message, held, by_content=not prompts_by_id)
+            by_content = not (prompts_by_id or message.id in named)
+            lent = _user_match(rows, cursors, message, held, by_content=by_content)
             lacked = lent is None and message.id not in held
             strayed = lacked and (strayed or message.id in named)
         elif (keyed := _kind_and_key(message)) is None or (strayed and keyed[0] not in _ANCHORED):

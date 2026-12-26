@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This needs the same mount. Threads already stored are not changed. A resume of a saved run reads the run's log
   no more often than before; one of a killed run, or of a run that the thread no longer holds, now reads it
   without a compaction too.
+- **The prompt of a killed run is no longer taken for one of another branch that reads the same.** Where a resume
+  of that run cut a turn from the thread, and the prompt of that turn said the same, the run's own prompt was stored
+  under the id of the one that was cut.
 - **In a thread whose every run was killed, a prompt posted ahead of another in one post still gets an id the server
   made.** Such a thread holds nothing yet. The prompt is stored with its text, without its `metadata` or inline
   files.
