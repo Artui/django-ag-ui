@@ -16,7 +16,9 @@ class ThreadActivitySource(Protocol):
     Passed as ``AGUIServer(thread_activity_source=...)``; consulted by
     [`ThreadsView`][django_ag_ui.ThreadsView] on
     ``GET <prefix>threads/<id>/``, whose ``messages`` then carry the returned
-    activities alongside the stored turns. Off unless supplied.
+    activities alongside the stored turns, and on ``threads/<id>/events/`` for the
+    messages a client that rejoins a run is sent first. Off unless supplied, and
+    never asked for a thread the caller does not own or that is not stored.
 
     **Why this is a hook and not a setting.** A pushed activity deliberately
     never enters the model's message history -- that is the entire reason to
@@ -42,9 +44,13 @@ class ThreadActivitySource(Protocol):
     where each activity belongs -- the tool result it accompanied is in there,
     and its id is what
     [`ThreadActivity.after_message_id`][django_ag_ui.ThreadActivity] wants. They
-    are the thread as stored; editing them changes nothing, since only the
+    are the thread as stored, or on a rejoin the thread the run began on, without
+    what the run itself has said; editing them changes nothing, since only the
     returned activities are merged in. One whose id the thread already holds, since the
     client posted it back with a later turn, replaces that copy in place.
+
+    Return the same activities on a rejoin. One the run draws is left to the run's
+    own events, unless it is placed after a message from before the run.
 
     Async because it runs on the event loop, next to the store's own reads: a
     Django ORM lookup here needs the ``a``-prefixed queryset methods or

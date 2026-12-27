@@ -220,7 +220,7 @@ async def test_an_event_that_reaches_another_agents_message_is_sent_without_its_
 def test_an_earlier_call_the_run_answers_before_its_id_is_taken_stays() -> None:
     thread, run = ANSWERED_FIRST
 
-    head, fold = replay_head(log_of(run), [], thread)
+    head, fold = replay_head(log_of(run), thread)
 
     sent = [fold.sent(event) for event in run[1:]]
     assert head[1]["messages"] == thread
@@ -232,7 +232,7 @@ def test_a_sub_agents_call_the_main_agent_starts_again_is_sent_without_its_paren
     thread, run = SHARED_IN_THE_RUN
     again = next(i for i, e in enumerate(run) if "parentMessageId" in e)
 
-    _, fold = replay_head(log_of(run), [], thread)
+    _, fold = replay_head(log_of(run), thread)
 
     sent = [run[0], *(fold.sent(event) for event in run[1:])]
     assert "parentMessageId" not in sent[again]
@@ -244,7 +244,7 @@ def test_only_the_taken_call_leaves_a_message_that_says_or_asks_more() -> None:
     texts += [_asking("a2", "k1", "k3"), _answer("r3", "k3")]
     thread = [_U0, _asking("a0", "k1", content="so"), _answer("r1", "k1"), *texts, _U1]
 
-    head, _ = replay_head(log_of(_run(*_call("k1", **_S2))), [], thread)
+    head, _ = replay_head(log_of(_run(*_call("k1", **_S2))), thread)
 
     kept = {**_asking("a1", "k2"), "content": "looking"}
     said = {"id": "a0", "role": "assistant", "content": "so"}
@@ -256,7 +256,7 @@ def test_only_the_taken_call_leaves_a_message_that_says_or_asks_more() -> None:
 def test_a_call_that_names_an_answer_keeps_its_agent_unless_its_id_is_taken() -> None:
     thread = [_U0, _asking("a1", "k1"), _answer("r1", "k1"), _U1]
     for call_id, owner in (("k2", _S2), ("k1", {})):
-        _, fold = replay_head(log_of(_run()), [], thread)
+        _, fold = replay_head(log_of(_run()), thread)
 
         sent = [fold.sent(event) for event in _call(call_id, parentMessageId="r1", **_S2)]
 
@@ -271,7 +271,7 @@ def test_a_drawing_a_sub_agent_makes_and_patches_still_opens_as_a_blank() -> Non
     thought = {"type": "REASONING_MESSAGE_START", "messageId": "g5", "role": "reasoning"}
     run = _run(*({**event, **_S2} for event in (drawn, patched, thought)))
 
-    head, fold = replay_head(log_of(run), [], [_U0, _U1])
+    head, fold = replay_head(log_of(run), [_U0, _U1])
 
     assert _ids(head[1]["messages"]) == ["u0", "u1", "x5", "g5"]
     assert [fold.sent(event) for event in run[1:]] == run[1:]
@@ -282,7 +282,7 @@ def test_a_call_its_own_agent_starts_again_stays_in_the_opening() -> None:
         thread = [_U0, _asking("k1", "k1", **owner), _answer("r1", "k1", **owner), _U1]
         run = _run(*_call("k1", **owner))
 
-        head, fold = replay_head(log_of(run), [], thread)
+        head, fold = replay_head(log_of(run), thread)
 
         assert head[1]["messages"] == thread
         assert [fold.sent(event) for event in run[1:]] == run[1:]
@@ -310,7 +310,7 @@ def test_the_agent_that_starts_an_id_again_keeps_its_own_call(
 ) -> None:
     thread = [_U0, *_MINE, *_HELPERS, _U1]
 
-    head, _ = replay_head(log_of(_run(*_call("k1", **owner))), [], thread)
+    head, _ = replay_head(log_of(_run(*_call("k1", **owner))), thread)
 
     assert head[1]["messages"] == [_U0, *kept, _U1]
 
@@ -319,7 +319,7 @@ def test_an_answer_to_an_id_no_call_is_left_under_goes_whoever_gave_it() -> None
     # As a client holds it after a sub-agent used the main agent's id: two answers, one call.
     thread = [_U0, *_MINE, _answer("r1", "k1", **_S1), _U1]
 
-    head, _ = replay_head(log_of(_run(*_call("k1", **_S2))), [], thread)
+    head, _ = replay_head(log_of(_run(*_call("k1", **_S2))), thread)
 
     assert head[1]["messages"] == [_U0, _U1]
 

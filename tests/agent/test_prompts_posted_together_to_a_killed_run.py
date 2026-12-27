@@ -13,6 +13,7 @@ from pydantic_ai.models.function import DeltaToolCall
 from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.unsaved_runs import unsaved_runs
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _DyingStepStore, _shape
 from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import _KEEPS, _two_turns
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
@@ -186,6 +187,7 @@ async def test_a_thread_already_stored_with_a_made_up_id_is_not_changed() -> Non
     at = [message["id"] for message in stored].index("m3")
     stored.insert(at, _user("made-up", "m2 edited"))
     thread.store.rows["t1"] = replace(thread.store.rows["t1"], messages=stored)
+    await saved_by_an_older_release()
 
     await thread.turn("m4", source="m3", notes=[])
 
@@ -465,6 +467,66 @@ async def test_an_edit_after_an_answer_cuts_the_call_in_a_compacted_killed_run_t
 
     said = ["m1", "Answer 1.", "m2 edited", "call", "result", "Answer 4.", "m4", "Answer 5."]
     assert _said(asker.row) == said
+
+
+async def test_a_prompt_edited_beside_a_result_keeps_the_call_where_the_run_enqueued_a_note() -> (
+    None
+):
+    asker = _Asker(await _user_named("asker"), None)
+
+    await asker.answered([_FIRST_EDIT, _RESULT, _NEW], notes=[["a note"]], killed=True)
+
+    said = ["m1 edited", "Answer 1.", "m2", "call", "result", "new", "call", "result"]
+    assert _said(asker.row)[:8] == said
+    assert _said(asker.row)[9:] == ["Answer 4.", "m4", "Answer 5."]
+
+
+@pytest.mark.parametrize("posted", [[_user("m4", "m4 edited")], [_user("m4", "m4 edited"), _NEW]])
+async def test_an_edit_in_a_branch_keeps_a_turn_whose_first_prompt_was_edited_beside_a_result(
+    posted: Any,
+) -> None:
+    asker = _Asker(await _user_named("asker"), None)
+    await asker.answered([_FIRST_EDIT, _RESULT], notes=[])
+    before = asker.row[:-2]
+
+    await asker.turn("m5", source="m3", posted=posted, notes=[])
+
+    assert asker.row[: len(before)] == before
+    texts = [message["content"] for message in posted]
+    assert _said(asker.row[len(before) :]) == [*texts, "Answer 5."]
+
+
+async def test_a_saved_run_that_only_answered_a_call_is_told_without_its_log() -> None:
+    asker = _Asker(await _user_named("asker"), None)
+    await asker.waits()
+    await asker.turn("m3", source="m2", posted=[_RESULT], notes=[])
+    before, asker.runs.reads = asker.row, []
+
+    await asker.turn("m4", source="m3", notes=[])
+
+    assert ("m3", 2) not in asker.runs.reads
+    assert asker.row[: len(before)] == before
+
+
+def _approved_note(ctx: RunContext[Any]) -> str:
+    if not ctx.tool_call_approved:
+        raise ApprovalRequired
+    ctx.enqueue("a note")
+    return "done"
+
+
+_approved_note.__name__ = "_ask"
+
+
+async def test_a_saved_run_whose_approved_tool_enqueued_a_note_is_told_without_its_log() -> None:
+    asker = _Asker(await _user_named("asker"), None, _approved_note)
+    await asker.approved([])
+    before, asker.runs.reads = asker.row, []
+
+    await asker.turn("m4", source="m3", notes=[])
+
+    assert ("m3", 2) not in asker.runs.reads
+    assert asker.row[: len(before)] == before
 
 
 async def test_an_edit_stored_in_its_place_is_no_edit_when_it_is_posted_again() -> None:

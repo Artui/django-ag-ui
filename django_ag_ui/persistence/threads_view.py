@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any, cast
 
-from ag_ui.core import ActivityMessage, ActivitySnapshotEvent, Message
+from ag_ui.core import Message
 from asgiref.sync import markcoroutinefunction
 from django.core.exceptions import ValidationError
 from django.db.models import Q
@@ -32,9 +32,9 @@ from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from django_ag_ui.persistence.types.child_threads import ChildThreads
 from django_ag_ui.persistence.types.mount_identity import MountIdentity
-from django_ag_ui.persistence.types.thread_activity import ThreadActivity
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
 from django_ag_ui.persistence.utils import messages_from_jsonable, messages_to_jsonable
+from django_ag_ui.persistence.with_activities import with_activities
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
@@ -217,11 +217,10 @@ class ThreadsView:
             # Parsed on the way out: older rows hold Python field names, not the wire keys.
             messages = messages_from_jsonable(conversation.messages)
             messages, offered = split_guides_offered(messages)
-            messages = await self._merge_activities(thread_id, messages, request)
             return JsonResponse(
                 {
                     "thread_id": conversation.thread_id,
-                    "messages": messages_to_jsonable(messages),
+                    "messages": await self._merge_activities(thread_id, messages, request),
                     "guides_offered": offered,
                 }
             )
@@ -259,14 +258,15 @@ class ThreadsView:
 
     async def _merge_activities(
         self, thread_id: str, messages: list[Message], request: HttpRequest
-    ) -> list[Message]:
-        """``messages`` with the source's activities put back, or unchanged."""
+    ) -> list[dict[str, Any]]:
+        """``messages`` as sent, with the source's activities put back."""
+        sent = messages_to_jsonable(messages)
         if self._thread_activity_source is None:
-            return messages
+            return sent
         activities = await self._thread_activity_source.activities_for(
             thread_id, messages=messages, request=request
         )
-        return _with_activities(messages, activities)
+        return with_activities(sent, activities)
 
     async def _rename(self, request: HttpRequest, thread_id: str) -> HttpResponseBase:
         title = _parse_title(request)
@@ -277,51 +277,6 @@ class ThreadsView:
             return JsonResponse({"error": "not found"}, status=404)
         await self._store.rename(thread_id, title, request=request)
         return JsonResponse({"thread_id": thread_id, "title": title})
-
-
-def _with_activities(
-    messages: list[Message], activities: Sequence[ThreadActivity]
-) -> list[Message]:
-    """``messages`` with each activity at its anchor, or in place of the copy they hold."""
-    order: list[str] = []
-    anchors: dict[str, str | None] = {}
-    events: dict[str, ActivitySnapshotEvent] = {}
-    known = {message.id for message in messages}
-    kept = {message.id for message in messages if isinstance(message, ActivityMessage)}
-    for activity in activities:
-        message_id = activity.event.message_id
-        if message_id not in events:
-            order.append(message_id)
-            anchor = activity.after_message_id
-            anchors[message_id] = anchor if anchor in known else None
-        events[message_id] = activity.event
-    trailing: list[Message] = []
-    following: dict[str, list[Message]] = {}
-    for message_id in order:
-        if message_id in kept:
-            continue
-        materialised = _as_activity_message(events[message_id])
-        anchor = anchors[message_id]
-        if anchor is None:
-            trailing.append(materialised)
-        else:
-            following.setdefault(anchor, []).append(materialised)
-    merged: list[Message] = []
-    for message in messages:
-        event = events.get(message.id) if message.id in kept else None
-        merged.append(message if event is None else _as_activity_message(event))
-        merged.extend(following.get(message.id, ()))
-    merged.extend(trailing)
-    return merged
-
-
-def _as_activity_message(event: ActivitySnapshotEvent) -> ActivityMessage:
-    """The transcript message a live ``ACTIVITY_SNAPSHOT`` becomes in the client."""
-    return ActivityMessage(
-        id=event.message_id,
-        activity_type=event.activity_type,
-        content=event.content,
-    )
 
 
 def _child_status(child: ChildSession) -> dict[str, Any]:

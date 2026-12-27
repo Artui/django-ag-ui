@@ -150,7 +150,7 @@ async def test_a_branch_whose_answer_reads_the_same_shows_the_image_its_model_re
     assert mount.shown == {"u1": ["one", b"a"], "u3": ["three"]}
 
 
-async def test_an_image_sent_again_beside_a_new_prompt_stays_where_the_thread_shows_it() -> None:
+async def test_an_image_sent_again_beside_a_new_prompt_stays_when_that_one_is_asked_again() -> None:
     mount = _Mount(await _user_named("brancher"), logged=False)
     first, again = _prompt("u1", [_image("a")]), _prompt("u1", [_image("b")])
     await mount.run("r1", first)
@@ -162,10 +162,13 @@ async def test_an_image_sent_again_beside_a_new_prompt_stays_where_the_thread_sh
     await mount.run("r4", _prompt("u4", "four"), source="r3")
     assert mount.shown == {"u1": [b"b"], "u3": ["three"], "u4": ["four"]}
 
-    # The turn that held the second image is asked again, so the model reads only the first.
+    # The model reads both images, and the thread shows the one sent last.
     await mount.run("r5", _prompt("u3", "three, again"), source="r3")
-    assert mount.read == [b"a"]
-    assert mount.shown == {"u1": [b"a"], "u3": ["three, again"]}
+    asked = [part for message in mount.seen[-1] for part in message.parts]
+    read = [part.content for part in asked if isinstance(part, UserPromptPart)]
+    images = [part.data for content in read for part in content if isinstance(part, BinaryContent)]
+    assert (images, read[-1]) == ([b"a", b"b"], "three, again")
+    assert mount.shown == {"u1": [b"b"], "u3": ["three, again"]}
 
 
 @_LOGGED
@@ -211,7 +214,7 @@ async def test_the_record_of_a_linked_file_does_not_hold_its_address(
     assert json.dumps(saved[-1].messages).count(address) == times
 
 
-async def test_a_compaction_that_copied_the_first_image_keeps_it_and_its_answer() -> None:
+async def test_a_compaction_that_copied_the_first_image_leaves_the_one_sent_last() -> None:
     thread = _Retried(await _user_named("brancher"), _copying(3), alike=False)
     await thread.turn("r1", posted=[_prompt("u1", [_ONE, _image("a")])], notes=[])
     again = [_prompt("u1", [_ONE, _image("b")]), _prompt("u2", "two")]
@@ -219,6 +222,6 @@ async def test_a_compaction_that_copied_the_first_image_keeps_it_and_its_answer(
 
     await thread.turn("r3", source="r2", posted=[_prompt("u3", "three")], notes=[])
 
-    first, answer = thread.row[:2]
-    assert _shows(first["content"]) == ["one", b"a"]
-    assert answer["content"] == "Answer 1."
+    first, second = thread.row[:2]
+    assert _shows(first["content"]) == ["one", b"b"]
+    assert second["content"] == "two"

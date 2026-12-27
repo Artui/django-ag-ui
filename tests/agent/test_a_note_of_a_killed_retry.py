@@ -185,7 +185,7 @@ async def test_a_later_resume_of_the_killed_retry_keeps_its_stored_note_once(
 
 async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one() -> None:
     thread = await _retried(_summarizing)
-    # It saves its calls, and leaves out what its tool enqueued.
+    # It saves its calls, and leaves what its tool enqueued to the next run.
     await thread.turn("m1", fails=True, notes=[["a note"]])
     stored = thread.short()
     await thread.turn("m2", source="m1", killed=True)
@@ -193,7 +193,7 @@ async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one() -> None:
     await thread.turn("m3", source="m2", notes=[])
 
     assert stored == ["m1", "call", "result"]
-    assert thread.short()[:4] == [*stored, "m2"]
+    assert thread.short()[:5] == [*stored, "a note", "m2"]
 
 
 async def _logless(mount: str, strategy: Any, *, alike: bool) -> _Retried:
@@ -214,9 +214,9 @@ async def _logless(mount: str, strategy: Any, *, alike: bool) -> _Retried:
     ("strategy", "alike", "kills", "stored"),
     [
         pytest.param(None, False, 2, 1, id="whole"),
-        pytest.param(None, True, 1, 0, id="equal-answers"),
+        pytest.param(None, True, 1, 1, id="equal-answers"),
         pytest.param(_sliding, False, 1, 1, id="compacts"),
-        pytest.param(_sliding, True, 1, 0, id="compacts-equal-answers"),
+        pytest.param(_sliding, True, 1, 1, id="compacts-equal-answers"),
         pytest.param(_sliding, False, 2, 0, id="compacts-killed-twice"),
         pytest.param(_copying, False, 2, 1, id="copies-killed-twice"),
     ],
@@ -278,7 +278,7 @@ async def test_a_killed_retry_that_noted_nothing_is_not_taken_for_a_saved_run(
 
 
 @pytest.mark.parametrize("strategy", [_sliding, None])
-async def test_a_note_after_a_saved_run_that_failed_on_its_tools_result_is_still_lost(
+async def test_a_note_is_stored_where_its_run_followed_one_that_failed_on_its_tools_result(
     strategy: Any,
 ) -> None:
     thread = await _retried(strategy, alike=False)
@@ -290,7 +290,30 @@ async def test_a_note_after_a_saved_run_that_failed_on_its_tools_result_is_still
     await thread.turn("m4", source="m3", notes=[])
 
     assert len(await thread.sent("m3")) == 1
-    assert thread.short()[2:] == ["m2", "call", "result", "m3", "call", "result", "m4", "answer"]
+    steps = ["call", "result"]
+    assert thread.short()[2:] == ["m2", *steps, "m3", *steps, "a note", "m4", "answer"]
+    assert _notes(thread.row) == await thread.sent("m3")
+
+
+@pytest.mark.parametrize("notes", [[["a note"]], [["a note"], []]], ids=["last", "compacted"])
+@pytest.mark.parametrize("ends", [False, True], ids=["resumed", "resumed-later"])
+@_EACH
+async def test_a_retry_after_a_run_that_failed_on_its_tools_result_keeps_its_note(
+    strategy: Any, ends: bool, notes: Any
+) -> None:
+    thread = await _retried(strategy)
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", fails=True)
+    await thread.turn("m3", source="m2", notes=[])
+    asked = [_user("m3", "m3")]
+    await thread.turn("again", source="m2", posted=asked, killed=True, notes=notes)
+    if ends:
+        await thread.turn("m4", source="again", killed=True, notes=[])
+
+    await thread.turn("m5", source="m4" if ends else "again", notes=[])
+
+    assert len(await thread.sent("again")) == 1
+    assert _notes(thread.row) == await thread.sent("again")
 
 
 @pytest.mark.parametrize("prompts", [["one", "two"], ["one", "two", "three"]], ids=["two", "three"])

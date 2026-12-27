@@ -102,7 +102,7 @@ def test_the_replay_knows_whose_messages_the_client_holds(shape: str, tmp_path: 
 
     before, run = _EVERY[shape][:2]
     for opened_at in range(1, len(run) + 1):
-        head, fold = replay_head(log_of(run[:opened_at]), [], before)
+        head, fold = replay_head(log_of(run[:opened_at]), before)
         sent = [*head, *(fold.sent(event) for event in run[1:])]
 
         [result] = _verify({"it": {"streams": [_sse(sent)]}}, tmp_path)["results"].values()

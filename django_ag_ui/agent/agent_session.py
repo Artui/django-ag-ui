@@ -18,6 +18,7 @@ from collections.abc import (
 )
 from contextlib import aclosing
 from dataclasses import dataclass, replace
+from functools import partial
 from hashlib import sha256
 from itertools import takewhile
 from types import MappingProxyType
@@ -69,10 +70,13 @@ from django_ag_ui.agent.address_digest import address_digest
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
+from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.continued_thread import continued_thread
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.enqueued_dump_adapter import EnqueuedDumpAdapter
+from django_ag_ui.agent.enqueued_parts import enqueued_parts
 from django_ag_ui.agent.event_timestamp import event_timestamp
 from django_ag_ui.agent.file_digest import file_digest
 from django_ag_ui.agent.full_transcript import full_transcript
@@ -84,9 +88,13 @@ from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
+from django_ag_ui.agent.is_joined import is_joined
+from django_ag_ui.agent.is_unbranched import is_unbranched
+from django_ag_ui.agent.keeps_turns_stored_since import keeps_turns_stored_since
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.live_runs import LiveRuns
+from django_ag_ui.agent.mark_client_prompts import MarkClientPrompts
 from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
@@ -102,11 +110,16 @@ from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.to_changed_files import to_changed_files
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
+from django_ag_ui.agent.types.client_prompt import ClientPrompt
+from django_ag_ui.agent.types.continued_thread import ContinuedThread
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.saved_run import SavedRun
+from django_ag_ui.agent.types.sent_prompt import SentPrompt
+from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
+from django_ag_ui.agent.under_sent_ids import under_sent_ids
 from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
@@ -115,9 +128,15 @@ from django_ag_ui.agent.utils import (
     raise_escaped_cancel,
     without_answered_by,
 )
+from django_ag_ui.agent.with_client_prompts import with_client_prompts
+from django_ag_ui.agent.with_listed_prompts import with_listed_prompts
 from django_ag_ui.agent.with_logged_notes import with_logged_notes
+from django_ag_ui.agent.with_own_answers import with_own_answers
+from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
+from django_ag_ui.agent.with_sent_prompts import with_sent_prompts
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
+from django_ag_ui.agent.with_stored_turns import with_stored_turns
 from django_ag_ui.agent.with_unsaved_notes import with_unsaved_notes
 from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
 from django_ag_ui.agent.without_dropped_results import without_dropped_results
@@ -125,8 +144,10 @@ from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
+from django_ag_ui.agent.without_unread_turns import without_unread_turns
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.constants import CLIENT_FILES_KEY, CLIENT_METADATA_KEY
 from django_ag_ui.mentions.posted_mentions import posted_mentions
 from django_ag_ui.mentions.resolve_from_source import resolve_from_source
 from django_ag_ui.mentions.resolve_mentions import resolve_mentions
@@ -244,8 +265,18 @@ class AgentSession:
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
+        self._thread: ContinuedThread | None = None
         if self._step_persistence() is not None:
             self._capabilities.append(MarkEnqueued(message_history or ()))
+            _, self._sent = continued_history(message_history or [], run_input.messages)
+            results = any(isinstance(message, ToolMessage) for message in self._sent)
+            approvals = bool(run_input.resume) or deferred_tool_results is not None
+            self._answers = results or approvals
+            self._thread = continued_thread(
+                message_history, run_input.messages, self._sent, answers=self._answers
+            )
+            listed = [*self._thread.before, *self._thread.sent] if self._thread else None
+            self._capabilities.append(MarkClientPrompts(listed))
         self._park = park
         self._waiting: tuple[RunWaiting, ...] = ()
         self._deps = deps
@@ -256,25 +287,27 @@ class AgentSession:
         self._mentions = tuple(m for m in mentions if not isinstance(m, AgentMentionSource))
         self._agents = tuple(m for m in mentions if isinstance(m, AgentMentionSource))
         self._act = act
+        asked_for = message_history
+        self._resumed = message_history or []
+        self._killed = unsaved_runs
+        if message_history is not None:
+            message_history = with_prompts_ahead(message_history, run_input.messages)
         self._message_history = message_history
         self._source_messages = source_messages
         saved = [run for run in unsaved_runs if isinstance(run, SavedRun)]
         self._saved_prompts = {prompt.id for run in saved for prompt in run.prompts}
         self._posts = tuple(run for run in unsaved_runs if run not in saved)
         history = message_history or []
-        replayed = _replayed(source_messages or [], self._posts, history)
-        self._row, self._unsaved_runs, self._kept_history, cut = replayed
+        cut = self._replay(history, self._posts)
+        if (turn := self._edit_not_held()) is not None:
+            cut = self._replay(history, (*self._posts, turn))
         noted = [run for run in unsaved_runs if isinstance(run, NotedRun)]
         self._noted = [run for run in noted if run.run_id not in cut]
-        left = {message.run_id for message in self._kept_history}
-        self._cut = len(self._kept_history) < len(history) or not left.issuperset(
-            self._unsaved_ids()
-        )
         self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
         self._refusal = compacted_away_turn(
-            message_history,
+            asked_for,
             source_messages,
             run_input.messages,
             preserve_file_data=config.preserve_file_data,
@@ -564,8 +597,70 @@ class AgentSession:
                     new_turn = saved
                     kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
                 kept = [_as_posted(message, again.get(message.id)) for message in kept]
+                kept = with_sent_prompts(kept, posted={message.id for message in new_turn})
+                if self._thread is not None and not self._answers:
+                    kept, new_turn = self._as_listed(self._thread, kept, new_turn)
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
+
+    def _as_listed(
+        self, thread: ContinuedThread, kept: list[Message], new_turn: list[Message]
+    ) -> tuple[list[Message], list[Message]]:
+        before = {prompt.id for prompt in thread.before}
+        sent = {prompt.id for prompt in thread.sent} | {m.id for m in new_turn} - before
+        new_turn = [message for message in self._sent if message.id in sent]
+        dumped = self._dumped(self._resumed)[0]
+        every = _every_copy(dumped)
+        asked = [message for run in self._killed for message in run.prompts]
+        resumed = thread.resumed
+        theirs = {prompt.id for prompt in resumed}
+        told = [(message.id, str(message.content)) for message, posted in every if posted]
+        marked = {name for name, _ in told}
+        row = self._source_messages or []
+        answered = _is_answered(self._resumed)
+        copies = [*(m for m, _ in every), *row, *asked, *self._run_input.messages]
+        if answered and self._killed:
+            replaced = {p.id for p in thread.before for m in copies if _is_told(p, m)}
+            whole = not _is_compacted(self._resumed)
+            kept = without_unread_turns(kept, thread.before, every, replaced=replaced, whole=whole)
+        named = theirs | sent
+        held = [m for m in kept if isinstance(m, UserMessage) and m.id in named]
+        as_listed = [ThreadPrompt.of(m) for m in held] == [p.in_turn(0) for p in thread.before]
+        whole = not _is_compacted(self._resumed)
+        known = named | {message.id for message in row}
+        as_listed &= all(m.id in known for m in kept if isinstance(m, UserMessage))
+        as_listed &= is_unbranched(row, resumed, dumped, whole=whole)
+        as_listed &= len(told) == len(set(told))
+        if as_listed and (
+            not whole or is_unbranched(kept, resumed, dumped, whole=True, ended=True)
+        ):
+            if whole or not before:
+                return kept, new_turn
+            return with_own_answers(kept, thread.before, resumed, self._row), new_turn
+        copies = [*kept, *copies]
+        # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
+        if _is_compacted(self._resumed) or not theirs <= marked:
+            if not before:
+                return [], new_turn
+            cut = sent | theirs - before
+            listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
+            return with_own_answers(listed, thread.before, resumed, row), new_turn
+        unsaved = {message.id for message in asked}
+        if not answered and keeps_turns_stored_since(row, resumed, before, self._killed):
+            cut = sent | unsaved - before
+            listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
+            return listed, new_turn
+        cut = sent | marked - before
+        ran_here = {message.run_id for message in self._resumed}
+        runs = [run for run in self._noted if run.run_id in ran_here]
+        noted = with_unsaved_notes(self._resumed, runs, self._row)
+        posted = [message for message, _ in _every_copy(self._dumped(noted)[0])]
+        listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
+        listed = with_logged_notes(listed, self._noted, self._row)
+        marks = [(message, SentPrompt.of(message)) for message in dumped]
+        added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
+        listed = with_stored_turns(listed, [self._row, kept], before, added=added)
+        return listed, new_turn
 
     def _with_stored(
         self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]
@@ -578,8 +673,13 @@ class AgentSession:
         said = without_tool_messages(row)
         kept = lend_answered_by(kept, row)
         named = {name for message in history if (name := get_ui_message_id(message))}
+        named |= {
+            m.id for m in kept if (mark := SentPrompt.of(m)) and mark.prompt and mark.prompt.id
+        }
         unsaved: list[Message] | None = None
         since = unsaved_since(whole, row, unsaved=self._unsaved_ids(), cut=self._cut)
+        if since is None and self._shorter:
+            since = len(history)
         if since is None and _is_compacted(history):
             earlier, run = self._parted(kept, history, _last_run(history))
             run = with_stored_joins(run, said)
@@ -606,6 +706,28 @@ class AgentSession:
             lost=lost.values(),
         )
         return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
+
+    def _replay(self, history: list[ModelMessage], runs: Sequence[UnsavedRun]) -> set[str]:
+        """Set what this run goes on from, and return which ``runs`` it cuts."""
+        replayed = _replayed(self._source_messages or [], runs, history)
+        self._row, self._unsaved_runs, self._kept_history, cut = replayed
+        left = {message.run_id for message in self._kept_history}
+        self._shorter = len(self._kept_history) < len(history)
+        self._cut = self._shorter or not left.issuperset(self._unsaved_ids())
+        return cut
+
+    def _edit_not_held(self) -> UnsavedRun | None:
+        """This run, where it edits a prompt that the history does not name, so cannot cut at."""
+        if not self._posts:
+            return None
+        _, new_turn = continued_history([], self._run_input.messages)
+        prompts = tuple(m for m in new_turn if isinstance(m, UserMessage))
+        asked = [prompt for run in self._posts for prompt in run.prompts]
+        said = _said_texts([*(self._source_messages or []), *asked])
+        named = {get_ui_message_id(m) for m in self._with_own_ids(self._kept_history)}
+        if not any(_is_edit(prompt, said) and prompt.id not in named for prompt in prompts):
+            return None
+        return UnsavedRun(self._run_input.run_id, prompts)
 
     def _to_changed_files(
         self, read: list[ModelMessage], posted: Iterable[Message]
@@ -640,16 +762,20 @@ class AgentSession:
         """``history``, each prompt of an unsaved run apart from what it was joined to."""
         posted = [prompt for run in self._posts for prompt in run.prompts]
         ids = {prompt.id for prompt in posted}
+        said = _said_texts(self._source_messages or [])
+        replaced = {said[prompt.id] for prompt in posted if _is_edit(prompt, said)}
         row = {message.id for message in self._row}
         added = {run.run_id: row.union(p.id for p in run.prompts) for run in self._unsaved_runs}
         named = {name for message in history if (name := get_ui_message_id(message))}
         whole_row = self._cut or _is_compacted(history)
+        results = {m.tool_call_id for m in self._row if isinstance(m, ToolMessage)}
         out: list[ModelMessage] = []
         for message in history:
             post = get_ui_message_id(message)
             if post in ids or post and message.run_id in added:
                 own = added.get(message.run_id or "", ids) - named
-                split = _apart(message, posted, own, alone=whole_row)
+                notes = _notes_after(results, message)
+                split = _apart(message, posted, own, replaced, notes=notes, alone=whole_row)
                 named |= {name for one in split if (name := get_ui_message_id(one))}
                 out += split
             else:
@@ -670,7 +796,8 @@ class AgentSession:
         shown = self._for_client(_without_compactions(history))
         files = self._config.preserve_file_data
         dumped = EnqueuedDumpAdapter.dump_messages(shown, preserve_file_data=files)
-        return _without_server_files(shown, dumped), history_prompts(shown, dumped)
+        named = under_sent_ids(dumped)
+        return _without_server_files(shown, named), history_prompts(shown, named)
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
@@ -870,8 +997,8 @@ class AgentSession:
 
 _Told = Callable[[], Awaitable[str | None]]
 _FED_BACK = frozenset({"tool-return", "retry-feedback"})
-_CLIENT_FILES = "django_ag_ui_client_files"
-_CLIENT_METADATA = "django_ag_ui_client_metadata"
+_CLIENT_FILES = CLIENT_FILES_KEY
+_CLIENT_METADATA = CLIENT_METADATA_KEY
 
 
 @dataclass
@@ -890,7 +1017,7 @@ class _ClientFilesAdapter(OutcomeAGUIAdapter):
             digests = [] if _CLIENT_FILES in metadata else _client_files(message)
             if digests or _CLIENT_FILES in metadata:
                 message.metadata = {**metadata, _CLIENT_FILES: digests}
-        return loaded
+        return with_client_prompts(loaded, messages, partial(super().load_messages, **kwargs))
 
     def sanitize_messages(
         self, messages: Sequence[ModelMessage], **kwargs: Any
@@ -973,19 +1100,22 @@ def _replayed(
     latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
     held: dict[str, str | None] = {message.id: None for message in row}
     said = _said_texts(row)
-    unanswered = {m.id for m in takewhile(lambda m: isinstance(m, UserMessage), reversed(row))}
+    last = takewhile(lambda message: isinstance(message, UserMessage), reversed(row))
+    unanswered = {message.id: message for message in last if isinstance(message, UserMessage)}
     order = [run.run_id for run in runs]
     before = takewhile(lambda message: message.run_id not in order, history)
     branched = {get_ui_message_id(message) for message in before}
     cuts_any = _is_compacted(history)
     dropped: set[str] = set()
     edge: str | None = None
-    for run in runs:
+    for at, run in enumerate(runs):
         asked = () if run.run_id in answering else run.prompts
         edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
         if (first := next((name for name in held if name in edited), None)) is not None:
             by = held[first]
-            earlier_never_had_it = not (by or cuts_any or first in branched)
+            stored = unanswered.get(first)
+            joined = stored is not None and is_joined(stored, history, runs[:at])
+            earlier_never_had_it = not (by or cuts_any or first in branched or joined)
             if not earlier_never_had_it:
                 dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
             edge = edge if by else first
@@ -999,7 +1129,7 @@ def _replayed(
                 dropped.update(set(order[begun : order.index(run.run_id)]) - left)
                 held = {kept: by for kept, by in held.items() if kept not in after}
         posted = {prompt.id for prompt in run.prompts}
-        for name in posted & unanswered:
+        for name in posted & unanswered.keys():
             if held.get(name, "") is None:
                 del held[name]
         for prompt in run.prompts:
@@ -1011,7 +1141,7 @@ def _replayed(
         for run in runs
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
-    history = [message for message in history if message.run_id not in dropped]
+    history = _less_runs(history, dropped)
     kept_history = _less_cut(history, kept, edge, order) if runs else history
     return told, added, kept_history, dropped
 
@@ -1019,22 +1149,36 @@ def _replayed(
 def _answering(
     runs: Sequence[UnsavedRun], row: Sequence[Message], history: Sequence[ModelMessage]
 ) -> set[str]:
-    """Which ``runs`` answered an open call, whose result a compaction may have dropped."""
+    """Which ``runs`` answered an open call, and were not just sent what a failed run left."""
     posts = {m.run_id: m for m in history if m.run_id and get_ui_message_id(m)}
+    told = {message.tool_call_id for message in row if isinstance(message, ToolMessage)}
     found = {
         run_id
         for run_id, post in posts.items()
-        if any(isinstance(part, ToolReturnPart) for part in post.parts)
+        if any(isinstance(p, ToolReturnPart) and p.tool_call_id not in told for p in post.parts)
     }
     if runs and runs[0].run_id not in posts and _open_calls(row):
         found.add(runs[0].run_id)
-    return found
+    return found & {run.run_id for run in runs if run.answers}
 
 
 def _open_calls(row: Sequence[Message]) -> set[str]:
     calls = [m.tool_calls or () for m in row if isinstance(m, AssistantMessage)]
     answered = {m.tool_call_id for m in row if isinstance(m, ToolMessage)}
     return {call.id for made in calls for call in made} - answered
+
+
+def _less_runs(history: list[ModelMessage], dropped: Collection[str]) -> list[ModelMessage]:
+    """A compaction can put the result of a kept call in the first request of a dropped run."""
+    kept: list[ModelMessage] = []
+    called: set[str] = set()
+    for message in history:
+        if message.run_id not in dropped:
+            called |= {part.tool_call_id for part in message.parts if part.part_kind == "tool-call"}
+            kept.append(message)
+        elif parts := [p for p in message.parts if getattr(p, "tool_call_id", None) in called]:
+            kept.append(ModelRequest(parts=cast("Any", parts)))
+    return kept
 
 
 def _less_cut(
@@ -1084,16 +1228,24 @@ def _reads_otherwise(message: ModelMessage, text: str) -> bool:
 
 
 def _apart(
-    message: ModelMessage, posted: Sequence[UserMessage], own: set[str], *, alone: bool
+    message: ModelMessage,
+    posted: Sequence[UserMessage],
+    own: set[str],
+    replaced: set[str],
+    *,
+    notes: list[Any],
+    alone: bool,
 ) -> list[ModelMessage]:
-    """``message`` split after its ``own`` prompts, less others ``posted``, or all if ``alone``."""
+    """``message`` split after its ``own`` prompts, less those of others or ``replaced``."""
     left = set(own)
     marks = {key: mark for key, mark in (message.metadata or {}).items() if key != _CLIENT_METADATA}
     out: list[ModelMessage] = []
     parts: list[Any] = []
+    recorded = ClientPrompt.KEY in marks
+    sent = {id(part): held.id for part, held in client_prompts_of(message) if held and recorded}
     for part in message.parts[:-1]:
         parts.append(part)
-        if not isinstance(part, UserPromptPart):
+        if not isinstance(part, UserPromptPart) or part in notes:
             continue
         dumped = OutcomeAGUIAdapter.dump_messages([ModelRequest(parts=[part])])
         texts = [said_prompts(one)[0].text for one in dumped]
@@ -1105,9 +1257,19 @@ def _apart(
             set_ui_message_id(split, name)
             out.append(split)
             parts = []
-        elif alike or alone:
+        elif (alike or alone or not replaced.isdisjoint(texts)) and (
+            sent.get(id(part), "") != get_ui_message_id(message)
+        ):
             parts.pop()
     return [*out, replace(message, parts=[*parts, message.parts[-1]])]
+
+
+def _notes_after(results: Collection[str], message: ModelMessage) -> list[Any]:
+    """What tools enqueued in ``message``, where it also holds one of the ``results``."""
+    if not any(getattr(part, "tool_call_id", None) in results for part in message.parts):
+        return []
+    named = [parts for name, parts in enqueued_parts(message) if name is not None]
+    return [part for parts in named for part in parts]
 
 
 def _uncalled(row: Sequence[Message]) -> list[Message]:
@@ -1133,6 +1295,19 @@ def _is_earlier(message: ModelMessage, run_id: str) -> bool:
         and message.run_id != run_id
         and not any(isinstance(part, ToolReturnPart) for part in message.parts)
     )
+
+
+def _is_answered(history: Sequence[ModelMessage]) -> bool:
+    """Whether the model replied in the last run; its last results, if killed there, name no run."""
+    if any(isinstance(message, ModelResponse) for message in history[_last_run(history) :]):
+        return True
+    return ClientPrompt.KEY not in (history[-1].metadata or {})
+
+
+def _is_told(prompt: ThreadPrompt, message: Message) -> bool:
+    if not isinstance(message, UserMessage) or message.id != prompt.id:
+        return False
+    return all(prompt.likeness(message))
 
 
 def _last_run(history: Sequence[ModelMessage]) -> int:
@@ -1168,32 +1343,49 @@ def _without_server_files(
     history: Sequence[ModelMessage], dumped: Sequence[Message]
 ) -> list[Message]:
     """``history`` as ``dumped``, its prompts keeping only the inline files the client sent."""
-    sent = {
-        get_ui_message_id(message): digests
-        for message in history
-        if (digests := (message.metadata or {}).get(_CLIENT_FILES))
-    }
+    marks: dict[str | None, dict[str, Any]] = {}
+    for message in history:
+        held = {key: value for key, value in (message.metadata or {}).items() if value}
+        marks.setdefault(get_ui_message_id(message), {}).update(held)
     kept: list[Message] = []
     for message in dumped:
-        if message.id not in sent or not isinstance(message.content, list):
-            kept += strip_binary_content([message])
-            continue
-        left = Counter(sent[message.id])
-        parts = []
-        for part in message.content:
-            digest = file_digest(part)
-            if digest is None or left[digest]:
-                left[digest] -= 1
-                parts.append(part)
-        if parts:
-            kept.append(message.model_copy(update={"content": parts}))
-    carried = {get_ui_message_id(m): (m.metadata or {}).get(_CLIENT_METADATA) for m in history}
-    return [
-        message.model_copy(update={"metadata": {**held, **(message.metadata or {})}})
-        if (held := carried.get(message.id))
-        else message
-        for message in kept
-    ]
+        held = marks.get(message.id, {})
+        files, metadata = held.get(_CLIENT_FILES), held.get(_CLIENT_METADATA)
+        if mark := SentPrompt.of(message):
+            files = mark.prompt.files if mark.prompt else None
+            metadata = mark.prompt.metadata if mark.prompt else None
+        if files and isinstance(message.content, list):
+            left: Counter[str | None] = Counter(files)
+            parts = []
+            for part in message.content:
+                digest = file_digest(part)
+                if digest is None or left[digest]:
+                    left[digest] -= 1
+                    parts.append(part)
+            shown = [message.model_copy(update={"content": parts})] if parts else []
+        else:
+            shown = strip_binary_content([message])
+        if metadata:
+            shown = [
+                one.model_copy(update={"metadata": {**metadata, **(one.metadata or {})}})
+                for one in shown
+            ]
+        kept += shown
+    return kept
+
+
+def _every_copy(dumped: Sequence[Message]) -> list[tuple[Message, bool]]:
+    """Each message of ``dumped``, a prompt under the id it was posted by, and if a client did."""
+    out: list[tuple[Message, bool]] = []
+    for message in dumped:
+        mark = SentPrompt.of(message)
+        if mark is None:
+            out.append((message, False))
+        elif mark.prompt is not None:
+            held = {k: v for k, v in (message.metadata or {}).items() if k != SentPrompt.KEY}
+            update = {"id": mark.prompt.id or message.id, "metadata": held or None}
+            out.append((message.model_copy(update=update), bool(mark.prompt.id)))
+    return out
 
 
 __all__ = ["AgentSession"]

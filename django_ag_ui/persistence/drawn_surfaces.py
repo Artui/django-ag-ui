@@ -16,7 +16,8 @@ class DrawnSurfaces:
 
     Pass it as ``AGUIServer(thread_activity_source=DrawnSurfaces(step_store))``. A reloaded
     thread then holds each surface its runs drew, after the tool message that drew it, and
-    the surface can be saved as a widget.
+    the surface can be saved as a widget. So does the thread a client that rejoins a run
+    is sent.
 
     ``step_store`` is the ``request -> StepStore`` callable the server's own ``step_store=``
     takes. Pass the same object to both: a save reads the server's, so a surface that only

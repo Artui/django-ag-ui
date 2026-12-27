@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.0] — 2026-12-27
+
+### Fixed
+
+- **A resume keeps every prompt of the thread, with its id, its files and its metadata.** After a resume of an
+  earlier run had cut a turn from the thread, a resume of that turn could store a prompt without its image, its
+  `metadata` or its id: the first of two sent in one turn, one that a capability had added a prompt to, one whose
+  run failed before any reply, and one sent after a run that failed past a tool call. Each step snapshot now lists
+  the thread's prompts in order, and the stored thread follows that list. The list takes about 210 bytes for a
+  prompt with one file, once in every snapshot. A run recorded by an earlier release has none, and is resumed as before.
+- **A prompt of a killed run is no longer lost where a later run was sent a stored prompt.** A run that resumed one
+  before the thread's last, and was killed, could lose its new prompt once the next run was killed too. So could an
+  image posted ahead of another prompt. This lifts that limit of 0.132.0.
+- **A resume of an earlier run shows the text and the image that run was sent** where a branch edited both, where the
+  prompt was only an image, and where a capability had added a prompt. The thread kept the branch's version before.
+- **An answered question or approval keeps its call and its result** where a branch that was sent the same new prompt
+  got the same answer.
+- **A tool's message is stored where a compaction in a later, killed run removed it.** The run that enqueued it had
+  failed on the tool's result, and the message was lost.
+- **An edited prompt keeps its new text in the thread after a killed run.** Where a person edited a prompt, and that
+  run or one before it was killed before its save, the old text could come back in the stored thread, or the turns the edit had
+  replaced could stay. That was so where the prompt had got no answer, where a compaction had dropped it from the
+  resumed history, and where the run before had failed after a tool call. The thread now holds the new text, once, and
+  what it replaced is gone. After such a failed run, a prompt posted ahead of another also keeps its own id, and a
+  message that a tool enqueued in the killed run is stored. That takes a `run_store=` and a signed-in user, and a thread
+  already stored wrongly is not changed.
+  Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
+  client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
+  also be lost, and an edit can be lost with its answer where the client posted the whole thread to the next run and
+  that one was killed too: the old text and its answer stay. Where a compaction keeps a single message, an edited
+  prompt can stand above the answer to its old version. Also after a compaction, where a prompt was sent to a
+  killed run, then again with a new one to a second killed run, and that new one is sent again, the first run's answer
+  or tool step can be lost, or stand above its prompt. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **A client that rejoins a run sees the charts and surfaces that opening the thread shows.** What
+  `thread_activity_source=` returns was missing from the messages a rejoin starts with, also for a client that
+  had them on screen. They are now in their places there, as on `threads/<id>/`. One the run itself draws
+  shows once, where the run draws it, or in its earlier place where an earlier turn drew it first. So the source is
+  now also asked when a client rejoins a run, with the thread that run began on as `messages`. If it raises, the
+  error is logged and the replay goes on without its charts. Without a source, a client that rejoins a later turn
+  still loses a chart an earlier turn pushed, and with one, a patch other than a `replace` that a later turn
+  sends such a chart is applied twice on a rejoin. See [Putting a pushed chart back on
+  reload](https://artui.github.io/django-ag-ui/charts/#putting-a-pushed-chart-back-on-reload).
+
+### Changed
+
+- **A turn that only another branch holds leaves the thread on a resume**, unless the resumed run's history was
+  compacted or that run was killed before the model answered. Some of them stayed before.
+- **One of several prompts sent in one turn can be sent again to a resumed run**, and cuts the thread there. It
+  ended in `RUN_ERROR` unless it was the last. The model still reads the whole turn ahead of it.
+- **A stored prompt that is posted ahead of a new one with other files replaces the stored one**, and what followed
+  it leaves the thread, as when its text is edited. It kept its place, its files and its answer before.
+- **After a compaction, a prompt that it removed is refused in more cases**, because the thread no longer loses the
+  id it is told by. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
 ## [0.133.0] — 2026-12-26
 
 ### Fixed
@@ -7260,7 +7316,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.133.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...HEAD
+[0.134.0]: https://github.com/Artui/django-ag-ui/compare/v0.133.0...v0.134.0
 [0.133.0]: https://github.com/Artui/django-ag-ui/compare/v0.132.0...v0.133.0
 [0.132.0]: https://github.com/Artui/django-ag-ui/compare/v0.131.0...v0.132.0
 [0.131.0]: https://github.com/Artui/django-ag-ui/compare/v0.130.0...v0.131.0
