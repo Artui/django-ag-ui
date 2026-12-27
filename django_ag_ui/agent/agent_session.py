@@ -617,12 +617,12 @@ class AgentSession:
         told = [(message.id, str(message.content)) for message, posted in every if posted]
         marked = {name for name, _ in told}
         row = self._source_messages or []
-        ran = self._resumed[_last_run(self._resumed) :]
-        answered = any(isinstance(message, ModelResponse) for message in ran)
+        answered = _is_answered(self._resumed)
+        copies = [*(m for m, _ in every), *row, *asked, *self._run_input.messages]
         if answered and self._killed:
-            kept = without_unread_turns(
-                kept, thread.before, every, whole=not _is_compacted(self._resumed)
-            )
+            replaced = {p.id for p in thread.before for m in copies if _is_told(p, m)}
+            whole = not _is_compacted(self._resumed)
+            kept = without_unread_turns(kept, thread.before, every, replaced=replaced, whole=whole)
         named = theirs | sent
         held = [m for m in kept if isinstance(m, UserMessage) and m.id in named]
         as_listed = [ThreadPrompt.of(m) for m in held] == [p.in_turn(0) for p in thread.before]
@@ -637,7 +637,7 @@ class AgentSession:
             if whole or not before:
                 return kept, new_turn
             return with_own_answers(kept, thread.before, resumed, self._row), new_turn
-        copies = [*kept, *(m for m, _ in every), *row, *asked, *self._run_input.messages]
+        copies = [*kept, *copies]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
         if _is_compacted(self._resumed) or not theirs <= marked:
             if not before:
@@ -1141,7 +1141,7 @@ def _replayed(
         for run in runs
     )
     told = [_as_posted(message, latest.get(message.id)) for message in kept]
-    history = [message for message in history if message.run_id not in dropped]
+    history = _less_runs(history, dropped)
     kept_history = _less_cut(history, kept, edge, order) if runs else history
     return told, added, kept_history, dropped
 
@@ -1166,6 +1166,19 @@ def _open_calls(row: Sequence[Message]) -> set[str]:
     calls = [m.tool_calls or () for m in row if isinstance(m, AssistantMessage)]
     answered = {m.tool_call_id for m in row if isinstance(m, ToolMessage)}
     return {call.id for made in calls for call in made} - answered
+
+
+def _less_runs(history: list[ModelMessage], dropped: Collection[str]) -> list[ModelMessage]:
+    """A compaction can put the result of a kept call in the first request of a dropped run."""
+    kept: list[ModelMessage] = []
+    called: set[str] = set()
+    for message in history:
+        if message.run_id not in dropped:
+            called |= {part.tool_call_id for part in message.parts if part.part_kind == "tool-call"}
+            kept.append(message)
+        elif parts := [p for p in message.parts if getattr(p, "tool_call_id", None) in called]:
+            kept.append(ModelRequest(parts=cast("Any", parts)))
+    return kept
 
 
 def _less_cut(
@@ -1282,6 +1295,19 @@ def _is_earlier(message: ModelMessage, run_id: str) -> bool:
         and message.run_id != run_id
         and not any(isinstance(part, ToolReturnPart) for part in message.parts)
     )
+
+
+def _is_answered(history: Sequence[ModelMessage]) -> bool:
+    """Whether the model replied in the last run; its last results, if killed there, name no run."""
+    if any(isinstance(message, ModelResponse) for message in history[_last_run(history) :]):
+        return True
+    return ClientPrompt.KEY not in (history[-1].metadata or {})
+
+
+def _is_told(prompt: ThreadPrompt, message: Message) -> bool:
+    if not isinstance(message, UserMessage) or message.id != prompt.id:
+        return False
+    return all(prompt.likeness(message))
 
 
 def _last_run(history: Sequence[ModelMessage]) -> int:

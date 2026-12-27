@@ -33,7 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already stored wrongly is not changed.
   Known limits: a run resumed after such an edit can still send the model the old text beside the new one, until the
   client posts the whole thread. After a compaction, the answer of a killed run that was never sent the prompt can
-  also be lost. See [Which run a resume
+  also be lost, and an edit can be lost with its answer where the client posted the whole thread to the next run and
+  that one was killed too: the old text and its answer stay. Also after a compaction, where a prompt was sent to a
+  killed run, then again with a new one to a second killed run, and that new one is sent again, the first run's answer
+  or tool step can be lost, or stand above its prompt. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **A client that rejoins a run sees the charts and surfaces that opening the thread shows.** What
   `thread_activity_source=` returns was missing from the messages a rejoin starts with, also for a client that
