@@ -1720,7 +1720,9 @@ then follows it to its end:</p>
    before it reads the snapshot, so one that held nothing would show the new prompt above
    the earlier history. The JSON answer below keeps the <code>input</code>.</li>
 <li>One <code>MESSAGES_SNAPSHOT</code>: the thread the run began on, its new turn included. The run logs
-   that thread as it starts, so the question shows before the conversation row is saved.</li>
+   that thread as it starts, so the question shows before the conversation row is saved. The
+   charts and surfaces that <a href="../charts/#putting-a-pushed-chart-back-on-reload"><code>thread_activity_source=</code></a>
+   returns are in it, as on <code>threads/&lt;id&gt;/</code>, except what the run draws itself.</li>
 <li>Every later event of the run, each with an SSE <code>id:</code> holding its sequence number, until
    <code>RUN_FINISHED</code> or <code>RUN_ERROR</code>. A tool call that names a parent which is not an assistant
    message is sent without that parent, since the client would refuse it. An event that names a
@@ -1744,7 +1746,8 @@ stored thread:</p>
 <ul>
 <li><strong>A deleted thread's earlier turns do not come back.</strong> The replay shows the run's own new
   turn (the messages after the last answer the client posted) and what the run did. A run whose
-  save failed, on a thread with no row, reads the same.</li>
+  save failed, on a thread with no row, reads the same. <code>thread_activity_source=</code> is not asked
+  for either.</li>
 <li><strong>Messages a host removed, edited or added show as the row has them</strong>, with these exceptions:<ul>
 <li>What the run streamed is replayed as it was streamed, and an earlier message the run wrote
   to, called a tool from or drew over opens as it was before the run. Neither an edit to such
@@ -1776,14 +1779,27 @@ when the snapshot has none, which would write a held thought twice. So:</p>
 <p>Unless the stored thread changed after the run, a client that starts with nothing ends with the
 messages that a client which watched the run holds. These cases are left:</p>
 <ul>
-<li><strong>A pushed chart the run was not given.</strong> A client loses an activity that was neither in the
-  messages posted to the run nor in the stored thread, where a pushed chart
-  <a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">is not kept</a>. That includes one only
-  <a href="../charts/#putting-a-pushed-chart-back-on-reload"><code>thread_activity_source=</code></a> returns; reading
-  <code>threads/&lt;id&gt;/</code> again brings that one back.</li>
-<li><strong>A client that loaded a stored thread without one of its thoughts.</strong> If it keeps its own
-  messages, the thought, or an activity the run drew over it, comes after them instead of in its
-  place.</li>
+<li><strong>An earlier turn's pushed chart, with no source to return it.</strong> A client that rejoins a later
+  turn loses a chart an earlier turn pushed, even one it has on screen, during the run and after
+  it. The stored thread <a href="../charts/#a-pushed-chart-is-not-in-the-stored-thread">does not keep it</a>,
+  and the client drops what the snapshot lacks. It stays if the chart was in the messages posted to
+  the run, or if <a href="../charts/#putting-a-pushed-chart-back-on-reload"><code>thread_activity_source=</code></a>
+  returns it.</li>
+<li><strong>A chart the source returns without a place.</strong> One with no <code>after_message_id</code> comes after the
+  run's new prompt. While the run is live, one the run has stored but not yet sent can show there
+  too, before the run draws it. One placed after a message the thread does not have is left out
+  until the run has ended. A client that rejoined while the run was live does not get it when the
+  run ends, only from another read of the thread. On a rejoin after the end, a chart the run's log
+  does not draw, placed after the run's own answer, comes before that answer, where <code>threads/&lt;id&gt;/</code>
+  puts it after.</li>
+<li><strong>A patch other than a <code>replace</code> to a chart an earlier turn drew.</strong> The source returns the chart
+  with the patch already in it, and the replay sends the patch again, so
+  <code>{"op": "add", "path": "/points/-", "value": 2}</code> leaves <code>[1, 2, 2]</code> where a client that watched
+  has <code>[1, 2]</code>. Patch by replacing values, as
+  <a href="../charts/#updating-a-chart-in-place"><code>chart_points_delta</code></a> does, or send a new snapshot.</li>
+<li><strong>A client that loaded a stored thread without one of its thoughts or charts.</strong> If it keeps its
+  own messages, what it lacked, or an activity the run drew over it, comes after them instead of
+  in its place.</li>
 <li><strong>A tool call whose id another agent used earlier in the thread</strong>, as when the subagents of two
   delegations both number their calls from one. A client that watched the run shows one call for
   both, in the earlier place. A replay leaves the earlier call and its answer out, and shows the
@@ -1796,7 +1812,12 @@ messages that a client which watched the run holds. These cases are left:</p>
 <li><strong>A file posted inline.</strong> Its bytes show only where the stored thread still holds the message
   unchanged.</li>
 <li><strong>A log an older release wrote.</strong> It does not hold the thread, so the replay works it out from
-  the stored one, and can get messages out of order or twice. This ends when the log is pruned.</li>
+  the stored one, and can get messages out of order, twice or without the text they had before the
+  run. This ends when the log is pruned. The same can happen where the store refused the log's copy
+  of the thread.</li>
+<li><strong>A turn from a mount with no <code>run_store=</code></strong>, where two mounts share a conversation store. The
+  replay is of the last run that has a log. The later turn can show before what that run did, and
+  a call that run made can be missing.</li>
 </ul>
 <h3 id="what-a-runs-log-keeps">What a run's log keeps<a class="headerlink" href="#what-a-runs-log-keeps" title="Permanent link">&para;</a></h3>
 <p><strong>Each run's log holds a copy of the thread it began on</strong>, without inline file bytes, beside the

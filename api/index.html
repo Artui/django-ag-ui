@@ -11900,9 +11900,10 @@ The rest mount only when their backend is <em>active</em>:</p>
 <li><code>threads</code> / <code>thread</code> — the conversation store is not a
   <code>NullConversationStore</code> (<code>threads/</code> + <code>threads/&lt;id&gt;/</code>, the history
   drawer's <code>data-threads-url</code>). A <code>thread_activity_source=</code> puts pushed
-  activities back into what that route serves; without one, a restored
-  thread is the model's message history and nothing else, which is where a
-  pushed chart is missing from. See
+  activities back into what that route serves, and into what
+  <code>threads/&lt;id&gt;/events/</code> opens with for a client that rejoins a run; without
+  one, a restored thread is the model's message history and nothing else,
+  which is where a pushed chart is missing from. See
   <a class="autorefs autorefs-internal" title="ThreadActivitySource" href="#django_ag_ui.ThreadActivitySource"><code>ThreadActivitySource</code></a>.</li>
 <li><code>attachments</code> / <code>attachment</code> — the attachment store is not a
   <code>NullAttachmentStore</code> (<code>attachments/</code> + <code>attachments/&lt;id&gt;/</code>, the
@@ -17631,7 +17632,9 @@ child's scope) and its status keys.</p>
 <p>Passed as <code>AGUIServer(thread_activity_source=...)</code>; consulted by
 <a class="autorefs autorefs-internal" title="ThreadsView" href="#django_ag_ui.ThreadsView"><code>ThreadsView</code></a> on
 <code>GET &lt;prefix&gt;threads/&lt;id&gt;/</code>, whose <code>messages</code> then carry the returned
-activities alongside the stored turns. Off unless supplied.</p>
+activities alongside the stored turns, and on <code>threads/&lt;id&gt;/events/</code> for the
+messages a client that rejoins a run is sent first. Off unless supplied, and
+never asked for a thread the caller does not own or that is not stored.</p>
 <p><strong>Why this is a hook and not a setting.</strong> A pushed activity deliberately
 never enters the model's message history -- that is the entire reason to
 push one rather than let the agent call a tool -- and the stored thread <em>is</em>
@@ -17659,9 +17662,12 @@ and its id is what
   
       dataclass
   " href="#django_ag_ui.ThreadActivity"><code>ThreadActivity.after_message_id</code></a> wants. They
-are the thread as stored; editing them changes nothing, since only the
+are the thread as stored, or on a rejoin the thread the run began on, without
+what the run itself has said; editing them changes nothing, since only the
 returned activities are merged in. One whose id the thread already holds, since the
 client posted it back with a later turn, replaces that copy in place.</p>
+<p>Return the same activities on a rejoin. One the run draws is left to the run's
+own events, unless it is placed after a message from before the run.</p>
 <p>Async because it runs on the event loop, next to the store's own reads: a
 Django ORM lookup here needs the <code>a</code>-prefixed queryset methods or
 <code>sync_to_async</code>, the same as any other view code in this package.</p>
@@ -17713,7 +17719,8 @@ Django ORM lookup here needs the <code>a</code>-prefixed queryset methods or
         <p>The <a class="autorefs autorefs-internal" title="ThreadActivitySource" href="#django_ag_ui.ThreadActivitySource"><code>ThreadActivitySource</code></a> of the agent's A2UI surfaces.</p>
 <p>Pass it as <code>AGUIServer(thread_activity_source=DrawnSurfaces(step_store))</code>. A reloaded
 thread then holds each surface its runs drew, after the tool message that drew it, and
-the surface can be saved as a widget.</p>
+the surface can be saved as a widget. So does the thread a client that rejoins a run
+is sent.</p>
 <p><code>step_store</code> is the <code>request -&gt; StepStore</code> callable the server's own <code>step_store=</code>
 takes. Pass the same object to both: a save reads the server's, so a surface that only
 another store holds is drawn again but cannot be saved. The store limits the read to the

@@ -1998,7 +1998,8 @@ permission the customers lack does not refresh for them either.</p>
 <h2 id="saving-after-a-reload">Saving after a reload<a class="headerlink" href="#saving-after-a-reload" title="Permanent link">&para;</a></h2>
 <p>A stored conversation holds the model's messages, not the surfaces drawn beside them. So with a
 <a href="../configuration/#conversation_store"><code>conversation_store=</code></a> a reloaded chat shows no surface to
-save. One line puts them back, <code>thread_activity_source=</code>:</p>
+save. One line puts them back, <code>thread_activity_source=</code>, also for a client that
+<a href="../detached-runs/#read-a-runs-events">rejoins a run</a>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">DrawnSurfaces</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
@@ -2032,7 +2033,7 @@ a save does, and places it after the tool message that drew it. Pass it the same
 <li>A capability that drops messages from the model's history without leaving a pydantic-ai
   <code>CompactionPart</code>, as a <code>ProcessHistory</code> that keeps only the last few does, also loses the surfaces
   drawn before the fork: the fork's history no longer shows that it made the call.</li>
-<li>Reading a thread costs at most two more reads of the step store for each of its runs, however many
+<li>Reading a thread or rejoining its run costs at most two more reads of the step store for each of its runs, however many
   tools they called. When a tool call of a fork drew nothing in the fork's own runs, the read goes on
   through the earlier runs of the thread it was forked from, at the same cost for each run. Each
   thread it goes back through adds one run lookup and one listing of that thread's runs.</li>
