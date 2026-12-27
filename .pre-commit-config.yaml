@@ -58,7 +58,7 @@ repos:
         types: [python]
 
   - repo: https://github.com/Artui/convention-checks
-    rev: v0.3.0
+    rev: v0.5.0
     hooks:
       - id: comment-budget
       - id: one-export
