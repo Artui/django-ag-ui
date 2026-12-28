@@ -74,6 +74,7 @@ from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.continued_thread import continued_thread
+from django_ag_ui.agent.cut_from import cut_from
 from django_ag_ui.agent.drop_reasoning_events import drop_reasoning_events
 from django_ag_ui.agent.enqueued_dump_adapter import EnqueuedDumpAdapter
 from django_ag_ui.agent.enqueued_parts import enqueued_parts
@@ -650,7 +651,11 @@ class AgentSession:
             stored = list(takewhile(lambda message: message.id not in asked_again, row))
             return with_own_answers(listed, thread.before, resumed, stored), new_turn
         unsaved = {message.id for message in asked}
-        if not answered and keeps_turns_stored_since(row, resumed, before, self._killed):
+        last_turn = {prompt.id for prompt in resumed if prompt.turn == resumed[-1].turn}
+        sent_a_stored_one = any(message.id in last_turn for message in row)
+        if not (answered or sent_a_stored_one) and keeps_turns_stored_since(
+            row, resumed, before, self._killed
+        ):
             cut = sent | unsaved - before
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
             return listed, new_turn
@@ -713,7 +718,8 @@ class AgentSession:
 
     def _replay(self, history: list[ModelMessage], runs: Sequence[UnsavedRun]) -> set[str]:
         """Set what this run goes on from, and return which ``runs`` it cuts."""
-        replayed = _replayed(self._source_messages or [], runs, history)
+        listed = [prompt.id for prompt in self._thread.resumed] if self._thread else []
+        replayed = _replayed(self._source_messages or [], runs, history, listed)
         self._row, self._unsaved_runs, self._kept_history, cut = replayed
         left = {message.run_id for message in self._kept_history}
         self._shorter = len(self._kept_history) < len(history)
@@ -1096,7 +1102,10 @@ def _is_edit(prompt: UserMessage, said: Mapping[str, str]) -> bool:
 
 
 def _replayed(
-    row: list[Message], runs: Sequence[UnsavedRun], history: list[ModelMessage]
+    row: list[Message],
+    runs: Sequence[UnsavedRun],
+    history: list[ModelMessage],
+    listed: Sequence[str],
 ) -> tuple[list[Message], tuple[UnsavedRun, ...], list[ModelMessage], set[str]]:
     """``row``, what ``runs`` add, ``history`` and the runs cut at a prompt a later one sent."""
     left = {message.run_id for message in history if message.run_id}
@@ -1126,17 +1135,21 @@ def _replayed(
             stored = unanswered.get(first)
             joined = stored is not None and is_joined(stored, history, runs[:at])
             earlier_never_had_it = not (by or cuts_any or first in branched or joined)
+            after, ahead = cut_from(first, held, listed)
             if not earlier_never_had_it:
-                dropped.update(order[order.index(by) if by else 0 : order.index(run.run_id)])
+                begun = order.index(by) if by else 0
+                dropped.update(set(order[begun : order.index(run.run_id)]) - ahead)
             edge = edge if by else first
-            after = list(held)[list(held).index(first) :]
             spared = left if earlier_never_had_it else ()
             held = {name: at for name, at in held.items() if name not in after or at in spared}
-        for name in [prompt.id for prompt in asked[-1:] if prompt.id in held]:
-            after = list(held)[list(held).index(name) :]
+        last = {prompt.id for prompt in asked[-1:]}
+        for name in [name for name in held if name in last.union(one.id for one in run.sent)]:
+            after, ahead = cut_from(name, held, listed)
+            if not after or not (ahead or name in last):
+                continue
             if held[name] is None or not any(held[later] in left for later in after):
                 begun = order.index(by) if (by := held[name]) else 0
-                dropped.update(set(order[begun : order.index(run.run_id)]) - left)
+                dropped.update(set(order[begun : order.index(run.run_id)]) - left - ahead)
                 held = {kept: by for kept, by in held.items() if kept not in after}
         posted = {prompt.id for prompt in run.prompts}
         for name in posted & unanswered.keys():
