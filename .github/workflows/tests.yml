@@ -237,6 +237,12 @@ jobs:
           # Django 6.1 requires Python 3.12+
           - python-version: "3.11"
             django-version: "6.1"
+        # The leg that holds the 100% gate. An `include` pair that the lists above no
+        # longer make becomes a leg of its own, so trimming them cannot drop the gate.
+        include:
+          - python-version: "3.14"
+            django-version: "6.1"
+            coverage: true
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -253,16 +259,16 @@ jobs:
       # coverage costs least on 3.14, which measures it through `sys.monitoring`.
       # The coverage badge reads this leg's artifact by name.
       - name: pytest, with the coverage gate
-        if: matrix.python-version == '3.14' && matrix.django-version == '6.1'
+        if: matrix.coverage
         run: |
           uv run --no-sync pytest -n 4 \
             --cov-report=xml:coverage.xml \
             --cov-report=html:htmlcov
       - name: pytest
-        if: ${{ !(matrix.python-version == '3.14' && matrix.django-version == '6.1') }}
+        if: ${{ !matrix.coverage }}
         run: uv run --no-sync pytest -n 4 --no-cov
       - name: Upload coverage artifact
-        if: always() && matrix.python-version == '3.14' && matrix.django-version == '6.1'
+        if: always() && matrix.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-py${{ matrix.python-version }}-django${{ matrix.django-version }}

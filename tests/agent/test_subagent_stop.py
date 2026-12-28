@@ -44,6 +44,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_events_view import _body, _drain, _events, _factory, _route, _server
 from tests.agent.test_subagent_task_control import _call
 from tests.agent.test_task_controls_view import Step, _model, _said
+from tests.move_the_clock_on import move_the_clock_on
 
 _SCHEMA = json.loads(
     (Path(__file__).parent.parent / "fixtures/contract/thread-runs.schema.json").read_text()
@@ -281,7 +282,7 @@ async def test_a_person_stops_a_delegation_and_the_run_goes_on() -> None:
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("control", [None, TaskControl()], ids=["plain", "task-controlled"])
 async def test_a_second_click_is_stopping_and_a_late_one_finds_no_delegation(
-    control: TaskControl | None,
+    control: TaskControl | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     child = _Child()
     child.clean.clear()
@@ -293,6 +294,8 @@ async def test_a_second_click_is_stopping_and_a_late_one_finds_no_delegation(
     await asyncio.wait({asyncio.ensure_future(child.stopping.wait())}, timeout=5)
     assert child.stopping.is_set(), first
     second = await run.stop()
+    move_the_clock_on(monkeypatch, 5)
+    await asyncio.sleep(0.01)  # so that a limit on the first stop would end it
     assert control is None or not first.done()
     child.clean.set()
     accepted = await _within(first)
