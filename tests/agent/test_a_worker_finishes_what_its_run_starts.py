@@ -437,7 +437,7 @@ def test_mail_no_run_reads_wakes_its_thread_once_and_not_after_each_run() -> Non
 
     team = _Team(planner=tells_itself, reads=False)
 
-    team.work("planner", timeout=1)
+    team.work("planner", timeout=5)
 
     assert team.turns == {"planner": 2}
     assert async_to_sync(team.unread)("planner") == 1

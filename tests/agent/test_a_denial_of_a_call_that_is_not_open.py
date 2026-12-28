@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -47,6 +48,7 @@ from tests.agent.test_an_approval_posted_with_the_whole_thread import (
 )
 from tests.agent.test_queued_browser_start import _post
 from tests.agent.test_resumed_history_through_the_view import _frames, _user, _user_named
+from tests.move_the_clock_on import move_the_clock_on
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -67,13 +69,14 @@ _TOLD = ("result", "c-purge", "Cancelled by user.")
 
 
 class _Stalls(_Purges):
-    """``stalls`` once, so that the run which tells the model something times out unanswered."""
+    """Stalls once, after ``stalls`` spends the limit of the run that tells the model something."""
 
-    stalls = False
+    stalls: Callable[[], None] | None = None
 
     async def _stream(self, messages: Any, info: Any) -> Any:
-        if self.stalls:
-            self.stalls = False
+        if self.stalls is not None:
+            spend_the_limit, self.stalls = self.stalls, None
+            spend_the_limit()
             await asyncio.sleep(60)
         async for part in super()._stream(messages, info):
             yield part
@@ -226,14 +229,16 @@ async def test_a_call_whose_queued_answer_was_stopped_can_still_be_denied(
 
 
 @pytest.mark.parametrize("mount", ["runs", "both"])
-async def test_a_denial_whose_run_timed_out_can_be_sent_again(mount: str) -> None:
+async def test_a_denial_whose_run_timed_out_can_be_sent_again(
+    mount: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     user = await _user_named("approver")
-    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=0.5)
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=60)
     thread = _Stalls(user, _PURGE, config=config, **_MOUNTS[mount])
     await thread.post("first", _user("u1", "purge it"))
-    thread.stalls = True
+    thread.stalls = lambda: move_the_clock_on(monkeypatch, 60)
     await thread.post("second", *_POSTED, answers=[_CANCELLED])
-    assert (thread.stalls, len(thread.seen)) == (False, 2)
+    assert (thread.stalls, len(thread.seen)) == (None, 2)
     await _is_idle_with_nothing_waiting(user, RunEndReason.TIMED_OUT)
 
     frames = await _taken(thread, "third", *_POSTED, answers=[_CANCELLED])
