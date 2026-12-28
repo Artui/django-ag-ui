@@ -383,8 +383,9 @@ the call and the other gets the `404`. django-spec-agents' `DefaultStepStore` do
   call gets the `404`, so it cannot run after it was denied.
 - **A run that ends before that gives the answer back**: it failed, timed out or was stopped before the
   call started. The person can then approve or deny the call again. That includes an approval whose run is
-  stopped during the database write that settles it. It does not include one whose run is stopped during the
-  next write, which records that the call started: the tool has not run, but the approval is used up.
+  stopped during the database write that settles it. It does not include one whose run is stopped, or
+  fails, during the next write, which records that the call started: the tool has not run, but the approval
+  is used up.
 - **A worker that is killed gives nothing back**, so its claim lapses once the longest a run may take
   (`RUN_TIMEOUT_SECONDS`) has passed since the answer, or after 30 seconds on a mount with no such limit.
   Until then the approval gets the `404`. If a run is still on its way to the call when its claim lapses
