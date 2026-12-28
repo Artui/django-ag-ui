@@ -584,6 +584,8 @@ class AgentSession:
                 self._row = _to_a_later_prompt(self._row, new_turn, self._dumped(whole)[0])
                 if self._cut or _is_compacted(whole):
                     resubmitted = {message.id for message in new_turn}
+                    if new_turn and new_turn[-1].id in {m.id for m in self._source_messages or []}:
+                        resubmitted.remove(new_turn[-1].id)
                     whole = with_unsaved_prompts(whole, self._unsaved_runs, resubmitted=resubmitted)
                     history, _ = continued_history(whole, posted, preserve_file_data=files)
                 if self._noted:
@@ -639,17 +641,22 @@ class AgentSession:
         ):
             if whole or not before:
                 return kept, new_turn
-            return with_own_answers(kept, thread.before, resumed, self._row), new_turn
+            kept = with_own_answers(kept, thread.before, resumed, self._row)
+            return self._with_lost_answers(kept, thread), new_turn
         copies = [*kept, *copies]
         # A host can fold turns away and leave no mark: then a prompt of the thread is missing.
         if _is_compacted(self._resumed) or not theirs <= marked:
             if not before:
                 return [], new_turn
-            cut = sent | theirs - before
+            left = marked - named.union(message.id for message in [*asked, *self._row])
+            answered_ones = {get_ui_message_id(message) for message in self._resumed}
+            kept = [m for m in kept if m.id not in left or m.id in answered_ones]
+            cut = sent | theirs - before | left
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
             asked_again = {prompt.id for run in self._posts for prompt in run.sent}
             stored = list(takewhile(lambda message: message.id not in asked_again, row))
-            return with_own_answers(listed, thread.before, resumed, stored), new_turn
+            listed = with_own_answers(listed, thread.before, resumed, stored)
+            return self._with_lost_answers(listed, thread), new_turn
         unsaved = {message.id for message in asked}
         last_turn = {prompt.id for prompt in resumed if prompt.turn == resumed[-1].turn}
         sent_a_stored_one = any(message.id in last_turn for message in row)
@@ -670,6 +677,30 @@ class AgentSession:
         added = {str(message.content) for message, mark in marks if mark and mark.prompt is None}
         listed = with_stored_turns(listed, [self._row, kept], before, added=added)
         return listed, new_turn
+
+    def _with_lost_answers(self, listed: list[Message], thread: ContinuedThread) -> list[Message]:
+        """``listed`` with the answers the killed runs went on from, up to where ``row`` differs."""
+        history = [message for run in self._killed for message in run.went_on_from]
+        if _is_compacted(history):
+            history = history[_last_run(history) :]
+        read = [message for message, _ in _every_copy(self._dumped(history)[0])]
+        read = with_logged_notes(read, self._noted, self._row)
+        ends = {prompt.turn: prompt.id for prompt in thread.resumed}
+        again = {prompt.id for run in self._killed for prompt in (*run.prompts, *run.sent)}
+        kept = [prompt for prompt in thread.before if prompt.id not in again]
+        row = [m for m in self._source_messages or [] if isinstance(m, UserMessage)]
+        copies = {message.id: message for message in row}
+        same = [one.id not in copies or _is_told(one, copies[one.id]) for one in thread.before]
+        alike = thread.before[: [*same, False].index(False)]
+        own = {one.id: one for one in alike if one in kept and ends[one.turn] == one.id}
+        shown = set().union(*map(_told_of, listed))
+        lost: dict[str, list[Message]] = {}
+        for at, message in enumerate(read, 1):
+            if message.id in own and _is_told(own[message.id], message):
+                answer = list(takewhile(lambda one: not isinstance(one, UserMessage), read[at:]))
+                if shown.isdisjoint(name for one in answer for name in _told_of(one)):
+                    lost[message.id] = answer
+        return [one for message in listed for one in (message, *lost.get(message.id, ()))]
 
     def _with_stored(
         self, whole: list[ModelMessage], history: list[ModelMessage], new_turn: list[Message]
@@ -714,7 +745,7 @@ class AgentSession:
             prompts=prompts,
             lost=lost.values(),
         )
-        return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
+        return [lost.get(m.id) or _as_logged(m, asked.get(m.id)) for m in transcript]
 
     def _replay(self, history: list[ModelMessage], runs: Sequence[UnsavedRun]) -> set[str]:
         """Set what this run goes on from, and return which ``runs`` it cuts."""
@@ -1091,6 +1122,15 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     return posted
 
 
+def _as_logged(stored: Message, logged: UserMessage | None) -> Message:
+    """``stored`` as ``logged``, which keeps a link as it was posted, where its files are there."""
+    if logged is None or not isinstance(stored, UserMessage):
+        return stored
+    if ThreadPrompt.of(stored) == ThreadPrompt.of(logged):
+        return stored.model_copy(update={"content": logged.content})
+    return _as_posted(stored, logged)
+
+
 def _said_texts(messages: Iterable[Message]) -> dict[str, str]:
     return {m.id: said_prompts(m)[0].text for m in messages if isinstance(m, UserMessage)}
 
@@ -1159,6 +1199,9 @@ def _replayed(
             held.setdefault(prompt.id, run.run_id)
         said.update(_said_texts(run.prompts))
         files.update({prompt.id: prompt.files for prompt in run.sent})
+    listing = {run.run_id: run.sent[-1].id for run in runs if run.sent and run.sent[-1].files}
+    dropped.update(run_id for run_id, name in listing.items() if name not in listed)
+    held = {name: by for name, by in held.items() if by not in listing or name in listed}
     kept = [*takewhile(lambda m: not isinstance(m, UserMessage) or held.get(m.id, "") is None, row)]
     added = tuple(
         UnsavedRun(run.run_id, tuple(latest[name] for name in held if held[name] == run.run_id))
@@ -1274,7 +1317,8 @@ def _apart(
         dumped = OutcomeAGUIAdapter.dump_messages([ModelRequest(parts=[part])])
         texts = [said_prompts(one)[0].text for one in dumped]
         alike = [prompt.id for prompt in posted if said_prompts(prompt)[0].text in texts]
-        name = next((name for name in alike if name in left), None)
+        known = sent.get(id(part))
+        name = next((name for name in alike if name in left and name == (known or name)), None)
         if name is not None:
             left.remove(name)
             split = replace(message, parts=parts, metadata=marks)
@@ -1332,6 +1376,15 @@ def _is_told(prompt: ThreadPrompt, message: Message) -> bool:
     if not isinstance(message, UserMessage) or message.id != prompt.id:
         return False
     return all(prompt.likeness(message))
+
+
+def _told_of(message: Message) -> set[str]:
+    """What tells a reply apart: the calls it makes or answers, and what it says."""
+    if isinstance(message, ToolMessage):
+        return {message.tool_call_id}
+    if not isinstance(message, AssistantMessage):
+        return set()
+    return {call.id for call in message.tool_calls or ()} | ({message.content or ""} - {""})
 
 
 def _last_run(history: Sequence[ModelMessage]) -> int:

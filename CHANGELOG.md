@@ -23,16 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompts of a killed run are now also read from the list that its step snapshot holds since 0.134.0, so nothing
   new is stored, and the run's log still holds no file. A file that the run's own compaction removed is not
   brought back: the prompt is stored without it. One that was only that file is not stored, and where it was
-  sent in place of an earlier prompt, that one stays as it was. A prompt of such a thread can stand without an
-  answer, where 0.134.0 could show the answer of another run. It takes a `run_store=` and a signed-in user. A run
+  sent in place of an earlier prompt, that one stays as it was. A linked file is stored as it was
+  posted, with its `metadata`, and a prompt of files alone that a later run replaced no longer comes back beside the new one in most
+  threads. A prompt of such a thread can stand without an answer, where 0.134.0 could show the answer of another run. It takes a `run_store=` and a signed-in user. A run
   recorded before 0.134.0 is resumed as before. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **What a killed run did stays with its own prompt.** A run that resumed one from before a stored prompt was killed,
   and the next run was sent that stored prompt again and was killed too. The next resume could then show the first run's
   answer or tool step under a later prompt or above its own, and after a compaction it could lose a tool step that the
   history still held, or a message that a tool had enqueued. An edit of the stored prompt could lose the tool step too.
-  It takes a `run_store=`, a signed-in user, and runs recorded since 0.134.0. An answer that the compaction itself
-  removed is still lost. The other ways a killed run could lose a prompt, or a prompt and its answer,
+  It takes a `run_store=`, a signed-in user, and runs recorded since 0.134.0. An answer of a killed run
+  that the compaction itself removed is still lost. The other ways a killed run could lose a prompt, or a prompt and its answer,
   were fixed in 0.134.0, and tests now hold them. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **An approval is not used up when its run is stopped just before the call starts.** Where the run was

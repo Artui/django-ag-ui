@@ -24,7 +24,7 @@ def with_unsaved_prompts(
         ]
         asked.update(prompt.id for prompt in run.prompts)
         # A kept copy that was joined to another has its prompt's id, and no longer its run's.
-        at = next(
+        begun = next(
             (
                 index
                 for index, held in enumerate(out)
@@ -32,7 +32,12 @@ def with_unsaved_prompts(
             ),
             len(out),
         )
-        out[at:at] = [_named(prompt_id, run.run_id) for prompt_id in lost]
+        names = [prompt.id for prompt in run.prompts]
+        for prompt_id in lost:
+            ahead = names[: names.index(prompt_id)]
+            stands = [at for at, held in enumerate(out, 1) if get_ui_message_id(held) in ahead]
+            at = max((at for at in stands if out[at - 1].run_id == run.run_id), default=begun)
+            out.insert(at, _named(prompt_id, run.run_id))
     return out
 
 

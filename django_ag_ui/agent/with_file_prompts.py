@@ -15,10 +15,11 @@ _NO_TEXT = ThreadPrompt.of(UserMessage(id="", content="")).text
 def with_file_prompts(
     logged: Sequence[UserMessage], sent: Sequence[ThreadPrompt], snapshot: Sequence[ModelMessage]
 ) -> tuple[UserMessage, ...]:
-    """``logged`` with the files ``snapshot`` has, and each file-only prompt, empty if gone."""
+    """``logged`` with the files it lacks and ``snapshot`` has, and each prompt of files alone."""
     listed = {prompt.id: prompt for prompt in sent}
     held = {m.id: m for m in _held(snapshot, listed) if all(listed[m.id].likeness(m))}
-    out = [_with_content_of(held.get(prompt.id), prompt) for prompt in logged]
+    cut = [m.id for m in logged if m.id in listed and not all(listed[m.id].likeness(m))]
+    out = [_with_content_of(held.get(m.id) if m.id in cut else None, m) for m in logged]
     places = {prompt.id: at for at, prompt in enumerate(out)}
     end = len(out)
     for prompt in reversed(sent):

@@ -843,7 +843,7 @@ prompt out of that history, the mount decides whether the resume can still store
   same thread that one had resumed, unless a later run was sent a prompt of that run again. The log of a run that was not [queued](detached-runs.md) leaves
   out the files a client sent as bytes. The run's own step snapshot can still hold them. Where it does not, the
   prompt is stored without them. One that was only such a file is not stored, but where it was sent in place of an
-  earlier prompt, that one stays as it was. A linked file stays. The snapshot names the prompt in either case, so
+  earlier prompt, that one stays as it was. A linked file stays, as it was posted and with its `metadata`. The snapshot names the prompt in either case, so
   the answer to the earlier prompt and what followed it leave the thread all the same. For a run recorded before
   0.134.0, the log alone decides.
 - **With only a `step_store=`, for an anonymous caller, or once the log is pruned, it is not stored**,
@@ -937,11 +937,15 @@ A resume of a killed run can store a thread wrongly in these cases:
 
 - **A stored prompt was sent again after a compaction, edited or not, and the killed run before that had resumed a
   run from before the prompt.** That killed run's prompt is stored, and so are the tool steps the compaction kept and the
-  messages its tools enqueued. An answer or a tool step that the compaction removed is not.
+  messages its tools enqueued. An answer or a tool step of that run that the compaction removed is not. The answers of
+  the saved run it had resumed stay, unless the stored thread holds one of their prompts, or one before it, with
+  other text or another file, or shows the same answer elsewhere.
 - **Three killed runs in a row were sent a prompt, that prompt again with a new one after it, and the new one
   again**, and the last of them got no answer. The answer of the first run stands above its prompt, without a compaction too.
 - **A prompt was sent again with another file after a compaction, and that run was killed.** A prompt of the thread
   can stand without an answer. 0.134.0 could show the answer of another run there.
+- **A prompt that is only a file was replaced by a later run after a compaction.** It can stay in the thread beside
+  what replaced it, or show the file it was first sent with.
 
 A thread stored before 0.129.0 is not changed: an old text, a lost turn or a second copy under an id the server
 made stays as it is.

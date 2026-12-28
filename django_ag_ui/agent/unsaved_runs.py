@@ -48,6 +48,7 @@ async def unsaved_runs(
     if _is_told(_last_run(history), kept, compacted=compacted):
         return []
     said = {m.id: _text(m) for m in kept if isinstance(m, UserMessage)}
+    thread = {prompt.id for prompt in thread_prompts_of(history) or []}
     found: list[UnsavedRun] = []
     at: str | None = run_id
     while at is not None and all(at != run.run_id for run in found):
@@ -65,6 +66,9 @@ async def unsaved_runs(
         listed = thread_prompts_of(snapshot) or []
         sent = tuple(prompt for prompt in listed if prompt.turn == listed[-1].turn)
         prompts = with_file_prompts(prompts, sent, snapshot)
+        if compacted and thread:
+            gone = [one.id for one in prompts[:-1] if one.id not in thread and _is_file(one)]
+            prompts = tuple(one for one in prompts if one.id not in gone)
         same = prompts and all(said.get(prompt.id) == _text(prompt) for prompt in prompts)
         same = same and not _shows_other_files(kept, sent)
         run = _of_run(history, at)
@@ -77,6 +81,8 @@ async def unsaved_runs(
         results = any(isinstance(message, ToolMessage) for message in started.messages)
         answers = results or bool(started.resume)
         logged = logged_run(UnsavedRun(at, prompts, answers=answers, sent=sent), events)
+        if in_row:
+            found[-1:] = [replace(run, went_on_from=tuple(snapshot)) for run in found[-1:]]
         if in_row and not _lacks_a_note(logged, kept, compacted=compacted and bool(found)):
             cut_by_a_prompt_asked_again = not (
                 run or compacted or is_joined(prompts[-1], history, found)
@@ -191,6 +197,10 @@ def _of_run(history: Sequence[ModelMessage], run_id: str) -> list[ModelMessage]:
 
 def _text(prompt: UserMessage) -> str:
     return said_prompts(prompt)[0].text
+
+
+def _is_file(prompt: UserMessage) -> bool:
+    return isinstance(prompt.content, list) and not _text(prompt)
 
 
 def _posted_prompts(first: dict[str, Any], started: RunAgentInput) -> tuple[UserMessage, ...]:
