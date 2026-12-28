@@ -290,8 +290,8 @@ async def test_a_second_click_is_stopping_and_a_late_one_finds_no_delegation(
     await run.start(child)
 
     first = asyncio.ensure_future(run.stop())
-    done, _ = await asyncio.wait({first, asyncio.ensure_future(child.stopping.wait())}, timeout=5)
-    assert child.stopping.is_set(), [task.result() for task in done]
+    await asyncio.wait({asyncio.ensure_future(child.stopping.wait())}, timeout=5)
+    assert child.stopping.is_set(), first
     second = await run.stop()
     assert control is None or not first.done()
     child.clean.set()

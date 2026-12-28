@@ -17,6 +17,7 @@ there first. Nothing here knows about `django.contrib.admin`: that is `django-ad
   `make lint format-check test docs-check docs-build && uv run pre-commit run --all-files`
 - One test file: `uv run pytest tests/agent/test_agui_view.py --no-cov`. Without `--no-cov` it
   fails the 100% coverage gate, which counts the whole package.
+- The whole suite on four workers, as CI runs it: `uv run pytest -n 4`.
 - `tests/agent/test_replay_against_client.py` feeds replayed streams to the published
   `@ag-ui/client`. It skips until you run `npm ci` in `tests/fixtures/replay_verify`; in CI a
   skip is a failure.

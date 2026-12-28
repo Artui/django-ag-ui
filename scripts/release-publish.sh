@@ -257,7 +257,7 @@ do_prepare() {
     fi
 
     log "running final test gate"
-    uv run pytest
+    uv run pytest -n 4
 
     log "building distributions"
     uv build

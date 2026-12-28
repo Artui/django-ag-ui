@@ -49,6 +49,7 @@ from tests.agent.test_mcp_apps_route import _apps_server
 from tests.agent.test_stored_ids_match_the_stream import _Store
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
+from tests.move_the_clock_on import move_the_clock_on
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -795,11 +796,12 @@ def test_a_slow_tool_is_refused_and_audited_by_the_toolset_not_cut_off_by_the_ro
     _approve_move(row)
 
     async def slow(self: Any, name: str, arguments: Any) -> Any:
+        move_the_clock_on(monkeypatch, 60)
         await asyncio.sleep(30)
 
     monkeypatch.setattr(LeafServer, "call_tool_for_app", slow, raising=False)
-    # The limit bounds the connect too, so it is ample for a loaded runner.
-    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=2))
+    # The limit bounds the connect too, so it is ample, and the slow tool spends it at once.
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=60))
     monkeypatch.setattr(TenantConnector, "connector_limits", limited)
     error = _call(view, ann, row)["error"]
     assert error["code"] == -32602
@@ -816,12 +818,14 @@ def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
     closing = LeafServer.__aexit__
 
     async def slow_exit(self: Any, *exc: Any) -> Any:
-        await asyncio.sleep(30 if self._running_count == 1 else 0)
+        if self._running_count == 1:
+            move_the_clock_on(monkeypatch, 60)
+            await asyncio.sleep(30)
         return await closing(self, *exc)
 
     monkeypatch.setattr(LeafServer, "__aexit__", slow_exit)
-    # One limit bounds connect, call and close: ample for the first two, far under the close.
-    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=2))
+    # One limit bounds connect, call and close: ample for all three, and the close spends it.
+    limited = classmethod(lambda cls: ConnectorLimits(call_timeout=60))
     monkeypatch.setattr(TenantConnector, "connector_limits", limited)
     started = time.monotonic()
     answer = _call(view, ann, row)
