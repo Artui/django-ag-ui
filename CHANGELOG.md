@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ScopedStepStore`. A step store of your own needs `reopen_approval` for it. A denial, and an approval
   whose call has started, stay used up.
 
+### Fixed
+
+- **A reloaded thread asks for an approval in the call's own words.** A tool that raises
+  `ApprovalRequired(metadata={"x-confirm": ...})`, the routine tools among them, showed that text on the live
+  interrupt, but the thread list sent the configured prompt or the tool's name as the interrupt's `message`. The
+  text is now stored with the waiting run and sent there, unless it is blank or not a string. Runs that are
+  already waiting keep the old text until they are answered.
+
 ## [0.134.0] — 2026-12-27
 
 ### Fixed
