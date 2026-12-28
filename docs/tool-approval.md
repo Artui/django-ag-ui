@@ -154,6 +154,12 @@ the generated question, and an interrupt whose tool supplied its own `x-confirm`
 (by raising `ApprovalRequired(metadata=...)`) is left alone: it has said something
 more specific than any static mapping can.
 
+That text is stored with the waiting run, so it is still asked after a reload: the
+thread list sends it as the interrupt's `message`, ahead of any prompt configured for
+the tool. An `x-confirm` that is blank or not a string is not stored. A run that was
+already waiting when you upgraded keeps the text it was stored with, the configured
+prompt or else the tool's name.
+
 ## Who answered an approval
 
 A call answered by something other than the person (a reviewer model, a routine's
