@@ -20,13 +20,10 @@ from django_ag_ui.agent.logged_run import logged_run
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.said_prompts import said_prompts
-from django_ag_ui.agent.thread_prompts_of import thread_prompts_of
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.saved_run import SavedRun
-from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.utils import is_queued_input
-from django_ag_ui.agent.with_file_prompts import with_file_prompts
 
 _STEPS = frozenset({"call", "result"})
 _ENDS = frozenset({"RUN_FINISHED", "RUN_ERROR"})
@@ -61,12 +58,7 @@ async def unsaved_runs(
         if row is None and any(event["type"] in _ENDS for event in events):
             break
         prompts = _posted_prompts(events[0], started)
-        snapshot = await _snapshot(steps, at, history, run_id) if compacted else ()
-        listed = thread_prompts_of(snapshot) or []
-        sent = tuple(prompt for prompt in listed if prompt.turn == listed[-1].turn)
-        prompts = with_file_prompts(prompts, sent, snapshot)
         same = prompts and all(said.get(prompt.id) == _text(prompt) for prompt in prompts)
-        same = same and not _shows_other_files(kept, sent)
         run = _of_run(history, at)
         in_row = same and not _lacks_answer(run, kept) or _is_told(run, kept, compacted=compacted)
         may_have_lost_steps = compacted and not held_by(run, kept) & _STEPS
@@ -76,7 +68,7 @@ async def unsaved_runs(
             events += [entry.event for entry in rest]
         results = any(isinstance(message, ToolMessage) for message in started.messages)
         answers = results or bool(started.resume)
-        logged = logged_run(UnsavedRun(at, prompts, answers=answers, sent=sent), events)
+        logged = logged_run(UnsavedRun(at, prompts, answers=answers), events)
         if in_row and not _lacks_a_note(logged, kept, compacted=compacted and bool(found)):
             cut_by_a_prompt_asked_again = not (
                 run or compacted or is_joined(prompts[-1], history, found)
@@ -94,23 +86,6 @@ async def unsaved_runs(
         record = await steps.get_run(run_id=at)
         at = None if record is None else record.parent_run_id
     return found[::-1]
-
-
-async def _snapshot(
-    steps: Any, at: str, history: Sequence[ModelMessage], resumed: str
-) -> Sequence[ModelMessage]:
-    """What the run ``at`` left, which ``history`` is where that is the ``resumed`` run."""
-    if at == resumed:
-        return history
-    snapshot = await steps.latest_snapshot(run_id=at, include_interrupted=True)
-    return () if snapshot is None else snapshot.messages
-
-
-def _shows_other_files(row: Sequence[Message], sent: Sequence[ThreadPrompt]) -> bool:
-    """Whether ``row`` holds a prompt of ``sent`` with files, and they are not those it had."""
-    files = {prompt.id: prompt.files for prompt in sent}
-    held = [ThreadPrompt.of(m) for m in row if isinstance(m, UserMessage) and m.id in files]
-    return any(prompt.files and prompt.files != files[prompt.id] for prompt in held)
 
 
 def _last_run(history: Sequence[ModelMessage]) -> Sequence[ModelMessage]:
