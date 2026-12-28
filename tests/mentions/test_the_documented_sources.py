@@ -74,6 +74,34 @@ async def test_the_conversations_source_resolves_to_the_title_of_the_callers_own
     assert (inside, [m.id for m in unknown]) == ([], ["t-ana"])
 
 
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("plan-q3", {"Q3 budget plan"}),
+        ("budget-plan", {"Q3 budget plan"}),
+        ("BUDGET-", {"Q3 budget plan", "Q3-budget"}),
+        ("q3-budget", {"Q3 budget plan", "Q3-budget"}),
+        ("plan-payroll", set()),
+        ("plan", {"Q3 budget plan", "Holiday plan"}),
+        ("", {"Q3 budget plan", "Q3-budget", "Holiday plan"}),
+    ],
+)
+async def test_the_conversations_source_finds_the_titles_holding_every_word(
+    query: str, found: set[str]
+) -> None:
+    conversations: MentionSource = _documented()["conversations"]
+    ana = await sync_to_async(User.objects.create_user)("ana")
+    for number, title in enumerate(("Q3 budget plan", "Q3-budget", "Holiday plan")):
+        asked = [{"id": "m1", "role": "user", "content": title}]
+        await DefaultConversationStore().save(
+            Conversation(thread_id=f"t-{number}", messages=asked), request=_request(ana)
+        )
+
+    matches = await conversations.search(_request(ana), query)
+
+    assert {match.label for match in matches} == found
+
+
 def test_the_agents_source_and_people_and_agents_under_one_trigger(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

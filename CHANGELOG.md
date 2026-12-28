@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The `django-spec-agents` floor is 0.70.0**, in the core dependency and in every extra that names
   it. That release lets a run give back an approval it settled when the approved call never started.
+- **The documented `#` conversations source takes several words**, joined by `-`: `#plan-q3` finds
+  "Q3 budget plan". The mentions page also says that a space ends the search. The composer, the wire
+  contract and `MentionSource` are unchanged, so a source of your own splits the query itself.
 
 ### Fixed
 
