@@ -38,6 +38,7 @@ from django_ag_ui.agent.partial_answer_error import PartialAnswerError
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
+from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
 
@@ -195,6 +196,27 @@ async def test_a_call_with_no_text_of_its_own_is_listed_by_prompt_or_name(
     _, listed = await _live_and_reloaded(_refunding(metadata, **config))
 
     assert listed["message"] == text
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_call_deferred_to_a_worker_is_listed_with_its_own_text() -> None:
+    """The live stream has no interrupt for it, so only the thread list words it."""
+    options = _guarded(_Calls("ship"), approval_prompts={"ship": "Ship this order?"})
+
+    @tool(options["registry"])
+    def ship() -> str:
+        """Ship an order."""
+        raise CallDeferred(metadata={X_CONFIRM_KEY: "Ship order 5 to Ann?"})
+
+    server = _server(options)
+    stop, state = await _parked(server)
+    request = server.headless_request(authenticated_user())
+    finished = (await DefaultRunStore().read(stop.run_id, request=request))[-1].event
+
+    assert finished["type"] == "RUN_FINISHED"
+    assert "interrupts" not in finished.get("outcome", {})
+    [listed] = thread_status_fields(state)["interrupts"]
+    assert (listed["message"], listed["metadata"]["kind"]) == ("Ship order 5 to Ann?", "external")
 
 
 class _CallsBoth(_Calls):
