@@ -865,8 +865,7 @@ followed it. Where the run it was sent to was killed before its save, the mount 
 
 - **With a `run_store=` and a signed-in user, the resume stores each prompt of that post once**, under its own
   id and with the text it was sent, as the run's log holds it, then what the run did. The prompts are stored whether or
-  not a compaction ran, and when later runs of the thread that resumed it were killed too. A later run that is sent a
-  prompt of the thread this one never had leaves its prompt and what it did in place. What the run did can be
+  not a compaction ran, and when later runs of the thread that resumed it were killed too. What the run did can be
   lost, though: its answer, its tool steps or both, where a compaction in a later killed run removed them. Where the
   compaction keeps a single message, an edit that adds a file and leaves the text as it was can then stand above the
   answer to the prompt without the file. A log holds only the new prompts of its run.
@@ -935,11 +934,8 @@ After a compaction, or for a run recorded before the list was kept, such a promp
 
 A resume of a killed run can store a thread wrongly in these cases:
 
-- **A stored prompt was sent again after a compaction, edited or not, and the killed run before that had resumed a
-  run from before the prompt.** That killed run's prompt is stored, and so are the tool steps the compaction kept and the
-  messages its tools enqueued. An answer or a tool step that the compaction removed is not.
-- **Three killed runs in a row were sent a prompt, that prompt again with a new one after it, and the new one
-  again**, and the last of them got no answer. The answer of the first run stands above its prompt, without a compaction too.
+- **A stored prompt was edited after a compaction, and the killed run before that had resumed a run from before
+  the prompt.** That killed run's prompt is stored, but not the answer that the compaction removed.
 - **A prompt was sent again with another file after a compaction, and that run was killed.** A prompt of the thread
   can stand without an answer. 0.134.0 could show the answer of another run there.
 
