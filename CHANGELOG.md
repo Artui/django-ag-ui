@@ -35,12 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed is still lost. The other ways a killed run could lose a prompt, or a prompt and its answer,
   were fixed in 0.134.0, and tests now hold them. See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
-- **An approval is not used up when its run is stopped just before the call starts.** Where the run was
+- **An approval is not used up when its run is stopped while it is being settled.** Where the run was
   stopped, or the database failed, during the write that settles the approval, the call never ran and
   approving it again got a `404`. It can now be approved or denied again. This is for a mount whose
   `step_store=` hands an approval to one run, as `DefaultStepStore` does, also inside a
-  `ScopedStepStore`. A step store of your own needs `reopen_approval` for it. A denial, and an approval
-  whose call has started, stay used up.
+  `ScopedStepStore`. A step store of your own needs `reopen_approval` for it. A denial stays used up, and so
+  does an approval whose call has started, or whose run is stopped during the next write, which records that start.
 - **A reloaded thread asks for an approval in the call's own words.** A tool that raises
   `ApprovalRequired(metadata={"x-confirm": ...})`, the routine tools among them, showed that text on the live
   interrupt, but the thread list sent the configured prompt or the tool's name as the interrupt's `message`. The
