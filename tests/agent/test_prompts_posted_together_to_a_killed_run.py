@@ -15,7 +15,11 @@ from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _DyingStepStore, _shape
-from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import _KEEPS, _two_turns
+from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import (
+    _COMPACTIONS,
+    _KEEPS,
+    _two_turns,
+)
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _INLINE,
     _STRATEGIES,
@@ -65,8 +69,7 @@ async def _posted_together(
     return threads
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 @_ENDS
 @pytest.mark.parametrize(
     ("posted", "said"),
@@ -88,8 +91,7 @@ async def test_each_prompt_is_stored_once_under_its_id_as_it_was_sent(
     assert _shape(killed.row) == _shape(saved.row)
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_a_whole_thread_posted_with_an_edit_and_a_new_prompt_is_stored_so(
     strategy: Any, keep: int | None
 ) -> None:
@@ -210,8 +212,7 @@ async def test_a_prompt_never_takes_the_metadata_of_the_one_it_was_joined_to(
 _FIRST_EDIT = _user("m1", "m1 edited")
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 @pytest.mark.parametrize(
     ("posts", "said"),
     [
@@ -324,8 +325,7 @@ async def test_what_a_saved_edit_removed_stays_out_after_a_killed_run(
     assert [m["role"] for m in thread.row] == ["user", "user", "assistant", "user", "assistant"]
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 @pytest.mark.parametrize(
     ("failed", "said"),
     [
