@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.135.0] — 2026-12-28
+
 ### Changed
 
 - **The `django-spec-agents` floor is 0.70.0**, in the core dependency and in every extra that names
@@ -7339,7 +7341,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...HEAD
+[0.135.0]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...v0.135.0
 [0.134.0]: https://github.com/Artui/django-ag-ui/compare/v0.133.0...v0.134.0
 [0.133.0]: https://github.com/Artui/django-ag-ui/compare/v0.132.0...v0.133.0
 [0.132.0]: https://github.com/Artui/django-ag-ui/compare/v0.131.0...v0.132.0
