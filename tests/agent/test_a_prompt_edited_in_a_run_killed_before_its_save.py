@@ -17,10 +17,10 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _INLINE,
     _LINKED,
     _LOSING,
-    _STRATEGIES,
     _asked,
     _copying,
     _sliding,
+    _summarizing,
     _Thread,
     _thread,
 )
@@ -34,8 +34,17 @@ from tests.agent.worker_queue import WorkerQueue
 pytestmark = pytest.mark.django_db(transaction=True)
 
 # At 1 the compaction leaves the prompt out of the killed run's history, at 3 it keeps it.
-_KEEPS = pytest.mark.parametrize(
-    "keep", [1, 3, 50, None], ids=["lost", "kept", "too-short-to-compact", "no-strategy"]
+_KEPT = {"lost": 1, "kept": 3, "too-short-to-compact": 50, "no-strategy": None}
+_KEEPS = pytest.mark.parametrize("keep", _KEPT.values(), ids=_KEPT)
+# With no strategy the thread is the same whichever is named, so that case runs under one.
+_COMPACTIONS = pytest.mark.parametrize(
+    ("strategy", "keep"),
+    [
+        pytest.param(strategy, keep, id=f"{strategy.__name__}-{name}")
+        for name, keep in _KEPT.items()
+        for strategy in (_sliding, _summarizing, _copying)
+        if keep is not None or strategy is _sliding
+    ],
 )
 
 
@@ -61,8 +70,7 @@ async def _sent_again(
     return threads
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_a_stored_prompt_edited_in_a_killed_run_is_stored_as_a_saved_run_stores_it(
     strategy: Any, keep: int | None
 ) -> None:
@@ -74,8 +82,7 @@ async def test_a_stored_prompt_edited_in_a_killed_run_is_stored_as_a_saved_run_s
     assert _shape(killed.row) == _shape(saved.row)
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_a_stored_prompt_sent_again_unchanged_to_a_killed_run_is_stored_once(
     strategy: Any, keep: int | None
 ) -> None:
@@ -96,8 +103,7 @@ async def test_an_edit_of_the_first_prompt_replaces_the_whole_thread(keep: int |
     assert "Answer 1." not in _said(thread.row)
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_an_edit_two_killed_runs_back_is_stored_before_their_steps(
     strategy: Any, keep: int | None
 ) -> None:

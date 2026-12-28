@@ -4,7 +4,10 @@ from typing import Any
 
 import pytest
 
-from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import _KEEPS, _two_turns
+from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import (
+    _COMPACTIONS,
+    _two_turns,
+)
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _STRATEGIES,
     _asked,
@@ -40,8 +43,7 @@ async def _posted_three_times(
     return thread
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 @pytest.mark.parametrize("root", [False, True], ids=["resumed", "whole-thread"])
 async def test_a_prompt_posted_again_to_two_killed_runs_keeps_the_turns_before_it(
     strategy: Any, keep: int | None, root: bool
@@ -53,8 +55,7 @@ async def test_a_prompt_posted_again_to_two_killed_runs_keeps_the_turns_before_i
     assert [call["id"] for m in thread.row for call in m.get("toolCalls") or ()] == ["c3"]
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_saved_runs_posted_one_prompt_again_store_the_same_prompts(
     strategy: Any, keep: int | None
 ) -> None:
@@ -64,8 +65,7 @@ async def test_saved_runs_posted_one_prompt_again_store_the_same_prompts(
     assert _asked(saved) == _asked(killed) == [("m1", "m1"), ("m2", "m2"), ("m5", "m5")]
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_a_prompt_edited_in_two_killed_runs_keeps_the_turns_before_it(
     strategy: Any, keep: int | None
 ) -> None:
@@ -75,8 +75,7 @@ async def test_a_prompt_edited_in_two_killed_runs_keeps_the_turns_before_it(
     assert "Answer 1." in _said(thread.row)
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_a_prompt_posted_again_drops_the_killed_turn_that_followed_it(
     strategy: Any, keep: int | None
 ) -> None:
@@ -185,8 +184,7 @@ async def test_a_resume_of_an_older_run_takes_the_prompt_as_that_run_was_sent_it
     assert ("m1", "first edit") in _asked(thread)
 
 
-@_KEEPS
-@_STRATEGIES
+@_COMPACTIONS
 async def test_a_saved_run_that_was_posted_nothing_is_stored_once(
     strategy: Any, keep: int | None
 ) -> None:

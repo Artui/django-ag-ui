@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import product
 from types import SimpleNamespace
 from typing import Any
 
@@ -317,8 +318,11 @@ async def test_a_retry_after_a_run_that_failed_on_its_tools_result_keeps_its_not
 
 
 @pytest.mark.parametrize("prompts", [["one", "two"], ["one", "two", "three"]], ids=["two", "three"])
-@pytest.mark.parametrize("keep", [1, 3])
-@_EACH
+@pytest.mark.parametrize(
+    ("strategy", "keep"),
+    # With no strategy there is nothing for ``keep`` to change.
+    [*product([_sliding, _summarizing, _copying], [1, 3]), (None, 1)],
+)
 async def test_prompts_posted_beside_the_retried_one_stay_in_the_thread(
     strategy: Any, keep: int, prompts: list[str]
 ) -> None:
