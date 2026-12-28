@@ -611,7 +611,9 @@ class AgentSession:
         new_turn = [message for message in self._sent if message.id in sent]
         dumped = self._dumped(self._resumed)[0]
         every = _every_copy(dumped)
-        asked = [message for run in self._killed for message in run.prompts]
+        asked = [
+            message for run in self._killed for message in run.prompts if message.content != []
+        ]
         resumed = thread.resumed
         theirs = {prompt.id for prompt in resumed}
         told = [(message.id, str(message.content)) for message, posted in every if posted]
@@ -644,7 +646,9 @@ class AgentSession:
                 return [], new_turn
             cut = sent | theirs - before
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
-            return with_own_answers(listed, thread.before, resumed, row), new_turn
+            asked_again = {prompt.id for run in self._posts for prompt in run.sent}
+            stored = list(takewhile(lambda message: message.id not in asked_again, row))
+            return with_own_answers(listed, thread.before, resumed, stored), new_turn
         unsaved = {message.id for message in asked}
         if not answered and keeps_turns_stored_since(row, resumed, before, self._killed):
             cut = sent | unsaved - before
@@ -1097,9 +1101,14 @@ def _replayed(
     """``row``, what ``runs`` add, ``history`` and the runs cut at a prompt a later one sent."""
     left = {message.run_id for message in history if message.run_id}
     answering = _answering(runs, row, history)
-    latest = {prompt.id: prompt for run in runs for prompt in run.prompts}
+    stored_copies = {message.id: message for message in row if isinstance(message, UserMessage)}
+    latest: dict[str, UserMessage] = {}
+    for prompt in (prompt for run in runs for prompt in run.prompts):
+        older_copy = latest.get(prompt.id) or stored_copies.get(prompt.id, prompt)
+        latest[prompt.id] = prompt if prompt.content != [] else older_copy
     held: dict[str, str | None] = {message.id: None for message in row}
     said = _said_texts(row)
+    files = {m.id: ThreadPrompt.of(m).files for m in row if isinstance(m, UserMessage)}
     last = takewhile(lambda message: isinstance(message, UserMessage), reversed(row))
     unanswered = {message.id: message for message in last if isinstance(message, UserMessage)}
     order = [run.run_id for run in runs]
@@ -1111,6 +1120,7 @@ def _replayed(
     for at, run in enumerate(runs):
         asked = () if run.run_id in answering else run.prompts
         edited = {prompt.id for prompt in asked if _is_edit(prompt, said)}
+        edited |= {one.id for one in run.sent if files.get(one.id, one.files) != one.files}
         if (first := next((name for name in held if name in edited), None)) is not None:
             by = held[first]
             stored = unanswered.get(first)
@@ -1135,6 +1145,7 @@ def _replayed(
         for prompt in run.prompts:
             held.setdefault(prompt.id, run.run_id)
         said.update(_said_texts(run.prompts))
+        files.update({prompt.id: prompt.files for prompt in run.sent})
     kept = [*takewhile(lambda m: not isinstance(m, UserMessage) or held.get(m.id, "") is None, row)]
     added = tuple(
         UnsavedRun(run.run_id, tuple(latest[name] for name in held if held[name] == run.run_id))
