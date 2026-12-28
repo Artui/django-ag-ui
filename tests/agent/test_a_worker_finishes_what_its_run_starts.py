@@ -44,6 +44,7 @@ from tests.agent.worker_queue import WorkerQueue
 from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
 from tests.authed_request_factory import authenticated_user
+from tests.move_the_clock_on import move_the_clock_on
 
 _Says = Callable[[int], Awaitable[Any]]
 _DONE, _CUT = RunOutcome.COMPLETED, RunOutcome.CANCELLED
@@ -244,12 +245,17 @@ def test_threads_that_wake_each_other_end_with_the_jobs_timeout(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_a_reply_still_running_at_the_jobs_timeout_is_finished() -> None:
+def test_a_reply_still_running_at_the_jobs_timeout_is_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     replying: list[asyncio.Event] = []
 
     async def long(turn: int) -> str:
         replying[0].set()
-        await asyncio.sleep(3.2)
+        while not team.runs.ended:
+            await asyncio.sleep(0.01)
+        move_the_clock_on(monkeypatch, 10)
+        await asyncio.sleep(0.01)  # so that a limit the clock has passed cuts this reply
         return "at last"
 
     async def asks(turn: int) -> str:
@@ -259,9 +265,10 @@ def test_a_reply_still_running_at_the_jobs_timeout_is_finished() -> None:
         return "asked"
 
     team = _Team(planner=long, helper=asks)
+    team.queue.timeout = 60  # the reply's own limit, which outlasts the job's
     async_to_sync(team.keep)("planner")
 
-    team.work("helper", timeout=3)
+    team.work("helper", timeout=10)
 
     assert team.runs.ended == [("t-helper", _DONE), ("t-planner", _DONE)]
     assert async_to_sync(team.said)("planner") == "at last"
@@ -430,7 +437,7 @@ def test_mail_no_run_reads_wakes_its_thread_once_and_not_after_each_run() -> Non
 
     team = _Team(planner=tells_itself, reads=False)
 
-    team.work("planner", timeout=1)
+    team.work("planner", timeout=5)
 
     assert team.turns == {"planner": 2}
     assert async_to_sync(team.unread)("planner") == 1

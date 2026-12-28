@@ -26,6 +26,7 @@ from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.job_clock import JobClock
 from tests.authed_request_factory import authenticated_user
+from tests.move_the_clock_on import move_the_clock_on
 
 _Turn = Callable[[], Awaitable[Any]]
 _HERE = ThreadRef("t-planner", "planner")
@@ -171,20 +172,27 @@ def test_mail_that_lands_in_the_resumed_run_is_read_with_the_rest_in_one_further
 
 
 @pytest.mark.django_db(transaction=True)
-def test_the_rest_is_read_when_the_resumed_run_ends_past_the_jobs_timeout() -> None:
+def test_the_rest_is_read_when_the_resumed_run_ends_past_the_jobs_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each run spends 40 of its own 60 seconds, so only the job's 60 have passed.
+    async def spends_most_of_its_limit() -> None:
+        move_the_clock_on(monkeypatch, 40)
+        await asyncio.sleep(0.01)
+
     async def asks() -> Any:
         await planner.tell(InboundKind.ANSWER, "blue")
         await planner.tell(InboundKind.REPORT, "the report")
-        await asyncio.sleep(1.6)
+        await spends_most_of_its_limit()
         return _calls("ask")
 
     async def goes_on() -> str:
-        await asyncio.sleep(1.6)
+        await spends_most_of_its_limit()
         return "resumed"
 
     planner = _Planner(asks, goes_on)
 
-    planner.work(timeout=3)
+    planner.work(timeout=60)
 
     assert planner.unread() == []
     assert planner.runs.ended == [_PARKED, _DONE, _DONE]

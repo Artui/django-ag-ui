@@ -280,7 +280,7 @@ def test_a_rerun_on_the_tagged_commit_finishes_the_release(repo: Path, origin: P
     _git(origin, "tag", "-a", "v1.1.0", "-m", "1.1.0")
     outputs, calls = _run(repo, "prepare")
     assert outputs == _outputs("false", "true", "true")
-    assert calls == ["uv run pytest", "uv build"]
+    assert calls == ["uv run pytest -n 4", "uv build"]
     _, calls = _run(repo, "finalize")
     (created,) = _created(calls)
     assert "dist/pkg-1.1.0-py3-none-any.whl dist/pkg-1.1.0.tar.gz" in created

@@ -16,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from django_ag_ui.agent import run_owner
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.authed_request_factory import AuthedAsyncRequestFactory
@@ -183,7 +184,11 @@ async def test_a_failed_run_keeps_it_for_the_thread_read() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_cancelled_run_keeps_it_for_the_thread_read() -> None:
+async def test_a_cancelled_run_keeps_it_for_the_thread_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A run looks for a recorded cancel this often.
+    monkeypatch.setattr(run_owner, "_WATCH_SECONDS", 0.01)
     model = _Model()
     model.gate.clear()
     server = _server(model)

@@ -23,6 +23,7 @@ from tests.agent.test_agui_view import _drain
 from tests.agent.test_an_approval_posted_with_the_whole_thread import _POSTED, _refused, _thread
 from tests.agent.test_queued_browser_start import _post
 from tests.agent.test_resumed_history_through_the_view import _body, _frames, _user
+from tests.move_the_clock_on import move_the_clock_on
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -109,16 +110,19 @@ async def test_a_denial_of_a_call_that_an_earlier_answer_ran_is_refused() -> Non
     assert runs.logs == ["third", "second"]
 
 
-async def test_a_call_whose_approved_run_timed_out_in_its_tool_can_still_be_denied() -> None:
+async def test_a_call_whose_approved_run_timed_out_in_its_tool_can_still_be_denied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ran: list[str] = []
 
     async def purge(target: str) -> str:
         ran.append(target)
+        move_the_clock_on(monkeypatch, 60)
         await asyncio.sleep(60)
         return "purged"
 
     tools = [Tool(lambda: "ok", name="look"), Tool(purge, requires_approval=True)]
-    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=0.5)
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=60)
     thread, _ = await _with_only_a_run_store(toolsets=[FunctionToolset(tools)], config=config)
     await thread.post("second", *_POSTED, answers=[_APPROVED])
     assert ran == ["old"]

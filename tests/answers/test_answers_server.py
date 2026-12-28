@@ -33,11 +33,13 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import ExternalToolset, FunctionToolset
 
 from django_ag_ui import AnswerSkill, AnswersServer, AnswerSubject
+from django_ag_ui.agent import run_owner
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.answers.answer_key import answer_key
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from tests.authed_request_factory import authenticated_user
+from tests.move_the_clock_on import move_the_clock_on
 from tests.stored_messages import load_messages, save_messages
 
 
@@ -537,13 +539,22 @@ async def test_a_regenerate_never_deletes_the_stored_answer() -> None:
     assert len(model.calls) == 2
 
 
-async def _ended(server: AnswersServer, model: _Model, how: str, key: str) -> None:
+async def _ended(
+    server: AnswersServer, model: _Model, how: str, key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Runs a regenerate that ends ``how``, never completing."""
+    asked = len(model.calls)
     model.fail = how == "failed"
     model.release.clear()
     response = await _post(server, regenerate=True)
     if how == "failed" or how == "timed_out":
-        await asyncio.wait_for(_drain(response), timeout=10)
+        draining = asyncio.ensure_future(_drain(response))
+        async with asyncio.timeout(10):
+            while len(model.calls) == asked:
+                await asyncio.sleep(0.01)
+        if how == "timed_out":
+            move_the_clock_on(monkeypatch, 60)
+        await asyncio.wait_for(draining, timeout=10)
         return
     stream = await _started(response)
     if how == "disconnected":
@@ -560,13 +571,16 @@ async def _drain_rest(stream: Any) -> None:
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("how", ["failed", "timed_out", "cancelled", "disconnected"])
-async def test_a_failed_regenerate_keeps_the_previous_answer(how: str) -> None:
+async def test_a_failed_regenerate_keeps_the_previous_answer(
+    how: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_owner, "_WATCH_SECONDS", 0.01)  # how often a cancel is looked for
     model = _Model()
-    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=1)
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=60)
     server = _server(model, config=config)
     first = await _answered(server)
 
-    await _ended(server, model, how, first["thread_id"])
+    await _ended(server, model, how, first["thread_id"], monkeypatch)
     kept = await _settled(server)
     posted = await _post(server)
 
