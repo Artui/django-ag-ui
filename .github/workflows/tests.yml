@@ -4,9 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The weekly run takes every pair, and can also be started by hand.
+  schedule:
+    - cron: "17 11 * * 0"
+  workflow_dispatch:
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # Per event, so a push to main and the weekly run do not cancel each other.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Actions are pinned to a commit SHA rather than a tag: a tag is mutable, and an
@@ -215,34 +220,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
-        django-version: ["4.2", "5.0", "5.1", "5.2", "6.0", "6.1"]
-        exclude:
-          # Django 4.2 supports Python 3.8–3.12
-          - python-version: "3.13"
-            django-version: "4.2"
-          - python-version: "3.14"
-            django-version: "4.2"
-          # Django 5.0 supports Python 3.10–3.12
-          - python-version: "3.13"
-            django-version: "5.0"
-          - python-version: "3.14"
-            django-version: "5.0"
-          # Django 5.1 supports Python 3.10–3.13
-          - python-version: "3.14"
-            django-version: "5.1"
-          # Django 6.0 requires Python 3.12+
-          - python-version: "3.11"
-            django-version: "6.0"
-          # Django 6.1 requires Python 3.12+
-          - python-version: "3.11"
-            django-version: "6.1"
-        # The leg that holds the 100% gate. An `include` pair that the lists above no
-        # longer make becomes a leg of its own, so trimming them cannot drop the gate.
-        include:
-          - python-version: "3.14"
-            django-version: "6.1"
-            coverage: true
+        # A pull request runs six pairs, with every supported Python and Django at
+        # least once. A push to main, the weekly run and a manual run take all 17.
+        # The leg that holds the 100% gate is the base of the matrix and the lists add
+        # the other pairs, so trimming them cannot drop the gate.
+        python-version: ["3.14"]
+        django-version: ["6.1"]
+        coverage: [true]
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[
+            {"python-version": "3.11", "django-version": "4.2"},
+            {"python-version": "3.12", "django-version": "5.0"},
+            {"python-version": "3.13", "django-version": "5.1"},
+            {"python-version": "3.13", "django-version": "5.2"},
+            {"python-version": "3.12", "django-version": "6.0"}
+          ]' || '[
+            {"python-version": "3.11", "django-version": "4.2"},
+            {"python-version": "3.11", "django-version": "5.0"},
+            {"python-version": "3.11", "django-version": "5.1"},
+            {"python-version": "3.11", "django-version": "5.2"},
+            {"python-version": "3.12", "django-version": "4.2"},
+            {"python-version": "3.12", "django-version": "5.0"},
+            {"python-version": "3.12", "django-version": "5.1"},
+            {"python-version": "3.12", "django-version": "5.2"},
+            {"python-version": "3.12", "django-version": "6.0"},
+            {"python-version": "3.12", "django-version": "6.1"},
+            {"python-version": "3.13", "django-version": "5.1"},
+            {"python-version": "3.13", "django-version": "5.2"},
+            {"python-version": "3.13", "django-version": "6.0"},
+            {"python-version": "3.13", "django-version": "6.1"},
+            {"python-version": "3.14", "django-version": "5.2"},
+            {"python-version": "3.14", "django-version": "6.0"}
+          ]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
