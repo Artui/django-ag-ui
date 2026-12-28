@@ -20,7 +20,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
-from itertools import takewhile
+from itertools import pairwise, takewhile
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -648,8 +648,9 @@ class AgentSession:
         if _is_compacted(self._resumed) or not theirs <= marked:
             if not before:
                 return [], new_turn
-            left = marked - named.union(message.id for message in [*asked, *self._row])
-            answered_ones = {get_ui_message_id(message) for message in self._resumed}
+            left = marked - named.union(message.id for message in self._row)
+            stands = thread.before[-1].id in {m.id for m in row} - {m.id for m in kept}
+            answered_ones = _answered_ones(self._resumed, stands=stands)
             kept = [m for m in kept if m.id not in left or m.id in answered_ones]
             cut = sent | theirs - before | left
             listed = with_listed_prompts(kept, thread.before, copies, cut=cut, whole=False)
@@ -1376,6 +1377,14 @@ def _is_told(prompt: ThreadPrompt, message: Message) -> bool:
     if not isinstance(message, UserMessage) or message.id != prompt.id:
         return False
     return all(prompt.likeness(message))
+
+
+def _answered_ones(history: Sequence[ModelMessage], *, stands: bool) -> set[str | None]:
+    """The prompts with an answer of their own: the last run's is not, unless it ``stands`` too."""
+    turns = [] if stands else [*pairwise(history)]
+    last = history[-1].run_id
+    others = {get_ui_message_id(m) for m, told in turns if m.run_id != told.run_id == last}
+    return {get_ui_message_id(message) for message in history} - others
 
 
 def _told_of(message: Message) -> set[str]:

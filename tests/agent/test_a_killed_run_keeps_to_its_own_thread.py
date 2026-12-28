@@ -9,9 +9,11 @@ from pydantic_ai.models.function import DeltaToolCall
 
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import _sliding
 from tests.agent.test_a_resume_keeps_the_stored_turns import _KilledStore
+from tests.agent.test_a_resume_shows_only_what_its_run_read import _AddsAPrompt
 from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import (
     _DOWN,
     _OTHER_PNG,
+    _captioned,
     _image,
     _prompt,
     _run,
@@ -44,22 +46,31 @@ class _Runs:
         rows = [(message["id"], message) for message in _row(self._store)]
         asked = {name for name, message in rows if message["role"] == "user"}
         said = [(name, m.get("content")) for name, m in rows]
-        return [one if one[0] in asked else one[1] for one in said if one[0] in asked or one[1]]
+        said = [one for one in said if one[0] in asked or one[1] and isinstance(one[1], str)]
+        return [one if one[0] in asked else one[1] for one in said]
 
 
-async def _runs(strategy: Any, *, down: int | None = None, calls: int | None = None) -> _Runs:
+async def _runs(
+    strategy: Any,
+    *more: Any,
+    down: int | None = None,
+    calls: int | None = None,
+    first: Any = (),
+    logged: bool = True,
+) -> _Runs:
     """A thread whose run ``down`` gets no answer, and whose run ``calls`` calls a tool first."""
     store = _KilledStore()
-    answers: list[Any] = [_DOWN if at == down else f"answer {at}" for at in range(6)]
+    answers: list[Any] = [_DOWN if at == down else f"answer {at}" for at in range(9)]
+    answers[: len(first)] = first
     if calls is not None:
         answers.insert(calls, _SEND)
-    capabilities = [strategy, CompactionThreshold(tokens=15)]
+    capabilities = [*more, strategy, CompactionThreshold(tokens=15)]
     view = _view(
         await _user_named("sender"),
         store,
         *answers,
         capabilities=capabilities,
-        run_store=DefaultRunStore(),
+        **({"run_store": DefaultRunStore()} if logged else {}),
     )
     return _Runs(view, store)
 
@@ -199,3 +210,85 @@ async def test_a_stored_text_part_sent_again_to_a_killed_run_is_stored_as_it_was
     thread = run.thread()
     assert thread[:2] == [*_told(first), "sent"]
     assert thread[-3:] == ["answer 1", *_told(_LAST), "answer 2"]
+
+
+async def test_a_prompt_whose_answer_an_edit_dropped_does_not_show_that_answer_again() -> None:
+    run = await _runs(_sliding(1), down=2)
+    one, edited = _prompt("u1", "one"), _prompt("u4", "four, edited to be longer")
+    await run(one)
+    await run(_prompt("u4", "four"), _prompt("u5", "five"), after=0)
+    await run(edited, after=1)
+    await run(_LAST, after=2)
+
+    assert run.thread() == [*_told(one), "answer 0", *_told(edited, _LAST), "answer 3"]
+
+
+async def test_what_a_killed_run_did_leaves_with_the_stored_prompt_it_was_sent_again() -> None:
+    called = [
+        {0: DeltaToolCall(name="note", json_args="{}", tool_call_id=f"n{at}")} for at in "134"
+    ]
+    steps = ["answer 0", called[0], _DOWN, "answer 2", called[1], "answer 3", called[2], "answer 4"]
+    run = await _runs(_sliding(1), first=steps)
+    stored, ahead = _prompt("u1", _captioned("one")), _prompt("u6", [_image(_THIRD_PNG)])
+    await run(stored, _prompt("u2", "two"))
+    await run(
+        _prompt("u1", _captioned("one, edited")), _prompt("u3", "three"), after=0, killed=True
+    )
+    await run(_prompt("u2", [_image()]), after=0)
+    await run(_prompt("u5", [_image(_OTHER_PNG)]), stored, after=2, killed=True)
+    await run(ahead, stored, after=3)
+
+    assert run.thread() == [*_told(ahead, stored), "noted", "answer 4"]
+
+
+async def test_an_edit_sent_to_a_killed_run_keeps_its_answer_where_a_host_adds_a_prompt() -> None:
+    run = await _runs(_sliding(1), _AddsAPrompt(), down=1)
+    one, edited = _prompt("u1", "one"), _prompt("u9", "nine, edited to be longer")
+    await run(one)
+    await run(_prompt("u9", "nine"), _prompt("u7", "seven"), after=0)
+    await run(edited, after=1, killed=True)
+    await run(_prompt("u11", "last"), after=2)
+
+    answers = [one for one in run.thread() if isinstance(one, str)]
+    assert answers == ["answer 0", "answer 2", "answer 3"]
+
+
+def _called(name: str) -> dict[int, DeltaToolCall]:
+    return {0: DeltaToolCall(name="note", json_args="{}", tool_call_id=name)}
+
+
+async def test_what_a_run_did_stays_where_only_a_prompt_that_left_the_thread_stands_above_it() -> (
+    None
+):
+    steps = ["answer 0", "answer 1", "answer 2", _called("n3"), "answer 3", _DOWN]
+    run = await _runs(_sliding(1), first=steps, logged=False)
+    again = _prompt("u1", _captioned("one, edited"))
+    await run(_prompt("u1", "one"))
+    await run(_prompt("u2", "two, a longer one"), after=0)
+    await run(_prompt("u3", "three, a longer one"), after=1)
+    await run(again, after=2)
+    await run(again, after=3)
+    await run(_LAST, after=3)
+
+    assert run.thread()[:3] == [*_told(again), "noted", "answer 3"]
+
+
+async def test_what_a_run_did_is_shown_once_where_its_own_prompt_is_stored_too() -> None:
+    steps = ["answer 0", _called("n1"), "answer 1", _SEND, "answer 2"]
+    run = await _runs(_sliding(1), first=steps, logged=False)
+    again, third = _prompt("u2", _captioned("two")), _prompt("u5", "five, a longer one")
+    await run(_prompt("u2", "two"), _prompt("u1", "one"))
+    await run(again, after=0)
+    await run(third, after=1)
+    await run(_LAST, after=2)
+
+    assert run.thread() == [
+        *_told(again),
+        "noted",
+        "answer 1",
+        *_told(third),
+        "sent",
+        "answer 2",
+        *_told(_LAST),
+        "answer 5",
+    ]
