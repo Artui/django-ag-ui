@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `django-spec-agents` floor is 0.70.0**, in the core dependency and in every extra that names
+  it. That release lets a run give back an approval it settled when the approved call never started.
+
 ## [0.134.0] — 2026-12-27
 
 ### Fixed
