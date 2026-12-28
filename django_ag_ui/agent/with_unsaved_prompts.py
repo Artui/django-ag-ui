@@ -17,7 +17,11 @@ def with_unsaved_prompts(
     asked: set[str] = set()
     for run in reversed(runs):
         since.add(run.run_id)
-        lost = [p.id for p in run.prompts if p.id not in kept and p.id not in resubmitted]
+        lost = [
+            p.id
+            for p in run.prompts
+            if p.content != [] and p.id not in kept and p.id not in resubmitted
+        ]
         asked.update(prompt.id for prompt in run.prompts)
         # A kept copy that was joined to another has its prompt's id, and no longer its run's.
         at = next(

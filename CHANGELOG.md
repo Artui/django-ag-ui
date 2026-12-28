@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A prompt sent again with another file is no longer undone by a killed run.** Where a stored prompt was sent
+  again with another file as bytes, or a prompt was only such a file, and that run was killed after a compaction,
+  the next resume could keep the old file with its answer, or the turns that the new prompt had replaced. The
+  prompts of a killed run are now also read from the list that its step snapshot holds since 0.134.0, so nothing
+  new is stored, and the run's log still holds no file. A file that the run's own compaction removed is not
+  brought back: the prompt is stored without it. One that was only that file is not stored, and where it was
+  sent in place of an earlier prompt, that one stays as it was. A prompt of such a thread can stand without an
+  answer, where 0.134.0 could show the answer of another run. It takes a `run_store=` and a signed-in user. A run
+  recorded before 0.134.0 is resumed as before. See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **An approval is not used up when its run is stopped just before the call starts.** Where the run was
   stopped, or the database failed, during the write that settles the approval, the call never ran and
   approving it again got a `404`. It can now be approved or denied again. This is for a mount whose
