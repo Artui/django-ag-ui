@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Collection
@@ -13,6 +14,9 @@ from pydantic_ai.messages import AgentStreamEvent, PartStartEvent, ToolCallPart
 from pydantic_ai.tools import ToolDefinition
 
 _logger = logging.getLogger("django_ag_ui.agent")
+
+_REOPEN_TRIES = 3
+_REOPEN_PAUSE = 0.1
 
 
 class ClaimedApprovals(AbstractCapability[Any]):
@@ -28,6 +32,8 @@ class ClaimedApprovals(AbstractCapability[Any]):
         self._claimed_by = f"{run_id}:{uuid.uuid4().hex}"
         self._lease = lease
         self._held: set[str] = set()
+        self._starting: set[str] = set()
+        self._over = False
 
     async def take(self) -> str | None:
         """Claim all or name another's; held before each await, so a cut-off claim goes back."""
@@ -43,12 +49,27 @@ class ClaimedApprovals(AbstractCapability[Any]):
         return None
 
     async def give_back(self) -> None:
-        """Release the unsettled, kept in ``_held`` so a run cut off cannot still run the call."""
+        """Free the unused, kept in ``_held`` so a run cut off cannot still run the call."""
+        self._over = True
+        reopens = callable(getattr(self._steps, "reopen_approval", None))
         for call in sorted(self._held):
+            free = (
+                self._reopen if reopens and call in self._starting else self._steps.release_approval
+            )
             try:
-                await self._steps.release_approval(**self._claim(call))
+                await free(**self._claim(call))
             except Exception:
                 _logger.exception("django-ag-ui: could not give back the approval of %s", call)
+
+    async def _reopen(self, **claim: str) -> None:
+        """Free an approval that may be settled, trying again, since no lease ends a settled one."""
+        for _ in range(_REOPEN_TRIES - 1):
+            try:
+                await self._steps.reopen_approval(**claim)
+                return
+            except Exception:
+                await asyncio.sleep(_REOPEN_PAUSE)
+        await self._steps.reopen_approval(**claim)
 
     async def until_closed(self, stream: AsyncIterator[str]) -> AsyncIterator[str]:
         """``stream``, giving back at its end what a run that never reached its agent holds."""
@@ -78,9 +99,11 @@ class ClaimedApprovals(AbstractCapability[Any]):
         args: dict[str, Any],
         handler: WrapToolExecuteHandler,
     ) -> Any:
-        held = call.tool_call_id in self._held
-        if held and not await self._settle(call.tool_call_id):
-            raise RuntimeError(f"another run took the approval of call {call.tool_call_id!r}")
+        if call.tool_call_id in self._held:
+            # Only here, never for a denial: a denied call is not executed.
+            self._starting.add(call.tool_call_id)
+            if not await self._settle(call.tool_call_id) or self._over:
+                raise RuntimeError(f"another run took the approval of call {call.tool_call_id!r}")
         return await handler(args)
 
     async def on_event(self, ctx: RunContext[Any], *, event: AgentStreamEvent) -> None:

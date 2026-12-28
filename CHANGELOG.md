@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `django-spec-agents` floor is 0.70.0**, in the core dependency and in every extra that names
   it. That release lets a run give back an approval it settled when the approved call never started.
 
+### Fixed
+
+- **An approval is not used up when its run is stopped just before the call starts.** Where the run was
+  stopped, or the database failed, during the write that settles the approval, the call never ran and
+  approving it again got a `404`. It can now be approved or denied again. This is for a mount whose
+  `step_store=` hands an approval to one run, as `DefaultStepStore` does, also inside a
+  `ScopedStepStore`. A step store of your own needs `reopen_approval` for it. A denial, and an approval
+  whose call has started, stay used up.
+
 ## [0.134.0] — 2026-12-27
 
 ### Fixed
