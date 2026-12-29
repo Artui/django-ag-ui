@@ -60,7 +60,7 @@ def _unbroken(
     steps: Sequence[Message], streamed: Sequence[Message], made: Sequence[Message]
 ) -> list[Message]:
     """``steps`` with the answer whose end never reached the log as the snapshot has it."""
-    begun, whole = streamed[-1], made[-1] if made else None
+    begun, whole = streamed[-1] if streamed else None, made[-1] if made else None
     if not isinstance(begun, AssistantMessage) or not isinstance(whole, AssistantMessage):
         return [*steps]
     cut = begun.content or ""

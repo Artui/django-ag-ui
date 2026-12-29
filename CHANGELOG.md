@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - each tool call and result that a compaction removed, and the prompts, answers and steps of the killed runs before it;
   - the result of a question that was answered with the killed run, where the call stood without it;
   - the new text of an edited prompt and the answer to it, where the next run was killed too;
+  - each answer once, where the run was posted an edited prompt and a new one ahead of the answer to a question, and
+    the provider failed at once: the reply to the edited prompt was stored twice;
   - a message a tool enqueued, where the client posted the whole thread to the next run and that one was killed too;
   - the turns before it, in a fork of a killed run whose history was compacted;
   - an answer that was cut off partway, as far as it had streamed. Where that run had taken no step before it, a run
@@ -69,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A run that was saved, and that another branch then replaced in the thread, gets the same back when it is
   resumed. This lifts the limits that 0.134.0 listed for the stored thread. A thread already stored without
   something is not changed.
+- **A run that fails or is cancelled keeps the message its tool enqueued.** The run was saved without it, and
+  a later compaction could lose it for good. It is now stored with the run, once, as the activity it streamed as and where it
+  streamed. A file enqueued as bytes is left out, as when a run completes. This is so on every mount and needs nothing from a
+  host. A thread saved without such a message is not changed.
 - **A prompt keeps its `metadata` where a compaction removed it** from the history of a run that the thread does
   not hold. That is so for a run logged by an earlier release too.
 - **A connector failure no longer logs a URL that holds a key.** A failed `callback/`, a
