@@ -3,13 +3,21 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage, UserMessage
+from ag_ui.core import (
+    ActivityMessage,
+    AssistantMessage,
+    Message,
+    ReasoningMessage,
+    ToolMessage,
+    UserMessage,
+)
 
 from django_ag_ui.agent.message_key import message_key
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.types.logged_thread import LoggedThread
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
+from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.utils import messages_from_jsonable
 
@@ -129,34 +137,67 @@ def _as_stored(
     logged: LoggedThread,
     whole: Mapping[str, UserMessage],
 ) -> list[Message]:
-    """``thread`` as ``row`` has it up to the last message of both, less a prompt sent again."""
-    places = {message.id: at for at, message in enumerate(row)}
-    sent = {message.id: message for message in thread if message.id in logged.turn}
+    """``thread`` as ``row`` has it up to the last message of both, in the order of ``thread``."""
+    stored = {message.id: message for message in row}
     lost = logged.cut.keys() - whole.keys()
 
-    def as_held(message: Message, stored: Message) -> Message:
-        return stored if _reads_alike(message, stored, lost) else message
+    def as_held(message: Message) -> Message:
+        held = stored.get(message.id)
+        if held is None or (message.id in logged.turn and not _reads_alike(message, held, lost)):
+            return message
+        return _less_empty_text(held, message)
 
-    out = [as_held(m, row[places[m.id]]) if m.id in sent and m.id in places else m for m in thread]
-    last = max(
-        (
-            at
-            for at, m in enumerate(thread)
-            if m.id in places
-            and m.id not in sent
-            and (logged.follows_row or _reads_alike(m, row[places[m.id]], lost))
-        ),
-        default=None,
-    )
-    if last is None:
-        return out
-    ahead = {message.id for message in thread[: last + 1]}
-    told = [
-        as_held(sent[m.id], m) if m.id in sent else m
-        for m in row[: places[thread[last].id] + 1]
-        if m.id not in sent or m.id in ahead
+    def is_shared(message: Message) -> bool:
+        if message.id not in stored or message.id in logged.turn:
+            return False
+        return logged.follows_row or _reads_alike(message, stored[message.id], lost)
+
+    end = max((at for at, message in enumerate(thread, 1) if is_shared(message)), default=0)
+    ahead = thread[:end]
+    held = [False, *(message.id in stored for message in ahead), False]
+    kept = [
+        as_held(message)
+        for at, message in enumerate(ahead, 1)
+        if held[at] or (_is_unposted(message) and held[at - 1 if _is_delivery(message) else at + 1])
     ]
-    return [*told, *out[last + 1 :]]
+    since = [as_held(m) if m.id in logged.turn else m for m in thread[end:]]
+    return [*_with_added(kept, row, {message.id for message in thread}), *since]
+
+
+def _is_delivery(message: Message) -> bool:
+    is_activity = isinstance(message, ActivityMessage)
+    return is_activity and message.activity_type == ENQUEUED_MESSAGES_ACTIVITY_TYPE
+
+
+def _is_unposted(message: Message) -> bool:
+    """Whether a row can lack ``message`` though no host took it out: the model still reads it."""
+    return isinstance(message, ReasoningMessage) or _is_delivery(message)
+
+
+def _less_empty_text(stored: Message, message: Message) -> Message:
+    """``stored``, less the empty text a client posts for calls that said nothing."""
+    if not isinstance(message, AssistantMessage) or message.content is not None:
+        return stored
+    return stored.model_copy(update={"content": None}) if stored.content == "" else stored
+
+
+def _with_added(
+    kept: Sequence[Message], row: Sequence[Message], known: Collection[str]
+) -> list[Message]:
+    """``kept`` with what a host added to ``row``, each after the message it follows there."""
+    ids = {message.id for message in kept}
+    end = max((at for at, message in enumerate(row, 1) if message.id in ids), default=0)
+    added: dict[str | None, list[Message]] = {}
+    after: str | None = None
+    for message in row[:end]:
+        if message.id in ids:
+            after = message.id
+        elif message.id not in known:
+            added.setdefault(after, []).append(message)
+    out = added.get(None, [])
+    for message in kept:
+        out += [message, *added.get(message.id, [])]
+    return out
 
 
 def _reads_alike(message: Message, stored: Message, lost: Collection[str]) -> bool:

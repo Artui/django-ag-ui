@@ -141,6 +141,7 @@ from django_ag_ui.agent.with_new_turn import with_new_turn
 from django_ag_ui.agent.with_own_answers import with_own_answers
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_sent_prompts import with_sent_prompts
+from django_ag_ui.agent.with_settled_notes import with_settled_notes
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.with_stored_turns import with_stored_turns
@@ -625,6 +626,8 @@ class AgentSession:
                 kept = with_sent_prompts(kept, posted={message.id for message in new_turn})
                 if self._thread is not None and not self._answers:
                     kept, new_turn = self._as_listed(self._thread, kept, new_turn)
+                if self._is_settled:
+                    kept = with_settled_notes(kept, self._source_messages or [])
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
 
