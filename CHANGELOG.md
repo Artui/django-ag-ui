@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - each tool call and result that a compaction removed, and the prompts, answers and steps of the killed runs before it;
   - the result of a question that was answered with the killed run, where the call stood without it;
   - the new text of an edited prompt and the answer to it, where the next run was killed too;
+  - each answer once, where the run was posted an edited prompt and a new one ahead of the answer to a question, and
+    the provider failed at once: the reply to the edited prompt was stored twice;
   - a message a tool enqueued, where the client posted the whole thread to the next run and that one was killed too;
   - the turns before it, in a fork of a killed run whose history was compacted;
   - the ids its messages streamed under, so what a client keys by message id still finds them.

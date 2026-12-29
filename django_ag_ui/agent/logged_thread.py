@@ -58,10 +58,11 @@ async def logged_thread(
     if row is None and any(event["type"] in _ENDS for event in events):
         return None
     transcript = logged_steps(events)
-    if not transcript.streamed():
+    parent = _parent(events)
+    follows_row = saved_by is not None and saved_by == parent
+    if not transcript.streamed() and not follows_row:
         return None
     turn = _turn(copy["messages"], started)
-    parent = _parent(events)
     prompts = [m["id"] for m in copy["messages"] if m.get("role", "user") == "user"]
     asked = [name for name in prompts if name in turn]
     answers = started.resume or any(isinstance(m, ToolMessage) for m in started.messages)
@@ -106,7 +107,7 @@ async def logged_thread(
         edited=edited,
         removed=frozenset(removed),
         noted=noted,
-        follows_row=saved_by is not None and saved_by == parent,
+        follows_row=follows_row,
         transcript=transcript,
     )
 

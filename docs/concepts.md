@@ -809,7 +809,8 @@ have been saved in a conversation deleted since, which stays deleted.
 anonymous caller, once the log is pruned, for a run logged before 0.131.0, whose log has no copy, and until a thread
 stored by an earlier release is saved again. The rules above hold there for a run that the stored
 thread holds. They hold for one that was not compacted too, except that a message a tool enqueued, or a call that was
-answered beside an edited prompt, can be lost. A run that was compacted, and that the stored thread does not
+answered beside an edited prompt, can be lost. Where the model never answered the run, and its post held an edited
+prompt and a new one ahead of the answer to a call, the reply to the edited prompt is stored twice. A run that was compacted, and that the stored thread does not
 hold, follows other rules:
 
 - **Every stored turn is kept, other branches' turns too.** The run's own turn follows them.
