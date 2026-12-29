@@ -1416,7 +1416,8 @@ browser keeps the view withheld. With it, each request:</p>
 <ul>
 <li>resolves the connector again through <code>policy.visible(request)</code>, and only while it is
   enabled, so a connector removed, hidden or turned off after its view was drawn answers
-  nothing (<code>-32602</code>, as an unknown server);</li>
+  nothing: <code>-32602</code>, "This connector is not available to you now.", the same as for one that
+  never existed and on a mount without <code>views=True</code>;</li>
 <li>relays <code>resources/read</code> and <code>tools/call</code>, each only to the connector the <code>serverId</code>
   names: a view never reaches another connector, nor a host toolset whose <code>id</code> happens to
   start with <code>connector-</code>;</li>

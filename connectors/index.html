@@ -667,6 +667,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Authorizing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-page-and-an-api-on-different-origins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A page and an API on different origins
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1161,6 +1178,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Authorizing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-page-and-an-api-on-different-origins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A page and an API on different origins
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1391,7 +1425,10 @@ refuses the create with a <code>403</code>. A <code>PUT</code> that differs from
 because the stored credentials belong to the old scope; remove and add again.</p>
 <p><strong>The test</strong> connects as the caller, through the connector's URL policy and within its call
 deadline, and lists the tools a model would see, then, apart, the tools only the server's
-views may call. It turns nothing on:</p>
+views may call. On a connector that is not shared, a caller the store holds no credential
+for gets <code>409</code> with <code>"status": "needs_sign_in"</code>, and the server is not called, as for a run
+or a view. A shared connector with no credential is tested without one. The test turns
+nothing on:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"inputSchema"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="err">...</span><span class="p">},</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">            </span><span class="nt">"schemaHash"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"approved"</span><span class="p">,</span><span class="w"> </span><span class="nt">"allowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">            </span><span class="nt">"alwaysAllowed"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
@@ -1411,6 +1448,11 @@ allowed, as every new tool is. A URL the policy refuses at connect time is
 <code>422</code> with <code>"status": "refused"</code> and the reason; a server that does not answer is <code>502</code>
 with <code>"status": "unreachable"</code> and no detail; a credential the store cannot read, or one
 that fails to refresh, is <code>409</code> with <code>"status": "needs_sign_in"</code>: sign in again.</p>
+<p>A <code>502</code> is logged as an error on the <code>django_ag_ui.connectors</code> logger, with the connector's
+id, the class names of the exception, its causes and a group's members, and the HTTP status
+of the call that failed, when the server answered it with an error: <code>(HTTP 401)</code>. A server that
+refuses the older SSE transport's stream (a URL ending in <code>/sse</code>) logs no status. It carries no
+message and no traceback, since either can quote a URL that holds a key.</p>
 <p><strong>Recording a review.</strong> A <code>PUT</code> takes every tool the user reviewed as
 <code>{"name", "schemaHash", "allowed", "alwaysAllowed"}</code> and, to approve its view, the Test
 row's <code>"viewUri"</code> (a string or <code>null</code>): <code>allowed</code> ones become the allow-list and
@@ -1458,11 +1500,35 @@ they agree with where the credential is kept.</p>
   answers <code>204</code>, deleting nothing else. It is CSRF-checked like the editor.</li>
 <li><code>GET callback/</code> is where your flow's redirect lands: it calls <code>flow.complete(...)</code>, saves
   the credential and answers a page that posts
-  <code>{"type": "ag_ui.connector_authorized", "id", "ok"}</code> to its opener on the mount's own
-  origin only, never <code>"*"</code>, then closes. A failed <code>complete</code> answers <code>ok: false</code> with no
-  detail. Checking the OAuth <code>state</code> is the flow's job.</li>
+  <code>{"type": "ag_ui.connector_authorized", "id", "ok"}</code>, then closes. A failed <code>complete</code>
+  answers <code>ok: false</code> with no detail. Checking the OAuth <code>state</code> is the flow's job.</li>
 </ul>
-<p>The connectors panel opens <code>authorize/</code> in a popup and waits for that message.</p>
+<p>The connectors panel opens <code>authorize/</code> in a popup and waits for that message. The page posts
+the same message two ways, so a client that listens to both can get it twice:</p>
+<table>
+<thead>
+<tr>
+<th>Sent</th>
+<th>Reaches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>window.opener.postMessage</code>, to one origin and never <code>"*"</code></td>
+<td>the page that opened the popup, when it is on that origin and the browser kept the link between the two windows</td>
+</tr>
+<tr>
+<td>a <code>BroadcastChannel</code> named <code>ag_ui.connector_authorized</code>, the message's <code>type</code></td>
+<td>every open page of the callback's own origin, whatever headers it sends</td>
+</tr>
+</tbody>
+</table>
+<p><strong>A channel message is a hint.</strong> Any script of that origin can post on the channel, so read the
+list again before you show a connector as connected.</p>
+<p><code>authorize/</code> and <code>callback/</code> answer <code>Cross-Origin-Opener-Policy: unsafe-none</code>, and Django's
+<code>SecurityMiddleware</code> leaves it. The <code>same-origin</code> it sets elsewhere would cut the popup from the
+page that opened it. The page that opens the popup sends its own header, and Django's default
+there cuts the link too: on one origin the channel still arrives.</p>
 <p><strong>The popup carries the session, not a header.</strong> The panel opens <code>authorize/</code>, and the
 provider redirects to <code>callback/</code>, as top-level navigations: the browser sends cookies and
 no <code>Authorization</code> header. Both routes run the mount's own <code>require_authenticated</code> and
@@ -1483,7 +1549,7 @@ only on those two routes, when the header gave no user:</p>
 <code>AuthenticationMiddleware</code>. The editor and the list stay on the header.</p>
 <p>The origin is <code>ConnectorMount(callback_origin=)</code> when you set it, else the callback
 request's own: <code>request.scheme</code> and <code>request.get_host()</code>. When the page that opened the
-popup is on another origin, the message is dropped and Connect never finishes. That happens
+popup is on another origin, the browser drops the message to the opener. That happens
 behind a dev proxy that rewrites the <code>Host</code> header (vite's <code>changeOrigin: true</code>) and behind
 TLS termination without <code>SECURE_PROXY_SSL_HEADER</code>. Name the origin the browser sees:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">ConnectorMount</span><span class="p">(</span><span class="n">policy</span><span class="p">,</span> <span class="n">store</span><span class="p">,</span> <span class="n">flow</span><span class="p">,</span> <span class="n">callback_origin</span><span class="o">=</span><span class="s2">"https://app.example"</span><span class="p">)</span>
@@ -1491,6 +1557,20 @@ TLS termination without <code>SECURE_PROXY_SSL_HEADER</code>. Name the origin th
 <p>It is one origin, <code>http</code> or <code>https</code> with a host and an optional valid port: <code>"*"</code>, a path, a
 query, a fragment or user info is refused with <code>ImproperlyConfigured</code> when the mount is
 built. Without it, set <code>USE_X_FORWARDED_HOST</code> or <code>SECURE_PROXY_SSL_HEADER</code> behind a proxy.</p>
+<h3 id="a-page-and-an-api-on-different-origins">A page and an API on different origins<a class="headerlink" href="#a-page-and-an-api-on-different-origins" title="Permanent link">&para;</a></h3>
+<p>When the page is on <code>https://app.example</code> and the agent on <code>https://api.example</code>, the channel
+never reaches the page: it stays on the callback's origin. Only the message to the opener can,
+and it needs both of these:</p>
+<ul>
+<li><code>ConnectorMount(callback_origin="https://app.example")</code>, the <strong>page's</strong> origin.</li>
+<li>The page's own response sends <code>Cross-Origin-Opener-Policy: same-origin-allow-popups</code> (or
+  <code>unsafe-none</code>). In a Django project that serves the page, that is
+  <code>SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin-allow-popups"</code>.</li>
+</ul>
+<p>A provider whose sign-in page sends <code>same-origin</code> cuts the link whatever you set. Then, or
+without either setting, the credential is still saved, but the panel shows it only when it reads
+the list again: when it sees the popup closed, or when the page gets the focus back. A popup cut
+from its page looks closed at once, so there it is the focus.</p>
 <h2 id="members-the-read-only-list">Members: the read-only list<a class="headerlink" href="#members-the-read-only-list" title="Permanent link">&para;</a></h2>
 <p><code>GET connectors/available/</code> mounts with <code>connectors=</code> alone, as <code>authorize/</code> does, so a
 host that sets connectors up itself (<code>connector_editor=False</code>) still lets members connect
