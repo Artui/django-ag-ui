@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turns back. A run that the model never answered is still added after them.
 - **After a compaction, the old answer of an edited prompt goes**, for saved runs too. Where the client had
   posted the whole thread to the run after the edit, a resume could store the old text and its answer. The
-  thread now holds the new text and the answer to it.
+  thread now holds the new text and the answer to it. Where the run was
+  killed, a replaced picture counts as an edit too, as it already did without a compaction.
 - **A killed run that was posted only a prompt, and resumed nothing, begins the thread anew.** Where a client
   posts an edited or a new prompt alone, without the turns before it and without naming the run it resumes,
   those turns leave the thread once the killed run is resumed, as they do when that run is saved. They stayed
