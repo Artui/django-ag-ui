@@ -48,7 +48,10 @@ def with_history(
             if isinstance(following, UserMessage) and following.id in asked:
                 continue
             if not compacted and last < len(history):
-                break
+                answered = _after(row, at, [m for m, _ in history[: (first or 1) - 1]])
+                if first is None or answered is None:
+                    break
+                turn = answered
             at = turn
             continue
         end = _after(row, at, steps)
@@ -100,7 +103,7 @@ def _after(row: Sequence[Message], at: int, steps: Sequence[Message]) -> int | N
     for key in map(message_key, steps):
         if key in keys[at:]:
             at = keys.index(key, at) + 1
-    return at if at and keys[at - 1] == message_key(steps[-1]) else None
+    return at if at and steps and keys[at - 1] == message_key(steps[-1]) else None
 
 
 __all__ = ["with_history"]
