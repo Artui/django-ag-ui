@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from itertools import groupby
 
 from ag_ui.core import ActivityMessage, Message, ToolMessage, UserMessage
 
@@ -19,6 +18,7 @@ def with_history(
     *,
     compacted: bool,
     waiting: Collection[str],
+    unmarked: bool = False,
 ) -> list[Message]:
     """The turns ``row`` shares with a run's ``history``, then what that run's history adds."""
     asks = [isinstance(m, UserMessage) and (sent or not listed) for m, sent in history]
@@ -54,6 +54,8 @@ def with_history(
         if end is None:
             continue
         at, since = end, last
+    if not at and compacted and unmarked:
+        at = len(row)
     while at < len(row) and isinstance(row[at], ActivityMessage):
         at += 1
     thread = [*row[:at]]
@@ -65,9 +67,13 @@ def with_history(
     posted = [*asks]
     for at, (message, _) in enumerate(history):
         posted[at] |= isinstance(message, ToolMessage) and at > 0 and posted[at - 1]
-    copies = zip(history[since:], posted[since:], strict=True)
-    for new, copied in groupby(copies, key=lambda copy: copy[1]):
-        told = [m for (m, _), _ in copied]
+    turns: list[tuple[bool, list[Message]]] = []
+    for (message, _), new in zip(history[since:], posted[since:], strict=True):
+        if turns and turns[-1][0] == new and message.id not in {m.id for m in turns[-1][1]}:
+            turns[-1][1].append(message)
+        else:
+            turns.append((new, [message]))
+    for new, told in turns:
         if new:
             kept, added = with_new_turn(thread, told, waiting=waiting, resumes=False)
             thread = [*kept, *added]

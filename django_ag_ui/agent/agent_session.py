@@ -603,8 +603,15 @@ class AgentSession:
     ) -> list[Message]:
         listed = thread_prompts_of(self._resumed) or ()
         compacted = is_compacted(self._resumed)
+        run = self._from
+        unmarked = run is not None and run.messages is not None
         return with_history(
-            row, self._copies(history), listed, compacted=compacted, waiting=waiting
+            row,
+            self._copies(history),
+            listed,
+            compacted=compacted,
+            waiting=waiting,
+            unmarked=unmarked,
         )
 
     def _began_on(self) -> list[Message]:

@@ -6,6 +6,7 @@ from uuid import uuid4
 from ag_ui.core import Message, ToolMessage, UserMessage
 
 from django_ag_ui.agent.as_sent_again import as_sent_again
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.reads_alike import reads_alike
 from django_ag_ui.agent.unanswered_calls import unanswered_calls
 from django_ag_ui.agent.without_calls import without_calls
@@ -18,12 +19,15 @@ def with_new_turn(
     kept, turn = [*thread], [*turn]
     asked = (at for at, m in enumerate(thread, 1) if isinstance(m, UserMessage))
     unanswered = unanswered_calls(thread[max(asked, default=0) :])
-    turn = _answering(turn, unanswered_calls(kept))
-    if turn and isinstance(turn[-1], UserMessage):
-        kept = _up_to(kept, {turn[-1].id})
+    last = next(iter(_answering(turn, unanswered_calls(kept))[-1:]), None)
+    if isinstance(last, UserMessage):
+        kept = _up_to(kept, {last.id})
     open_calls = unanswered_calls(kept)
-    turn = _answering(turn, open_calls)
-    answered = {m.tool_call_id for m in turn if isinstance(m, ToolMessage)}
+    made = {call.id for message in thread for call in calls_of(message)}
+    stray = {m.tool_call_id for m in thread if isinstance(m, ToolMessage)} - made
+    stray -= {m.tool_call_id for m in kept if isinstance(m, ToolMessage)}
+    turn = _answering(turn, open_calls | stray)
+    answered = {m.tool_call_id for m in turn if isinstance(m, ToolMessage)} - stray
     if not answered and not (resumes and open_calls.intersection(waiting)):
         held = {m.id: m for m in kept if isinstance(m, UserMessage)}
         kept = _up_to(kept, {m.id for m in turn if m.id in held and not reads_alike(m, held[m.id])})

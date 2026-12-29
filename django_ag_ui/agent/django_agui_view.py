@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, cast
 
-from ag_ui.core import Message
+from ag_ui.core import Message, RunAgentInput
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
@@ -109,6 +109,7 @@ from django_ag_ui.agent.utils import (
     claim_headless,
     give_back,
     is_permission_refusal,
+    is_queued_input,
     left_open,
     parked_run,
     posted_a2ui_catalog,
@@ -878,7 +879,8 @@ class DjangoAGUIView:
             return message_history, row, RunThread(resume_from, tuple(row), saved=True)
         runs = self._owning_store(request)
         events = []
-        if runs is not None:
+        stores = not isinstance(self._conversation_store, NullConversationStore)
+        if runs is not None and stores:
             events = [e.event for e in await runs.read(resume_from, request=request)]
         steps = logged_steps(events) if events else None
         if row is not None and mark is not None and by == resume_from:
@@ -889,7 +891,9 @@ class DjangoAGUIView:
         ended = any(e["type"] in ("RUN_FINISHED", "RUN_ERROR") for e in events)
         if row is None and ended or started and started.thread_id != source_thread_id:
             copy = None
-        sent = tuple(started.messages) if started else ()
+        queued = next((e["value"]["input"] for e in events if is_queued_input(e)), None)
+        given = started if queued is None else RunAgentInput.model_validate(queued)
+        sent = tuple(given.messages) if given else ()
         asked = () if ended else tuple(m.id for m in sent)
         held = tuple(row) if row is not None and (mark is None or not mark.is_last) else None
         left = RunThread(resume_from, held, False, steps, copy, asked, sent=sent)
