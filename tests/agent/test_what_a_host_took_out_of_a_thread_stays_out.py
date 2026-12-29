@@ -67,3 +67,52 @@ async def test_an_answer_taken_out_right_ahead_of_an_edited_prompt_stays_out(
     await played.run("r4", "r3", "u9", "Done")
 
     assert played.told() == "u1 A0 u2 u3* r3-c1 =r3-c1 A3 u9 Done"
+
+
+@pytest.mark.parametrize("keep", [None, 1, 2])
+async def test_a_prompt_that_comes_back_does_not_come_after_its_answer(keep: int | None) -> None:
+    played = _Played(keep=keep)
+    await played.run("r0", None, "u1", "think A0")
+    await played.run("r1", "r0", "u1*", "draw A1")
+    await played.host(_without("u1"))
+
+    await played.run("r2", "r1", "u2", "Done")
+
+    assert played.told() in ("u1* r1-c1 =r1-c1 A1 u2 Done", "r1-c1 =r1-c1 A1 u2 Done")
+
+
+async def test_a_prompt_posted_beside_one_sent_again_is_not_taken_for_one_taken_out() -> None:
+    played = _Played(keep=1)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2 u3", "A1")
+    await played.run("r2", "r1", "u2*", "A2")
+
+    await played.run("r3", "r2", "u2*", "Done")
+
+    assert played.told() == "u1 A0 u3 u2* Done"
+
+
+async def test_a_prompt_taken_out_and_then_sent_again_leaves_its_old_answer_behind() -> None:
+    played = _Played(keep=1)
+    await played.run("r0", None, "u1", "draw A0")
+    await played.run("r1", "r0", "u1* u2", "A1")
+    await played.host(_without("u2"))
+
+    await played.run("r2", "r1", "u2* u3", "Done")
+
+    assert played.told() == "u1* u2* u3 Done"
+
+
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+async def test_an_answer_taken_out_of_a_thread_that_is_read_whole_doubles_no_call(
+    kills: bool,
+) -> None:
+    played = _Played(kills=kills)
+    await played.run("r0", None, "u1", "draw A0")
+    await played.run("r1", "r0", "u2", "A1")
+    await played.host(_without_the_answer("A0"))
+    await played.run("r2", "r1", "u2*", "A2 KILLED")
+
+    await played.run("r3", "r2", "u9", "Done")
+
+    assert played.told() == "u1 r0-c1 =r0-c1 A0 u2* A2 u9 Done"

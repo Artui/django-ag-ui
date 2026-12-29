@@ -139,7 +139,7 @@ async def _descends(
     while parent is not None and parent != saved_by and parent not in seen:
         seen.add(parent)
         parent = _parent(await read(parent, _TO_THE_COPY))
-    return parent is not None and parent == saved_by
+    return parent == saved_by
 
 
 async def _edited(

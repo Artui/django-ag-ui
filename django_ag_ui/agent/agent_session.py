@@ -665,10 +665,12 @@ class AgentSession:
         named = {message.id for message, posted in copies if posted}
         run = [message for message in self._resumed if message.run_id == self._settled_id]
         own = {message.id for message, posted in self._copies(run) if posted}
-        if not own <= {message.id for message in thread}:
+        taken_out = own - {message.id for message in thread}
+        sent = {message.id for message in turn}
+        is_out = bool(taken_out) and taken_out.isdisjoint(sent)
+        if is_out and not self._killed and _is_compacted(self._resumed):
             return kept, added
         held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
-        sent = {message.id for message in turn}
         if held.keys().isdisjoint(sent):
             return None
         first = next((m for m in added if isinstance(m, UserMessage) and m.id in held), None)
