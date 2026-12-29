@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from tests.agent.replay.stored_less import stored_less
 from tests.agent.replay.verdict import Verdict, verdict
 
 # Per sequence, the outcomes of its killed play and of its saved twin.
@@ -21,8 +22,9 @@ _FACTS = {
 class Comparison:
     """Sets of sequence names. Never totals: a fix and a new fault would cancel out."""
 
-    # What differs between the two versions, for each sequence where anything does.
+    # What differs between the two versions, and what this one no longer stores.
     changed: dict[str, list[str]] = field(default_factory=dict)
+    less: dict[str, list[str]] = field(default_factory=dict)
     # The names under each verdict, on the version compared with and on this one.
     before: dict[Verdict, set[str]] = field(default_factory=dict)
     now: dict[Verdict, set[str]] = field(default_factory=dict)
@@ -65,6 +67,9 @@ def compare(before: Plays, now: Plays) -> Comparison:
         found = _differences(before[name], now[name])
         if found:
             result.changed[name] = found
+        gone = stored_less(before[name], now[name])
+        if gone:
+            result.less[name] = gone
     for said, plays in ((result.before, before), (result.now, now)):
         said.update({kind: set() for kind in Verdict})
         for name, pair in plays.items():

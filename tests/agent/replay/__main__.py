@@ -88,6 +88,8 @@ def _report(result: Comparison, against: str, now: Plays) -> str:
     lines.append(f"Wrong now: {_named(result.now[Verdict.WRONG])}")
     lines.append(f"Fixed: {_named(result.fixed)}")
     lines.append(f"Right on {against}, wrong now: {_named(result.worse)}")
+    lines.append(f"Storing less than on {against}, right or wrong: {_named(set(result.less))}")
+    lines += [f"  {name} {'; '.join(gone)}" for name, gone in result.less.items()]
     lines.append(f"Compared on {against}, not now, which is no fix: {_named(result.lost)}")
     apart = result.now[Verdict.APART]
     lines += ["Not compared now, as only one of the two plays was refused:", *_parted(now, apart)]
