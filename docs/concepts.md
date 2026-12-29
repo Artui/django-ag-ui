@@ -791,9 +791,10 @@ the history the model reads:
 A run that resumes nothing begins the thread anew from what was posted. A client that posts one prompt that way, edited
 or not, and leaves out the turns before it, drops them from the thread.
 
-**The thread is saved as a run starts, with the new turn, and again as it ends.** The turns that an edit or another
-branch replaces leave the stored thread at the start, also if the run is then killed. A run whose first save
-fails goes on, and the failure is logged.
+**With a `step_store=`, the thread is saved at a run's first step, with the new turn, and again as the run ends.** The
+turns that an edit or another branch replaces leave the stored thread at that step, also if the run is then killed. A
+run that is killed before it leaves nothing to resume and the thread as it was. A run whose first save fails goes on,
+and the failure is logged.
 
 **A run that was killed before it ended is resumed the same way.** Its steps are then read from the [run's
 log](detached-runs.md#what-a-runs-log-keeps), which takes a `run_store=` and a signed-in user, and an answer that was cut

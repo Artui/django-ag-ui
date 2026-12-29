@@ -20,13 +20,13 @@ pytestmark = pytest.mark.django_db(transaction=True)
 async def test_each_killed_run_keeps_its_turn_where_no_start_was_saved(
     second: str, third: str, logs: str, keep: int | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def fails(self: AgentSession) -> None:
-        raise RuntimeError("the store is down")
+    async def none(self: AgentSession) -> None:
+        return None
 
     def refused(messages: object) -> dict[str, object]:
         raise RuntimeError("no copy")
 
-    monkeypatch.setattr(AgentSession, "_store_start", fails)
+    monkeypatch.setattr(AgentSession, "_store_start", none)
     if logs == "no-copy":
         monkeypatch.setattr(ThreadBeforeRun, "entry", refused)
     if logs == "an-older-release":

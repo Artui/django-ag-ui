@@ -92,6 +92,7 @@ from django_ag_ui.agent.mark_client_prompts import MarkClientPrompts
 from django_ag_ui.agent.mark_enqueued import MarkEnqueued
 from django_ag_ui.agent.mark_waiting import mark_waiting
 from django_ag_ui.agent.message_key import message_key
+from django_ag_ui.agent.once_resumable import OnceResumable
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.run_owner import RunOwner
@@ -253,7 +254,10 @@ class AgentSession:
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
         self._thread: ContinuedThread | None = None
+        self._start: OnceResumable | None = None
         if self._step_persistence() is not None:
+            self._start = OnceResumable(self._store_start)
+            self._capabilities.insert(0, self._start)
             self._capabilities.append(MarkEnqueued(message_history or ()))
             _, self._sent = continued_history(message_history or [], run_input.messages)
             results = any(isinstance(message, ToolMessage) for message in self._sent)
@@ -345,7 +349,7 @@ class AgentSession:
         marker = ToolMessageMarker()
         events = self._adapter.transform_stream(
             marker.watch(native),
-            on_complete=self._on_complete(transcript),
+            on_complete=self._on_complete(transcript, logged=run_store is not None),
             on_cancel=self._on_timeout(transcript),
         )
         events = marker.mark(events)
@@ -430,17 +434,7 @@ class AgentSession:
             timeout=self._timeout and max(self._timeout - spent, 0.001),
             run_id=self._run_input.run_id or None,
         )
-        return self._stored_first(raise_escaped_cancel(native))
-
-    async def _stored_first(self, native: AsyncIterator[Any]) -> AsyncIterator[Any]:
-        """``native`` once the thread holds the new turn; a store that fails stops no run."""
-        try:
-            await self._store_start()
-        except Exception:
-            _logger.exception("the start of run %s was not stored", self._run_input.run_id)
-        async with aclosing(cast("Any", native)) as events:
-            async for event in events:
-                yield event
+        return raise_escaped_cancel(native)
 
     def _mentioned_context(
         self, refs: Sequence[MentionRef], known: Mapping[MentionRef, str] = MappingProxyType({})
@@ -538,8 +532,12 @@ class AgentSession:
     async def _store_start(self) -> None:
         """Store the thread with the new turn, so a resume of this run only adds its steps."""
         save = self._message_saver(began=True)
-        if save is not None and self._persist_partial:
+        if save is None or not self._persist_partial:
+            return
+        try:
             await save(self._with_offered(self._prior_messages(), []))
+        except Exception:
+            _logger.exception("the start of run %s was not stored", self._run_input.run_id)
 
     def _resumed_thread(self) -> list[Message]:
         """The stored thread this run goes on from; the model's history where none was given."""
@@ -736,7 +734,9 @@ class AgentSession:
         )
         return [*prior, record, *new]
 
-    def _on_complete(self, transcript: RunTranscript) -> Callable[[Any], Awaitable[None]] | None:
+    def _on_complete(
+        self, transcript: RunTranscript, *, logged: bool
+    ) -> Callable[[Any], Awaitable[None]] | None:
         """The adapter's ``on_complete`` callback: note a park, then persist the conversation."""
         save = self._message_saver()
         if save is None and self._park is None:
@@ -748,6 +748,9 @@ class AgentSession:
                 if self._waiting:
                     self._ended = RunOutcome.WAITING
                 await self._snapshot_open_end(result.all_messages())
+                # With a run store, a run killed here is not known to wait, so none resumes it.
+                if self._start is not None and not logged:
+                    await self._start.once()
             if save is None:
                 return
             posted = {message.id for message in self._posted}

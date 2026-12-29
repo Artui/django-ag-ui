@@ -115,8 +115,7 @@ async def test_each_enqueued_part_carries_its_mark_streamed_and_stored() -> None
     assert _marks(entries) == ["task_output", "task_question", None]
     assert entries[0]["metadata"][MESSAGE_TASK_KEY]["body"] == "all done"
     assert entries[0]["content"] == report.content[0].content
-    _, finished = store.saved
-    (activity,) = [m for m in _new(finished, after=1) if m["role"] == "activity"]
+    (activity,) = [m for m in _new(store.saved[0], after=1) if m["role"] == "activity"]
     assert activity["content"] == delivery["content"]
 
 

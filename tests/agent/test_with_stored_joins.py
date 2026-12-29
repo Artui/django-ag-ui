@@ -47,7 +47,7 @@ async def test_a_resumed_run_keeps_an_answer_stored_joined_under_its_id() -> Non
 
     await _events(session)
 
-    _, conversation = store.saved
+    (conversation,) = store.saved
     kept = [(m["id"], m.get("content")) for m in conversation.messages[:2]]
     assert kept == [("u1", "hi"), ("X", "B\nC")]
 
@@ -71,5 +71,5 @@ async def test_a_compacted_run_is_not_stored_again_beside_its_joined_answer() ->
 
     await _events(session)
 
-    _, conversation = store.saved
+    (conversation,) = store.saved
     assert [m["id"] for m in conversation.messages][:5] == ["u0", "a0", "u1", "X", "u2"]

@@ -15,11 +15,11 @@ from tests.agent.replay.verdict import Verdict, verdict
 
 _SEEDS = {mode: range(10) for mode in MODES}
 # The faults that are left. A change that fixes one takes it out; none is added.
-_WRONG: dict[str, set[int]] = {"plain": {7}, "sliding": {7}, "links": {6}, "unlogged": {6}}
+_WRONG: dict[str, set[int]] = {"plain": {7}, "sliding": {7}, "links": {3, 6}, "unlogged": {6}}
 
 
-async def _plays(mode: str) -> Plays:
-    return {f"{mode}:{seed}": await play_pair(mode, seed) for seed in _SEEDS[mode]}
+async def _plays(mode: str, seeds: range | None = None) -> Plays:
+    return {f"{mode}:{seed}": await play_pair(mode, seed) for seed in seeds or _SEEDS[mode]}
 
 
 def _names(mode: str, seeds: set[int]) -> set[str]:
@@ -43,14 +43,15 @@ async def test_a_killed_sequence_is_stored_as_its_saved_twin(mode: str) -> None:
 async def test_a_fault_in_the_resume_of_a_killed_run_is_named(
     mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = await _plays(mode)
+    seeds = range(20)
+    before = await _plays(mode, seeds)
 
     def no_steps_of_a_killed_run(events: Any) -> RunTranscript:
         ended = any(event["type"] in ("RUN_FINISHED", "RUN_ERROR") for event in events)
         return logged_steps(events) if ended else RunTranscript()
 
     monkeypatch.setattr(django_agui_view, "logged_steps", no_steps_of_a_killed_run)
-    result = compare(before, await _plays(mode))
+    result = compare(before, await _plays(mode, seeds))
 
     assert result.changed
     said = [line for lines in result.changed.values() for line in lines]

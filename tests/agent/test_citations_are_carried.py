@@ -111,7 +111,7 @@ async def test_adjacent_parts_cite_into_the_one_message_they_stream_and_store() 
         _session(_agent(TextPart(content=f"{ASTRAL} sky: "), _cited("it is blue", "blue")), store)
     )
 
-    for content, (citation,) in [*_streamed(frames), *_stored(store.saved[-1])]:
+    for content, (citation,) in [*_streamed(frames), *_stored(store.saved[0])]:
         assert content == f"{ASTRAL} sky: it is blue"
         assert _slice(content, citation) == "blue"
         assert citation["sources"] == [
@@ -125,7 +125,7 @@ async def test_two_cited_adjacent_parts_keep_both_citations() -> None:
 
     frames = await _run(_session(_agent(_cited("A is", "is"), _cited(" B too", "too")), store))
 
-    for content, cited in [*_streamed(frames), *_stored(store.saved[-1])]:
+    for content, cited in [*_streamed(frames), *_stored(store.saved[0])]:
         assert (content, [_slice(content, c) for c in cited]) == ("A is B too", ["is", "too"])
 
 
@@ -140,7 +140,7 @@ async def test_text_either_side_of_a_file_cites_into_the_text_each_copy_holds() 
         ("C too", ["too"]),
     ]
     assert [
-        (text, [_slice(text, c) for c in cited]) for text, cited in _stored(store.saved[-1])
+        (text, [_slice(text, c) for c in cited]) for text, cited in _stored(store.saved[0])
     ] == [
         ("B is", ["is"]),
         ("C too", ["too"]),
@@ -156,7 +156,7 @@ async def test_text_after_a_tool_call_cites_from_the_start_of_its_own_message() 
     )
 
     expected = [("first part", ["part"]), ("next", ["next"])]
-    for copy in (_streamed(frames), _stored(store.saved[-1])):
+    for copy in (_streamed(frames), _stored(store.saved[0])):
         assert [(text, [_slice(text, c) for c in cited]) for text, cited in copy][:2] == expected
 
 
@@ -166,27 +166,26 @@ async def test_an_answer_without_citations_carries_no_citations_key() -> None:
     frames = await _run(_session(_agent(TextPart(content="plain")), store))
 
     assert all(CITATIONS_FIELD not in (f.get("metadata") or {}) for f in frames)
-    assert CITATIONS_FIELD not in str([save.messages for save in store.saved])
+    assert CITATIONS_FIELD not in str(store.saved[0].messages)
 
 
 async def test_a_posted_back_cited_answer_keeps_its_citations_in_the_next_save() -> None:
     store = _Store()
     await _run(_session(_agent(_cited("it is blue", "blue")), store))
-    _, first = store.saved
+    first = store.saved[0].messages
 
     await _run(
         _session(
             _agent(TextPart(content="again")),
             store,
-            messages=[*first.messages, {"id": "u2", "role": "user", "content": "more?"}],
+            messages=[*first, {"id": "u2", "role": "user", "content": "more?"}],
         )
     )
 
-    *_, second = store.saved
-    (kept,) = [m for m in _stored(second) if m[0] == "it is blue"]
-    assert kept == _stored(first)[0]
+    (kept,) = [m for m in _stored(store.saved[1]) if m[0] == "it is blue"]
+    assert kept == _stored(store.saved[0])[0]
     assert [_slice(kept[0], c) for c in kept[1]] == ["blue"]
-    assert second.messages[0] == USER_TURN
+    assert store.saved[1].messages[0] == USER_TURN
 
 
 def test_a_citation_without_an_anchor_or_with_a_marker_keeps_its_form() -> None:

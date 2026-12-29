@@ -73,7 +73,7 @@ async def test_each_piece_of_a_file_split_answer_is_stored_under_its_streamed_id
 
     frames = await _run(_session(_agent(TextPart(content="B"), FILE, TextPart(content="C")), store))
 
-    _, finished = store.saved
+    (finished,) = store.saved
     stored = _new(finished, after=1)
     assert _texts(stored) == list(zip(_ids(frames, "TEXT_MESSAGE_START"), ["B", "C"], strict=True))
     assert all(MODEL_ID_FIELD in m["metadata"] for m in stored)
@@ -90,7 +90,7 @@ async def test_a_call_after_a_file_split_rides_on_the_piece_it_streamed_under() 
 
     b_id, c_id, done_id = _ids(frames, "TEXT_MESSAGE_START")
     (parent,) = {f["parentMessageId"] for f in frames if f["type"] == "TOOL_CALL_START"}
-    _, finished = store.saved
+    (finished,) = store.saved
     first, calling, result, done = _new(finished, after=1)
     assert (first["id"], first["content"]) == (b_id, "B")
     assert (calling["id"], calling["content"], parent) == (c_id, "C", c_id)
@@ -101,7 +101,7 @@ async def test_a_call_after_a_file_split_rides_on_the_piece_it_streamed_under() 
 async def test_a_posted_back_split_answer_keeps_both_pieces_in_the_next_save() -> None:
     store = _Store()
     await _run(_session(_agent(TextPart(content="B"), FILE, TextPart(content="C")), store))
-    _, first = store.saved
+    (first,) = store.saved
 
     await _run(
         _session(

@@ -133,7 +133,7 @@ async def test_a_timed_out_run_keeps_the_partial_transcript_and_audits_it(
     finally:
         drained.cancel()
 
-    _, conversation = store.saved
+    (conversation,) = store.saved
     assert [m["role"] for m in conversation.messages] == ["user", "assistant"]
     assert "partial answer" in conversation.messages[1]["content"]
     (event,) = [e for e in audit.events if e.tool_name == "agent.run"]

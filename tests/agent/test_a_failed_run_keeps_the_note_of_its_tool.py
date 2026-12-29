@@ -129,7 +129,7 @@ async def test_a_cancelled_run_keeps_the_note_too() -> None:
     store = _RecordingStore()
     await _cut_at(_session(agent, conversation_store=store), lambda chunk: "Reading" in chunk)
 
-    _, conversation = store.saved
+    (conversation,) = store.saved
     roles = ["user", "assistant", "tool", "activity", "assistant"]
     assert [message["role"] for message in conversation.messages] == roles
     note = {"role": "user", "content": "a note"}

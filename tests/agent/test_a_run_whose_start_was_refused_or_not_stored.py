@@ -117,7 +117,7 @@ async def test_a_run_refused_beside_one_in_progress_leaves_its_row() -> None:
 
     assert await thread.run("b", "r-one") == "409"
 
-    assert await thread.told() == ["one", "to one", "a"]
+    assert await thread.told() == ["one", "to one"]
     thread.gates["a"].set()
     assert await going == "ran"
     assert await thread.told() == ["one", "to one", "a", "to a"]

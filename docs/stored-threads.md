@@ -8,7 +8,9 @@ This page is for whoever changes how a run is saved or resumed. What a host sees
 **The stored row is the thread.** The thread a run leaves is the row it began on, then its new turn, then its own
 steps. The model's history decides only what the model reads, so a compaction changes nothing in the thread.
 
-The row is saved twice in a run: as it starts, with the new turn, and as it ends, with the steps. A run that was killed
+The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
+with the steps. `OnceResumable` finds that first step. It is not sooner, because a run killed before it cannot be
+resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
 missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.
 
 A record in the row, an activity of the type `SAVED_RUN_ACTIVITY_TYPE`, says who saved it. `split_saved_run` takes it
@@ -18,7 +20,7 @@ out before anything reads the row, and no client is sent it.
 | --- | --- |
 | `run` | the run that saved the row |
 | `last` | the id of the message the row ended on then |
-| `began` | the row was saved as the run started, and the run has not saved its end |
+| `began` | the row was saved at the run's first step, and the run has not saved its end |
 | `asked` | with `began`: the ids posted to runs that never ended, which may be posted again |
 
 ## Where a resumed run's thread comes from
@@ -29,7 +31,7 @@ it into messages. The first line that applies is used:
 | What is stored | The thread the run left |
 | --- | --- |
 | the row, saved by the run as it ended | the row as it is |
-| the row, saved by the run as it started | the row, then the steps in its log |
+| the row, saved by the run at its first step | the row, then the steps in its log |
 | a row that another run saved, and a log with a copy of the thread the run began on | the copy, then the steps in the log |
 | the same, and a log without a whole copy | what the run before it left, found by this table again, then what the log says the run was sent, then its steps |
 | no log: no `run_store=`, an anonymous caller, or a log that was pruned | the row matched against the model's history |
