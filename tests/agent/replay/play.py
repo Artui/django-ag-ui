@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Collection
+from contextlib import nullcontext
 from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
@@ -22,6 +23,7 @@ from tests.agent.replay.client_thread import ClientThread
 from tests.agent.replay.host_change import HostChange
 from tests.agent.replay.killed_worker import KilledWorker
 from tests.agent.replay.make_sequence import make_sequence
+from tests.agent.replay.older_release import older_release
 from tests.agent.replay.painting_model import PaintingModel
 from tests.agent.replay.sequence import Sequence
 from tests.agent.replay.step import Step
@@ -251,14 +253,15 @@ async def play(
     sequence = make_sequence(mode, seed)
     player = _Player(sequence, user)
     outcomes = []
-    for step in sequence.steps:
+    for at, step in enumerate(sequence.steps):
         try:
             if isinstance(step, HostChange):
                 outcomes.append(await player.change(step))
             elif step.run_id in skipped:
                 outcomes.append(player.skip(step))
             else:
-                outcomes.append(await player.run(step, kills=kills))
+                with older_release() if at < sequence.older else nullcontext():
+                    outcomes.append(await player.run(step, kills=kills))
         except Exception as error:
             run = "host" if isinstance(step, HostChange) else step.run_id
             outcomes.append({"run": run, "took": f"raised {type(error).__name__}"})

@@ -305,18 +305,13 @@ async def test_a_run_asked_again_that_answered_like_an_earlier_turn_is_told_from
     await thread.turn("m1")
     await thread.turn("m2", source="m1", answer="It is blue.")
     await thread.turn("m3", source="m2", answer="It is red.")
-    before = thread.row
     again = {"before": [], "source": "m1", "calls": 2, "killed": True}
     await thread.turn("m2", run_id="again", **again)
 
     await thread.turn("m4", source="again")
 
-    if copied:
-        assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
-        assert "It is blue." not in str(thread.row)
-        return
-    assert thread.row[: len(before)] == before
-    assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
+    assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+    assert "It is blue." not in str(thread.row)
 
 
 @_KEEPS

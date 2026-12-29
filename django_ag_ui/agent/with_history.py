@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 
 from ag_ui.core import ActivityMessage, Message, ToolMessage, UserMessage
 
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.message_key import message_key
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
@@ -73,6 +74,8 @@ def with_history(
         held = {message_key(m) for m in thread}
         if since and message_key(history[since - 1][0]) not in held:
             since = 0
+        if not _holds_calls(held, [m for m, _ in history[:since]]):
+            since = next(p for p, (m, _) in enumerate(history) if message_key(m) not in held)
     posted = [*asks]
     for at, (message, _) in enumerate(history):
         posted[at] |= isinstance(message, ToolMessage) and at > 0 and posted[at - 1]
@@ -100,10 +103,18 @@ def _turn_end(row: Sequence[Message], at: int) -> int:
 def _after(row: Sequence[Message], at: int, steps: Sequence[Message]) -> int | None:
     """Where the turn that ends as ``steps`` do ends in ``row``, or ``None`` if none does."""
     keys = [message_key(m) for m in row]
+    if not _holds_calls(keys, steps):
+        return None
     for key in map(message_key, steps):
         if key in keys[at:]:
             at = keys.index(key, at) + 1
     return at if at and steps and keys[at - 1] == message_key(steps[-1]) else None
+
+
+def _holds_calls(keys: Collection[object], steps: Sequence[Message]) -> bool:
+    """Whether ``keys`` has each call and result of ``steps``, as two answers can read the same."""
+    calls = [m for m in steps if calls_of(m) or isinstance(m, ToolMessage)]
+    return all(message_key(m) in keys for m in calls)
 
 
 __all__ = ["with_history"]

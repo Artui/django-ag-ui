@@ -122,8 +122,7 @@ async def test_an_unanswered_prompt_of_another_branch_goes_from_a_killed_runs_th
     await thread.turn("m4", source="m1", posted=posted, killed=True)
     await thread.turn("m5", source="m4", notes=[])
 
-    # An older log does not show that the killed run went on from m1.
-    assert _ids(thread) == ["m1", *([] if copied else ["m2"]), "m3", "m4", "m5"]
+    assert _ids(thread) == ["m1", "m3", "m4", "m5"]
 
 
 async def test_a_prompt_two_killed_runs_were_sent_stays_ahead_of_what_followed_it() -> None:

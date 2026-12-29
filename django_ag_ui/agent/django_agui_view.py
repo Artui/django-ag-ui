@@ -911,7 +911,8 @@ class DjangoAGUIView:
         before = None
         walked = (*later, run_id)
         lacks = copy is None or not copy["cut"].keys() <= {m.id for m in row or ()}
-        if parent is not None and parent not in walked and lacks and not ended:
+        saved = ended and {m.id for m in sent} <= {m.id for m in row or ()}
+        if parent is not None and parent not in walked and lacks and not saved:
             before = await self._run_thread(request, parent, thread_id, row, mark, walked)
             asked = (*asked, *before.asked)
         return RunThread(run_id, held, False, steps, copy, asked, sent=sent, before=before)

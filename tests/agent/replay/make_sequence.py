@@ -10,8 +10,9 @@ from tests.agent.replay.sequence import Sequence
 from tests.agent.replay.step import Step
 
 # ``links`` adds linked and painted pictures and edits that keep the text; ``unlogged`` is that with
-# no run store, ``hosts`` that with a change a host makes.
-MODES = ("plain", "sliding", "links", "unlogged", "hosts")
+# no run store, ``hosts`` that with a change a host makes, ``upgraded`` that with its first runs
+# stored by 0.136.0.
+MODES = ("plain", "sliding", "links", "unlogged", "hosts", "upgraded")
 
 _NEW = ("new", "new", "two")
 _EDITS = ("edit", "edit", "edit+new", "inner")
@@ -161,7 +162,8 @@ def make_sequence(mode: str, seed: int) -> Sequence:
         place, change = _host_change(rng, steps)
         played.insert(place, change)
     keep = rng.choice(windows) if mode != "plain" else None
-    return Sequence(f"{mode}:{seed}", keep, played, logs=mode != "unlogged")
+    older = rng.randint(1, len(steps) - 1) if mode == "upgraded" else 0
+    return Sequence(f"{mode}:{seed}", keep, played, logs=mode != "unlogged", older=older)
 
 
 __all__ = ["MODES", "make_sequence"]

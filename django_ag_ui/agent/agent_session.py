@@ -70,6 +70,7 @@ from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
 from django_ag_ui.agent.began_thread import began_thread
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.continued_thread import continued_thread
@@ -109,6 +110,7 @@ from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
 from django_ag_ui.agent.under_sent_ids import under_sent_ids
+from django_ag_ui.agent.up_to_turn_of import up_to_turn_of
 from django_ag_ui.agent.utils import (
     ERROR_CODE,
     IDENTIFIER_TOO_LONG_CODE,
@@ -581,11 +583,16 @@ class AgentSession:
             steps = after(run.messages)
             notes = {m.id for m in steps if isinstance(m, ActivityMessage)}
             lacks = bool(notes - {m.id for m in run.messages})
-            if not steps or (message_key(steps[-1]) in held and not lacks):
-                return [*run.messages]
-            if run.transcript is None and message_key(steps[-1]) not in held:
+            stored = bool(steps) and message_key(steps[-1]) in held
+            called = [m for m in steps if calls_of(m) or isinstance(m, ToolMessage)]
+            stored = stored and all(message_key(m) in held for m in called)
+            if run.transcript is not None and steps:
+                stored = steps[-1].id in {m.id for m in run.messages}
+            if not steps or (stored and not lacks):
+                return up_to_turn_of(run.messages, [*run.sent, *(m for m, _ in made)])
+            if run.transcript is None and not stored:
                 return self._with_history(run.messages, whole, waiting)
-            if run.copy is None or message_key(steps[-1]) in held:
+            if run.copy is None or stored:
                 return self._as_sent(run, run.messages, whole, made, answered, after, lacks=lacks)
         if run.copy is not None:
             given = [*(self._source_messages or []), *posted, *told, *run.sent]

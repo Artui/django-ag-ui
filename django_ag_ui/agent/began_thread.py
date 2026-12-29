@@ -16,10 +16,9 @@ def began_thread(
     """The log's copy with the files stored or sent; one without is blank if edited, else out."""
     files = {}
     for m in sent:
-        if isinstance(m, UserMessage):
-            digest = ThreadBeforeRun.entry([m])["value"]["cut"].get(m.id)
-            if digest and digest == copy["cut"].get(m.id):
-                files[m.id] = m
+        digest = m.id in copy["cut"] and ThreadBeforeRun.entry([m])["value"]["cut"].get(m.id)
+        if digest and digest == copy["cut"][m.id]:
+            files[m.id] = m
     named = {m.id: m for m in messages_from_jsonable([m for m in copy["messages"] if "role" in m])}
     edits = {m.id: UserMessage(id=m.id, content="") for m in posted if isinstance(m, UserMessage)}
     found = {**edits, **named, **files}
