@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those turns leave the thread, as they do when that run is saved. They stayed where a compaction had removed the
   prompt from the run's history. To keep them, a client resumes the run before, or posts the whole thread.
 - **A prompt edited to only a picture that no store holds leaves the thread**, with its old text and answer. The
-  answer to the picture stays. That is so where the picture was sent as bytes, the run was killed, another branch was
-  saved over the thread, and a compaction had removed the prompt before the run took a snapshot.
+  answer to the picture stays. That is so where the picture was sent as bytes, another branch was saved over the
+  thread, and a compaction had removed the prompt before the run took a snapshot.
 
   See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).

@@ -62,8 +62,8 @@ leave the same thread.
 ## What is still lost
 
 - **Without a log, a killed run keeps only what its step snapshots hold.** An answer that broke off is not among it.
-- **A file sent as bytes to a killed run goes where another branch was stored over the thread** and a compaction removed the
-  prompt before the run took a snapshot. The log's copy names the file and does not hold it. A prompt that was only
+- **A file sent as bytes goes where another branch was stored over the thread** and a compaction removed the prompt before
+  the run took a snapshot, whether the run was killed or saved. The log's copy names the file and does not hold it. A prompt that was only
   that file is left out.
 - **An edit that is posted twice around killed runs can lose the prompt after it**, where the start was not saved, there
   is no log and the history was compacted. The answer to the edit can then stand under the old text.

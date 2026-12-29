@@ -806,8 +806,8 @@ another branch was saved over the thread since, or the run's start was not saved
 history that the model reads. After a compaction it can then lack a prompt or a call that was removed there, or show an
 edited prompt with its old text.
 
-A file the client sent as bytes to a killed run is lost where another branch was saved over the thread and a compaction
-had removed the prompt before the run took a snapshot. The prompt is stored without the file, and one that was only
+A file the client sent as bytes to a run, killed or saved, is lost where another branch was saved over the thread and a
+compaction had removed the prompt before the run took a snapshot. The prompt is stored without the file, and one that was only
 such a file is not stored. A linked file stays, and so does every file sent to a [queued](detached-runs.md) run.
 
 **Each step snapshot lists the thread's prompts in order**: their ids, digests of their text and files, and
