@@ -44,6 +44,22 @@ async def test_listing_returns_the_model_tools_then_the_app_only_ones(
     assert seen == ["token"]
 
 
+@pytest.mark.parametrize(
+    ("body", "waits"),
+    [
+        (b'{"jsonrpc": "2.0", "id": 0, "method": "tools/list"}', True),
+        (b'{"jsonrpc": "2.0", "method": "notifications/cancelled"}', False),
+        (b'{"jsonrpc": "2.0", "id": 0, "result": {}}', False),
+        (b"7", False),
+        (b"grant_type=refresh_token", False),
+        (b"", False),
+    ],
+    ids=["call", "notification", "reply", "number", "form", "empty"],
+)
+def test_only_a_call_waits_for_an_answer(body: bytes, waits: bool) -> None:
+    assert utils._is_call(body) is waits
+
+
 class _SlowClose(httpx2.AsyncBaseTransport):
     def __init__(self) -> None:
         self.closed = False

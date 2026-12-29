@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -1048,10 +1049,9 @@ def _rpc_server(failing: dict[str, Any]) -> Any:
         ({"tools/list": 500}, " (HTTP 500)."),
         ({"tools/list": 307}, " (HTTP 307)."),
         ({"initialize": httpx2.ConnectError("no route")}, None),
-        ({"tools/list": httpx2.ReadTimeout("slow"), "notifications/cancelled": 503}, None),
         ({"rpc error": "tools/list"}, None),
     ],
-    ids=["401", "500", "after a good start", "redirect", "refused", "timed out", "rpc error"],
+    ids=["401", "500", "after a good start", "redirect", "refused", "rpc error"],
 )
 def test_a_failed_listing_logs_the_status_of_the_call_that_failed(
     monkeypatch: pytest.MonkeyPatch,
@@ -1074,6 +1074,55 @@ def test_a_failed_listing_logs_the_status_of_the_call_that_failed(
     else:
         assert message.endswith(ending)
     assert "s3cret" not in caplog.text
+
+
+def test_a_listing_that_times_out_logs_no_status_of_the_cancelling_that_follows(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    shared = connector(acme, "Linear", ann, shared_credential=True)
+    limits = replace(TenantConnector.connector_limits(), call_timeout=1.0)
+    monkeypatch.setattr(TenantConnector, "connector_limits", classmethod(lambda cls: limits))
+    answer = _rpc_server({"notifications/cancelled": 503})
+
+    async def hang() -> Any:
+        await asyncio.sleep(30)
+
+    got = _wire(
+        monkeypatch,
+        lambda request: hang() if b'"tools/list"' in request.content else answer(request),
+    )
+    assert _call(ann, "post", {}, str(shared.pk), "test").status_code == 502
+    assert any(b'"notifications/cancelled"' in request.content for request in got)
+    [message] = _errors(caplog)
+    assert "TimeoutError" in message and "HTTP" not in message
+
+
+@pytest.mark.parametrize(("then", "status"), [(None, 200), (500, 502)])
+def test_a_listing_follows_a_redirect_within_the_servers_origin(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, then: int | None, status: int
+) -> None:
+    """The client re-sends such a call with a body the request has not loaded."""
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    url = "https://linear.example/mcp"
+    shared = connector(acme, "Linear", ann, shared_credential=True, url=url)
+    answer = _rpc_server({} if then is None else {"tools/list": then})
+
+    def moved(request: Any) -> Any:
+        if request.url.path == "/mcp":
+            return httpx2.Response(307, headers={"location": f"{url}/"})
+        return answer(request)
+
+    _wire(monkeypatch, moved)
+    response = _call(ann, "post", {}, str(shared.pk), "test")
+    assert response.status_code == status
+    if then is None:
+        assert [tool["name"] for tool in _listing(response)["tools"]] == ["search"]
+        assert _errors(caplog) == []
+    else:
+        assert _errors(caplog)[-1].endswith(f" (HTTP {then}).")
 
 
 async def test_two_listings_at_once_each_report_their_own_status(

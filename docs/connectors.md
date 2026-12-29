@@ -230,7 +230,8 @@ that fails to refresh, is `409` with `"status": "needs_sign_in"`: sign in again.
 
 A `502` is logged as an error on the `django_ag_ui.connectors` logger, with the connector's
 id, the class names of the exception, its causes and a group's members, and the HTTP status
-of the call that failed, when the server answered it with an error: `(HTTP 401)`. It carries no
+of the call that failed, when the server answered it with an error: `(HTTP 401)`. A server that
+refuses the older SSE transport's stream (a URL ending in `/sse`) logs no status. It carries no
 message and no traceback, since either can quote a URL that holds a key.
 
 **Recording a review.** A `PUT` takes every tool the user reviewed as

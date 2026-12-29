@@ -127,7 +127,7 @@ def _report_status(client: httpx2.AsyncClient, on_status: Callable[[int | None],
 
     async def sent(request: httpx2.Request) -> None:
         nonlocal newest
-        if _is_call(request):
+        if _is_call(await request.aread()):
             newest = request
             on_status(None)
 
@@ -139,9 +139,10 @@ def _report_status(client: httpx2.AsyncClient, on_status: Callable[[int | None],
     client.event_hooks["response"].append(answered)
 
 
-def _is_call(request: httpx2.Request) -> bool:
-    """Whether the body is a JSON-RPC message that waits for an answer: it has an `id`."""
+def _is_call(body: bytes) -> bool:
+    """A notification has no `id`, and a reply to the server no `method`."""
     try:
-        return "id" in json.loads(request.content)
+        message = json.loads(body)
     except ValueError:
         return False
+    return isinstance(message, dict) and message.keys() >= {"id", "method"}
