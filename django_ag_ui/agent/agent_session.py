@@ -615,7 +615,8 @@ class AgentSession:
             given = [*(self._source_messages or []), *posted, *told, *run.sent]
             earlier = run.before
             while earlier is not None:
-                given, earlier = [*given, *earlier.sent], earlier.before
+                said = earlier.transcript.streamed() if earlier.transcript else []
+                given, earlier = [*given, *earlier.sent, *said], earlier.before
             thread = began_thread(run.copy, given, posted)
             return [*thread, *after(thread)]
         if (run.before is not None or run.sent) and run.transcript is not None:
@@ -687,6 +688,7 @@ class AgentSession:
                 self._prior = with_stored_activities(self._posted, self._stored_messages)
             else:
                 _, turn = continued_history([], self._run_input.messages)
+                turn = [message for message in turn if not _is_picture(message)]
                 kept, added = with_new_turn(
                     self._base,
                     turn,
@@ -929,9 +931,12 @@ _Told = Callable[[], Awaitable[str | None]]
 
 def _is_answer(message: Message) -> bool:
     """Whether the model said, thought or drew ``message``."""
-    if isinstance(message, ActivityMessage):
-        return message.activity_type == FILE_ACTIVITY_TYPE
-    return isinstance(message, AssistantMessage | ReasoningMessage)
+    return _is_picture(message) or isinstance(message, AssistantMessage | ReasoningMessage)
+
+
+def _is_picture(message: Message) -> bool:
+    """Whether ``message`` is a file the model made."""
+    return isinstance(message, ActivityMessage) and message.activity_type == FILE_ACTIVITY_TYPE
 
 
 _FED_BACK = frozenset({"tool-return", "retry-feedback"})

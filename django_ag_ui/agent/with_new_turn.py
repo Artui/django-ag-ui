@@ -36,8 +36,7 @@ def with_new_turn(
     again = {m.id: m for m in turn if isinstance(m, UserMessage) and m.id in asked}
     kept = as_sent_again(without_calls(kept, unanswered - answered - {*waiting}), again)
     new = [m for m in turn if m.id not in again]
-    stored = {m.id for m in thread}
-    added = [m for m in new if m.id not in stored or isinstance(m, UserMessage | ToolMessage)]
+    added = [m for m in new if m.id not in held or isinstance(m, UserMessage | ToolMessage)]
     prompts = {m.id for m in added if isinstance(m, UserMessage)}
     kept = [_renamed(m) if m.id in prompts else m for m in kept]
     return kept, [_renamed(m) if m.id in held - prompts else m for m in added]

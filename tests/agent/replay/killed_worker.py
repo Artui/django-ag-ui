@@ -35,6 +35,8 @@ class _Conversations(DefaultConversationStore):
         self._worker = worker
 
     async def save(self, conversation: Any, **options: Any) -> Any:
+        if self._worker.gone:
+            return None
         if not self._worker.killed or is_start_save(conversation):
             return await super().save(conversation, **options)
 
