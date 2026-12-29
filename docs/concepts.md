@@ -798,8 +798,8 @@ pruned, and a thread last saved by django-ag-ui 0.137.0 or later. What the log d
 
 - **A file the client sent as bytes to a killed run, where a compaction removed its prompt before that run took a
   snapshot.** The prompt is stored without the file, and one that was only such a file is not stored. Nor is a prompt
-  that was edited to only such a file, and its old text and answer go; where a new prompt was posted after it, it is
-  stored with its old text. A linked file stays, and so does every file sent to a [queued](detached-runs.md) run.
+  that was edited to only such a file: its old text and answer go, the answer to the edit stays, and no later resume
+  brings the old text back. A linked file stays, and so does every file sent to a [queued](detached-runs.md) run.
 - **A call that got no result**, unless the new post answers it.
 
 Where the thread has no stored conversation, the log is read only if it shows no end of the run. A run that ended may

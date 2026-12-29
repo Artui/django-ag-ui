@@ -33,9 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those turns leave the thread once the killed run is resumed, as they do when that run is saved. They stayed
   where a compaction had removed the prompt from the run's history. To keep them, a client resumes the run
   before, or posts the whole thread.
-- **A prompt edited to only a picture can leave the thread with its old text and answer.** That is so where the
-  picture was sent as bytes, the run was killed, and a compaction had removed the prompt before the run took a
-  snapshot: no store holds the picture. The old text and answer stayed before.
+- **A prompt edited to only a picture that no store holds leaves the thread**, with its old text and answer. The
+  answer to the picture stays. That is so where the picture was sent as bytes, the run was killed, and a compaction
+  had removed the prompt before the run took a snapshot. The old text stayed before, above the new answer. A prompt
+  that still has text keeps its new text.
 
   These four need nothing from a host. They hold with a `run_store=` and a signed-in user, for a run whose log is
   not pruned, once the thread has been saved by this release. Elsewhere a resume works as before. See [Which run a resume
