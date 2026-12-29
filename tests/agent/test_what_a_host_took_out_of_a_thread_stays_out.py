@@ -116,3 +116,18 @@ async def test_an_answer_taken_out_of_a_thread_that_is_read_whole_doubles_no_cal
     await played.run("r3", "r2", "u9", "Done")
 
     assert played.told() == "u1 r0-c1 =r0-c1 A0 u2* A2 u9 Done"
+
+
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+async def test_a_prompt_taken_out_of_a_thread_that_is_read_whole_doubles_no_reasoning(
+    kills: bool,
+) -> None:
+    played = _Played(kills=kills)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "think A1")
+    await played.host(_without("u2"))
+    await played.run("r2", "r1", "u3", "A2 KILLED")
+
+    await played.run("r3", "r2", "u9", "Done")
+
+    assert played.told() == "u1 A0 u2 thought A1 u3 A2 u9 Done"
