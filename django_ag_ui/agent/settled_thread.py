@@ -161,7 +161,12 @@ def _as_stored(
             return False
         return logged.follows_row or _is_less_files(stored[message.id], message)
 
-    end = max((at for at, message in enumerate(thread, 1) if is_shared(message)), default=0)
+    sent = next((at for at, message in enumerate(row) if message.id in own), len(row))
+    began_on = {message["id"] for message in logged.before}
+    is_as_begun = bool(row) and logged.follows_row and began_on.issuperset(m.id for m in row[:sent])
+    began_on = began_on - logged.turn if is_as_begun else set()
+    shared = (at for at, m in enumerate(thread, 1) if is_shared(m) or m.id in began_on)
+    end = max(shared, default=0)
     ahead = thread[:end]
     held = [False, *(message.id in stored for message in ahead), False]
     kept = [
@@ -171,7 +176,6 @@ def _as_stored(
     ]
     since = [as_held(m) if m.id in logged.turn else m for m in thread[end:]]
     known = {*asked, *(message.id for message in thread)}
-    sent = next((at for at, message in enumerate(row) if message.id in own), 0)
     sent_at = sent if compacted and logged.continues_row else 0
     return [*_with_added(kept, row, known, logged.turn, sent_at), *since]
 

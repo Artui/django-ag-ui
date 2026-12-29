@@ -43,3 +43,27 @@ async def test_the_answer_of_a_replaced_prompt_stays_out_when_a_later_prompt_is_
     await played.run("r4", "r3", "u9", "Done")
 
     assert played.told() == "u1 r0-c1 =r0-c1 A0 u2* A3 u9 Done"
+
+
+def _without_the_answer(text: str) -> Any:
+    def change(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [message for message in held if message.get("content") != text]
+
+    return change
+
+
+@pytest.mark.parametrize("keep", [1, 3])
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+async def test_an_answer_taken_out_right_ahead_of_an_edited_prompt_stays_out(
+    kills: bool, keep: int
+) -> None:
+    played = _Played(kills=kills, keep=keep)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "A1")
+    await played.run("r2", "r1", "u3", "A2")
+    await played.run("r3", "r2", "u3*", "draw A3 KILLED")
+    await played.host(_without_the_answer("A1"))
+
+    await played.run("r4", "r3", "u9", "Done")
+
+    assert played.told() == "u1 A0 u2 u3* r3-c1 =r3-c1 A3 u9 Done"

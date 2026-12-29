@@ -308,6 +308,7 @@ class AgentSession:
         self._stored = {message.id for message in source_messages or ()}
         settled = next((run for run in unsaved_runs if isinstance(run, SettledRun)), None)
         self._is_settled = settled is not None
+        self._settled_id = settled.run_id if settled is not None else None
         self._resumed = message_history or []
         self._killed = unsaved_runs
         self._listed = {one.id: one for one in thread_prompts_of(self._resumed) or ()}
@@ -662,8 +663,9 @@ class AgentSession:
         )
         copies = self._copies(self._resumed)
         named = {message.id for message, posted in copies if posted}
-        is_taken_out = not named <= {message.id for message in thread}
-        if is_taken_out and not self._killed and _is_compacted(self._resumed):
+        run = [message for message in self._resumed if message.run_id == self._settled_id]
+        own = {message.id for message, posted in self._copies(run) if posted}
+        if not own <= {message.id for message in thread}:
             return kept, added
         held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
         sent = {message.id for message in turn}
