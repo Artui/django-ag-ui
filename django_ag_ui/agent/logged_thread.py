@@ -62,7 +62,8 @@ async def logged_thread(
         return None
     turn = _turn(copy["messages"], started)
     parent = _parent(events)
-    asked = [message.id for message in started.messages if isinstance(message, UserMessage)]
+    prompts = [m["id"] for m in copy["messages"] if m.get("role", "user") == "user"]
+    asked = [name for name in prompts if name in turn]
     answers = started.resume or any(isinstance(m, ToolMessage) for m in started.messages)
     left: frozenset[str] = frozenset()
     stored = {message.id for message in row or ()}
@@ -86,8 +87,7 @@ async def logged_thread(
     queued = _queued(events[0])
     edited = await _edited(copy, turn, row or (), parent, saved_by, read)
     whole = ThreadBeforeRun.entry([*(row or ()), *posted])["value"]["cut"].items()
-    prompts = {m["id"] for m in copy["messages"] if m.get("role", "user") == "user"}
-    asked_since = prompts - queued.keys() - (stored - turn - edited)
+    asked_since = {*prompts} - queued.keys() - (stored - turn - edited)
     lost = {(name, cut) for name, cut in copy["cut"].items() if name in asked_since} - whole
 
     async def asked_of(run: str) -> dict[str, UserMessage]:

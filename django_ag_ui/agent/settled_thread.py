@@ -167,7 +167,8 @@ def _as_stored(
         if held[at] or (_is_unposted(message) and held[at - 1 if _is_delivery(message) else at + 1])
     ]
     since = [as_held(m) if m.id in logged.turn else m for m in thread[end:]]
-    return [*_with_added(kept, row, {*asked, *(message.id for message in thread)}), *since]
+    known = {*asked, *(message.id for message in thread)}
+    return [*_with_added(kept, row, known, logged.turn), *since]
 
 
 def _is_delivery(message: Message) -> bool:
@@ -188,17 +189,21 @@ def _less_empty_text(stored: Message, message: Message) -> Message:
 
 
 def _with_added(
-    kept: Sequence[Message], row: Sequence[Message], known: Collection[str]
+    kept: Sequence[Message], row: Sequence[Message], known: Collection[str], again: Collection[str]
 ) -> list[Message]:
-    """``kept`` with what a host added to ``row``, in its place; what is ``known`` was left out."""
+    """``kept`` with what a host added to ``row``: not the ``known``, nor a turn sent ``again``."""
     ids = {message.id for message in kept}
     end = max((at for at, message in enumerate(row, 1) if message.id in ids), default=0)
     added: dict[str | None, list[Message]] = {}
     after: str | None = None
+    is_old_turn = False
     for message in row[:end]:
         if message.id in ids:
             after = message.id
-        elif message.id not in known:
+            is_old_turn = False
+        elif message.id in again:
+            is_old_turn = True
+        elif message.id not in known and not is_old_turn:
             added.setdefault(after, []).append(message)
     out = added.get(None, [])
     for message in kept:
