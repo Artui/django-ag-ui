@@ -123,6 +123,13 @@ def test_a_malformed_record_is_removed_and_names_no_run(content: dict[str, Any])
     assert split_saved_run([_record(content), _ONE]) == ([_ONE], None)
 
 
+@pytest.mark.parametrize("asked", [None, 5, "m1", [5, None]])
+def test_a_malformed_list_of_what_was_asked_is_read_as_empty(asked: Any) -> None:
+    record = _record({"run": "r1", "last": "m1", "began": True, "asked": asked})
+
+    assert split_saved_run([record, _ONE]) == ([_ONE], SavedRunMark("r1", "m1", began=True))
+
+
 def test_two_records_that_disagree_name_no_run() -> None:
     first, second = (_record({"run": run, "last": "m1"}, run) for run in ("r1", "r2"))
 

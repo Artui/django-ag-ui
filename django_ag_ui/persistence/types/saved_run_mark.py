@@ -18,10 +18,14 @@ class SavedRunMark:
     """Whether the thread still ends where the run left it."""
 
     @classmethod
-    def of(cls, content: Mapping[str, Any]) -> SavedRunMark:
-        asked = tuple(content.get("asked") or ())
-        began = bool(content.get("began"))
-        return cls(str(content.get("run")), content.get("last"), began, asked)
+    def of(cls, content: Mapping[str, Any]) -> SavedRunMark | None:
+        """The mark ``content`` holds, or ``None`` where it is not one a run writes."""
+        run_id, last, asked = content.get("run"), content.get("last"), content.get("asked")
+        if not isinstance(run_id, str) or not isinstance(last, str):
+            return None
+        named = asked if isinstance(asked, list) else []
+        prompts = tuple(name for name in named if isinstance(name, str))
+        return cls(run_id, last, content.get("began") is True, prompts)
 
     def on(self, last: str | None) -> SavedRunMark:
         return replace(self, is_last=self.began or last == self.last)

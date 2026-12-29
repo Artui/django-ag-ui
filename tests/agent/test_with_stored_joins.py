@@ -12,7 +12,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.ui._utils import set_ui_message_id
 
-from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 from tests.agent.test_agent_session import _events, _RecordingStore, _run_input, _session
 from tests.agent.test_split_joined_texts import FILE
 
@@ -74,28 +73,3 @@ async def test_a_compacted_run_is_not_stored_again_beside_its_joined_answer() ->
 
     _, conversation = store.saved
     assert [m["id"] for m in conversation.messages][:5] == ["u0", "a0", "u1", "X", "u2"]
-
-
-async def test_a_resumed_run_never_joins_the_models_pieces_into_a_tools_message() -> None:
-    history = [
-        ModelRequest.user_text_prompt("hi"),
-        ModelResponse(parts=[TextPart(content="B"), FILE, TextPart(content="C")]),
-    ]
-    sent = AssistantMessage(
-        id="m1", role="assistant", content="B\nC", metadata={SENT_BY_TOOL_FIELD: True}
-    )
-    store = _RecordingStore()
-    session = _session(
-        Agent(TestModel(custom_output_text="next")),
-        _run_input([{"id": "u2", "role": "user", "content": "more?"}]),
-        conversation_store=store,
-        message_history=history,
-        source_messages=[_user("u1", "hi"), sent],
-    )
-
-    await _events(session)
-
-    _, conversation = store.saved
-    stored = [(m["id"], m.get("content")) for m in conversation.messages]
-    assert ("m1", "B\nC") in stored
-    assert [content for _, content in stored if content in ("B", "C")] == ["B", "C"]

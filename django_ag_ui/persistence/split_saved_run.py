@@ -12,7 +12,7 @@ from django_ag_ui.persistence.utils import last_message
 def split_saved_run(messages: Sequence[Message]) -> tuple[list[Message], SavedRunMark | None]:
     """``messages`` less their record of the run that stored them, and that record."""
     kept: list[Message] = []
-    marks: list[SavedRunMark] = []
+    marks: list[SavedRunMark | None] = []
     for message in messages:
         if (
             isinstance(message, ActivityMessage)
@@ -21,10 +21,10 @@ def split_saved_run(messages: Sequence[Message]) -> tuple[list[Message], SavedRu
             marks.append(SavedRunMark.of(message.content))
         else:
             kept.append(message)
-    if len({mark.run_id for mark in marks}) != 1:
+    mark = marks[-1] if marks else None
+    if mark is None or any(one is None or one.run_id != mark.run_id for one in marks):
         return kept, None
     last = last_message(kept)
-    mark = marks[-1]
     return kept, mark.on(None if last is None else last.id)
 
 
