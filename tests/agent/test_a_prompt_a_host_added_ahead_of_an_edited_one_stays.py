@@ -115,3 +115,26 @@ async def test_only_a_killed_run_keeps_a_prompt_added_to_a_whole_thread_ahead_of
     await played.run("r3", "r2", "u3", "Done")
 
     assert played.told() == f"{added}u1 r0-c1 =r0-c1 A0 {sent} A2 u3 Done"
+
+
+def _reworded(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    changed = {"content": "as the host put it"}
+    return [m | changed if m.get("metadata") == {"m": "u2"} else m for m in held]
+
+
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+@pytest.mark.parametrize(("again", "read"), [("u2", "u2"), ("u2*", "u2 edited")])
+async def test_only_a_killed_run_keeps_the_words_a_host_gave_a_prompt_before_it_began(
+    again: str, read: str, kills: bool
+) -> None:
+    played = _Played(kills=kills, keep=3)
+    await played.run("r0", None, "u1", "draw A0")
+    await played.run("r1", "r0", "u2", "A1")
+    await played.run("r2", "r1", again, "A2")
+    await played.host(_reworded)
+    await played.run("r3", "r2", "u3", "draw A3 KILLED")
+
+    await played.run("r4", "r3", "u4", "Done")
+
+    said = [m["content"] for m in played.thread if m.get("metadata") == {"m": "u2"}]
+    assert said == (["as the host put it"] if kills else [read])

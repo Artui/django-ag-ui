@@ -64,8 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the turns before it, in a fork of a killed run whose history was compacted;
   - an answer that was cut off partway, as far as it had streamed. Where that run had taken no step before it, a run
     that was saved still loses such an answer when it is resumed, and the model reads it in neither case;
-  - a prompt that a host added ahead of an earlier turn, before that run began or after it was killed. A run that was
-    saved still drops one added before it began, because the log of a killed run does not say when it was added;
+  - a prompt that a host added ahead of an earlier turn, before that run began or after it was killed, and the host's
+    wording of one it changed, once a compaction removed that prompt from the run's history. A run that was saved still
+    drops what a host did before it began: the log of a killed run does not say when that was;
   - the ids its messages streamed under, so what a client keys by message id still finds them.
 
   A prompt that a host took out of a saved thread stays out after a compaction. It came back with the next run.
