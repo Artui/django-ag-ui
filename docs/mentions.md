@@ -75,11 +75,12 @@ store = DefaultConversationStore()
 
 async def search_conversations(request, query):
     open_now = request.GET.get("thread")
+    words = query.lower().split("-")
     rows = await store.list(request=request)
     return [
         MentionMatch(id=row.thread_id, kind="conversation", label=row.title)
         for row in rows
-        if row.thread_id != open_now and query.lower() in row.title.lower()
+        if row.thread_id != open_now and all(word in row.title.lower() for word in words)
     ]
 
 
@@ -97,6 +98,11 @@ conversations = MentionSource(
     resolve=resolve_conversations,
 )
 ```
+
+**A space ends the search**, under every character, so `# Heading` opens nothing. A `-` can stand
+between words instead: this source finds the titles that hold every word, in any order, so
+`#plan-q3` finds "Q3 budget plan". The composer passes the `-` on as typed, so it is the function
+above that splits on it, and a source of your own has to do the same to take several words.
 
 **The conversation the person is in is left out**, by [the `thread` key](#the-thread-key) of the
 search. The id is only compared with the ids of the caller's own rows, so one that is missing,

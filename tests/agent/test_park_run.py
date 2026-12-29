@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from django.http import StreamingHttpResponse
 from django_service_specs import NotPermitted
-from django_spec_agents import DESTRUCTIVE_METADATA_KEY, RunNotParkedError
+from django_spec_agents import DESTRUCTIVE_METADATA_KEY, X_CONFIRM_KEY, RunNotParkedError
 from django_spec_agents.child_sessions.types.inbound_kind import InboundKind
 from django_spec_agents.child_sessions.wake_thread import wake_thread
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
@@ -26,7 +26,7 @@ from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from pydantic_ai import Tool
-from pydantic_ai.exceptions import CallDeferred
+from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -38,6 +38,7 @@ from django_ag_ui.agent.partial_answer_error import PartialAnswerError
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
+from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
 
@@ -130,6 +131,92 @@ async def test_a_parked_approval_carries_its_configured_prompt() -> None:
     _, state = await _parked(_server(options))
 
     assert state.waiting[0].summary == "Delete it?"
+
+
+_REFUND_PROMPT = {"approval_prompts": {"refund": "Refund this order?"}}
+
+
+def _refunding(metadata: dict[str, Any] | None, **config: Any) -> AGUIServer:
+    """A server whose model calls ``refund``, which asks for approval with ``metadata``."""
+    options = _guarded(_Calls("refund"), **config)
+
+    @tool(options["registry"])
+    def refund() -> str:
+        """Refund an order."""
+        raise ApprovalRequired(metadata=metadata)
+
+    return _server(options)
+
+
+async def _live_and_reloaded(server: AGUIServer) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A parked run's interrupt as its stream ended on it, and as its thread's row lists it."""
+    stop, _ = await _parked(server)
+    request = server.headless_request(authenticated_user())
+    finished = (await DefaultRunStore().read(stop.run_id, request=request))[-1].event
+    patterns, _, _ = server.urls
+    threads = next(p for p in patterns if p.name == "threads").callback
+    response = await threads(AuthedAsyncRequestFactory().get("/agent/threads/"))
+    [row] = [r for r in json.loads(response.content)["threads"] if r["thread_id"] == stop.thread_id]
+    [live], [listed] = finished["outcome"]["interrupts"], row["interrupts"]
+    return live, listed
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("config", [{}, _REFUND_PROMPT], ids=["no-prompt", "prompt"])
+async def test_a_reloaded_thread_asks_with_the_text_the_tool_gave(config: dict[str, Any]) -> None:
+    server = _refunding({X_CONFIRM_KEY: "Refund 5 EUR to Ann?"}, **config)
+
+    live, listed = await _live_and_reloaded(server)
+
+    assert live["metadata"][X_CONFIRM_KEY] == "Refund 5 EUR to Ann?"
+    assert listed["message"] == "Refund 5 EUR to Ann?"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("config", "text"),
+    [({}, "refund"), (_REFUND_PROMPT, "Refund this order?")],
+    ids=["no-prompt", "prompt"],
+)
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        None,
+        {"order": 5},
+        {X_CONFIRM_KEY: ""},
+        {X_CONFIRM_KEY: " \n"},
+        {X_CONFIRM_KEY: 5},
+        {X_CONFIRM_KEY: ["Refund?"]},
+    ],
+    ids=["no-metadata", "no-key", "empty", "whitespace", "number", "list"],
+)
+async def test_a_call_with_no_text_of_its_own_is_listed_by_prompt_or_name(
+    metadata: dict[str, Any] | None, config: dict[str, Any], text: str
+) -> None:
+    _, listed = await _live_and_reloaded(_refunding(metadata, **config))
+
+    assert listed["message"] == text
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_call_deferred_to_a_worker_is_listed_with_its_own_text() -> None:
+    """The live stream has no interrupt for it, so only the thread list words it."""
+    options = _guarded(_Calls("ship"), approval_prompts={"ship": "Ship this order?"})
+
+    @tool(options["registry"])
+    def ship() -> str:
+        """Ship an order."""
+        raise CallDeferred(metadata={X_CONFIRM_KEY: "Ship order 5 to Ann?"})
+
+    server = _server(options)
+    stop, state = await _parked(server)
+    request = server.headless_request(authenticated_user())
+    finished = (await DefaultRunStore().read(stop.run_id, request=request))[-1].event
+
+    assert finished["type"] == "RUN_FINISHED"
+    assert "interrupts" not in finished.get("outcome", {})
+    [listed] = thread_status_fields(state)["interrupts"]
+    assert (listed["message"], listed["metadata"]["kind"]) == ("Ship order 5 to Ann?", "external")
 
 
 class _CallsBoth(_Calls):

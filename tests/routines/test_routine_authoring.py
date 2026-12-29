@@ -17,6 +17,7 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models import StoredThreadRun
 from django_spec_agents.guides import Guide
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
@@ -305,6 +306,48 @@ async def test_a_card_function_that_returns_no_text_asks_nobody_and_writes_nothi
     events = await _turn(server, await _ann())
     assert "interrupts" not in json.dumps(events)
     assert not await TeamRoutine.objects.aexists()
+
+
+async def _listed(server: AGUIServer, user: Any) -> list[dict[str, Any]]:
+    """The interrupts a reload shows for the one thread ``user`` has."""
+    request = RequestFactory().get("/")
+    request.user = user
+    response = await _route(server, "threads")(request)
+    [row] = json.loads(response.content)["threads"]
+    return row["interrupts"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "setting", [{}, {"routine_card_text": _french}], ids=["default-text", "hosts-text"]
+)
+async def test_a_reloaded_thread_asks_with_the_text_the_card_had(setting: dict[str, Any]) -> None:
+    ann = await _ann()
+    server = _server(_Model(("create_routine", _DRAFT)), **setting)
+    [live] = (await _turn(server, ann))[-1]["outcome"]["interrupts"]
+
+    [listed] = await _listed(server, ann)
+
+    assert listed["message"] == live["metadata"]["x-confirm"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_card_stored_under_the_tools_name_is_listed_so_and_can_be_approved() -> None:
+    """A row that was waiting before a host upgraded."""
+    ann = await _ann()
+    server = _server(_Model(("create_routine", _DRAFT)))
+    [interrupt] = (await _turn(server, ann))[-1]["outcome"]["interrupts"]
+    row = await StoredThreadRun.objects.aget(thread_id="t1")
+    row.waiting = [{**call, "summary": "create_routine"} for call in row.waiting]
+    await row.asave()
+
+    [listed] = await _listed(server, ann)
+    answer = {"interruptId": listed["id"], "status": "resolved", "payload": {"approved": True}}
+    request = _post(ann, "r2", messages=[], resume=[answer])
+    await _events(await _route(server, "resume")(request, resume_from="r1"))
+
+    assert (listed["message"], listed["id"]) == ("create_routine", interrupt["id"])
+    assert await TeamRoutine.objects.aexists()
 
 
 def _saving(ann: Any, *, publish: bool) -> ToolRegistry:

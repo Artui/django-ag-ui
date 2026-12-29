@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.135.0] — 2026-12-28
+
+### Changed
+
+- **The `django-spec-agents` floor is 0.70.0**, in the core dependency and in every extra that names
+  it. That release lets a run give back an approval it settled when the approved call never started.
+- **The documented `#` conversations source takes several words**, joined by `-`: `#plan-q3` finds
+  "Q3 budget plan". The mentions page also says that a space ends the search. The composer, the wire
+  contract and `MentionSource` are unchanged, so a source of your own splits the query itself.
+
+### Fixed
+
+- **An approval is not used up when its run is stopped while it is being settled.** Where the run was
+  stopped, or the database failed, during the write that settles the approval, the call never ran and
+  approving it again got a `404`. It can now be approved or denied again. This is for a mount whose
+  `step_store=` hands an approval to one run, as `DefaultStepStore` does, also inside a
+  `ScopedStepStore`. A step store of your own needs `reopen_approval` for it. A denial stays used up, and so
+  does an approval whose call has started, or whose run is stopped or fails during the next write, which records
+  that start.
+- **A reloaded thread asks for an approval in the call's own words.** A tool that raises
+  `ApprovalRequired(metadata={"x-confirm": ...})`, the routine tools among them, showed that text on the live
+  interrupt, but the thread list sent the configured prompt or the tool's name as the interrupt's `message`. The
+  text is now stored with the waiting run and sent there, unless it is blank or not a string. Runs that are
+  already waiting keep the old text until they are answered.
+
 ## [0.134.0] — 2026-12-27
 
 ### Fixed
@@ -7316,7 +7341,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...HEAD
+[0.135.0]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...v0.135.0
 [0.134.0]: https://github.com/Artui/django-ag-ui/compare/v0.133.0...v0.134.0
 [0.133.0]: https://github.com/Artui/django-ag-ui/compare/v0.132.0...v0.133.0
 [0.132.0]: https://github.com/Artui/django-ag-ui/compare/v0.131.0...v0.132.0

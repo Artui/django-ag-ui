@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from django_spec_agents import ToolGuard, build_run_waiting
+from django_spec_agents import X_CONFIRM_KEY, ToolGuard, build_run_waiting
 from django_spec_agents.persistence.types.run_waiting import RunWaiting
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
@@ -43,10 +43,13 @@ class ParkRun(AbstractCapability[Any]):
     def _waiting_on(self, output: DeferredToolRequests, call: ToolCallPart) -> RunWaiting:
         name = call.tool_name
         tool_def = self._defs.get(name, ToolDefinition(name=name))
+        # Stored, as only the asking call can word it; a non-string would fail the thread list.
+        own = output.metadata.get(call.tool_call_id, {}).get(X_CONFIRM_KEY)
+        summary = own if isinstance(own, str) and own.strip() else self._prompts.get(name) or name
         return build_run_waiting(
             output,
             call.tool_call_id,
-            summary=self._prompts.get(name) or name,
+            summary=summary,
             destructive=self._guard.requires_approval(tool_def),
         )
 

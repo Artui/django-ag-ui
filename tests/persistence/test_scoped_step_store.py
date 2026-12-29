@@ -404,17 +404,28 @@ class _ClaimingStore(_MemoryStore):
         return self.answer
 
 
+class _ReopeningStore(_ClaimingStore):
+    async def reopen_approval(self, **claim: Any) -> bool:
+        self.asked.append(("reopen", claim))
+        return self.answer
+
+
 class TestTheApprovalClaims:
     def test_a_store_without_the_claims_is_not_offered_them(self) -> None:
         store = _scoped(_MemoryStore(), "s")
-        names = ("claim_approval", "release_approval", "settle_approval")
+        names = ("claim_approval", "release_approval", "settle_approval", "reopen_approval")
         assert [name for name in names if hasattr(store, name)] == []
+
+    def test_a_store_that_cannot_reopen_is_offered_the_other_three(self) -> None:
+        store = _scoped(_ClaimingStore(), "s")
+        assert callable(store.settle_approval)
+        assert not hasattr(store, "reopen_approval")
 
     @pytest.mark.parametrize("answer", [True, False])
     async def test_both_run_ids_carry_the_prefix_and_the_call_is_as_sent(
         self, answer: bool
     ) -> None:
-        inner = _ClaimingStore()
+        inner = _ReopeningStore()
         inner.answer = answer
         store = _scoped(inner, "s")
         claim = {"run_id": "r1", "tool_call_id": "c1", "claimed_by": "r2"}
@@ -424,14 +435,16 @@ class TestTheApprovalClaims:
             await store.claim_approval(**claim, lease=lease),
             await store.release_approval(**claim),
             await store.settle_approval(**claim),
+            await store.reopen_approval(**claim),
         ]
 
         kept = {"run_id": "s:r1", "tool_call_id": "c1", "claimed_by": "s:r2"}
-        assert answers == [answer] * 3
+        assert answers == [answer] * 4
         assert inner.asked == [
             ("claim", {**kept, "lease": lease}),
             ("release", kept),
             ("settle", kept),
+            ("reopen", kept),
         ]
 
 

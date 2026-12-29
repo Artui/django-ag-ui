@@ -379,19 +379,85 @@ async def test_a_client_that_leaves_while_its_approval_is_claimed_holds_nothing(
     assert thread.ran == ["old"]
 
 
-@_each_way
-async def test_a_client_that_leaves_as_its_approval_is_settled_has_used_it_up(
-    way: str, monkeypatch: pytest.MonkeyPatch
+async def _left_settling(
+    thread: _Purges, way: str, answer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    thread = await _thread(store=_UnansweredStore)
+    async def give() -> None:
+        await _drain(await _answered(thread, "second", way, answer))
 
-    async def approve() -> None:
-        await _drain(await _answered(thread, "second", way))
+    await _left_at("settle", give, monkeypatch)
+    assert thread.ran == []
 
-    await _left_at("settle", approve, monkeypatch)
+
+@_each_way
+@_each_store
+async def test_a_client_that_leaves_as_its_approval_is_settled_can_give_it_again(
+    wrap: Any, way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = await _thread(wrap=wrap, store=_UnansweredStore)
+    await _left_settling(thread, way, _APPROVED, monkeypatch)
+
+    assert await _ended(await _answered(thread, "third", way)) == "RUN_FINISHED"
+    assert _refusal(await _answered(thread, "fourth", way)) == _not_held()
+    assert thread.ran == ["old"]
+
+
+@_each_way
+@_each_store
+async def test_a_client_that_leaves_as_its_denial_is_settled_leaves_the_call_denied(
+    wrap: Any, way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = await _thread(wrap=wrap, store=_UnansweredStore)
+    await _left_settling(thread, way, _DENIED, monkeypatch)
 
     assert _refusal(await _answered(thread, "third", way)) == _not_held()
     assert thread.ran == []
+
+
+class _UnreopenedStore(_UnansweredStore):
+    """A step store with the three methods django-spec-agents 0.69.0 asked for."""
+
+    reopen_approval = None
+
+
+@_each_way
+@_each_store
+async def test_a_step_store_that_cannot_reopen_an_approval_leaves_it_used_up(
+    wrap: Any, way: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    thread = await _thread(wrap=wrap, store=_UnreopenedStore)
+    await _left_settling(thread, way, _APPROVED, monkeypatch)
+    assert "could not give back" not in caplog.text
+
+    assert _refusal(await _answered(thread, "third", way)) == _not_held()
+    assert thread.ran == []
+
+
+class _BreakingStore(DefaultStepStore):
+    """Settles an approval, and fails before it says so."""
+
+    breaks = False
+
+    async def settle_approval(self, **claim: Any) -> bool:
+        settled = await super().settle_approval(**claim)
+        if self.breaks:
+            raise RuntimeError("no database")
+        return settled
+
+
+@_each_way
+@_each_store
+async def test_an_approval_whose_settling_failed_can_be_given_again(
+    wrap: Any, way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = await _thread(wrap=wrap, store=_BreakingStore)
+    with monkeypatch.context() as patched:
+        patched.setattr(_BreakingStore, "breaks", True)
+        assert await _ended(await _answered(thread, "second", way)) == "RUN_ERROR"
+    assert thread.ran == []
+
+    assert await _ended(await _answered(thread, "third", way)) == "RUN_FINISHED"
+    assert thread.ran == ["old"]
 
 
 class _Lingers(AbstractCapability[Any]):
@@ -406,6 +472,24 @@ class _Lingers(AbstractCapability[Any]):
             self.reached.set()
             await asyncio.Event().wait()
         return result
+
+
+@_each_way
+@_each_store
+async def test_an_approval_whose_run_stopped_after_its_call_started_stays_used_up(
+    wrap: Any, way: str
+) -> None:
+    lingers = _Lingers()
+    thread = await _thread(wrap=wrap, capabilities=[lingers])
+    reading = asyncio.ensure_future(_drain(await _answered(thread, "second", way)))
+    async with asyncio.timeout(5):
+        await lingers.reached.wait()
+
+    reading.cancel()
+    await asyncio.gather(reading, return_exceptions=True)
+
+    assert _refusal(await _answered(thread, "third", way)) == _not_held()
+    assert thread.ran == ["old"]
 
 
 @_each_way

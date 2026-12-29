@@ -154,6 +154,12 @@ the generated question, and an interrupt whose tool supplied its own `x-confirm`
 (by raising `ApprovalRequired(metadata=...)`) is left alone: it has said something
 more specific than any static mapping can.
 
+That text is stored with the waiting run, so it is still asked after a reload: the
+thread list sends it as the interrupt's `message`, ahead of any prompt configured for
+the tool. An `x-confirm` that is blank or not a string is not stored. A run that was
+already waiting when you upgraded keeps the text it was stored with, the configured
+prompt or else the tool's name.
+
 ## Who answered an approval
 
 A call answered by something other than the person (a reviewer model, a routine's
@@ -376,9 +382,10 @@ the call and the other gets the `404`. django-spec-agents' `DefaultStepStore` do
   denial is used up when the model begins to reply to it, or the run completes. A later approval of that
   call gets the `404`, so it cannot run after it was denied.
 - **A run that ends before that gives the answer back**: it failed, timed out or was stopped before the
-  call started. The person can then approve or deny the call again. The exception is a run stopped during
-  the one database write that settles the answer, just before its call starts: the answer is used up
-  although the call never ran, and a later approval of it gets the `404`.
+  call started. The person can then approve or deny the call again. That includes an approval whose run is
+  stopped during the database write that settles it. It does not include one whose run is stopped, or
+  fails, during the next write, which records that the call started: the tool has not run, but the approval
+  is used up.
 - **A worker that is killed gives nothing back**, so its claim lapses once the longest a run may take
   (`RUN_TIMEOUT_SECONDS`) has passed since the answer, or after 30 seconds on a mount with no such limit.
   Until then the approval gets the `404`. If a run is still on its way to the call when its claim lapses
@@ -394,7 +401,9 @@ Two kinds of mount do not have this:
 - **A step store of your own without `claim_approval`, `release_approval` and `settle_approval`**, the
   methods of django-spec-agents' `ApprovalClaiming`. Two approvals sent at the same moment both run the
   call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
-  failed, still gets the `404`, as the step store's record of the call shows it.
+  failed, still gets the `404`, as the step store's record of the call shows it. A store with those three
+  but without `reopen_approval` has the rules above, except that an approval whose run is stopped while it
+  is being settled is used up.
 - **An anonymous caller whose step store records nothing.** The approval is taken as it was sent, each
   time it is sent.
 

@@ -58,7 +58,8 @@ class ScopedStepStore:
     against the room the prefix leaves.
 
     So are ``claim_approval``, ``release_approval`` and ``settle_approval``, over a store that
-    hands an approval to one run, with the prefix on the run that asked and the one that answers.
+    hands an approval to one run, with the prefix on the run that asked and the one that answers,
+    and ``reopen_approval`` over a store that has that too.
 
     **Opt in explicitly.** A transport does not wrap by itself: doing so from its
     namespace would orphan every run an existing single-endpoint project had
@@ -90,6 +91,8 @@ class _ScopedStore:
             self.claim_approval = self._claim_approval
             self.release_approval = self._release_approval
             self.settle_approval = self._settle_approval
+        if callable(getattr(inner, "reopen_approval", None)):
+            self.reopen_approval = self._reopen_approval
 
     def _check_identifiers(self, **ids: str | None) -> None:
         run_id = ids.get("run_id")
@@ -120,6 +123,9 @@ class _ScopedStore:
 
     async def _settle_approval(self, *, run_id: str, claimed_by: str, **claim: Any) -> bool:
         return await self._inner.settle_approval(**self._claim(run_id, claimed_by), **claim)
+
+    async def _reopen_approval(self, *, run_id: str, claimed_by: str, **claim: Any) -> bool:
+        return await self._inner.reopen_approval(**self._claim(run_id, claimed_by), **claim)
 
     def _claim(self, run_id: str, claimed_by: str) -> dict[str, str]:
         return {"run_id": self._key(run_id), "claimed_by": self._key(claimed_by)}
