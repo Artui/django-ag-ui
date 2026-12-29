@@ -555,7 +555,7 @@ class AgentSession:
         whole = [replace(m, run_id=by) for m, by in zip(self._resumed, named, strict=True)]
         told = [message for message, _ in self._copies(self._resumed)]
         made = self._copies([m for m in whole if m.run_id == run.run_id])
-        at = next((at for at, (m, _) in enumerate(made) if isinstance(m, _ANSWERS)), len(made))
+        at = next((at for at, (m, _) in enumerate(made) if _is_answer(m)), len(made))
         asks = next(
             (n for n, (m, sent) in enumerate(made) if sent and isinstance(m, UserMessage)), 0
         )
@@ -890,7 +890,15 @@ class AgentSession:
 
 
 _Told = Callable[[], Awaitable[str | None]]
-_ANSWERS = (AssistantMessage, ReasoningMessage)
+
+
+def _is_answer(message: Message) -> bool:
+    """Whether the model said, thought or drew ``message``."""
+    if isinstance(message, ActivityMessage):
+        return message.activity_type == FILE_ACTIVITY_TYPE
+    return isinstance(message, AssistantMessage | ReasoningMessage)
+
+
 _FED_BACK = frozenset({"tool-return", "retry-feedback"})
 _CLIENT_FILES = CLIENT_FILES_KEY
 _CLIENT_METADATA = CLIENT_METADATA_KEY
