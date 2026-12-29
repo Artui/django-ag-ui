@@ -30,8 +30,8 @@ _PAGE = """<!doctype html>
 <body><p>{title}. You can close this window.</p>
 <script>
 const message = {message};
-if (window.opener) {{ window.opener.postMessage(message, {origin}); }}
 if (window.BroadcastChannel) {{ new BroadcastChannel({channel}).postMessage(message); }}
+if (window.opener) {{ window.opener.postMessage(message, {origin}); }}
 window.close();
 </script></body></html>
 """

@@ -111,9 +111,9 @@ def test_the_callback_page_posts_one_message_to_its_opener_and_on_the_channel(fa
     ok = "false" if fail else "true"
     assert script == [
         f'const message = {{"type": "ag_ui.connector_authorized", "id": "{mine.pk}", "ok": {ok}}};',
-        'if (window.opener) { window.opener.postMessage(message, "http://testserver"); }',
         "if (window.BroadcastChannel) "
         '{ new BroadcastChannel("ag_ui.connector_authorized").postMessage(message); }',
+        'if (window.opener) { window.opener.postMessage(message, "http://testserver"); }',
         "window.close();",
     ]
 
@@ -134,6 +134,20 @@ def test_the_popups_answers_keep_their_opener_under_the_security_middleware(
     assert answer.status_code == status
     with override_settings(SECURE_CROSS_ORIGIN_OPENER_POLICY="same-origin"):
         response = SecurityMiddleware(lambda _: answer)(request_as(ann, "get", None))
+    assert response["Cross-Origin-Opener-Policy"] == "unsafe-none"
+
+
+@pytest.mark.parametrize("callback", [False, True])
+@pytest.mark.parametrize("status", [401, 403, 404, 405])
+def test_a_refusal_in_the_popup_keeps_its_opener_too(callback: bool, status: int) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    team = connector(acme, "Team Docs", shared_credential=True)
+    user = AnonymousUser() if status == 401 else ann
+    pk = "999999" if status == 404 else str(team.pk)
+    method = "put" if status == 405 else "get"
+    response = _call(user, pk, callback=callback, method=method)
+    assert response.status_code == status
     assert response["Cross-Origin-Opener-Policy"] == "unsafe-none"
 
 

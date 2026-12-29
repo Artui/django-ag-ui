@@ -352,8 +352,9 @@ and it needs both of these:
   `SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin-allow-popups"`.
 
 A provider whose sign-in page sends `same-origin` cuts the link whatever you set. Then, or
-without either setting, the credential is still saved, but the panel shows it only when the page
-gets the focus back and the panel reads the list again.
+without either setting, the credential is still saved, but the panel shows it only when it reads
+the list again: when it sees the popup closed, or when the page gets the focus back. A popup cut
+from its page looks closed at once, so there it is the focus.
 
 ## Members: the read-only list
 
