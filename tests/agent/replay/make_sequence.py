@@ -4,6 +4,7 @@ from dataclasses import replace
 from random import Random
 from typing import Any
 
+from tests.agent.replay.decided import DECIDED
 from tests.agent.replay.host_change import HostChange
 from tests.agent.replay.sequence import Sequence
 from tests.agent.replay.step import Step
@@ -109,6 +110,9 @@ def _host_change(rng: Random, steps: list[Step]) -> tuple[int, HostChange]:
 
 
 def make_sequence(mode: str, seed: int) -> Sequence:
+    if mode == "decided":
+        name, (keep, steps, _) = [*DECIDED.items()][seed]
+        return Sequence(name, keep, steps)
     links = mode not in ("plain", "sliding")
     rng = Random(f"{mode}:{seed}" if links else seed)
     client = _Client(rng, links=links)

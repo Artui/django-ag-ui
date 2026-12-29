@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.agent.replay.comparison import Comparison, Plays, compare
+from tests.agent.replay.decided import DECIDED
 from tests.agent.replay.lost_host_change import lost_host_change
 from tests.agent.replay.make_sequence import MODES, make_sequence
 from tests.agent.replay.told_story import told_story
@@ -117,18 +118,18 @@ def _report(result: Comparison, against: str, before: Plays, now: Plays) -> str:
 
 
 def _story(name: str, packages: dict[str, Path], folder: Path) -> str:
-    mode, seed = name.split(":")
+    mode, seed = ("decided", [*DECIDED].index(name)) if name in DECIDED else name.split(":")
     plays = {}
     for side, package in packages.items():
         found = _read([_play(package, mode, 0, range(int(seed), int(seed) + 1), folder / side)])
-        plays |= {f"{play}, {side}": found[name][play] for play in ("killed", "saved")}
+        plays |= {f"{play}, {side}": found[f"{mode}:{seed}"][play] for play in ("killed", "saved")}
     ordered = dict(sorted(plays.items(), key=lambda play: play[0].split(",")[0]))
     return told_story(make_sequence(mode, int(seed)), ordered)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m tests.agent.replay")
-    parser.add_argument("story", nargs="?", help="print this one story, such as sliding:12")
+    parser.add_argument("story", nargs="?", help="print this one, such as sliding:12")
     parser.add_argument("--against", help="a tag or commit, by default the last release's tag")
     parser.add_argument("--seeds", default="0:400", help="first:end, 0:400 by default")
     parser.add_argument("--short", action="store_true", help="0:40, in about two minutes")

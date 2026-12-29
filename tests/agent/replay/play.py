@@ -100,7 +100,9 @@ class _Player:
         if word == "paint":
             yield f"painted by {self._run_id}".encode()
             word = self._script.pop(0)
-        if word == "FAIL":
+        if word == "BREAK":
+            yield f"half {self._run_id}"
+        if word in ("BREAK", "FAIL"):
             self._worker.gone = self._worker.killed
             raise RuntimeError("the provider is down")
         if word in _TOOLS:
