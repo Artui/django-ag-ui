@@ -21,6 +21,8 @@ class RunThread:
     """The log's copy of the thread it began on, where another branch has the row."""
     asked: tuple[str, ...] = ()
     """The prompts of runs that never ended."""
+    sent: tuple[Message, ...] = ()
+    """What its log says it was sent."""
     saved: bool = False
     """Whether the row is what the run stored as it ended, so that nothing is added to it."""
 

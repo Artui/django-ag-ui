@@ -71,7 +71,6 @@ class RunOwner:
         run_id: str = "",
         run_input: RunAgentInput | None = None,
         began_on: Callable[[], Sequence[Message]] | None = None,
-        on_begin: Any = None,
         live_runs: LiveRuns | None = None,
         preserve_file_data: bool = False,
     ) -> None:
@@ -90,7 +89,6 @@ class RunOwner:
         self._run_id = run_id
         self._echo = None if run_input is None else _echo(run_input, preserve_file_data)
         self._began_on = began_on
-        self._on_begin = on_begin
         self._live: asyncio.Queue[Any] | None = asyncio.Queue()
         self._task: asyncio.Task[RunOutcome] | None = None
         self._live_runs = live_runs
@@ -225,16 +223,6 @@ class RunOwner:
 
     async def _log(self, event: BaseEvent | None) -> None:
         """Append ``event``, holding a delta back to merge with the next of its message or call."""
-        if isinstance(event, RunStartedEvent) and self._on_begin is not None:
-            await self._log_event(event)
-            try:
-                await self._on_begin()
-            except Exception:
-                _logger.exception("the start of run %s was not stored", self._run_id)
-            return
-        await self._log_event(event)
-
-    async def _log_event(self, event: BaseEvent | None) -> None:
         if self._store is None:
             return
         held = self._pending

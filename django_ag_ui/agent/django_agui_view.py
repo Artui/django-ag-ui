@@ -889,9 +889,10 @@ class DjangoAGUIView:
         ended = any(e["type"] in ("RUN_FINISHED", "RUN_ERROR") for e in events)
         if row is None and ended or started and started.thread_id != source_thread_id:
             copy = None
-        asked = tuple(m.id for m in started.messages) if started and not ended else ()
+        sent = tuple(started.messages) if started else ()
+        asked = () if ended else tuple(m.id for m in sent)
         held = tuple(row) if row is not None and (mark is None or not mark.is_last) else None
-        left = RunThread(resume_from, held, False, steps, copy, asked)
+        left = RunThread(resume_from, held, False, steps, copy, asked, sent=sent)
         return message_history, row, left
 
     async def _left_in(self, request: HttpRequest, stored: Conversation) -> list[Message]:

@@ -283,10 +283,10 @@ class AgentSession:
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
         self._base = self._resumed_thread()
-        row = self._base if self._from and self._from.messages is None else source_messages
         self._refusal = compacted_away_turn(
             asked_for,
-            row and [m for m in row if not self._from or m.id not in self._from.asked],
+            source_messages
+            and [m for m in source_messages if not self._from or m.id not in self._from.asked],
             run_input.messages,
             preserve_file_data=config.preserve_file_data,
         )
@@ -384,7 +384,6 @@ class AgentSession:
             live_runs=live_runs,
             preserve_file_data=self._config.preserve_file_data,
             began_on=self._began_on,
-            on_begin=self._store_start,
         )
 
     async def _acting_events(self, refs: Sequence[MentionRef]) -> AsyncIterator[Any]:
@@ -428,7 +427,17 @@ class AgentSession:
             timeout=self._timeout and max(self._timeout - spent, 0.001),
             run_id=self._run_input.run_id or None,
         )
-        return raise_escaped_cancel(native)
+        return self._stored_first(raise_escaped_cancel(native))
+
+    async def _stored_first(self, native: AsyncIterator[Any]) -> AsyncIterator[Any]:
+        """``native`` once the thread holds the new turn; a store that fails stops no run."""
+        try:
+            await self._store_start()
+        except Exception:
+            _logger.exception("the start of run %s was not stored", self._run_input.run_id)
+        async with aclosing(cast("Any", native)) as events:
+            async for event in events:
+                yield event
 
     def _mentioned_context(
         self, refs: Sequence[MentionRef], known: Mapping[MentionRef, str] = MappingProxyType({})
@@ -550,9 +559,11 @@ class AgentSession:
 
         def after(thread: Sequence[Message]) -> list[Message]:
             ids = {m.id for m in thread}
-            asked = [m for m, sent in made[:at] if not sent and Delivery.KEY in (m.metadata or {})]
-            mine = [m for m, sent in made[at:] if not sent]
-            mine = [m for m in (*asked, *mine) if m.id not in ids]
+            marked = [(m, (m.metadata or {}).get(Delivery.KEY)) for m, sent in made if not sent]
+            early = {m.id for m, _ in made[:at]}
+            mine = [m for m, by in marked if by or m.id not in early]
+            again = {m.id for m, by in marked if by and by.enqueue_id in ids}
+            mine = [m for m in mine if m.id not in ids and m.id not in again]
             return steps_of(run.transcript, mine, waiting=waiting, told=told)
 
         if run.messages is not None:
@@ -562,25 +573,33 @@ class AgentSession:
                 return [*run.messages, *after(run.messages)]
             held = {message_key(m) for m in run.messages}
             steps = after(run.messages)
-            if not steps or message_key(steps[-1]) in held:
+            notes = {m.id for m in steps if isinstance(m, ActivityMessage)}
+            lacks = bool(notes - {m.id for m in run.messages})
+            if not steps or (message_key(steps[-1]) in held and not lacks):
                 return [*run.messages]
-            if run.transcript is None:
-                return self._with_history(run.messages, whole)
-            if run.copy is None:
+            if run.transcript is None and message_key(steps[-1]) not in held:
+                return self._with_history(run.messages, whole, waiting)
+            if run.copy is None or message_key(steps[-1]) in held:
                 asked = [m for m, sent in made if sent and isinstance(m, UserMessage)]
-                ids = {m.id for m in run.messages}
-                return [*run.messages, *(m for m in asked if m.id not in ids), *steps]
+                sent = run.sent or asked
+                before = [m for m in whole if m.run_id != run.run_id]
+                row = run.messages
+                kept = row if lacks else self._with_history(row, before, waiting)
+                kept, new = with_new_turn(kept, sent, waiting=waiting, resumes=False)
+                return [*kept, *new, *after([*kept, *new])]
         if run.copy is not None:
             thread = began_thread(run.copy, [*(self._source_messages or []), *posted, *told])
             return [*thread, *after(thread)]
-        return self._with_history(self._source_messages or [], whole)
+        return self._with_history(self._source_messages or [], whole, waiting)
 
     def _with_history(
-        self, row: Sequence[Message], history: Sequence[ModelMessage]
+        self, row: Sequence[Message], history: Sequence[ModelMessage], waiting: Collection[str]
     ) -> list[Message]:
         listed = thread_prompts_of(self._resumed) or ()
         compacted = is_compacted(self._resumed)
-        return with_history(row, self._copies(history), listed, compacted=compacted)
+        return with_history(
+            row, self._copies(history), listed, compacted=compacted, waiting=waiting
+        )
 
     def _began_on(self) -> list[Message]:
         thread = self._prior_messages()
@@ -725,7 +744,7 @@ class AgentSession:
             return None
         thread_id: str = self._run_input.thread_id
         run_id: str = self._run_input.run_id
-        asked = tuple(m.id for m in self._run_input.messages)
+        asked = tuple(m.id for m in self._run_input.messages if m.id not in self._stored)
         if self._from is not None:
             asked = (*self._from.asked, *asked)
         owner_id = self._owner_id()
