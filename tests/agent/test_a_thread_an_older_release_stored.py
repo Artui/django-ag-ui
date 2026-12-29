@@ -24,3 +24,16 @@ async def test_the_turns_after_an_earlier_run_go_when_that_one_is_resumed(
     await story.turn("r3", source, "u4", "A4")
 
     assert story.told() == told
+
+
+@pytest.mark.parametrize("keep", [None, 1, 2])
+@pytest.mark.parametrize("logged", [True, False])
+async def test_they_go_where_every_answer_reads_the_same(logged: bool, keep: int | None) -> None:
+    scripts = ("send ok", "send ok", "ok")
+    alike = [(*turn[:3], script) for turn, script in zip(_STORED, scripts, strict=True)]
+    with older_release():
+        story = await _story(alike, logged=logged, keep=keep)
+
+    await story.turn("r3", "r1", "u4", "ok")
+
+    assert story.told() == "u1 send +more +again ok u2 send +more +again ok u4 ok"

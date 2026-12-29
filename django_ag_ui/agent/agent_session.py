@@ -109,6 +109,7 @@ from django_ag_ui.agent.types.continued_thread import ContinuedThread
 from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
+from django_ag_ui.agent.unanswered_calls import unanswered_calls
 from django_ag_ui.agent.under_sent_ids import under_sent_ids
 from django_ag_ui.agent.up_to_turn_of import up_to_turn_of
 from django_ag_ui.agent.utils import (
@@ -562,6 +563,9 @@ class AgentSession:
         whole = [replace(m, run_id=by) for m, by in runs if by not in later]
         told = [message for message, _ in self._copies(self._resumed)]
         made = self._copies([m for m in whole if m.run_id == run.run_id])
+        calls = [m for m in run.messages or () if calls_of(m) or isinstance(m, ToolMessage)]
+        ids_of = {message_key(m): m.id for m in calls}
+        made = [(m.model_copy(update={"id": ids_of.get(message_key(m), m.id)}), s) for m, s in made]
         at = next((at for at, (m, _) in enumerate(made) if _is_answer(m)), len(made))
         asks = next(
             (n for n, (m, sent) in enumerate(made) if sent and isinstance(m, UserMessage)), 0
@@ -569,17 +573,14 @@ class AgentSession:
         asks = min(asks, at)
         answered = waiting | {m.tool_call_id for m, _ in made if isinstance(m, ToolMessage)}
 
-        def after(thread: Sequence[Message], *, lacking: bool = True) -> list[Message]:
+        def after(thread: Sequence[Message]) -> list[Message]:
             ids = {m.id for m in thread}
             own = made[asks:]
             marked = [(m, (m.metadata or {}).get(Delivery.KEY)) for m, sent in own if not sent]
             early = {m.id for m, _ in made[:at]}
             mine = [m for m, by in marked if by or m.id not in early]
             again = {m.id for m, by in marked if by and by.enqueue_id in ids}
-            called = {message_key(m) for m in thread if calls_of(m) or isinstance(m, ToolMessage)}
             mine = [m for m in mine if m.id not in ids | again]
-            if lacking:
-                mine = [m for m in mine if message_key(m) not in called]
             return steps_of(run.transcript, mine, waiting=waiting, told=told)
 
         if run.messages is not None:
@@ -588,7 +589,7 @@ class AgentSession:
             if run.began:
                 return [*run.messages, *after(run.messages)]
             held = {message_key(m) for m in run.messages}
-            steps = after(run.messages, lacking=False)
+            steps = after([])
             notes = {m.id for m in steps if isinstance(m, ActivityMessage)}
             lacks = bool(notes - {m.id for m in run.messages})
             stored = bool(steps) and message_key(steps[-1]) in held
@@ -603,14 +604,17 @@ class AgentSession:
                 copies = [m for m in copies if Delivery.KEY not in (m.metadata or {})]
                 prompts = [m.id for m in copies if isinstance(m, UserMessage)]
                 stored = {*prompts[-1:]} <= ids
+            asked = unanswered_calls(steps)
+            listed = {one.id for one in (thread_prompts_of(self._resumed) or ())[-1:]}
+            last = [m for m in run.messages if m.id in listed]
+            row = up_to_turn_of(run.messages, [*last, *run.sent, *(m for m, _ in made)], asked)
             if not steps or (stored and not lacks):
-                asked = {call.tool_call_id for call in pending_tool_calls(self._resumed)}
-                own = [*run.sent, *(m for m, _ in made)]
-                return up_to_turn_of(run.messages, own, asked)
+                return row
             if run.transcript is None and not stored:
                 return self._with_history(run.messages, whole, waiting)
             if run.copy is None or stored:
-                return self._as_sent(run, run.messages, whole, made, answered, after, lacks=lacks)
+                row = row if stored else run.messages
+                return self._as_sent(run, row, whole, made, answered, after, lacks=lacks)
         if run.copy is not None:
             given = [*(self._source_messages or []), *posted, *told, *run.sent]
             earlier = run.before
