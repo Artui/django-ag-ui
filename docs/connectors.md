@@ -201,7 +201,10 @@ because the stored credentials belong to the old scope; remove and add again.
 
 **The test** connects as the caller, through the connector's URL policy and within its call
 deadline, and lists the tools a model would see, then, apart, the tools only the server's
-views may call. It turns nothing on:
+views may call. On a connector that is not shared, a caller the store holds no credential
+for gets `409` with `"status": "needs_sign_in"`, and the server is not called, as for a run
+or a view. A shared connector with no credential is tested without one. The test turns
+nothing on:
 
 ```json
 {"tools": [{"name": "search", "description": "...", "inputSchema": {...},
@@ -224,6 +227,10 @@ allowed, as every new tool is. A URL the policy refuses at connect time is
 `422` with `"status": "refused"` and the reason; a server that does not answer is `502`
 with `"status": "unreachable"` and no detail; a credential the store cannot read, or one
 that fails to refresh, is `409` with `"status": "needs_sign_in"`: sign in again.
+
+A `502` is logged as an error on the `django_ag_ui.connectors` logger, with the connector's
+id and the class names of the exception, its causes and a group's members. It carries no
+message and no traceback, since either can quote a URL that holds a key.
 
 **Recording a review.** A `PUT` takes every tool the user reviewed as
 `{"name", "schemaHash", "allowed", "alwaysAllowed"}` and, to approve its view, the Test
