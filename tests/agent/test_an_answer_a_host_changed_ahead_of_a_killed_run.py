@@ -20,9 +20,13 @@ def _put_ahead(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize("keep", [None, 2, 4])
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
-@pytest.mark.parametrize("change", [_reworded, _put_ahead], ids=["reworded", "put-ahead"])
-async def test_a_prompt_posted_again_beside_a_new_one_keeps_the_answer_the_model_read(
-    change: Any, kills: bool, keep: int | None
+@pytest.mark.parametrize(
+    ("change", "answer"),
+    [(_reworded, "Other"), (_put_ahead, "Other A1")],
+    ids=["reworded", "put-ahead"],
+)
+async def test_a_prompt_posted_again_beside_a_new_one_keeps_the_answer_a_host_left_it(
+    change: Any, answer: str, kills: bool, keep: int | None
 ) -> None:
     played = _Played(kills=kills, keep=keep)
     await played.run("r0", None, "u1", "A0")
@@ -32,4 +36,4 @@ async def test_a_prompt_posted_again_beside_a_new_one_keeps_the_answer_the_model
 
     await played.run("r3", "r2", "u4", "Done")
 
-    assert played.told() == "u1 A0 u2 A1 u3 r2-c1 =r2-c1 A2 u4 Done"
+    assert played.told() == f"u1 A0 u2 {answer} u3 r2-c1 =r2-c1 A2 u4 Done"

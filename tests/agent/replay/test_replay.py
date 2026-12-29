@@ -6,14 +6,16 @@ import pytest
 
 from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.logged_steps import logged_steps
+from django_ag_ui.agent.run_transcript import RunTranscript
 from tests.agent.replay.comparison import Plays, compare
 from tests.agent.replay.make_sequence import MODES
 from tests.agent.replay.play_pair import play_pair
 from tests.agent.replay.verdict import Verdict, verdict
 
 _SEEDS = {mode: range(10) for mode in MODES}
-# Faults of 0.136.0 among these. A change that fixes one takes it out; none is added.
-_WRONG: dict[str, set[int]] = {"plain": {0, 4, 7}, "sliding": {0, 1, 4, 7}}
+# The faults that are left. A change that fixes one takes it out; none is added.
+_WRONG: dict[str, set[int]] = {"plain": {7}, "sliding": {7}}
 
 
 async def _plays(mode: str) -> Plays:
@@ -43,25 +45,17 @@ async def test_a_fault_in_the_resume_of_a_killed_run_is_named(
 ) -> None:
     before = await _plays(mode)
 
-    real = django_agui_view.logged_thread
+    def no_steps_of_a_killed_run(events: Any) -> RunTranscript:
+        ended = any(event["type"] in ("RUN_FINISHED", "RUN_ERROR") for event in events)
+        return logged_steps(events) if ended else RunTranscript()
 
-    async def no_log(runs: Any, run_id: str, **options: Any) -> Any:
-        log = await runs.read(run_id, request=options["request"])
-        ended = any(entry.event["type"] in ("RUN_FINISHED", "RUN_ERROR") for entry in log)
-        return await real(runs, run_id, **options) if ended else None
-
-    async def no_runs(*args: Any, **options: Any) -> list[Any]:
-        return []
-
-    monkeypatch.setattr(django_agui_view, "logged_thread", no_log)
-    monkeypatch.setattr(django_agui_view, "unsaved_runs", no_runs)
+    monkeypatch.setattr(django_agui_view, "logged_steps", no_steps_of_a_killed_run)
     result = compare(before, await _plays(mode))
 
     assert result.changed
     said = [line for lines in result.changed.values() for line in lines]
     assert all(line.startswith("killed: ") for line in said)
-    # After a compaction this fault only makes worse what was wrong already.
-    assert bool(result.worse) is (mode == "plain")
+    assert result.worse
 
 
 @pytest.mark.django_db(transaction=True)
