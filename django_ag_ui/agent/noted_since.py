@@ -31,7 +31,7 @@ async def noted_since(
         streamed = logged_steps(entry.event for entry in entries).streamed()
         made = [m for m in streamed if isinstance(m, AssistantMessage)]
         asked = {call.id for message in made for call in calls_of(message)}
-        # A run that ended on a tool's result failed, and one that is saved then stores no note.
+        # A run that ended on a tool's result failed. Before 0.137.0 it was saved without its note.
         if asked.intersection(calls) and streamed[-1] is made[-1]:
             found += streamed
     return tuple(found)
