@@ -194,6 +194,7 @@ def _with_added(
     """``kept`` with what a host added to ``row``: not the ``known``, nor a turn sent ``again``."""
     ids = {message.id for message in kept}
     end = max((at for at, message in enumerate(row, 1) if message.id in ids), default=0)
+    end = max(end, next((at for at, message in enumerate(row) if message.id in again), 0))
     added: dict[str | None, list[Message]] = {}
     after: str | None = None
     is_old_turn = False
