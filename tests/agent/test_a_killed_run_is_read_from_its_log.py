@@ -11,6 +11,7 @@ from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredRunEvent
 
+from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
 from tests.agent.replay.play import _Player
 from tests.agent.replay.sequence import Sequence
@@ -105,6 +106,14 @@ async def _both(runs: list[tuple[str, str | None, str, str]], keep: int | None) 
 
 
 _TURN = "u1 r0-c1 =r0-c1 +r0-c1"
+_STARTED = pytest.mark.parametrize("started", [True, False], ids=["start-saved", "no-start-saved"])
+
+
+def _saves_no_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def none(self: AgentSession) -> None:
+        return None
+
+    monkeypatch.setattr(AgentSession, "_store_start", none)
 
 
 @pytest.mark.parametrize(
@@ -500,26 +509,26 @@ async def test_a_prompt_asked_again_drops_an_answer_to_a_later_one_that_the_mode
     assert played.told() == "u1 A0 u2 Done"
 
 
+@_STARTED
 @pytest.mark.parametrize("keep", [1, 2])
 @pytest.mark.parametrize("first", ["u1!", "u1@"], ids=["bytes", "linked"])
-async def test_an_edit_whose_picture_is_in_no_store_keeps_its_new_text_alone(
-    first: str, keep: int
+async def test_an_edit_keeps_its_new_picture_or_its_text_alone_where_no_store_has_that(
+    first: str, keep: int, started: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not started:
+        _saves_no_start(monkeypatch)
     played = _Played(keep=keep)
     await played.run("r0", None, first, "A0")
     await played.run("r1", "r0", "u1*! u3", "note note A1 KILLED")
     await played.run("r2", "r1", "u4", "Done")
 
-    assert played.told() == "u1* u3 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done"
+    edited = "u1*!" if started else "u1*"
+    assert played.told() == f"{edited} u3 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done"
 
 
-@pytest.mark.parametrize(
-    ("posted", "read"),
-    [("u1", ["r2"]), ("u1@", ["r2"]), ("u1!", ["r2", "r1"])],
-    ids=["text", "linked", "bytes"],
-)
-async def test_a_resume_reads_an_older_snapshot_only_for_a_picture_the_log_left_out(
-    posted: str, read: list[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("posted", ["u1", "u1@", "u1!"], ids=["text", "linked", "bytes"])
+async def test_a_resume_reads_only_the_snapshot_of_its_run_and_keeps_an_older_picture(
+    posted: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     played = _Played(keep=2)
     await played.run("r0", None, "u0", "A0")
@@ -535,7 +544,8 @@ async def test_a_resume_reads_an_older_snapshot_only_for_a_picture_the_log_left_
     monkeypatch.setattr(DefaultStepStore, "latest_snapshot", counted)
     await played.run("r3", "r2", "u3", "Done")
 
-    assert reads == read
+    assert reads == ["r2"]
+    assert played.told() == f"u0 A0 {posted} A1 u2 r2-c1 =r2-c1 r2-c2 =r2-c2 A2 u3 Done"
 
 
 def _without(*places: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
@@ -587,11 +597,8 @@ async def _changed(
     return both
 
 
-_KEPT = "u1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
-
-
 @pytest.mark.parametrize(
-    ("change", "compacted"),
+    ("change", "stored"),
     [
         pytest.param(_reworded(1), "u1 reworded u2 r1-c1 =r1-c1 A1 u3 Done", id="reworded"),
         pytest.param(_without(1), "u1 u2 r1-c1 =r1-c1 A1 u3 Done", id="removed"),
@@ -600,35 +607,28 @@ _KEPT = "u1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
     ],
 )
 @pytest.mark.parametrize("keep", [None, 1])
-async def test_a_host_change_stays_only_where_a_compaction_took_what_it_changed(
-    change: Any, compacted: str, keep: int | None
+async def test_a_host_change_after_the_kill_stays(
+    change: Any, stored: str, keep: int | None
 ) -> None:
     killed, saved = await _changed("A0", _of_a_host(change), keep)
 
-    assert killed.told() == (compacted if keep else _KEPT)
+    assert killed.told() == stored
     assert killed.thread == saved.thread
 
 
 @pytest.mark.parametrize(
-    ("change", "keep"),
-    [(_reworded(-1), None), (_reworded(-1), 1), (_with_an_extra(99), None)],
-    ids=["reworded-whole", "reworded-compacted", "put-last-whole"],
+    ("change", "answer"),
+    [(_reworded(-1), "reworded"), (_with_an_extra(99), "A0 extra")],
+    ids=["reworded", "put-last"],
 )
-async def test_a_change_of_the_last_message_does_not_outlast_the_next_run(
-    change: Any, keep: int | None
+@pytest.mark.parametrize("keep", [None, 1])
+async def test_a_host_change_of_the_last_message_outlasts_the_next_run(
+    change: Any, answer: str, keep: int | None
 ) -> None:
     killed, saved = await _changed("draw A0", change, keep, after_the_kill=False)
 
-    assert killed.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
+    assert killed.told() == f"u1 r0-c1 =r0-c1 {answer} u2 r1-c1 =r1-c1 A1 u3 Done"
     assert killed.thread == saved.thread
-
-
-async def test_a_message_a_host_put_last_outlasts_a_killed_run_after_a_compaction() -> None:
-    put_last = _with_an_extra(99)
-    killed, saved = await _changed("draw A0", put_last, 1, after_the_kill=False)
-
-    assert killed.told() == "u1 r0-c1 =r0-c1 A0 extra u2 r1-c1 =r1-c1 A1 u3 Done"
-    assert saved.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
 
 
 def _less_pictures(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -641,13 +641,13 @@ def _less_pictures(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("after_the_kill", [True, False], ids=["since", "before"])
-async def test_a_picture_that_a_host_took_out_costs_the_thread_no_step(
+async def test_a_picture_that_a_host_took_out_stays_out_and_costs_no_step(
     after_the_kill: bool,
 ) -> None:
     both = await _changed("draw A0", _less_pictures, 1, after_the_kill=after_the_kill, asked="u1!")
     killed, saved = both
 
-    assert killed.told() == "u1! r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
+    assert killed.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
     assert saved.told() == killed.told()
 
 

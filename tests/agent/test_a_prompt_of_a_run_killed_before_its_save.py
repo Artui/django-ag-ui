@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from ag_ui.core import AssistantMessage, FunctionCall, Message, ToolCall, UserMessage
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
@@ -25,28 +24,15 @@ from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 from pydantic_ai import FunctionToolset, RunContext
 from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold
 from pydantic_ai.messages import (
-    CompactionPart,
     ModelMessage,
-    ModelRequest,
-    ModelResponse,
-    SystemPromptPart,
-    TextPart,
-    ToolCallPart,
 )
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai_harness.compaction import SlidingWindowCompaction, SummarizingCompaction
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
-from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.is_compacted import is_compacted
-from django_ag_ui.agent.types.said_prompt import SaidPrompt
-from django_ag_ui.agent.types.saved_run import SavedRun
-from django_ag_ui.agent.types.unsaved_run import UnsavedRun
-from django_ag_ui.agent.unsaved_runs import unsaved_runs
-from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import queued_record
-from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _shape
 from tests.agent.test_a_resume_keeps_the_stored_turns import _KilledStore, _summarizer
 from tests.agent.test_agui_view import _drain, _post, _registry
@@ -301,11 +287,9 @@ async def test_a_prompt_posted_again_by_the_resume_is_stored_once_as_its_new_tur
     await thread.turn("m3", source="m2", notes=[], posted=[_user("m2", "m2")])
 
     assert _ids(thread) == ["m1", "m2"]
-    # The model was sent the call the killed run had made, so the thread holds it before the prompt.
-    assert [message["role"] for message in thread.row][-5:] == [
-        *("assistant", "tool", "assistant"),
-        *("user", "assistant"),
-    ]
+    # The model was sent the call the killed run had made; the thread drops it with its answer.
+    assert "c1" in str(thread.seen[-1])
+    assert [message["role"] for message in thread.row] == ["user", "assistant"] * 2
 
 
 async def test_a_client_that_posts_its_whole_thread_gets_the_prompt_in_its_place() -> None:
@@ -318,70 +302,6 @@ async def test_a_client_that_posts_its_whole_thread_gets_the_prompt_in_its_place
     await thread.turn("m3", source="m2", notes=[], posted=posted)
 
     assert _ids(thread) == ["m1", "m2", "m3"]
-
-
-def _left_with(answer: str, run_id: str) -> list[ModelMessage]:
-    """A history whose compaction left ``run_id`` its last answer only."""
-    summary = ModelRequest(parts=[CompactionPart("a summary")])
-    return [summary, ModelResponse(parts=[TextPart(answer)], run_id=run_id)]
-
-
-async def _looked_up(thread: _Thread, run_id: str, row: list[Message]) -> list[str]:
-    owner = SimpleNamespace(user=thread.user)
-    history = _left_with("Done.", run_id)
-    options: dict[str, Any] = {"history": history, "row": row, "thread_id": "t1", "request": owner}
-    found = await unsaved_runs(thread.runs, DefaultStepStore(owner), run_id, **options)
-    return [run.run_id for run in found]
-
-
-async def test_a_run_that_answers_like_a_stored_turn_is_told_by_its_log() -> None:
-    thread = await _thread("alike", _sliding())
-    await thread.turn("m1", notes=[])
-    await thread.turn("m2", source="m1", killed=True)
-    row: list[Message] = [
-        UserMessage(id="m1", content="m1"),
-        AssistantMessage(id="a1", content="Done."),
-    ]
-
-    assert await _looked_up(thread, "m2", row) == ["m2"]
-    history = _left_with("Done.", "m2")
-    assert unsaved_since(history, row) is None
-    assert unsaved_since(history, row, unsaved={"m2"}) == 1
-
-
-async def test_a_run_counts_as_saved_only_where_the_thread_holds_its_prompt_as_posted() -> None:
-    thread = await _thread("proven", _sliding())
-    await thread.turn("m1", notes=[])
-    owner = SimpleNamespace(user=thread.user)
-    called = ModelResponse(parts=[ToolCallPart("look", {}, tool_call_id="c1")], run_id="m1")
-    unanswered = ModelRequest(parts=[SystemPromptPart("go on")])
-    call = ToolCall(id="c1", function=FunctionCall(name="look", arguments="{}"))
-    for text, saved in (("m1", ["m1"]), ("edited since", [])):
-        row: list[Message] = [
-            UserMessage(id="m1", content=text),
-            AssistantMessage(id="a1", content="Done.", tool_calls=[call]),
-        ]
-        found = await unsaved_runs(
-            thread.runs,
-            DefaultStepStore(owner),
-            "m1",
-            history=[*_left_with("Done.", "m1"), called, unanswered],
-            row=row,
-            thread_id="t1",
-            request=owner,
-        )
-        assert [run.run_id for run in found if isinstance(run, SavedRun)] == saved
-        assert len(found) == len(saved)
-
-
-async def test_a_run_cut_from_its_thread_is_found_however_soon_it_ended() -> None:
-    thread = await _thread("brief", _sliding())
-    await thread.turn("m1", notes=[])
-    await thread.turn("m2", source="m1", notes=[])
-    ends = ["RUN_STARTED", "RUN_FINISHED"]
-    await StoredRunEvent.objects.exclude(event__type__in=ends).adelete()
-
-    assert await _looked_up(thread, "m2", [UserMessage(id="m1", content="m1")]) == ["m2"]
 
 
 def _showing(source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -403,12 +323,13 @@ async def test_a_prompt_with_a_linked_file_is_stored_with_it(strategy: Any) -> N
 
 
 @_LOSING
-async def test_a_file_sent_as_bytes_is_not_in_the_log_of_a_connected_run(strategy: Any) -> None:
+async def test_a_file_sent_as_bytes_is_stored_though_the_runs_log_lacks_it(
+    strategy: Any,
+) -> None:
     saved, killed = await _saved_and_killed(strategy, _INLINE)
 
     assert _asked(saved)[1] == ("m2", _INLINE)
-    assert _asked(killed)[1] == ("m2", _INLINE[:1])
-    assert _ids(killed) == ["m1", "m2", "m3"]
+    assert _asked(killed) == _asked(saved)
 
 
 async def test_a_prompt_the_compaction_kept_keeps_the_file_the_log_lacks() -> None:
@@ -431,45 +352,6 @@ async def test_a_prompt_a_compaction_joined_to_another_is_stored_once(content: A
     assert _ids(thread) == ["m1", "m2", "m3", "m4", "m5"]
 
 
-def _copies(*files: Any) -> tuple[list[UserMessage], dict[str, SaidPrompt]]:
-    """Joined copies that all say the same, each beside the ``files`` it shows."""
-    copies = [UserMessage(id=f"copy-{at}", content="again") for at in range(len(files))]
-    return copies, {
-        copy.id: SaidPrompt(id=copy.id, text="again", files=shown)
-        for copy, shown in zip(copies, files, strict=True)
-    }
-
-
-def test_a_lost_prompt_accounts_for_one_copy_that_reads_like_it() -> None:
-    copies, prompts = _copies(frozenset(), frozenset())
-    lost = [UserMessage(id="m2", content="again")]
-
-    assert full_transcript(copies, [], unsaved=[], prompts=prompts, lost=lost) == copies[1:]
-
-
-def test_a_copy_that_lacks_a_file_of_the_lost_prompt_is_another_prompt() -> None:
-    copies, prompts = _copies(frozenset())
-    lost = [UserMessage(id="m2", content=[{"type": "text", "text": "again"}, _LINKED[1]])]
-
-    assert full_transcript(copies, [], unsaved=[], prompts=prompts, lost=lost) == copies
-
-
-def test_a_copy_whose_files_are_not_known_is_told_by_its_text() -> None:
-    copies, _ = _copies(None)
-    lost = [UserMessage(id="m2", content="again")]
-
-    assert full_transcript(copies, [], unsaved=[], lost=lost) == []
-
-
-def test_a_prompt_comes_before_a_later_run_that_was_asked_nothing() -> None:
-    silent = ModelResponse(parts=[TextPart("still here")], run_id="silent")
-    runs = [UnsavedRun("m2", (UserMessage(id="m2", content="m2"),)), UnsavedRun("silent", ())]
-
-    placed = with_unsaved_prompts([silent], runs, resubmitted=())
-
-    assert [message.run_id for message in placed] == ["m2", "silent"]
-
-
 @LOGS
 @_LOSING
 async def test_a_run_a_later_resume_cut_from_its_thread_is_stored_without_that_resumes_turn(
@@ -487,6 +369,20 @@ async def test_a_run_a_later_resume_cut_from_its_thread_is_stored_without_that_r
 
     # Only another branch holds m3, which an older log does not show after a compaction.
     assert _ids(thread) == ["m1", *([] if copied else ["m3"]), "m2", "m4"]
+
+
+@_LOSING
+async def test_a_run_a_later_resume_cut_is_found_by_a_log_of_its_ends_alone(strategy: Any) -> None:
+    thread = await _thread("brief", strategy())
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    await thread.turn("m3", source="m1", notes=[])
+    ends = ["RUN_STARTED", "RUN_FINISHED"]
+    await StoredRunEvent.objects.exclude(event__type__in=ends).adelete()
+
+    await thread.turn("m4", source="m2", notes=[])
+
+    assert _ids(thread) == ["m1", "m2", "m4"]
 
 
 @_LOSING
@@ -570,7 +466,7 @@ async def test_the_walk_ends_where_the_records_name_a_run_again() -> None:
 
 
 @pytest.mark.parametrize("mount", ["steps-alone", "anonymous"])
-async def test_a_mount_with_no_log_of_the_run_stores_the_thread_without_the_prompt(
+async def test_a_mount_with_no_log_of_the_run_stores_its_prompt(
     mount: str,
 ) -> None:
     options: dict[str, Any] = {"run_store": None}
@@ -587,12 +483,12 @@ async def test_a_mount_with_no_log_of_the_run_stores_the_thread_without_the_prom
 
     await thread.turn("m3", source="m2", notes=[])
 
-    assert _ids(thread) == ["m1", "m3"]
+    assert _ids(thread) == ["m1", "m2", "m3"]
     assert thread.runs.reads == []
 
 
 @pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
-async def test_a_resume_reads_a_log_only_for_a_run_its_thread_lacks(
+async def test_a_resume_reads_only_the_log_of_a_run_that_was_killed(
     killed: bool,
 ) -> None:
     thread = await _thread("counted", _sliding())
@@ -603,7 +499,7 @@ async def test_a_resume_reads_a_log_only_for_a_run_its_thread_lacks(
 
     await thread.turn("m3", source="m2", notes=[])
 
-    assert thread.runs.reads == ([("m2", None), ("m1", 3)] if killed else [])
+    assert thread.runs.reads == ([("m2", None)] if killed else [])
 
 
 async def test_only_the_log_of_the_resumed_run_is_read_whole() -> None:
@@ -758,3 +654,4 @@ async def test_an_unsaved_run_that_answers_like_a_stored_turn_drops_no_later_tur
 
     assert thread.row[: len(before)] == before
     assert _ids(thread) == ["m1", "m2", "m3", "m5"]
+    assert [m["role"] for m in thread.row][-6:-2] == ["user", "assistant", "tool", "assistant"]
