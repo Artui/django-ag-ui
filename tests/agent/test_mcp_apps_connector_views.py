@@ -363,6 +363,58 @@ def test_a_connector_turned_off_removed_or_hidden_answers_nothing(
     assert wire.methods.count("server/discover") == 1
 
 
+_UNAVAILABLE = {"code": -32602, "message": "This connector is not available to you now."}
+_REFUSALS = ["disable", "delete", "hide", "unknown", "views off", "no connectors"]
+
+
+def _refused(reason: str, method: str) -> tuple[Any, str, _Audit]:
+    """The answer to a view of a connector the caller cannot reach, and the id it asked for."""
+    view, ann, row, audit = _setup(views=reason != "views off")
+    asked = f"connector-{row.pk + 1 if reason == 'unknown' else row.pk}"
+    if reason == "disable":
+        TenantConnector.objects.filter(pk=row.pk).update(enabled=False)
+    elif reason == "delete":
+        TenantConnector.objects.filter(pk=row.pk).delete()
+    elif reason == "hide":
+        TenantConnector.objects.filter(pk=row.pk).update(tenant=Tenant.objects.create(name="o"))
+    elif reason == "no connectors":
+        view = MCPAppsView(lambda: [], audit_logger=audit, csrf_exempt=True)
+    params = {"uri": VIEW} if method == "resources/read" else {"name": "board", "arguments": {}}
+    body = {"serverId": asked, "method": method, "params": params}
+    answer = json.loads(async_to_sync(view)(request_as(ann, "post", body)).content)
+    return answer, asked, audit
+
+
+@pytest.mark.parametrize("method", ["resources/read", "tools/call"])
+@pytest.mark.parametrize("reason", _REFUSALS)
+def test_every_connector_the_caller_cannot_reach_gets_the_same_sentence(
+    wire: _Wire, reason: str, method: str
+) -> None:
+    answer, _, _ = _refused(reason, method)
+    assert answer == {"error": _UNAVAILABLE}
+
+
+@pytest.mark.parametrize("method", ["resources/read", "tools/call"])
+@pytest.mark.parametrize("reason", _REFUSALS)
+def test_the_audit_record_of_an_unreachable_connector_keeps_the_id(
+    wire: _Wire, reason: str, method: str
+) -> None:
+    _, asked, audit = _refused(reason, method)
+    (event,) = audit.events
+    assert event.error == f"-32602: The agent has no server '{asked}'"
+    assert (event.tool_name, event.success) == (f"mcp_apps.{method}", False)
+    shown = json.loads(event.arguments_repr)
+    assert shown["serverId"] == asked
+    assert "connector" not in shown
+
+
+def test_a_server_of_the_mounts_own_that_is_unknown_is_still_named(wire: _Wire) -> None:
+    view, ann, row, audit = _setup()
+    error = _call(view, ann, row, server_id="nowhere")["error"]
+    assert error == {"code": -32602, "message": "The agent has no server 'nowhere'"}
+    assert audit.events[0].error == "-32602: The agent has no server 'nowhere'"
+
+
 def test_an_unconnected_credential_names_the_connector(wire: _Wire) -> None:
     store = MemoryStore()
     view, ann, row, _ = _setup(store=store)
