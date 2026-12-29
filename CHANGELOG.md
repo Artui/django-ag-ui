@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A view of a connector you can no longer use says so**: "This connector is not available to you
+  now." The MCP Apps route answered `The agent has no server 'connector-7'`. A connector that was
+  turned off, taken away or never existed gets the same answer, as does a mount without
+  `views=True`, so nobody can probe for other people's connectors. The code is still `-32602`, the
+  audit record is unchanged, and a server of your own that is unknown is still named.
+
 ## [0.135.0] — 2026-12-28
 
 ### Changed

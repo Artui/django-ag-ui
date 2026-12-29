@@ -147,7 +147,7 @@ class MCPAppsView:
 
         mount = self._connectors
         if mount is None or not mount.views:
-            raise _AppCallError(_INVALID_PARAMS, f"The agent has no server {server_id!r}")
+            raise _unavailable(server_id)
         key = "uri" if method == "resources/read" else "name"
         target = params.get(key)
         if not isinstance(target, str):
@@ -155,7 +155,7 @@ class MCPAppsView:
         wanted = server_id.removeprefix(_CONNECTOR)
         visible = await sync_to_async(_visible, thread_sensitive=True)(mount, request, wanted)
         if visible is None:
-            raise _AppCallError(_INVALID_PARAMS, f"The agent has no server {server_id!r}")
+            raise _unavailable(server_id)
         reached.update(id=wanted, host=urlsplit(visible.url).hostname or "")
         limits = type(visible).connector_limits()
         reading = method == "resources/read"
@@ -236,6 +236,12 @@ class MCPAppsView:
                 ip_address=request.META.get("REMOTE_ADDR"),
             )
         )
+
+
+def _unavailable(server_id: str) -> _AppCallError:
+    """One answer whatever the reason, so nobody can probe for others' connectors."""
+    message = "This connector is not available to you now."
+    return _AppCallError(_INVALID_PARAMS, message, f"The agent has no server {server_id!r}")
 
 
 def _cause(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
