@@ -556,10 +556,16 @@ class AgentSession:
         told = [message for message, _ in self._copies(self._resumed)]
         made = self._copies([m for m in whole if m.run_id == run.run_id])
         at = next((at for at, (m, _) in enumerate(made) if isinstance(m, _ANSWERS)), len(made))
+        asks = next(
+            (n for n, (m, sent) in enumerate(made) if sent and isinstance(m, UserMessage)), 0
+        )
+        asks = min(asks, at)
+        answered = waiting | {m.tool_call_id for m, _ in made if isinstance(m, ToolMessage)}
 
         def after(thread: Sequence[Message]) -> list[Message]:
             ids = {m.id for m in thread}
-            marked = [(m, (m.metadata or {}).get(Delivery.KEY)) for m, sent in made if not sent]
+            own = made[asks:]
+            marked = [(m, (m.metadata or {}).get(Delivery.KEY)) for m, sent in own if not sent]
             early = {m.id for m, _ in made[:at]}
             mine = [m for m, by in marked if by or m.id not in early]
             again = {m.id for m, by in marked if by and by.enqueue_id in ids}
@@ -584,8 +590,8 @@ class AgentSession:
                 sent = run.sent or asked
                 before = [m for m in whole if m.run_id != run.run_id]
                 row = run.messages
-                kept = row if lacks else self._with_history(row, before, waiting)
-                kept, new = with_new_turn(kept, sent, waiting=waiting, resumes=False)
+                kept = row if lacks else self._with_history(row, before, answered)
+                kept, new = with_new_turn(kept, sent, waiting=answered, resumes=True)
                 return [*kept, *new, *after([*kept, *new])]
         if run.copy is not None:
             thread = began_thread(run.copy, [*(self._source_messages or []), *posted, *told])
