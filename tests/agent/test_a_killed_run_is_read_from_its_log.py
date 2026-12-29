@@ -60,10 +60,10 @@ def _told(message: dict[str, Any]) -> str:
 class _Played:
     """A thread whose runs are told in short, ``KILLED`` ones as such only where ``kills``."""
 
-    def __init__(self, *, kills: bool = True, keep: int | None = None) -> None:
+    def __init__(self, *, kills: bool = True, keep: int | None = None, logs: bool = True) -> None:
         owner = next(_OWNERS)
         self.user = SimpleNamespace(is_authenticated=True, pk=owner, username=f"u{owner}")
-        self._player = _Player(Sequence("told", keep, []), self.user)
+        self._player = _Player(Sequence("told", keep, []), self.user, logs=logs)
         self._kills = kills
         self.thread: list[dict[str, Any]] = []
 

@@ -55,7 +55,7 @@ _TOOLS = {"draw": _draw, "note": _note, "send": _send, "ask": _ask}
 class _Player:
     """One thread on a mount of its own, and the client that goes on from it."""
 
-    def __init__(self, sequence: Sequence, user: Any) -> None:
+    def __init__(self, sequence: Sequence, user: Any, *, logs: bool = True) -> None:
         self._user = user
         self._worker = KilledWorker()
         self._script: list[str] = []
@@ -80,7 +80,7 @@ class _Player:
             csrf_exempt=True,
             conversation_store=self._worker.conversations,
             step_store=self._worker.steps,
-            run_store=self._worker.runs,
+            run_store=self._worker.runs if logs else None,
             toolsets=[toolset],
             capabilities=capabilities,
             config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),

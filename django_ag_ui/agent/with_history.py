@@ -37,7 +37,7 @@ def with_history(
         if not all(asked[message.id].likeness(message)):
             break
         at = place
-        first = next((p for p, (m, _) in enumerate(history, 1) if m.id == message.id), None)
+        first = max((p for p, (m, _) in enumerate(history, 1) if m.id == message.id), default=None)
         if first is None and listed and message.id == listed[-1].id:
             first = since or 0
         since = first
