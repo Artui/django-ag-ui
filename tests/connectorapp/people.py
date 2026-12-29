@@ -7,6 +7,7 @@ from django.http import HttpRequest
 from django_spec_agents.connectors import Credential
 
 from tests.connectorapp.models import TenantConnector
+from tests.raise_quoting_a_key import raise_quoting_a_key
 from tests.skillapp.models import Tenant
 
 
@@ -56,7 +57,7 @@ class FakeFlow:
 
 
 class BrokenStore(MemoryStore):
-    """A store whose read raises for the connectors named in ``broken`` (a rotated key)."""
+    """A store whose read raises for the connectors named in ``broken``, quoting a URL."""
 
     def __init__(self, *broken: Any) -> None:
         super().__init__()
@@ -64,5 +65,5 @@ class BrokenStore(MemoryStore):
 
     async def get(self, connector: models.Model, user: Any) -> Credential | None:
         if connector.pk in self.broken:
-            raise ValueError("cannot decrypt")
+            raise_quoting_a_key()
         return await super().get(connector, user)

@@ -50,6 +50,7 @@ from tests.agent.test_stored_ids_match_the_stream import _Store
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.move_the_clock_on import move_the_clock_on
+from tests.raise_quoting_a_key import KEY, RAISED, raise_quoting_a_key
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -308,11 +309,13 @@ def test_an_unconnected_credential_names_the_connector_on_a_call(wire: _Wire) ->
 
 def test_a_credential_that_cannot_be_read_asks_to_sign_in_again_on_a_call(wire: _Wire) -> None:
     store = BrokenStore()
-    view, ann, row, _ = _setup(store=store)
+    view, ann, row, audit = _setup(store=store)
     _approve_move(row)
     store.broken.add(row.pk)
     error = _call(view, ann, row)["error"]
     assert error == {"code": -32001, "message": "Sign in to Remote again to use this view"}
+    assert KEY not in audit.events[-1].error
+    assert audit.events[-1].error == f"-32001: RuntimeError, ValueError {RAISED}"
 
 
 def test_the_call_deadline_bounds_the_credential_refresh_of_a_call(
@@ -335,12 +338,14 @@ def test_any_other_call_failure_names_the_connector_and_the_tool(
     view, ann, row, audit = _setup()
 
     async def broken(self: Any, name: str, arguments: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("client failed")
+        raise_quoting_a_key()
 
     monkeypatch.setattr(ConnectorToolset, "call_tool_for_view", broken)
     error = _call(view, ann, row)["error"]
     assert error == {"code": -32603, "message": "Remote failed to run move"}
-    assert "client failed" in audit.events[-1].error
+    assert KEY not in audit.events[-1].error
+    assert audit.events[-1].error == f"-32603: RuntimeError, ValueError {RAISED}"
+    assert json.loads(audit.events[-1].arguments_repr)["connector"]["id"] == str(row.pk)
 
 
 @pytest.mark.parametrize("method", ["resources/read", "tools/call"])
@@ -496,18 +501,20 @@ def test_the_view_deadline_bounds_the_credential_refresh(
     assert error == {"code": -32603, "message": "Remote did not answer within 0.05 seconds"}
 
 
-def test_any_other_failure_names_the_connector_and_keeps_the_detail_in_the_audit(
+def test_any_other_failure_names_the_connector_and_audits_no_message(
     wire: _Wire, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     view, ann, row, audit = _setup()
 
     async def broken(self: Any, uri: str) -> Any:
-        raise RuntimeError("client failed")
+        raise_quoting_a_key()
 
     monkeypatch.setattr(ConnectorToolset, "read_view", broken)
     error = _ask(view, ann, row)["error"]
     assert error == {"code": -32603, "message": "Remote failed to load the view"}
-    assert "client failed" in audit.events[0].error
+    assert KEY not in audit.events[0].error
+    assert audit.events[0].error == f"-32603: RuntimeError, ValueError {RAISED}"
+    assert json.loads(audit.events[0].arguments_repr)["connector"]["id"] == str(row.pk)
 
 
 @pytest.mark.parametrize("failure", ["store", "refresh"])
@@ -526,6 +533,11 @@ def test_a_credential_that_cannot_be_read_or_refreshed_asks_to_sign_in_again(
     error = _ask(view, ann, row)["error"]
     assert error == {"code": -32001, "message": "Sign in to Remote again to see this view"}
     assert audit.events[0].success is False
+    assert KEY not in audit.events[0].error
+    if failure == "store":
+        assert audit.events[0].error == f"-32001: RuntimeError, ValueError {RAISED}"
+    else:
+        assert audit.events[0].error.startswith("-32001: NotImplementedError (raised at ")
     assert wire.methods == []
 
 
@@ -650,7 +662,7 @@ def test_a_domains_callable_that_raises_leaves_the_connector_with_none_and_the_r
     monkeypatch: pytest.MonkeyPatch, wire: _Wire, caplog: Any
 ) -> None:
     def domains(request: Any, found: Any) -> list[str]:
-        raise RuntimeError("policy broke")
+        raise_quoting_a_key()
 
     frames = _run(views=True, monkeypatch=monkeypatch, wire=wire, domains=domains)
     start = next(frame for frame in frames if frame["type"] == "TOOL_CALL_START")
@@ -658,8 +670,10 @@ def test_a_domains_callable_that_raises_leaves_the_connector_with_none_and_the_r
     assert start["metadata"]["connector"]["name"] == "Remote"
     assert activity["content"]["connectDomains"] == []
     assert frames[-1]["type"] == "RUN_FINISHED"
+    assert KEY not in caplog.text
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
-        f"The view domains of connector {start['metadata']['connector']['id']} could not be read."
+        f"The view domains of connector {start['metadata']['connector']['id']} could not be read: "
+        f"RuntimeError, ValueError {RAISED}."
     ]
 
 

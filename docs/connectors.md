@@ -90,7 +90,8 @@ card offers "Always allow" only where the save would be taken. It is `false` for
 own tool name (`search`, not `linear__search`). A run asks once for each tool it offers from a
 connector the caller may edit, before the model first sees the tools and off the event loop,
 so a policy that queries per tool makes that many queries. A widget's own requests stamp no call
-and do not ask for it. If the policy raises, the error is logged and the key is left out. Calls
+and do not ask for it. If the policy raises, the error is
+[logged](#what-a-failure-leaves-on-record) and the key is left out. Calls
 streamed by an earlier version have no key either; read a missing key as unknown, and the save
 still decides.
 
@@ -356,6 +357,34 @@ A provider whose sign-in page sends `same-origin` cuts the link whatever you set
 without either setting, the credential is still saved, but the panel shows it only when it reads
 the list again: when it sees the popup closed, or when the page gets the focus back. A popup cut
 from its page looks closed at once, so there it is the focus.
+
+## What a failure leaves on record
+
+An error raised while a connector is read or signed in can quote a URL that holds a key, so
+this package records what kind of error it was and where it was raised, never its message or
+its traceback. Each is an `ERROR` on the `django_ag_ui.connectors` logger:
+
+| what failed | logged |
+| --- | --- |
+| `callback/` | `Connector <id> callback failed: <error>.` |
+| reading or refreshing a credential, for the list, the editor or its test | `The credential of connector <id> could not be read: <error>.` |
+| `view_connect_domains`, in a run | `The view domains of connector <id> could not be read: <error>.` |
+| `can_always_allow`, in a run | `Whether <tool> of connector <name> may be always allowed could not be read: <error>.` |
+
+`<error>` is the class names of the exception, its causes and a group's members, then the file
+and line the exception itself was raised at, which can be inside a library your code calls:
+
+```text
+Connector 4 callback failed: RuntimeError, ValueError (raised at /srv/app/flows.py:41).
+```
+
+To see a message, catch the error in your own `AuthorizationFlow`, `CredentialStore` or
+policy or callable, and log there what you know is safe.
+
+The [MCP Apps route](mcp-apps.md#authorisation) puts the same `<error>` in its audit
+record. The record the connector's toolset adds for a view's tool call is
+`django-spec-agents`' own, and so is what it logs for a connector that leaves a run: both can
+still hold the message.
 
 ## Members: the read-only list
 

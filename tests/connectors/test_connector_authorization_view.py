@@ -13,6 +13,7 @@ from django.test import override_settings
 from django_ag_ui.connectors import ConnectorAuthorizationView, ConnectorMount
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.raise_quoting_a_key import KEY, RAISED, raise_quoting_a_key
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -70,19 +71,29 @@ def test_a_failed_callback_says_so_without_the_error() -> None:
     assert store.held == {}
 
 
-def test_a_failed_callback_logs_the_exception_with_its_traceback(
-    caplog: pytest.LogCaptureFixture,
+def test_a_failed_callback_logs_the_error_types_and_where_it_was_raised_and_no_message(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
     flow = FakeFlow()
-    flow.fail = True
+
+    async def complete(request: Any, found: Any) -> Any:
+        raise_quoting_a_key()
+
+    monkeypatch.setattr(flow, "complete", complete)
     with caplog.at_level(logging.ERROR, logger="django_ag_ui.connectors"):
         response = _call(ann, str(mine.pk), callback=True, flow=flow)
     assert response.status_code == 400
+    assert '"ok": false' in response.content.decode()
+    assert KEY not in response.content.decode()
+    assert KEY not in caplog.text
     [record] = [r for r in caplog.records if r.name == "django_ag_ui.connectors"]
-    assert record.exc_info is not None and "secret detail" in str(record.exc_info[1])
+    assert record.getMessage() == (
+        f"Connector {mine.pk} callback failed: RuntimeError, ValueError {RAISED}."
+    )
+    assert record.exc_info is None
 
 
 @pytest.mark.parametrize("fail", [False, True])
