@@ -83,6 +83,16 @@ async def test_the_thread_ends_where_that_run_did(
             "u1 A0 u2 r1-c1 =r1-c1 +r1-c1 r1-c2 =r1-c2 u3 Done",
             id="its-own-steps-once",
         ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "ok"),
+                ("r1", "r0", "u2", "think ok"),
+                ("r2", "r1", "u3", "ok"),
+                ("r3", "r1", "u4", "Done"),
+            ],
+            "u1 ok u2 thought ok u4 Done",
+            id="a-turn-after-it-whose-answer-reads-the-same",
+        ),
     ],
 )
 async def test_a_thread_the_release_before_saved_ends_where_that_run_did(
@@ -139,3 +149,19 @@ async def test_an_activity_stored_after_the_last_step_of_that_run_stays(keep: in
     await played.run("r3", "r1", "u4", "Done")
 
     assert played.told() == "u1 A0 u2 r1-c1 =r1-c1 +chart u4 Done"
+
+
+@_KEEPS
+async def test_a_call_answered_again_on_a_thread_the_release_before_saved_loses_its_first_answer(
+    keep: int | None,
+) -> None:
+    played = _Played(keep=keep, logs=False)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "draw ask")
+    await played.run("r2", "r1", "r1-c2?", "A2")
+    await played.host(lambda row: [m for m in row if m["role"] != "activity"])
+    await saved_by_an_older_release()
+
+    await played.run("r3", "r1", "r1-c2?", "Done")
+
+    assert played.told() == "u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 Done"
