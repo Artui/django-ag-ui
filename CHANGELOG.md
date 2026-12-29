@@ -11,36 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A stored thread names the run that last saved it.** Each save adds one `activity` message of the
   type `ag_ui.saved_run` to the stored messages, `{"run": <run id>, "last": <id of the last message>}`,
-  in the same store call. It counts only while the thread still ends on that message, so a message
-  your code or an older release adds later leaves it without effect. A resume reads it to tell whether
-  the thread already ends with the resumed run. The `threads/` routes, a replay, the run log and the model
-  never get it, and one a client posts is dropped. Code of yours that reads `Conversation.messages` from
-  the store sees one more message, ahead of the last one; see
+  in the same store call. The save at a run's start adds `began` and `asked` to it. A resume reads it to tell
+  whether the thread already holds the steps of the resumed run. The `threads/` routes, a replay, the run log and
+  the model never get it, and one a client posts is dropped. Code of yours that reads `Conversation.messages` from
+  the store sees one more message, ahead of the last one, and should leave it there when it saves the thread; see
   [`conversation_store=`](docs/configuration.md#what-the-server-records-in-a-stored-thread). After a
   rollback, an older release sends it to clients, and the web component draws nothing for it.
 
 ### Changed
 
+- **The thread is saved as a run starts, with its new turn, and again as it ends.** A `ConversationStore` gets one more
+  `save` for each run, so code of yours that counts saves or acts on each one sees two. The turns that an edit or
+  another branch replaces leave the stored thread at the start, also where the run is then killed.
 - **After a compaction, a resume drops the turns that only another branch holds**, a prompt that got no answer
   included, as it does without one. This reverses the exception 0.134.0 documented for a compacted history, and
   it is so for runs that were saved as well as for killed ones. Resuming a run of the other branch brings its
-  turns back. A run that the model never answered is still added after them.
+  turns back.
 - **After a compaction, the old answer of an edited prompt goes**, for saved runs too. Where the client had
-  posted the whole thread to the run after the edit, a resume could store the old text and its answer. The
-  thread now holds the new text and the answer to it. Where the run was
-  killed, a replaced picture counts as an edit too, as it already did without a compaction.
+  posted the whole thread to the run after the edit, a resume could store the old text and its answer. A replaced
+  picture counts as an edit.
 - **A killed run that was posted only a prompt, and resumed nothing, begins the thread anew.** Where a client
   posts an edited or a new prompt alone, without the turns before it and without naming the run it resumes,
-  those turns leave the thread once the killed run is resumed, as they do when that run is saved. They stayed
-  where a compaction had removed the prompt from the run's history. To keep them, a client resumes the run
-  before, or posts the whole thread.
+  those turns leave the thread, as they do when that run is saved. They stayed where a compaction had removed the
+  prompt from the run's history. To keep them, a client resumes the run before, or posts the whole thread.
 - **A prompt edited to only a picture that no store holds leaves the thread**, with its old text and answer. The
-  answer to the picture stays. That is so where the picture was sent as bytes, the run was killed, and a compaction
-  had removed the prompt before the run took a snapshot. The old text stayed before, above the new answer. A prompt
-  that still has text keeps its new text.
+  answer to the picture stays. That is so where the picture was sent as bytes, the run was killed, another branch was
+  saved over the thread, and a compaction had removed the prompt before the run took a snapshot.
 
-  These four need nothing from a host. They hold with a `run_store=` and a signed-in user, for a run whose log is
-  not pruned, once the thread has been saved by this release. Elsewhere a resume works as before. See [Which run a resume
+  See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 - **An MCP Apps view's failed call is audited without the exception's text.** `error` on the
   `mcp_apps.tools/call` and `mcp_apps.resources/read` records held `repr()` of the exception for
@@ -52,30 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A run killed before its save is resumed from its log**, which holds the thread it began on and its steps,
-  and the thread is stored as if the run had saved itself. That takes a `run_store=` and a signed-in user, and
-  nothing else from a host. A resume of such a run now keeps what it lost:
-  - each tool call and result that a compaction removed, and the prompts, answers and steps of the killed runs before it;
-  - the result of a question that was answered with the killed run, where the call stood without it;
-  - the new text of an edited prompt and the answer to it, where the next run was killed too;
-  - each answer once, where the run was posted an edited prompt and a new one ahead of the answer to a question, and
-    the provider failed at once: the reply to the edited prompt was stored twice;
-  - a message a tool enqueued, where the client posted the whole thread to the next run and that one was killed too;
-  - the turns before it, in a fork of a killed run whose history was compacted;
-  - an answer that was cut off partway, as far as it had streamed. Where that run had taken no step before it, a run
-    that was saved still loses such an answer when it is resumed, and the model reads it in neither case;
-  - a prompt that a host added ahead of an earlier turn, before that run began or after it was killed, and the host's
-    wording of one it changed, once a compaction removed that prompt from the run's history. A run that was saved still
-    drops what a host did before it began: the log of a killed run does not say when that was;
-  - the ids its messages streamed under, so what a client keys by message id still finds them.
-
-  A prompt that a host took out of a thread stays out more often, saved or killed, where a compaction had removed
-  its turn from the run's history. Where the history still holds the prompt, the next run stores it again, as before.
-  An answer that a host took out right ahead of an edited prompt stays out too, where the run was killed.
-
-  A run that was saved, and that another branch then replaced in the thread, gets the same back when it is
-  resumed. This lifts the limits that 0.134.0 listed for the stored thread. A thread already stored without
-  something is not changed.
+- **A resume goes on from the stored thread**, and no longer works it out from the history the model reads. A
+  compaction shortens that history, so a resume after one could lose turns, repeat them or bring old ones back. This
+  needs nothing from a host, and it lifts the limits that 0.134.0 listed for the stored thread. A thread already
+  stored without something is not changed.
+- **A run killed before its save is stored as if it had saved itself** once it is resumed, with its steps read from its
+  log. That takes a `run_store=` and a signed-in user. It keeps what it lost: calls and results that a compaction
+  removed, the turns and steps of killed runs before it, the result of a question it was sent, the new text of an
+  edited prompt, a message a tool enqueued, an answer that was cut off partway, and the ids its messages streamed under.
+- **What your code changed in a stored thread stays**, a prompt or an answer that it added, reworded or took out. A
+  later run stored a prompt again that had been taken out, dropped one that was added, or put the old wording back.
+  The model still reads such a message as it was until a compaction removes it from the history.
 - **A run that fails or is cancelled keeps the message its tool enqueued.** The run was saved without it, and
   a later compaction could lose it for good. It is now stored with the run, once, as the activity it streamed as and where it
   streamed. A file enqueued as bytes is left out, as when a run completes. This is so on every mount and needs nothing from a
