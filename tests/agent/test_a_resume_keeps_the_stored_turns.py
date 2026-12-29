@@ -24,6 +24,7 @@ from pydantic_ai_harness.compaction import (
 )
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from tests.agent.is_start_save import is_start_save
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import (
     _assert_no_id_twice,
@@ -45,7 +46,7 @@ class _KilledStore(_ThreadStore):
     killed = False
 
     async def save(self, conversation: Conversation, *, request: Any) -> None:
-        if not self.killed:
+        if not self.killed or is_start_save(conversation):
             await super().save(conversation, request=request)
 
 

@@ -15,7 +15,8 @@ def with_new_turn(
 ) -> tuple[list[Message], list[Message]]:
     """The part of a settled ``thread`` a run goes on from, and what its new ``turn`` adds."""
     kept, turn = [*thread], [*turn]
-    unanswered = unanswered_calls(thread)
+    asked = (at for at, m in enumerate(thread, 1) if isinstance(m, UserMessage))
+    unanswered = unanswered_calls(thread[max(asked, default=0) :])
     if turn and isinstance(turn[-1], UserMessage):
         kept = _up_to(kept, {turn[-1].id})
     open_calls = unanswered_calls(kept)
