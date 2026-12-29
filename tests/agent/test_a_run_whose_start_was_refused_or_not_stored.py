@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -141,4 +140,4 @@ async def test_an_edit_refused_after_a_killed_run_leaves_the_row_that_run_began(
     assert outcome["took"].startswith("refused")
     left = await store.load("t1", request=request)
     assert is_start_save(began)
-    assert replace(left, updated_at=began.updated_at) == began
+    assert left == began
