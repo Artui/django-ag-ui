@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1506,6 +1506,11 @@ confirmation, so one concept covers both gates. A tool with neither source keeps
 the generated question, and an interrupt whose tool supplied its own <code>x-confirm</code>
 (by raising <code>ApprovalRequired(metadata=...)</code>) is left alone: it has said something
 more specific than any static mapping can.</p>
+<p>That text is stored with the waiting run, so it is still asked after a reload: the
+thread list sends it as the interrupt's <code>message</code>, ahead of any prompt configured for
+the tool. An <code>x-confirm</code> that is blank or not a string is not stored. A run that was
+already waiting when you upgraded keeps the text it was stored with, the configured
+prompt or else the tool's name.</p>
 <h2 id="who-answered-an-approval">Who answered an approval<a class="headerlink" href="#who-answered-an-approval" title="Permanent link">&para;</a></h2>
 <p>A call answered by something other than the person (a reviewer model, a routine's
 grant) carries the answerer in its tool result's <code>metadata.answered_by</code>, for example
@@ -1746,9 +1751,10 @@ the call and the other gets the <code>404</code>. django-spec-agents' <code>Defa
   denial is used up when the model begins to reply to it, or the run completes. A later approval of that
   call gets the <code>404</code>, so it cannot run after it was denied.</li>
 <li><strong>A run that ends before that gives the answer back</strong>: it failed, timed out or was stopped before the
-  call started. The person can then approve or deny the call again. The exception is a run stopped during
-  the one database write that settles the answer, just before its call starts: the answer is used up
-  although the call never ran, and a later approval of it gets the <code>404</code>.</li>
+  call started. The person can then approve or deny the call again. That includes an approval whose run is
+  stopped during the database write that settles it. It does not include one whose run is stopped, or
+  fails, during the next write, which records that the call started: the tool has not run, but the approval
+  is used up.</li>
 <li><strong>A worker that is killed gives nothing back</strong>, so its claim lapses once the longest a run may take
   (<code>RUN_TIMEOUT_SECONDS</code>) has passed since the answer, or after 30 seconds on a mount with no such limit.
   Until then the approval gets the <code>404</code>. If a run is still on its way to the call when its claim lapses
@@ -1764,7 +1770,9 @@ the call and the other gets the <code>404</code>. django-spec-agents' <code>Defa
 <li><strong>A step store of your own without <code>claim_approval</code>, <code>release_approval</code> and <code>settle_approval</code></strong>, the
   methods of django-spec-agents' <code>ApprovalClaiming</code>. Two approvals sent at the same moment both run the
   call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
-  failed, still gets the <code>404</code>, as the step store's record of the call shows it.</li>
+  failed, still gets the <code>404</code>, as the step store's record of the call shows it. A store with those three
+  but without <code>reopen_approval</code> has the rules above, except that an approval whose run is stopped while it
+  is being settled is used up.</li>
 <li><strong>An anonymous caller whose step store records nothing.</strong> The approval is taken as it was sent, each
   time it is sent.</li>
 </ul>
