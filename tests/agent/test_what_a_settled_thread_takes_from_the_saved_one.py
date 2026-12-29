@@ -44,8 +44,9 @@ def _settled(
     asked: Collection[str] = (),
     left: Sequence[Message] = (),
     told: Sequence[Message] = (),
+    answered: bool = True,
 ) -> list[tuple[str, Any]]:
-    """What is stored of a run that began on ``thread`` and one more prompt, and answered it."""
+    """What is stored of a run that began on ``thread`` and one more prompt."""
     copy = ThreadBeforeRun.entry([*thread, _LAST])["value"]
     events = [
         {"type": "TEXT_MESSAGE_START", "messageId": "answer", "role": "assistant"},
@@ -65,7 +66,7 @@ def _settled(
         noted=(),
         follows_row=follows_row,
         continues_row=False,
-        transcript=logged_steps(events),
+        transcript=logged_steps(events if answered else []),
     )
     settled, _ = settled_thread(
         logged,
@@ -77,8 +78,9 @@ def _settled(
         posted=[],
         compacted=False,
     )
-    assert [message.id for message in settled[-2:]] == ["last", "answer"]
-    return [(message.id, message.content) for message in settled[:-2]]
+    end = ["last", "answer"] if answered else ["last"]
+    assert [message.id for message in settled[-len(end) :]] == end
+    return [(message.id, message.content) for message in settled[: -len(end)]]
 
 
 def _as(*messages: Message) -> list[tuple[str, Any]]:
@@ -148,3 +150,7 @@ def test_a_note_in_the_answer_of_a_prompt_sent_again_stays_with_a_step_that_is_r
     settled = _settled([_U1, _A1, _NOTE], [], follows_row=False, left=[_A1, _NOTE], told=told)
 
     assert settled == _as(_U1, *([_A1, _NOTE] if read else []))
+
+
+def test_a_run_that_was_killed_before_it_said_anything_is_stored_with_its_prompt() -> None:
+    assert _settled([_U1, _A1], [_U1, _A1], answered=False) == _as(_U1, _A1)
