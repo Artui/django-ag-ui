@@ -311,3 +311,25 @@ async def test_a_prompt_that_was_only_a_file_is_of_the_turn_it_was_posted_in() -
 
     assert logged is not None
     assert logged.turn == {"u2", "u3"}
+
+
+@pytest.mark.parametrize("failed", [True, False])
+async def test_a_thought_that_a_failed_run_did_not_save_is_not_one_a_host_took_out(
+    failed: bool,
+) -> None:
+    thought = [
+        {"type": "REASONING_MESSAGE_START", "messageId": "t1", "role": "reasoning"},
+        {"type": "REASONING_MESSAGE_CONTENT", "messageId": "t1", "delta": "thought"},
+        {"type": "REASONING_MESSAGE_END", "messageId": "t1"},
+    ]
+    ended = [{"type": "RUN_ERROR", "message": "boom"}] if failed else []
+    u1, u2 = _user("u1"), _user("u2")
+    logs = {
+        "r0": [*_log(None, [u1], [u1]), *thought, *ended],
+        "r1": _log("r0", [u1, _THOUGHT, u2], [u2]),
+    }
+
+    logged, _ = await _said(logs, [u1])
+
+    assert logged is not None
+    assert logged.removed == (set() if failed else {"t1"})
