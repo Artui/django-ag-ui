@@ -88,8 +88,8 @@ async def logged_thread(
     edited = await _edited(copy, turn, row or (), parent, saved_by, read)
     whole = ThreadBeforeRun.entry([*(row or ()), *posted])["value"]["cut"].items()
     prompts = {m["id"] for m in copy["messages"] if m.get("role", "user") == "user"}
-    lost = {name for name, digest in copy["cut"].items() if (name, digest) not in whole}
-    lost &= prompts - queued.keys() - (stored - turn - edited)
+    asked_since = prompts - queued.keys() - (stored - turn - edited)
+    lost = {(name, cut) for name, cut in copy["cut"].items() if name in asked_since} - whole
     earlier = await earlier_prompts(steps, history, lost, parent=parent, saved_by=saved_by)
     return LoggedThread(
         run_id=run_id,

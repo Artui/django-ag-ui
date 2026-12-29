@@ -376,6 +376,29 @@ _TURN = "u1 r0-c1 =r0-c1 +r0-c1"
             "u1 A0 u2@ r1-c1 =r1-c1 +r1-c1 r1-c2 =r1-c2 Done",
             id="a-picture-replaced-ahead-of-an-answer-given-twice",
         ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2!", "note ask KILLED"),
+                ("r2", "r1", "u3 r1-c2?", "note note A2 KILLED"),
+                ("r3", "r2", "u4", "Done"),
+            ],
+            2,
+            "u1 A0 u2! r1-c1 =r1-c1 r1-c2 u3 =r1-c2 r2-c1 =r2-c1 r2-c2 =r2-c2 A2 u4 Done",
+            id="a-picture-that-a-run-lost-as-it-asked",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1 u2", "note A0"),
+                ("r1", "r0", "u1#", "draw draw FAIL KILLED"),
+                ("r2", "r1", "u3", "A2 KILLED"),
+                ("r3", "r2", "u4", "note note A3 KILLED"),
+                ("r4", "r3", "u5", "Done"),
+            ],
+            4,
+            "u1# r1-c1 =r1-c1 r1-c2 =r1-c2 u3 A2 u4 r3-c1 =r3-c1 r3-c2 =r3-c2 A3 u5 Done",
+            id="a-picture-where-the-model-reads-the-prompt-from-before-it",
+        ),
     ],
 )
 async def test_a_killed_run_is_stored_as_its_saved_twin(
