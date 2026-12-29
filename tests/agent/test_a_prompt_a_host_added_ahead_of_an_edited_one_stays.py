@@ -62,3 +62,34 @@ async def test_only_a_killed_run_keeps_a_prompt_added_ahead_of_it_before_it_bega
     await played.run("r2", "r1", "u3", "Done")
 
     assert played.told() == f"u1! {added}{sent} r1-c1 =r1-c1 A1 u3 Done"
+
+
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+async def test_a_prompt_added_between_two_killed_runs_ahead_of_one_the_first_edited_stays(
+    kills: bool,
+) -> None:
+    played = _Played(kills=kills, keep=3)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "A1")
+    await played.run("r2", "r1", "u2*", "think A2 KILLED")
+    await played.host(_with_a_prompt_ahead_of_u2)
+    await played.run("r3", "r2", "u3", "A3 KILLED")
+
+    await played.run("r4", "r3", "u4", "Done")
+
+    assert played.told() == "u1 A0 host u2* thought A2 u3 A3 u4 Done"
+
+
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+async def test_a_prompt_added_before_a_run_that_was_not_compacted_goes_with_the_edit(
+    kills: bool,
+) -> None:
+    played = _Played(kills=kills)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "A1")
+    await played.host(_with_a_prompt_ahead_of_u2)
+    await played.run("r2", "r1", "u2*", "A2 KILLED")
+
+    await played.run("r3", "r2", "u3", "Done")
+
+    assert played.told() == "u1 A0 u2* A2 u3 Done"

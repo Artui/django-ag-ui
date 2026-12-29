@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that was saved still loses such an answer when it is resumed, and the model reads it in neither case;
   - the ids its messages streamed under, so what a client keys by message id still finds them.
 
+  A prompt that a host took out of a saved thread stays out after a compaction. It came back with the next run.
+
   A run that was saved, and that another branch then replaced in the thread, gets the same back when it is
   resumed. This lifts the limits that 0.134.0 listed for the stored thread. A thread already stored without
   something is not changed.

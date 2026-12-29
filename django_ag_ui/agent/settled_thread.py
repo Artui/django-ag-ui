@@ -36,6 +36,7 @@ def settled_thread(
     waiting: Collection[str],
     asked: Collection[str],
     posted: Sequence[Message],
+    compacted: bool,
 ) -> tuple[list[Message], list[Message]]:
     """The thread the ``logged`` run left, and the steps at its end that its snapshot lacks."""
     streamed = logged.transcript.streamed()
@@ -49,7 +50,7 @@ def settled_thread(
     before = with_settled_notes(_before(logged, sent, asked), logged.noted)
     thread = [*_less_unread(before, left, told), *steps]
     thread = [message for message in thread if message.id not in logged.removed]
-    thread = _as_stored(thread, row, logged, asked)
+    thread = _as_stored(thread, row, logged, asked, compacted=compacted)
     held = {message_key(message) for message in made}
     known = max((at for at, step in enumerate(steps, 1) if message_key(step) in held), default=0)
     return _with_models(thread, told), steps[known:]
@@ -142,6 +143,8 @@ def _as_stored(
     row: Sequence[Message],
     logged: LoggedThread,
     asked: Collection[str],
+    *,
+    compacted: bool,
 ) -> list[Message]:
     """``thread`` as ``row`` has it up to the last message of both, in the order of ``thread``."""
     stored = {message.id: message for message in row}
@@ -168,7 +171,9 @@ def _as_stored(
     ]
     since = [as_held(m) if m.id in logged.turn else m for m in thread[end:]]
     known = {*asked, *(message.id for message in thread)}
-    return [*_with_added(kept, row, known, logged.turn), *since]
+    sent = next((at for at, message in enumerate(row) if message.id in own), 0)
+    sent_at = sent if compacted and logged.continues_row else 0
+    return [*_with_added(kept, row, known, logged.turn, sent_at), *since]
 
 
 def _is_delivery(message: Message) -> bool:
@@ -189,12 +194,16 @@ def _less_empty_text(stored: Message, message: Message) -> Message:
 
 
 def _with_added(
-    kept: Sequence[Message], row: Sequence[Message], known: Collection[str], again: Collection[str]
+    kept: Sequence[Message],
+    row: Sequence[Message],
+    known: Collection[str],
+    again: Collection[str],
+    sent_at: int,
 ) -> list[Message]:
     """``kept`` with what a host added to ``row``: not the ``known``, nor a turn sent ``again``."""
     ids = {message.id for message in kept}
     end = max((at for at, message in enumerate(row, 1) if message.id in ids), default=0)
-    end = max(end, next((at for at, message in enumerate(row) if message.id in again), 0))
+    end = max(end, sent_at)
     added: dict[str | None, list[Message]] = {}
     after: str | None = None
     is_old_turn = False

@@ -662,6 +662,9 @@ class AgentSession:
         )
         copies = self._copies(self._resumed)
         named = {message.id for message, posted in copies if posted}
+        is_taken_out = not named <= {message.id for message in thread}
+        if is_taken_out and not self._killed and _is_compacted(self._resumed):
+            return kept, added
         held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
         sent = {message.id for message in turn}
         if held.keys().isdisjoint(sent):
@@ -703,6 +706,7 @@ class AgentSession:
             waiting=waiting,
             asked=self._listed.keys(),
             posted=[*posted, *(m for m, _ in self._copies(logged.earlier))],
+            compacted=_is_compacted(self._resumed),
         )
         self._resumed = with_logged_steps(whole, thread, last=lacked, run_id=logged.run_id)
         return thread
