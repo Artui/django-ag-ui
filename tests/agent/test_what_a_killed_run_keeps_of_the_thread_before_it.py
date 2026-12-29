@@ -78,18 +78,6 @@ def _with_empty_texts(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ("change", "runs", "stored"),
     [
         pytest.param(
-            lambda held: [*held[:1], _PROMPT, *held[1:]],
-            [("r1", "u1", "draw A1 KILLED")],
-            "u0! u1 r1-c1 =r1-c1 A1 u9 Done",
-            id="a-prompt-ahead-of-one-sent-again",
-        ),
-        pytest.param(
-            lambda held: [*held[:1], _PROMPT, *held[1:]],
-            [("r1", "u1*", "draw A1 KILLED"), ("r2", "u2", "note A2 KILLED")],
-            "u0! u1* r1-c1 =r1-c1 A1 u2 r2-c1 =r2-c1 A2 u9 Done",
-            id="a-prompt-ahead-of-an-edited-one",
-        ),
-        pytest.param(
             _with_empty_texts,
             [("r1", "u2", "draw A1 KILLED")],
             "u0! u1 r0-c1 =r0-c1 +r0-c1 r0-c2 =r0-c2 A0 u2 r1-c1 =r1-c1 A1 u9 Done",

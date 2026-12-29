@@ -45,3 +45,20 @@ async def test_a_prompt_added_ahead_of_one_that_a_second_killed_run_edited_stays
     await played.run("r4", "r3", "u4", "Done")
 
     assert played.told() == "u1 A0 host u2* r3-c1 =r3-c1 A3 u4 Done"
+
+
+@pytest.mark.parametrize(
+    ("kills", "added"), [(False, ""), (True, "host ")], ids=["saved", "killed"]
+)
+@pytest.mark.parametrize("sent", ["u2", "u2*"])
+async def test_only_a_killed_run_keeps_a_prompt_added_ahead_of_it_before_it_began(
+    sent: str, kills: bool, added: str
+) -> None:
+    played = _Played(kills=kills, keep=1)
+    await played.run("r0", None, "u1! u2", "send draw A0")
+    await played.host(_with_a_prompt_ahead_of_u2)
+    await played.run("r1", "r0", sent, "draw A1 KILLED")
+
+    await played.run("r2", "r1", "u3", "Done")
+
+    assert played.told() == f"u1! {added}{sent} r1-c1 =r1-c1 A1 u3 Done"
