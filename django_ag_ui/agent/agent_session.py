@@ -155,7 +155,9 @@ from django_ag_ui.mentions.types.agent_mention_source import AgentMentionSource
 from django_ag_ui.mentions.types.mention_ref import MentionRef
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
+from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.utils import messages_to_jsonable
+from django_ag_ui.persistence.with_saved_run import with_saved_run
 
 _logger = logging.getLogger("django_ag_ui.agent")
 
@@ -243,7 +245,8 @@ class AgentSession:
         mentions: Sequence[MentionSource] = (),
         act: Callable[[AgentDeps], Awaitable[AgentDeps]] | None = None,
     ) -> None:
-        self._held = run_input.messages
+        self._held, _ = split_saved_run(run_input.messages)
+        run_input = run_input.model_copy(update={"messages": self._held})
         run_input = without_subagent_messages(run_input)
         self._posted = run_input.messages
         run_input = run_input.model_copy(update={"messages": without_tool_messages(self._posted)})
@@ -891,6 +894,7 @@ class AgentSession:
         if not self._persists():
             return None
         thread_id: str = self._run_input.thread_id
+        run_id: str = self._run_input.run_id
         owner_id = self._owner_id()
         request = self._request
 
@@ -900,7 +904,7 @@ class AgentSession:
             conversation = Conversation(
                 # The AG-UI wire shape is serialised here, not in the substrate.
                 thread_id=thread_id,
-                messages=messages_to_jsonable(messages),
+                messages=messages_to_jsonable(with_saved_run(messages, run_id)),
                 owner_id=owner_id,
             )
             try:

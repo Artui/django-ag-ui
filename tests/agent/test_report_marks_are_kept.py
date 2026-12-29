@@ -28,6 +28,7 @@ from tests.agent.test_headless_runner import _Model, _server, _settled
 from tests.agent.test_stored_ids_match_the_stream import _new, _run, _session, _Store
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import authenticated_user
+from tests.stored_messages import without_saved_run
 
 WAKE = {MESSAGE_ORIGIN_KEY: MessageOrigin.WAKE.value}
 CHILD = ThreadRef("child-1", "helper")
@@ -48,7 +49,7 @@ def _marks(messages: list[dict[str, Any]]) -> list[Any]:
 async def _stored(server: Any, thread_id: str, user: Any) -> list[dict[str, Any]]:
     request = server.headless_request(user)
     conversation = await DefaultConversationStore().load(thread_id, request=request)
-    return conversation.messages
+    return without_saved_run(conversation.messages)
 
 
 @pytest.mark.django_db(transaction=True)

@@ -35,6 +35,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
 from tests.authed_request_factory import authenticated_user
 from tests.move_the_clock_on import move_the_clock_on
+from tests.stored_messages import without_saved_run
 
 _LIMIT = 60
 
@@ -148,7 +149,12 @@ async def test_a_headless_run_continues_the_threads_stored_history() -> None:
     assert model.seen == [1, 3]
     request = server.headless_request(user)
     conversation = await DefaultConversationStore().load(first.thread_id, request=request)
-    assert [m["content"] for m in conversation.messages] == ["one", "answer 1", "two", "answer 2"]
+    assert [m["content"] for m in without_saved_run(conversation.messages)] == [
+        "one",
+        "answer 1",
+        "two",
+        "answer 2",
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -253,7 +259,7 @@ async def test_a_run_finishing_as_a_headless_start_claims_keeps_both_runs_messag
 
     assert stop.outcome is RunOutcome.COMPLETED
     conversation = await conversations.load("t-race", request=request)
-    assert [m["content"] for m in conversation.messages] == [
+    assert [m["content"] for m in without_saved_run(conversation.messages)] == [
         "from a",
         "a answered",
         "two",
@@ -313,7 +319,12 @@ async def test_a_childs_lineage_outlives_its_runs_saves() -> None:
 
     request = server.headless_request(user)
     conversation = await DefaultConversationStore().load(first.thread_id, request=request)
-    assert [m["content"] for m in conversation.messages] == ["one", "answer 1", "two", "answer 2"]
+    assert [m["content"] for m in without_saved_run(conversation.messages)] == [
+        "one",
+        "answer 1",
+        "two",
+        "answer 2",
+    ]
     assert (conversation.parent, conversation.lineage) == (_PARENT, _LINEAGE)
     reports = await queue.pending(_PARENT, request=request)
     assert [(m.kind, m.sender) for m in reports] == [
@@ -365,7 +376,12 @@ async def test_a_parent_named_on_a_thread_with_history_keeps_the_history() -> No
 
     request = server.headless_request(user)
     conversation = await DefaultConversationStore().load(first.thread_id, request=request)
-    assert [m["content"] for m in conversation.messages] == ["one", "answer 1", "two", "answer 2"]
+    assert [m["content"] for m in without_saved_run(conversation.messages)] == [
+        "one",
+        "answer 1",
+        "two",
+        "answer 2",
+    ]
     assert conversation.parent == _PARENT
 
 
@@ -460,7 +476,12 @@ async def test_a_firing_names_its_routine_on_its_thread_and_later_runs_keep_it()
 
     request = server.headless_request(user)
     conversation = await DefaultConversationStore().load(first.thread_id, request=request)
-    assert [m["content"] for m in conversation.messages] == ["one", "answer 1", "two", "answer 2"]
+    assert [m["content"] for m in without_saved_run(conversation.messages)] == [
+        "one",
+        "answer 1",
+        "two",
+        "answer 2",
+    ]
     assert (conversation.routine_id, conversation.parent) == ("7", None)
 
 

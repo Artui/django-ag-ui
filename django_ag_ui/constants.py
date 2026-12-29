@@ -19,6 +19,13 @@ CLIENT_FILES_KEY = "django_ag_ui_client_files"
 CLIENT_METADATA_KEY = "django_ag_ui_client_metadata"
 """The metadata key of a request for the metadata its prompt was posted with."""
 
+SAVED_RUN_ACTIVITY_TYPE = "ag_ui.saved_run"
+"""``activity_type`` of the record a stored thread keeps of the run that last saved it.
+
+Its content is ``{"run": <run id>, "last": <id of the thread's last message>}``. Only the
+server writes it, and no client is sent it.
+"""
+
 MCP_APPS_ACTIVITY_TYPE = "mcp-apps"
 """``activity_type`` of the activity a tool's MCP Apps view streams and is stored under."""
 

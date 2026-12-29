@@ -4,6 +4,7 @@ import asyncio
 import json
 import warnings
 from collections.abc import Callable
+from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
@@ -53,6 +54,7 @@ from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK
 from django_ag_ui.agent.subagent_progress import subagent_progress
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from tests.stored_messages import without_saved_run
 
 
 def _run_input(
@@ -434,7 +436,8 @@ class _RecordingStore:
         self.saved: list[Any] = []
 
     async def save(self, conversation: Any, *, request: Any) -> None:
-        self.saved.append(conversation)
+        messages = without_saved_run(conversation.messages)
+        self.saved.append(replace(conversation, messages=messages))
 
     async def load(self, thread_id: str, *, request: Any) -> Any:
         return None
@@ -456,7 +459,8 @@ class _RecordingStore:
         self.saved: list[Any] = []
 
     async def save(self, conversation: Any, *, request: Any) -> None:
-        self.saved.append(conversation)
+        messages = without_saved_run(conversation.messages)
+        self.saved.append(replace(conversation, messages=messages))
 
     async def load(self, thread_id: str, *, request: Any) -> Any:
         return None

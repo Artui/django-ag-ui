@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A stored thread names the run that last saved it.** Each save adds one `activity` message of the
+  type `ag_ui.saved_run` to the stored messages, `{"run": <run id>, "last": <id of the last message>}`,
+  in the same store call. It counts only while the thread still ends on that message, so a message
+  your code or an older release adds later leaves it without effect. Nothing reads it yet: a resume
+  works as before. The `threads/` routes, a replay, the run log and the model never get it, and one a
+  client posts is dropped. Code of yours that reads `Conversation.messages` from the store sees one
+  more message, ahead of the last one; see
+  [`conversation_store=`](docs/configuration.md#what-the-server-records-in-a-stored-thread). After a
+  rollback, an older release sends it to clients, and the web component draws nothing for it.
+
 ### Changed
 
 - **An MCP Apps view's failed call is audited without the exception's text.** `error` on the

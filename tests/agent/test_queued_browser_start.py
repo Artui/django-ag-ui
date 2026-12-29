@@ -46,6 +46,7 @@ from tests.agent.test_park_run import (
 from tests.agent.test_resumed_history_through_the_view import _user
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.stored_messages import without_saved_run
 
 _CLIENT_TOOL = {
     "name": "pick_colour",
@@ -201,7 +202,10 @@ async def test_the_worker_runs_the_whole_browser_input() -> None:
     assert (state.status, state.last_run_id) == (ThreadRunStatus.IDLE, "r1")
     stored = await DefaultConversationStore().load("t1", request=_post(b"{}"))
     assert stored is not None
-    assert [m.get("content") for m in stored.messages][-2:] == ["paint it", "queued answer"]
+    assert [m.get("content") for m in without_saved_run(stored.messages)][-2:] == [
+        "paint it",
+        "queued answer",
+    ]
 
 
 @pytest.mark.django_db(transaction=True)

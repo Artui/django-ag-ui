@@ -30,6 +30,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.team_mount import TeamMount
 from tests.agentapp.models import TeamAgent, TeamWork
 from tests.agentapp.team import named_agent, person
+from tests.stored_messages import without_saved_run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -171,7 +172,7 @@ async def test_an_agent_disabled_since_is_refused_and_its_parent_told(ana: Any) 
     assert [message.kind for message in told] == [InboundKind.REPORT]
     kept = await DefaultConversationStore().load("t1", request=request)
     assert kept is not None and kept.lineage is not None
-    assert [message["content"] for message in kept.messages] == ["go on"]
+    assert [message["content"] for message in without_saved_run(kept.messages)] == ["go on"]
     assert len(audit.errors) == 1
 
 

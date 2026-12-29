@@ -124,6 +124,7 @@ from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
+from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
@@ -479,7 +480,7 @@ class DjangoAGUIView:
         stored_messages = None
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
-            stored_messages = None if stored is None else messages_from_jsonable(stored.messages)
+            stored_messages = None if stored is None else _row(stored)
         elif source_messages:
             message_history = without_cleaned_files(message_history, source_messages)
             lent = lend_sent_by_tool(run_input.messages, source_messages)
@@ -1356,7 +1357,7 @@ class DjangoAGUIView:
         if conversation is None:
             return None
         try:
-            return messages_from_jsonable(conversation.messages)
+            return _row(conversation)
         except ValidationError:
             return None
 
@@ -1505,6 +1506,11 @@ def _after_cleaned_file(posted: list[Message]) -> list[Message]:
     return posted[len(posted) - kinds.index(STRIPPED_FILE_ACTIVITY_TYPE) :]
 
 
+def _row(stored: Conversation) -> list[Message]:
+    """The messages of the ``stored`` thread, without the record of the run that saved them."""
+    return split_saved_run(messages_from_jsonable(stored.messages))[0]
+
+
 def _stored_offered(stored: Conversation | None) -> list[str]:
     try:
         messages = [] if stored is None else messages_from_jsonable(stored.messages)
@@ -1625,7 +1631,7 @@ def _marked_by_server(run_input: Any, stored: Conversation | None) -> Any:
     """``run_input`` with a client's claims of who answered dropped, and the stored marks lent."""
     messages = [without_answered_by(message) for message in run_input.messages]
     if stored is not None:
-        row = messages_from_jsonable(stored.messages)
+        row = _row(stored)
         messages = lend_sent_by_tool(lend_answered_by(messages, row), row)
     return run_input.model_copy(update={"messages": messages})
 
