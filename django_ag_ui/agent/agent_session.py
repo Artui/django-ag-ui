@@ -103,6 +103,7 @@ from django_ag_ui.agent.message_key import message_key
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.proven_run import proven_run
+from django_ag_ui.agent.reads_alike import reads_alike
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.said_prompts import said_prompts
@@ -150,6 +151,7 @@ from django_ag_ui.agent.with_stored_joins import with_stored_joins
 from django_ag_ui.agent.with_stored_turns import with_stored_turns
 from django_ag_ui.agent.with_unsaved_notes import with_unsaved_notes
 from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
+from django_ag_ui.agent.without_calls import without_calls
 from django_ag_ui.agent.without_dropped_results import without_dropped_results
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
@@ -660,13 +662,19 @@ class AgentSession:
         )
         copies = self._copies(self._resumed)
         named = {message.id for message, posted in copies if posted}
-        held = {message.id for message in thread if isinstance(message, UserMessage)} - named
-        if held.isdisjoint(message.id for message in turn):
+        held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
+        sent = {message.id for message in turn}
+        if held.keys().isdisjoint(sent):
             return None
         first = next((m for m in added if isinstance(m, UserMessage) and m.id in held), None)
-        # One that no row holds is asked anew, after what the model still reads of the runs since.
-        if first and first.id not in self._stored and not _is_edit(first, _said_texts(thread)):
-            kept += _read_since(first.id, thread, [message for message, _ in copies])
+        if first and first.id not in self._stored and reads_alike(first, held[first.id]):
+            turns = {one.id: one.turn for one in self._listed.values()}
+            together = {name for name, at in turns.items() if at == turns.get(first.id)}
+            # They share an answer: where all are asked anew, what the model still reads stays.
+            if together <= sent:
+                at = next((at for at, m in enumerate(kept) if m.id in together), len(kept))
+                read = _read_since(first.id, thread, [message for message, _ in copies])
+                kept[at:at] = without_calls(read, unanswered_calls(read))
         return kept, added
 
     def _lost_calls(self, row: Sequence[Message]) -> list[Message]:
