@@ -152,7 +152,7 @@ async def test_a_text_answer_is_stored_under_the_id_it_streamed() -> None:
     frames = await _run(_session(_answering_agent(), store))
 
     (streamed,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     (answer,) = _new(conversation, after=1)
     assert answer["role"] == "assistant"
     assert answer["content"] == "the answer"
@@ -171,7 +171,7 @@ async def test_a_tool_round_is_stored_under_the_ids_it_streamed() -> None:
     calls_parent, answer_id = starts
     assert parents == {calls_parent}
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     calls, result_a, result_b, answer = _new(conversation, after=1)
     assert [call["id"] for call in calls["toolCalls"]] == ["call-a", "call-b"]
     assert calls["id"] == calls_parent
@@ -189,7 +189,7 @@ async def test_reasoning_is_stored_under_the_id_it_streamed() -> None:
 
     (reasoning_id,) = _ids(frames, "REASONING_START")
     (answer_id,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     reasoning, answer = _new(conversation, after=1)
     assert (reasoning["role"], reasoning["id"]) == ("reasoning", reasoning_id)
     assert (answer["role"], answer["id"]) == ("assistant", answer_id)
@@ -204,7 +204,7 @@ async def test_withheld_reasoning_is_stored_under_an_id_of_its_own() -> None:
 
     assert _ids(frames, "REASONING_START") == []
     (answer_id,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     reasoning, answer = _new(conversation, after=1)
     assert reasoning["role"] == "reasoning"
     assert answer["id"] == answer_id
@@ -224,7 +224,7 @@ async def test_the_next_turn_stores_the_earlier_answer_under_the_same_id() -> No
 
     await _run(_session(_answering_agent(), store, messages=as_the_client_holds_it))
 
-    first, second = store.saved
+    _, first, _, second = store.saved
     assert [m["id"] for m in first.messages] == [m["id"] for m in second.messages[:2]]
 
 
@@ -256,7 +256,7 @@ async def test_a_resumed_run_leaves_the_prior_ids_to_the_dump() -> None:
     frames = await _run(_session(_answering_agent(), store, message_history=_loaded_history()))
 
     (streamed,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     prior, (posted, answer) = conversation.messages[:2], conversation.messages[2:]
     assert [m["content"] for m in prior] == ["older question", "older answer"]
     assert streamed not in [m["id"] for m in prior]
@@ -274,7 +274,7 @@ async def test_a_resumed_run_keeps_the_ids_upstream_restores() -> None:
     frames = await _run(_session(_answering_agent(), store, message_history=_loaded_history()))
 
     (streamed,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert [m["id"] for m in conversation.messages] == ["u0", "a0", "u1", streamed]
 
 
@@ -289,7 +289,7 @@ async def test_a_resumed_run_from_a_bare_snapshot_still_streams_its_new_ids() ->
     frames = await _run(_session(_answering_agent(), store, message_history=history))
 
     (streamed,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert conversation.messages[-1]["id"] == streamed
     _assert_unique(conversation)
 
@@ -307,7 +307,7 @@ async def test_a_snapshots_generated_turns_are_named_afresh_on_every_save() -> N
     await _run(_session(_answering_agent(), store, message_history=history()))
     await _run(_session(_answering_agent(), store, message_history=history()))
 
-    first, second = store.saved
+    _, first, _, second = store.saved
     assert first.messages[1]["content"] == second.messages[1]["content"] == "older answer"
     assert first.messages[1]["id"] != second.messages[1]["id"]
 
@@ -330,7 +330,7 @@ async def test_an_approved_call_resumes_under_the_ids_it_streamed() -> None:
 
     (result_id,) = _ids(frames, "TOOL_CALL_RESULT")
     (answer_id,) = _ids(frames, "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     posted, (result, answer) = conversation.messages[:2], conversation.messages[2:]
     assert [m["id"] for m in posted] == ["m1", "a1"]
     assert (result["role"], result["id"]) == ("tool", result_id)
@@ -402,7 +402,7 @@ async def test_a_split_answer_and_a_tool_spoken_text_borrow_no_id() -> None:
 
     frames = await _run(_session(agent, store))
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = _new(conversation, after=1)
     assert [m["role"] for m in stored] == [
         "assistant",
@@ -457,7 +457,7 @@ async def test_text_either_side_of_a_file_is_stored_under_the_ids_it_streamed(
 
     frames = await _run(_session(agent, store))
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = _new(conversation, after=1)
     assistant = [m for m in stored if m["role"] == "assistant"]
     assert [m.get("content") for m in assistant] == ["A", None, "B", "C"]
@@ -486,7 +486,7 @@ async def test_a_failed_run_stores_the_ids_it_streamed() -> None:
     assert frames[-1]["type"] == "RUN_ERROR"
     (parent,) = {f["parentMessageId"] for f in frames if f["type"] == "TOOL_CALL_START"}
     (result_id,) = _ids(frames, "TOOL_CALL_RESULT")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     calls, result = _new(conversation, after=1)
     assert calls["id"] == parent
     assert result["id"] == result_id
@@ -507,6 +507,6 @@ async def test_a_cancelled_run_stores_the_id_it_streamed() -> None:
     await stream.aclose()
 
     (streamed,) = _ids(_frames(chunks), "TEXT_MESSAGE_START")
-    (conversation,) = store.saved
+    _, conversation = store.saved
     (partial,) = _new(conversation, after=1)
     assert partial["id"] == streamed

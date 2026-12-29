@@ -332,7 +332,7 @@ async def _run(history: list[ModelMessage], posted: list[dict[str, Any]]) -> tup
         message_history=history,
     )
     _ = [chunk async for chunk in session.stream()]
-    (conversation,) = store.saved
+    _, conversation = store.saved
     return seen[0], conversation.messages
 
 

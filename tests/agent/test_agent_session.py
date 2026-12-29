@@ -457,8 +457,10 @@ class _RecordingStore:
 
     def __init__(self) -> None:
         self.saved: list[Any] = []
+        self.whole: list[Any] = []
 
     async def save(self, conversation: Any, *, request: Any) -> None:
+        self.whole.append(conversation)
         messages = without_saved_run(conversation.messages)
         self.saved.append(replace(conversation, messages=messages))
 
@@ -501,8 +503,9 @@ async def test_a_run_that_errors_persists_the_exchange() -> None:
     joined = await _events(session)
 
     assert "RUN_ERROR" in joined
-    assert len(store.saved) == 1
-    roles = [m["role"] for m in store.saved[0].messages]
+    started, ended = store.saved
+    assert [m["role"] for m in started.messages] == ["user"]
+    roles = [m["role"] for m in ended.messages]
     assert roles[0] == "user"
     assert "tool" in roles
 
@@ -651,7 +654,7 @@ async def test_the_delivered_block_is_never_persisted() -> None:
         instructions="OPERATOR RULES",
     )
     await _events(session)
-    saved = json.dumps(store.saved[0].messages)
+    saved = json.dumps([conversation.messages for conversation in store.saved])
     assert SENTINEL not in saved
     assert "Order #42" not in saved
 
@@ -707,11 +710,25 @@ async def _cut_mid_stream(session: AgentSession) -> None:
     await stream.aclose()
 
 
+async def test_a_run_saves_the_thread_as_it_starts_and_again_as_it_ends() -> None:
+    store = _RecordingStore()
+    await _events(_session(run_input=_run_input(ATTACHMENT_MESSAGE), conversation_store=store))
+
+    started, ended = store.saved
+    assert started.messages == ATTACHMENT_MESSAGE
+    assert [m["role"] for m in ended.messages] == ["user", "assistant"]
+    records = [m["content"] for c in store.whole for m in c.messages if m["role"] == "activity"]
+    assert records == [
+        {"run": "r1", "last": "m1", "began": True, "asked": ["m1"]},
+        {"run": "r1", "last": ended.messages[-1]["id"]},
+    ]
+
+
 async def test_a_completed_run_stores_the_client_turn_exactly_once_as_sent() -> None:
     store = _RecordingStore()
     await _events(_session(run_input=_run_input(ATTACHMENT_MESSAGE), conversation_store=store))
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert [message["role"] for message in conversation.messages] == ["user", "assistant"]
     # The client's own id, not a regenerated one, so an attachment ref still resolves.
     assert conversation.messages[0]["id"] == "m1"
@@ -725,7 +742,7 @@ async def test_a_completed_run_stores_refs_in_metadata_as_sent() -> None:
         _session(run_input=_run_input(METADATA_ATTACHMENT_MESSAGE), conversation_store=store)
     )
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert conversation.messages[0]["id"] == "m1"
     assert conversation.messages[0]["metadata"] == METADATA_ATTACHMENT_MESSAGE[0]["metadata"]
 
@@ -736,7 +753,7 @@ async def test_a_resumed_run_stores_server_history_then_the_client_turn() -> Non
 
     await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     contents = [message["content"] for message in conversation.messages]
     assert contents[:3] == ["older question", "older answer", "hi"]
     assert len(conversation.messages) == 4
@@ -755,7 +772,7 @@ async def test_a_failed_run_keeps_the_prefix_the_completed_run_would_have() -> N
     joined = await _events(session)
 
     assert "RUN_ERROR" in joined
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert [message["role"] for message in conversation.messages][:3] == [
         "user",
         "assistant",
@@ -820,7 +837,7 @@ async def test_a_client_gone_at_a_heartbeat_closes_the_provider_stream(caplog: A
 
     assert closed == ["provider stream"]
     assert _errors(caplog) == []
-    assert len(store.saved) == 1
+    assert len(store.saved) == 2
 
 
 @pytest.mark.parametrize("heartbeat_seconds", [0, 15.0], ids=["heartbeat off", "heartbeat on"])
@@ -866,7 +883,7 @@ async def test_a_client_gone_during_delegation_progress_closes_the_delegation(
 
     assert closed == ["delegation"]
     assert _errors(caplog) == []
-    assert len(store.saved) == 1
+    assert len(store.saved) == 2
 
 
 async def test_a_cancelled_run_keeps_the_same_prefix() -> None:
@@ -880,7 +897,7 @@ async def test_a_cancelled_run_keeps_the_same_prefix() -> None:
 
     await _cut_mid_stream(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     contents = [message["content"] for message in conversation.messages]
     assert contents[:3] == ["older question", "older answer", "what is the budget?"]
     assert conversation.messages[2]["attachments"] == ATTACHMENT_MESSAGE[0]["attachments"]
@@ -955,7 +972,7 @@ async def test_a_run_whose_tool_returns_bytes_stores_no_base64() -> None:
 
     joined = await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     saved = json.dumps(conversation.messages)
     assert PDF_B64 not in saved
     assert PDF_B64 not in joined
@@ -988,7 +1005,7 @@ async def test_a_client_posted_inline_image_is_stored_exactly_as_sent() -> None:
 
     await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert conversation.messages[0]["id"] == "m1"
     assert conversation.messages[0]["attachments"] == PASTED_IMAGE[0]["attachments"]
     assert PNG_B64 in json.dumps(conversation.messages)
@@ -1012,7 +1029,7 @@ async def test_a_resumed_runs_server_history_is_dumped_without_its_bytes() -> No
 
     await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert PDF_B64 not in json.dumps(conversation.messages)
     contents = [message["content"] for message in conversation.messages]
     assert contents[:3] == ["older question", "older answer", "hi"]
@@ -1027,7 +1044,7 @@ async def test_a_file_under_a_client_id_is_stripped_when_no_run_recorded_who_sen
 
     await _events(_session(conversation_store=store, message_history=history))
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     older = conversation.messages[0]
     assert (older["id"], older["content"]) == ("older", [{"type": "text", "text": "see"}])
 
@@ -1057,7 +1074,7 @@ async def test_a_denied_call_is_stored_marked_denied() -> None:
 
     await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = _stored_tool_message(conversation)
     assert stored["metadata"] == {"outcome": "denied"}
     assert stored["outcome"] == "denied"
@@ -1073,7 +1090,7 @@ async def test_an_approved_call_is_stored_with_no_outcome() -> None:
 
     await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = _stored_tool_message(conversation)
     assert "metadata" not in stored
     assert "outcome" not in stored
@@ -1085,7 +1102,7 @@ async def test_a_call_a_run_error_closed_is_stored_marked_failed() -> None:
 
     await _events(_session(_failing_agent(), conversation_store=store))
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = _stored_tool_message(conversation)
     assert stored["metadata"] == {"outcome": "failed"}
     assert stored["outcome"] == "failed"
@@ -1110,7 +1127,7 @@ async def test_a_resumed_runs_server_history_keeps_its_outcomes() -> None:
 
     await _events(session)
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = _stored_tool_message(conversation)
     assert stored["toolCallId"] == "old-call"
     assert stored["metadata"] == {"outcome": "denied"}
@@ -1307,7 +1324,7 @@ async def test_an_anonymous_run_scopes_the_conversation_to_the_browser_session()
 
     await _events(_session_for(request, store))
 
-    (conversation,) = store.saved
+    _, conversation = store.saved
     assert conversation.owner_id == "anon:sess-abc"
 
 
@@ -1318,7 +1335,8 @@ async def test_two_anonymous_browsers_do_not_share_one_owner_scope() -> None:
         request.session = SimpleNamespace(session_key=key)
         store = _RecordingStore()
         await _events(_session_for(request, store))
-        owners.append(store.saved[0].owner_id)
+        _, conversation = store.saved
+        owners.append(conversation.owner_id)
 
     assert owners[0] != owners[1]
 
@@ -1331,7 +1349,7 @@ async def test_an_authenticated_run_still_scopes_to_the_user() -> None:
 
     await _events(_session_for(request, store))
 
-    assert store.saved[0].owner_id == "7"
+    assert [conversation.owner_id for conversation in store.saved] == ["7", "7"]
 
 
 async def test_a_request_without_a_session_still_saves() -> None:
@@ -1340,7 +1358,7 @@ async def test_a_request_without_a_session_still_saves() -> None:
 
     await _events(_session_for(RequestFactory().post("/agent/"), store))
 
-    assert store.saved[0].owner_id is None
+    assert [conversation.owner_id for conversation in store.saved] == [None, None]
 
 
 # --- The delivery channel ---------------------------------------------------
@@ -1558,7 +1576,7 @@ async def _saved_tool_metadata(
         source_messages=source,
     )
     await _events(session)
-    (conversation,) = store.saved
+    _, conversation = store.saved
     return next(m for m in conversation.messages if m["role"] == "tool").get("metadata")
 
 

@@ -17,6 +17,7 @@ from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _KEPT,
@@ -72,7 +73,7 @@ async def _continued(
     return await _drain(await _route(server, name)(request, resume_from=source))
 
 
-def _saver(row: list[dict[str, Any]]) -> str | None:
+def _saver(row: list[dict[str, Any]]) -> SavedRunMark | None:
     return split_saved_run(messages_from_jsonable(row))[1]
 
 
@@ -97,7 +98,7 @@ async def test_a_save_names_its_run_and_the_last_message(fails: bool) -> None:
 
     row = await load_row("t1")
     assert _records(row) == [{"run": "r1", "last": row[-1]["id"]}]
-    assert (row[-1]["role"], _saver(row)) == ("assistant", "r1")
+    assert (row[-1]["role"], _saver(row)) == ("assistant", SavedRunMark("r1", row[-1]["id"]))
 
 
 @pytest.mark.parametrize("name", ["next", "resume", "fork"])
@@ -123,7 +124,8 @@ async def test_the_next_save_names_its_own_run_alone(name: str) -> None:
 async def test_a_run_with_no_run_store_names_itself_too() -> None:
     await _posted(_mount(run_store=None, step_store=None), [_ONE])
 
-    assert _saver(await load_row("t1")) == "r1"
+    row = await load_row("t1")
+    assert _saver(row) == SavedRunMark("r1", row[-1]["id"])
 
 
 # --- No read of the thread shows the record ------------------------------------------
@@ -242,16 +244,17 @@ async def test_a_record_a_client_got_from_an_older_release_costs_no_drawing() ->
 # --- When it is trusted --------------------------------------------------------------
 
 
-async def test_a_message_a_host_adds_leaves_a_record_that_names_no_run() -> None:
+async def test_a_message_a_host_adds_leaves_a_record_the_thread_no_longer_ends_at() -> None:
     server = _mount()
     await _posted(server, [_ONE])
     row = await load_row("t1")
 
+    moved = SavedRunMark("r1", row[-1]["id"], is_last=False)
     await save_messages("t1", [*row, _TWO])
-    assert (_records(await load_row("t1")), _saver(await load_row("t1"))) == (_records(row), None)
+    assert (_records(await load_row("t1")), _saver(await load_row("t1"))) == (_records(row), moved)
 
     await save_messages("t1", [m for m in row if m["role"] != "assistant"])
-    assert _saver(await load_row("t1")) is None
+    assert _saver(await load_row("t1")) == moved
 
 
 async def test_naming_a_parent_keeps_the_record_trusted() -> None:
@@ -266,7 +269,7 @@ async def test_naming_a_parent_keeps_the_record_trusted() -> None:
     linked = await store.load("t1", request=request)
     assert linked is not None and linked.routine_id == "7"
     assert linked.messages == stored.messages
-    assert _saver(linked.messages) == "r1"
+    assert _saver(linked.messages) == SavedRunMark("r1", stored.messages[-1]["id"])
 
 
 _LAST = "a1"
@@ -276,26 +279,30 @@ _MARKED = [_ONE, _RECORD, _ANSWERED]
 _NEXT = {"id": "a2", "role": "assistant", "content": "answer to u2"}
 
 
+_AFTER_ANSWER = SavedRunMark("forged", _LAST, is_last=False)
+_AFTER_PROMPT = SavedRunMark("forged", "u1", is_last=False)
+
+
 @pytest.mark.parametrize(
-    "row",
+    ("row", "mark"),
     [
-        [*_MARKED, _TWO, _NEXT],
-        [*_MARKED, _TWO],
-        [_ONE, _NEXT],
-        [_forged("u1"), _ONE, _NEXT],
-        [_forged("u1"), _ONE, _TWO],
+        ([*_MARKED, _TWO, _NEXT], _AFTER_ANSWER),
+        ([*_MARKED, _TWO], _AFTER_ANSWER),
+        ([_ONE, _NEXT], None),
+        ([_forged("u1"), _ONE, _NEXT], _AFTER_PROMPT),
+        ([_forged("u1"), _ONE, _TWO], _AFTER_PROMPT),
     ],
     ids=["next", "next-failed", "asked-again", "after-a-failed-run", "both-failed"],
 )
 async def test_a_save_by_the_release_before_leaves_no_trusted_record(
-    row: list[dict[str, Any]],
+    row: list[dict[str, Any]], mark: SavedRunMark | None
 ) -> None:
     """Each row is what 0.136.0 left of a thread this release had saved, its ids shortened."""
     server = _mount()
     await _posted(server, [_ONE])
     await save_messages("t1", row)
 
-    assert _saver(await load_row("t1")) is None
+    assert _saver(await load_row("t1")) == mark
     shown = await _thread(server)
     assert _records(shown) == []
 

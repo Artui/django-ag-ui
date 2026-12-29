@@ -8,6 +8,7 @@ from ag_ui.core import ActivityMessage, Message, UserMessage
 from django_ag_ui import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.persistence.utils import messages_from_jsonable, messages_to_jsonable
 from django_ag_ui.persistence.with_saved_run import with_saved_run
 
@@ -33,7 +34,7 @@ _CHART = ActivityMessage(id="c1", role="activity", activity_type="chart", conten
 
 
 def test_the_record_is_stored_ahead_of_the_last_message_and_comes_back_apart() -> None:
-    row = messages_to_jsonable(with_saved_run([_ONE, _TWO], "r1"))
+    row = messages_to_jsonable(with_saved_run([_ONE, _TWO], SavedRunMark("r1")))
 
     assert row[1] == {
         "id": "saved-run-r1",
@@ -42,32 +43,46 @@ def test_the_record_is_stored_ahead_of_the_last_message_and_comes_back_apart() -
         "content": {"run": "r1", "last": "m2"},
     }
     assert [message["id"] for message in row] == ["m1", "saved-run-r1", "m2"]
-    assert split_saved_run(messages_from_jsonable(row)) == ([_ONE, _TWO], "r1")
+    mark = SavedRunMark("r1", "m2")
+    assert split_saved_run(messages_from_jsonable(row)) == ([_ONE, _TWO], mark)
+
+
+def test_the_record_of_a_runs_start_says_so_and_holds_what_was_asked() -> None:
+    begun = SavedRunMark("r1", began=True, asked=("m2",))
+
+    row = messages_to_jsonable(with_saved_run([_ONE, _TWO], begun))
+
+    assert row[1]["content"] == {"run": "r1", "last": "m2", "began": True, "asked": ["m2"]}
+    mark = SavedRunMark("r1", "m2", began=True, asked=("m2",))
+    assert split_saved_run(messages_from_jsonable(row)) == ([_ONE, _TWO], mark)
 
 
 def test_a_save_replaces_the_record_of_the_save_before() -> None:
-    row = [*with_saved_run([_ONE], "r1"), _TWO]
+    row = [*with_saved_run([_ONE], SavedRunMark("r1")), _TWO]
 
-    assert split_saved_run(row) == ([_ONE, _TWO], None)
-    again = with_saved_run(row, "r2")
+    assert split_saved_run(row) == ([_ONE, _TWO], SavedRunMark("r1", "m1", is_last=False))
+    again = with_saved_run(row, SavedRunMark("r2"))
     assert [message.id for message in again] == ["m1", "saved-run-r2", "m2"]
 
 
 def test_the_guides_record_is_never_the_last_message() -> None:
-    row = with_saved_run([_ONE, _GUIDES], "r1")
+    row = with_saved_run([_ONE, _GUIDES], SavedRunMark("r1"))
 
-    assert split_saved_run(row) == ([_ONE, _GUIDES], "r1")
+    assert split_saved_run(row) == ([_ONE, _GUIDES], SavedRunMark("r1", "m1"))
     # Its id is the same after each save, so it cannot tell that ``m2`` came.
-    assert split_saved_run([*row[:-1], _TWO, _GUIDES]) == ([_ONE, _TWO, _GUIDES], None)
+    moved = SavedRunMark("r1", "m1", is_last=False)
+    assert split_saved_run([*row[:-1], _TWO, _GUIDES]) == ([_ONE, _TWO, _GUIDES], moved)
 
 
 def test_the_last_message_may_be_an_activity() -> None:
-    assert split_saved_run(with_saved_run([_ONE, _CHART], "r1")) == ([_ONE, _CHART], "r1")
+    row = with_saved_run([_ONE, _CHART], SavedRunMark("r1"))
+
+    assert split_saved_run(row) == ([_ONE, _CHART], SavedRunMark("r1", "c1"))
 
 
 @pytest.mark.parametrize("messages", [[], [_GUIDES]], ids=["empty", "only-guides"])
 def test_a_thread_that_says_nothing_gets_no_record(messages: list[Message]) -> None:
-    assert with_saved_run(messages, "r1") == messages
+    assert with_saved_run(messages, SavedRunMark("r1")) == messages
 
 
 def test_a_thread_with_no_record_names_no_run() -> None:
@@ -86,11 +101,12 @@ def test_a_thread_with_no_record_names_no_run() -> None:
     ],
     ids=["added-to", "drawn-in", "cut", "last-replaced", "rewritten"],
 )
-def test_a_row_changed_after_the_save_names_no_run(changed: Any) -> None:
-    kept, _ = split_saved_run(row := with_saved_run([_ONE, _TWO], "r1"))
+def test_a_row_changed_after_the_save_no_longer_ends_where_its_run_left_it(changed: Any) -> None:
+    kept, _ = split_saved_run(row := with_saved_run([_ONE, _TWO], SavedRunMark("r1")))
     record = next(message for message in row if message not in kept)
 
-    assert split_saved_run([record, *changed(kept)]) == (changed(kept), None)
+    mark = SavedRunMark("r1", "m2", is_last=False)
+    assert split_saved_run([record, *changed(kept)]) == (changed(kept), mark)
 
 
 @pytest.mark.parametrize(
@@ -111,4 +127,4 @@ def test_two_records_that_disagree_name_no_run() -> None:
     first, second = (_record({"run": run, "last": "m1"}, run) for run in ("r1", "r2"))
 
     assert split_saved_run([first, second, _ONE]) == ([_ONE], None)
-    assert split_saved_run([first, first, _ONE]) == ([_ONE], "r1")
+    assert split_saved_run([first, first, _ONE]) == ([_ONE], SavedRunMark("r1", "m1"))

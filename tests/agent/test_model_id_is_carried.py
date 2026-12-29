@@ -53,10 +53,10 @@ def _streamed(frames: list[dict[str, Any]]) -> list[tuple[str | None, Any]]:
     ]
 
 
-def _stored(store: _Store, at: int = 0) -> list[tuple[str | None, Any]]:
+def _stored(store: _Store) -> list[tuple[str | None, Any]]:
     return [
         _marks(m.get("metadata"))
-        for m in _new(store.saved[at], after=1)
+        for m in _new(store.saved[-1], after=1)
         if m["role"] == "assistant" and m.get("content")
     ]
 
@@ -164,12 +164,13 @@ def test_a_tool_call_only_message_carries_no_model_id() -> None:
 async def test_a_posted_back_answer_keeps_its_model_id_in_the_next_save() -> None:
     store, first_model = _Store(), _model(primary)
     await _run(_session(Agent(first_model), store))
-    first = store.saved[0].messages
+    _, first = store.saved
 
     more = {"id": "u2", "role": "user", "content": "more?"}
-    await _run(_session(Agent(_model(spare)), store, messages=[*first, more]))
+    await _run(_session(Agent(_model(spare)), store, messages=[*first.messages, more]))
 
-    kept = [m for m in store.saved[1].messages if m.get("content") == "from the primary"]
+    *_, second = store.saved
+    kept = [m for m in second.messages if m.get("content") == "from the primary"]
     assert [_marks(m["metadata"]) for m in kept] == [(first_model.model_id, None)]
 
 
@@ -178,9 +179,12 @@ async def test_a_posted_back_fallback_answer_keeps_its_mark_in_the_next_save() -
     await _run(_session(Agent(_model(broken), capabilities=[ModelFallback(up)]), store))
     more = {"id": "u2", "role": "user", "content": "more?"}
 
-    await _run(_session(Agent(_model(primary)), store, messages=[*store.saved[0].messages, more]))
+    _, first = store.saved
 
-    kept = [m for m in store.saved[1].messages if m.get("content") == "from the spare"]
+    await _run(_session(Agent(_model(primary)), store, messages=[*first.messages, more]))
+
+    *_, second = store.saved
+    kept = [m for m in second.messages if m.get("content") == "from the spare"]
     assert [_marks(m["metadata"]) for m in kept] == [(up.model_id, True)]
 
 
