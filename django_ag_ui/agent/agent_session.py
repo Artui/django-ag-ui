@@ -586,17 +586,40 @@ class AgentSession:
             if run.transcript is None and message_key(steps[-1]) not in held:
                 return self._with_history(run.messages, whole, waiting)
             if run.copy is None or message_key(steps[-1]) in held:
-                asked = [m for m, sent in made if sent and isinstance(m, UserMessage)]
-                sent = run.sent or asked
-                before = [m for m in whole if m.run_id != run.run_id]
-                row = run.messages
-                kept = row if lacks else self._with_history(row, before, answered)
-                kept, new = with_new_turn(kept, sent, waiting=answered, resumes=True)
-                return [*kept, *new, *after([*kept, *new])]
+                return self._as_sent(run, run.messages, whole, made, answered, after, lacks=lacks)
         if run.copy is not None:
-            thread = began_thread(run.copy, [*(self._source_messages or []), *posted, *told])
+            given = [*(self._source_messages or []), *posted, *told, *run.sent]
+            earlier = run.before
+            while earlier is not None:
+                given, earlier = [*given, *earlier.sent], earlier.before
+            thread = began_thread(run.copy, given)
             return [*thread, *after(thread)]
+        if (run.before is not None or run.sent) and run.transcript is not None:
+            row = self._source_messages or []
+            return self._as_sent(run, row, whole, made, answered, after, lacks=False)
         return self._with_history(self._source_messages or [], whole, waiting)
+
+    def _as_sent(
+        self,
+        run: RunThread,
+        row: Sequence[Message],
+        whole: Sequence[ModelMessage],
+        made: Sequence[tuple[Message, bool]],
+        answered: Collection[str],
+        after: Callable[[Sequence[Message]], list[Message]],
+        *,
+        lacks: bool,
+    ) -> list[Message]:
+        """What the run before left, then what this one was sent and its steps."""
+        sent = run.sent or [m for m, sent in made if sent and isinstance(m, UserMessage)]
+        if lacks:
+            kept = [*row]
+        elif run.before is not None:
+            kept = self._left_by(run.before)
+        else:
+            kept = self._with_history(row, [m for m in whole if m.run_id != run.run_id], answered)
+        kept, new = with_new_turn(kept, sent, waiting=answered, resumes=True)
+        return [*kept, *new, *after([*kept, *new])]
 
     def _with_history(
         self, row: Sequence[Message], history: Sequence[ModelMessage], waiting: Collection[str]

@@ -25,9 +25,14 @@ def with_history(
     asked = {m.id: ThreadPrompt.of(m) for (m, _), ask in zip(history, asks, strict=True) if ask}  # ty: ignore[invalid-argument-type]
     asked |= {one.id: one for one in listed}
     names = {one.id for one in listed} or {*asked}
+    told = {message.id for message, _ in history}
     at, since = 0, None
     for place, message in enumerate(row, 1):
         if not isinstance(message, UserMessage) or message.id not in asked or place < at:
+            continue
+        turn = _turn_end(row, place)
+        if compacted and message.id not in told and message.id != listed[-1].id:
+            at = turn
             continue
         if not all(asked[message.id].likeness(message)):
             break
@@ -44,13 +49,14 @@ def with_history(
                 continue
             if not compacted and last < len(history):
                 break
-            at = next(
-                (p for p, m in enumerate(row[at:], at) if isinstance(m, UserMessage)), len(row)
-            )
+            at = turn
             continue
         end = _after(row, at, steps)
         if end is None and first:
-            break
+            if not compacted or turn == len(row) or row[turn].id not in names - told:
+                break
+            at = turn
+            continue
         if end is None:
             continue
         at, since = end, last
@@ -81,6 +87,11 @@ def with_history(
             thread += strip_binary_content(with_deliveries(told))
     gone = {m.id for (m, _), ask in zip(history, asks, strict=True) if ask} - names
     return [m for m in thread if m.id not in gone or not isinstance(m, UserMessage)]
+
+
+def _turn_end(row: Sequence[Message], at: int) -> int:
+    """Where the turn that ``row`` is in at ``at`` ends."""
+    return next((p for p, m in enumerate(row[at:], at) if isinstance(m, UserMessage)), len(row))
 
 
 def _after(row: Sequence[Message], at: int, steps: Sequence[Message]) -> int | None:

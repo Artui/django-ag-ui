@@ -874,30 +874,47 @@ class DjangoAGUIView:
                 status=409,
             )
         row, mark = await self._source_messages(request, source_thread_id)
-        by = None if mark is None else mark.run_id
-        if row is not None and mark is not None and by == resume_from and not mark.began:
-            return message_history, row, RunThread(resume_from, tuple(row), saved=True)
+        left = await self._run_thread(request, resume_from, source_thread_id, row, mark)
+        return message_history, row, left
+
+    async def _run_thread(
+        self,
+        request: HttpRequest,
+        run_id: str,
+        thread_id: str | None,
+        row: list[Message] | None,
+        mark: SavedRunMark | None,
+        later: tuple[str, ...] = (),
+    ) -> RunThread:
+        """What the stores say of the thread ``run_id`` left, and of the one it began on."""
+        marked = row is not None and mark is not None and mark.run_id == run_id
+        if row is not None and mark is not None and marked and not mark.began:
+            return RunThread(run_id, tuple(row), saved=True)
         runs = self._owning_store(request)
         events = []
-        stores = not isinstance(self._conversation_store, NullConversationStore)
-        if runs is not None and stores:
-            events = [e.event for e in await runs.read(resume_from, request=request)]
+        if runs is not None and not isinstance(self._conversation_store, NullConversationStore):
+            events = [e.event for e in await runs.read(run_id, request=request)]
         steps = logged_steps(events) if events else None
-        if row is not None and mark is not None and by == resume_from:
-            left = RunThread(resume_from, tuple(row), True, steps, asked=mark.asked)
-            return message_history, row, left
+        if row is not None and mark is not None and marked:
+            return RunThread(run_id, tuple(row), True, steps, asked=mark.asked)
         started = logged_start(events)
         copy = next((e["value"] for e in events if ThreadBeforeRun.is_entry(e)), None)
         ended = any(e["type"] in ("RUN_FINISHED", "RUN_ERROR") for e in events)
-        if row is None and ended or started and started.thread_id != source_thread_id:
+        if row is None and ended or started and started.thread_id != thread_id:
             copy = None
         queued = next((e["value"]["input"] for e in events if is_queued_input(e)), None)
         given = started if queued is None else RunAgentInput.model_validate(queued)
-        sent = tuple(given.messages) if given else ()
+        sent = tuple(given.messages) if given and not (row is None and ended) else ()
         asked = () if ended else tuple(m.id for m in sent)
         held = tuple(row) if row is not None and (mark is None or not mark.is_last) else None
-        left = RunThread(resume_from, held, False, steps, copy, asked, sent=sent)
-        return message_history, row, left
+        parent = next((e.get("parentRunId") for e in events if e["type"] == "RUN_STARTED"), None)
+        before = None
+        walked = (*later, run_id)
+        lacks = copy is None or not copy["cut"].keys() <= {m.id for m in row or ()}
+        if parent is not None and parent not in walked and lacks and not ended:
+            before = await self._run_thread(request, parent, thread_id, row, mark, walked)
+            asked = (*asked, *before.asked)
+        return RunThread(run_id, held, False, steps, copy, asked, sent=sent, before=before)
 
     async def _left_in(self, request: HttpRequest, stored: Conversation) -> list[Message]:
         """``stored``'s row, with the logged steps of the run that began it and never ended."""
