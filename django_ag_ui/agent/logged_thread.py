@@ -6,7 +6,7 @@ from typing import Any
 
 from ag_ui.core import (
     ActivityMessage,
-    Event,
+    AssistantMessage,
     Message,
     ReasoningMessage,
     RunAgentInput,
@@ -15,17 +15,15 @@ from ag_ui.core import (
 )
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
-from pydantic import TypeAdapter
 
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.logged_start import logged_start
-from django_ag_ui.agent.run_transcript import RunTranscript
+from django_ag_ui.agent.logged_steps import logged_steps
+from django_ag_ui.agent.noted_since import noted_since
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.types.logged_thread import LoggedThread
 from django_ag_ui.agent.utils import is_queued_input
 
-_EVENT: TypeAdapter[Any] = TypeAdapter(Event)
-_STEPS = ("TEXT_MESSAGE_", "TOOL_CALL_", "ACTIVITY_", "REASONING_")
 # A queued start keeps the posted input ahead of the run's start and the copy after it.
 _TO_THE_COPY = 3
 _ENDS = frozenset({"RUN_FINISHED", "RUN_ERROR"})
@@ -35,6 +33,7 @@ async def logged_thread(
     runs: RunStore,
     run_id: str,
     *,
+    steps: Any,
     row: Sequence[Message] | None,
     saved_by: str | None,
     thread_id: str,
@@ -50,7 +49,7 @@ async def logged_thread(
         return None
     if row is None and any(event["type"] in _ENDS for event in events):
         return None
-    transcript = _transcript(events)
+    transcript = logged_steps(events)
     if not transcript.streamed():
         return None
     turn = _turn(copy["messages"], started)
@@ -73,6 +72,14 @@ async def logged_thread(
     }
     unread -= stored
     removed = unread - _never_stored(unread, await read(saved_by)) if unread and saved_by else ()
+    calls = {c["id"] for m in copy["messages"] for c in m.get("toolCalls") or ()}
+    calls -= {
+        c.id for m in row or () if isinstance(m, AssistantMessage) for c in m.tool_calls or ()
+    }
+    noted: tuple[Message, ...] = ()
+    if parent is None and calls and saved_by is not None:
+        among = {"calls": calls, "thread_id": thread_id, "request": request}
+        noted = await noted_since(runs, steps, saved_by, run_id, **among)
     return LoggedThread(
         run_id=run_id,
         before=tuple(copy["messages"]),
@@ -82,17 +89,10 @@ async def logged_thread(
         left=left,
         edited=await _edited(copy, turn, row or (), parent, saved_by, read),
         removed=frozenset(removed),
+        noted=noted,
         follows_row=saved_by is not None and saved_by == parent,
         transcript=transcript,
     )
-
-
-def _transcript(events: Iterable[dict[str, Any]]) -> RunTranscript:
-    transcript = RunTranscript()
-    for event in events:
-        if event["type"].startswith(_STEPS):
-            transcript.add(_EVENT.validate_python(event))
-    return transcript
 
 
 def _never_stored(names: Collection[str], saved: list[dict[str, Any]]) -> set[str]:
@@ -102,7 +102,7 @@ def _never_stored(names: Collection[str], saved: list[dict[str, Any]]) -> set[st
     held = {message["id"] for message in copy["messages"]}
     # A run that failed leaves the notes and the reasoning of its own out of what it saves.
     if not any(event["type"] == "RUN_ERROR" for event in saved):
-        held |= {message.id for message in _transcript(saved).streamed()}
+        held |= {message.id for message in logged_steps(saved).streamed()}
     return {*names} - held
 
 

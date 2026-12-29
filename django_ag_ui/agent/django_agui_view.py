@@ -878,9 +878,12 @@ class DjangoAGUIView:
         if row is not None and saved_by == resume_from:
             prompts = tuple(message for message in row if isinstance(message, UserMessage))
             return message_history, row, [SettledRun(resume_from, prompts)]
+        assert self._step_store is not None
+        steps = self._step_store(request)
         logged = await logged_thread(
             runs,
             resume_from,
+            steps=steps,
             row=row,
             saved_by=saved_by,
             thread_id=source_thread_id,
@@ -888,10 +891,9 @@ class DjangoAGUIView:
         )
         if logged is not None:
             return message_history, row, [SettledRun(resume_from, (), logged=logged)]
-        assert self._step_store is not None
         unsaved = await unsaved_runs(
             runs,
-            self._step_store(request),
+            steps,
             resume_from,
             history=message_history,
             row=row,

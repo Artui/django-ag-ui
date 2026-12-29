@@ -38,7 +38,7 @@ def _told(message: dict[str, Any]) -> str:
     if message["role"] == "user":
         text = said if isinstance(said, str) else said[0]["text"]
         marks = "*" * text.endswith("edited") + "!" * (not isinstance(said, str))
-        return f"{message['metadata']['m']}{marks}"
+        return f"{(message.get('metadata') or {}).get('m', 'nameless')}{marks}"
     if message["role"] == "tool":
         return f"={message['toolCallId']}"
     if message["role"] == "activity":
@@ -192,6 +192,42 @@ _TURN = "u1 r0-c1 =r0-c1 +r0-c1"
             "u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u3 r2-c1 =r2-c1 A2 u4 Done",
             id="steps-that-a-compaction-took",
         ),
+        pytest.param(
+            [
+                ("r0", None, "u1 u2!", "send ask"),
+                ("r1", "r0", "u2* r0-c2?", "send FAIL KILLED"),
+                ("r2", "r1", "u3", "draw FAIL KILLED"),
+                ("r3", "r2", "u4", "Done"),
+            ],
+            None,
+            "u1 u2* r0-c1 =r0-c1 +r0-c1 r0-c2 =r0-c2 r1-c1 =r1-c1 +r1-c1 u3 r2-c1 =r2-c1 u4 Done",
+            id="a-picture-edited-to-text-ahead-of-an-answer",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "send ask"),
+                ("r1", "r0", "r0-c2? u2", "send note FAIL KILLED"),
+                ("r2", "r1", "u1", "think A2 KILLED"),
+                ("r3", "r2", "u1 u4", "note A3 KILLED"),
+                ("r4", "r0", "r0-c2? u1 u5", "send A4"),
+            ],
+            None,
+            f"{_TURN} r0-c2 =r0-c2 u5 r4-c1 =r4-c1 +r4-c1 A4",
+            id="a-call-that-a-killed-run-had-answered-before",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "draw note ask"),
+                ("r1", "r0", "r0-c3?", "A1"),
+                ("r2", "r1", "u1*", "send A2 KILLED"),
+                ("r3", "r2", "ALL u5", "send A3 KILLED"),
+                ("r4", "r3", "u6", "Done KILLED"),
+                ("r5", "r4", "u6* u8", "Done"),
+            ],
+            None,
+            "u1* r2-c1 =r2-c1 +r2-c1 A2 u5 r3-c1 =r3-c1 +r3-c1 A3 u6* u8 Done",
+            id="a-note-that-a-whole-thread-posted-since-left-out",
+        ),
     ],
 )
 async def test_a_killed_run_is_stored_as_its_saved_twin(
@@ -209,7 +245,8 @@ def _without(*places: int) -> Callable[[list[dict[str, Any]]], list[dict[str, An
 
 def _reworded(at: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
     return lambda held: [
-        {**message, "content": "reworded"} if n == at else message for n, message in enumerate(held)
+        {**message, "content": "reworded"} if n == at % len(held) else message
+        for n, message in enumerate(held)
     ]
 
 
@@ -218,9 +255,39 @@ def _with_an_extra(at: int) -> Callable[[list[dict[str, Any]]], list[dict[str, A
     return lambda held: [*held[:at], extra, *held[at:]]
 
 
-@pytest.mark.parametrize("keep", [None, 1])
+def _of_a_host(change: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> Any:
+    """``change`` made to the messages, with the record of the run that saved them kept last."""
+
+    def changed(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        records = [m for m in held if m.get("activityType") == SAVED_RUN_ACTIVITY_TYPE]
+        return [*change([m for m in held if m not in records]), *records]
+
+    return changed
+
+
+async def _changed(
+    first: str, change: Any, keep: int | None, *, after_the_kill: bool = True
+) -> list[_Played]:
+    """Killed and saved, a thread that a host changes on one side of the run that is killed."""
+    both = []
+    for kills in (True, False):
+        played = _Played(kills=kills, keep=keep)
+        await played.run("r0", None, "u1", first)
+        if not after_the_kill:
+            await played.host(change)
+        await played.run("r1", "r0", "u2", "draw A1 KILLED")
+        if after_the_kill:
+            await played.host(change)
+        await played.run("r2", "r1", "u3", "Done")
+        both.append(played)
+    return both
+
+
+_KEPT = "u1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
+
+
 @pytest.mark.parametrize(
-    ("change", "stored"),
+    ("change", "compacted"),
     [
         pytest.param(_reworded(1), "u1 reworded u2 r1-c1 =r1-c1 A1 u3 Done", id="reworded"),
         pytest.param(_without(1), "u1 u2 r1-c1 =r1-c1 A1 u3 Done", id="removed"),
@@ -228,44 +295,45 @@ def _with_an_extra(at: int) -> Callable[[list[dict[str, Any]]], list[dict[str, A
         pytest.param(_with_an_extra(1), "u1 extra A0 u2 r1-c1 =r1-c1 A1 u3 Done", id="put-between"),
     ],
 )
-async def test_what_a_host_changed_in_the_thread_since_a_killed_run_stays(
-    change: Any, stored: str, keep: int | None
+@pytest.mark.parametrize("keep", [None, 1])
+async def test_a_host_change_stays_only_where_a_compaction_took_what_it_changed(
+    change: Any, compacted: str, keep: int | None
 ) -> None:
-    played = _Played(keep=keep)
-    await played.run("r0", None, "u1", "A0")
-    await played.run("r1", "r0", "u2", "draw A1 KILLED")
-    # The record of the run that saved the thread stands ahead of its last message.
-    await played.host(
-        lambda held: (
-            change([m for m in held if m.get("activityType") != SAVED_RUN_ACTIVITY_TYPE])
-            + [m for m in held if m.get("activityType") == SAVED_RUN_ACTIVITY_TYPE]
-        )
-    )
+    killed, saved = await _changed("A0", _of_a_host(change), keep)
 
-    await played.run("r2", "r1", "u3", "Done")
+    assert killed.told() == (compacted if keep else _KEPT)
+    assert killed.thread == saved.thread
 
-    assert played.told() == stored
+
+@pytest.mark.parametrize(
+    ("change", "keep"),
+    [(_reworded(-1), None), (_reworded(-1), 1), (_with_an_extra(99), None)],
+    ids=["reworded-whole", "reworded-compacted", "put-last-whole"],
+)
+async def test_a_change_of_the_last_message_does_not_outlast_the_next_run(
+    change: Any, keep: int | None
+) -> None:
+    killed, saved = await _changed("draw A0", change, keep, after_the_kill=False)
+
+    assert killed.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
+    assert killed.thread == saved.thread
+
+
+def _less(role: str) -> Any:
+    return _of_a_host(lambda held: [message for message in held if message["role"] != role])
 
 
 @pytest.mark.parametrize("keep", [None, 1])
-async def test_a_last_message_that_a_host_changed_under_its_id_stays(keep: int | None) -> None:
-    played = _Played(keep=keep)
-    await played.run("r0", None, "u1", "draw A0")
-    await played.host(lambda held: [*held[:-1], {**held[-1], "content": "reworded"}])
+@pytest.mark.parametrize(
+    ("first", "role"), [("send A0", "activity"), ("think draw A0", "reasoning")]
+)
+async def test_a_note_or_a_thought_that_a_host_took_out_stays_out(
+    first: str, role: str, keep: int | None
+) -> None:
+    killed, saved = await _changed(first, _less(role), keep)
 
-    await played.run("r1", "r0", "u2", "Done")
-
-    assert played.told() == "u1 r0-c1 =r0-c1 reworded u2 Done"
-
-
-async def test_a_message_that_a_host_put_last_leaves_the_record_untrusted() -> None:
-    played = _Played()
-    await played.run("r0", None, "u1", "draw A0")
-    await played.host(_with_an_extra(9))
-
-    await played.run("r1", "r0", "u2", "Done")
-
-    assert played.told() == "u1 r0-c1 =r0-c1 A0 extra u2 Done"
+    assert killed.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
+    assert killed.thread == saved.thread
 
 
 async def test_a_record_in_the_logged_copy_of_an_older_release_is_not_stored() -> None:

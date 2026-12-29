@@ -111,6 +111,7 @@ from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.agent.thread_prompts_of import thread_prompts_of
 from django_ag_ui.agent.to_changed_files import to_changed_files
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
@@ -309,7 +310,9 @@ class AgentSession:
             asked = tuple(m for m in source_messages if isinstance(m, UserMessage))
             self._killed = unsaved_runs = [replace(settled, prompts=asked)]
         elif settled is not None:
-            self._resumed = with_logged_steps(self._resumed, source_messages or [], run_id="")
+            row = source_messages or []
+            lost = self._lost_calls(row)
+            self._resumed = with_logged_steps(self._resumed, row, last=lost, run_id=settled.run_id)
             self._killed = ()
         if message_history is not None:
             message_history = with_prompts_ahead(message_history, run_input.messages)
@@ -629,6 +632,8 @@ class AgentSession:
                 if self._is_settled:
                     kept = with_settled_notes(kept, self._source_messages or [])
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
+            if self._is_settled:
+                self._prior = [m for m in self._prior if not _is_empty(m)]
         return self._prior
 
     def _parted_by_an_unread_prompt(self) -> tuple[list[Message], list[Message]] | None:
@@ -651,6 +656,14 @@ class AgentSession:
             kept += _read_since(first.id, thread, [message for message, _ in copies])
         return kept, added
 
+    def _lost_calls(self, row: Sequence[Message]) -> list[Message]:
+        """The calls this run answers that the history lost to a killed run's answer."""
+        posted = {m.tool_call_id for m in self._run_input.messages if isinstance(m, ToolMessage)}
+        held = {message_key(message) for message, _ in _every_copy(self._dumped(self._resumed)[0])}
+        calls = [m for m in row if isinstance(m, AssistantMessage) and m.tool_calls]
+        asked = [m for m in calls if posted.intersection(call.id for call in m.tool_calls or ())]
+        return [message for message in asked if message_key(message) not in held]
+
     def _settled(self, logged: LoggedThread, row: Sequence[Message]) -> list[Message]:
         named = accumulate((m.run_id for m in self._resumed), lambda last, now: now or last)
         whole = [replace(m, run_id=by) for m, by in zip(self._resumed, named, strict=True)]
@@ -668,6 +681,8 @@ class AgentSession:
             told=[message for message, _ in _every_copy(self._dumped(self._resumed)[0])],
             made=[m for m, sent in made[at:] if not sent and m.id not in logged.turn],
             waiting=waiting,
+            asked={prompt.id for prompt in thread_prompts_of(self._resumed) or ()},
+            posted=posted,
         )
         self._resumed = with_logged_steps(whole, thread, last=lacked, run_id=logged.run_id)
         return thread
@@ -1164,16 +1179,23 @@ def _said_texts(messages: Iterable[Message]) -> dict[str, str]:
 
 
 def _read_since(prompt: str, thread: Sequence[Message], read: Sequence[Message]) -> list[Message]:
-    """What ``thread`` holds after ``prompt`` that a compaction left the model to ``read``."""
+    """What the model ``read`` after ``prompt``: its own run whole, once it reads a step of it."""
     keys = {message_key(message) for message in read}
     since = [*dropwhile(lambda message: message.id != prompt, thread)][1:]
-    kept: list[Message] = []
-    is_read = False
-    for message in since:
+    own = [*takewhile(lambda message: not isinstance(message, UserMessage), since)]
+    is_whole = any(message_key(message) in keys for message in own)
+    kept = own if is_whole else []
+    is_read = is_whole
+    for message in since[len(own) if is_whole else 0 :]:
         is_read = message_key(message) in keys or (is_read and message.role == "activity")
         if is_read:
             kept.append(message)
     return kept
+
+
+def _is_empty(message: Message) -> bool:
+    """Whether ``message`` is a prompt that was only files, none of which any store holds."""
+    return isinstance(message, UserMessage) and not message.content
 
 
 def _is_edit(prompt: UserMessage, said: Mapping[str, str]) -> bool:

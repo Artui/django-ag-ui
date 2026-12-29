@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ag_ui.core import UserMessage
+from ag_ui.core import Message, UserMessage
 
 from django_ag_ui.agent.run_transcript import RunTranscript
 
@@ -28,6 +28,8 @@ class LoggedThread:
     """The ids of the prompts of ``before`` that an earlier run was sent with new text."""
     removed: frozenset[str]
     """The ids of the notes and the reasoning that a host took out of the thread."""
+    noted: tuple[Message, ...]
+    """What killed runs before it streamed, where a client that posts no notes sent their steps."""
     follows_row: bool
     """Whether the run went on from the one that last saved the thread."""
     transcript: RunTranscript

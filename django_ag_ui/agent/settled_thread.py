@@ -17,6 +17,7 @@ from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.types.logged_thread import LoggedThread
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
+from django_ag_ui.agent.with_settled_notes import with_settled_notes
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -29,6 +30,8 @@ def settled_thread(
     told: Sequence[Message],
     made: Sequence[Message],
     waiting: Collection[str],
+    asked: Collection[str],
+    posted: Sequence[Message],
 ) -> tuple[list[Message], list[Message]]:
     """The thread the ``logged`` run left, and the steps at its end that its snapshot lacks."""
     streamed = logged.transcript.streamed()
@@ -36,9 +39,10 @@ def settled_thread(
     made = [m for m in made if not isinstance(m, ToolMessage) or m.tool_call_id in calls]
     steps = strip_binary_content(logged.transcript.with_streamed_steps(made, compacted=True))
     steps = _closed(_unbroken(steps, streamed, made), waiting)
-    sent = _sent_whole(logged, row, told)
+    sent = _sent_whole(logged, [*row, *posted], told)
     left = logged.left.difference(message.id for message in row)
-    thread = [*_less_unread(_before(logged, sent), left, told), *steps]
+    before = with_settled_notes(_before(logged, sent, asked), logged.noted)
+    thread = [*_less_unread(before, left, told), *steps]
     thread = [message for message in thread if message.id not in logged.removed]
     thread = _as_stored(thread, row, logged, sent)
     held = {message_key(message) for message in made}
@@ -86,11 +90,11 @@ def _calls(message: Message) -> list[str]:
 
 
 def _sent_whole(
-    logged: LoggedThread, row: Sequence[Message], told: Sequence[Message]
+    logged: LoggedThread, copies: Sequence[Message], told: Sequence[Message]
 ) -> dict[str, UserMessage]:
     """The prompts the copy has without their files: each by its digest, or as last ``told``."""
     last = [m for m in [*told, *logged.queued.values()] if isinstance(m, UserMessage)]
-    exact = [m for m in [*row, *last] if isinstance(m, UserMessage) and _digest(m) is not None]
+    exact = [m for m in [*copies, *last] if isinstance(m, UserMessage) and _digest(m) is not None]
     found = {message.id: message for message in last if message.id in logged.cut}
     return found | {m.id: m for m in exact if _digest(m) == logged.cut.get(m.id)}
 
@@ -100,7 +104,9 @@ def _digest(message: UserMessage) -> str | None:
     return ThreadBeforeRun.entry([message])["value"]["cut"].get(message.id)
 
 
-def _before(logged: LoggedThread, sent: Mapping[str, UserMessage]) -> list[Message]:
+def _before(
+    logged: LoggedThread, sent: Mapping[str, UserMessage], asked: Collection[str]
+) -> list[Message]:
     whole = [m for m in logged.before if "role" in m]
     named = {message.id: message for message in messages_from_jsonable(whole)}
     before: list[Message] = []
@@ -110,6 +116,9 @@ def _before(logged: LoggedThread, sent: Mapping[str, UserMessage]) -> list[Messa
             continue
         if held["id"] in sent:
             message = sent[held["id"]]
+        elif message is None and held["id"] in asked:
+            # Its files are in no store any more, and its place still tells the turns apart.
+            message = UserMessage(id=held["id"], content="")
         if message is not None:
             before.append(message)
     return split_saved_run(before)[0]
