@@ -640,17 +640,20 @@ class AgentSession:
                     kept = with_settled_notes(kept, self._source_messages or [])
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
             if self._is_settled:
-                thread = [*(self._source_messages or ()), *self._run_input.messages]
-                known = {message.id for message in thread}
-                self._prior = [m for m in self._prior if not self._is_lost(m, known)]
+                posted = {message.id for message in self._run_input.messages}
+                stored = {message.id for message in self._source_messages or ()}
+                self._prior = [
+                    m for m in self._prior if m.id in posted or not self._is_lost(m, stored)
+                ]
         return self._prior
 
-    def _is_lost(self, message: Message, known: Collection[str]) -> bool:
-        """Whether no store has the files ``message`` was sent as: empty, or of before that."""
-        if not isinstance(message, UserMessage):
+    def _is_lost(self, message: Message, stored: Collection[str]) -> bool:
+        """Whether no store has the files ``message`` was sent as: it is empty, or older text."""
+        sent = self._listed.get(message.id)
+        if not isinstance(message, UserMessage) or sent is None:
             return False
-        sent = None if message.id in known else self._listed.get(message.id)
-        return not message.content or (sent is not None and not all(sent.likeness(message)))
+        is_known = message.id in stored and bool(message.content)
+        return not is_known and not all(sent.likeness(message))
 
     def _parted_by_an_unread_prompt(self) -> tuple[list[Message], list[Message]] | None:
         _, turn = continued_history([], self._run_input.messages)
@@ -668,7 +671,7 @@ class AgentSession:
         taken_out = own - {message.id for message in thread}
         sent = {message.id for message in turn}
         is_out = bool(taken_out) and taken_out.isdisjoint(sent)
-        if is_out and not self._killed and _is_compacted(self._resumed):
+        if is_out and _is_compacted(self._resumed):
             return kept, added
         held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
         if held.keys().isdisjoint(sent):

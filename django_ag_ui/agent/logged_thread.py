@@ -213,7 +213,8 @@ def _queued(first: dict[str, Any]) -> dict[str, UserMessage]:
 
 
 def _parent(events: list[dict[str, Any]]) -> str | None:
-    start = next(event for event in events if event["type"] == "RUN_STARTED")
+    """The run that the one of ``events`` went on from; ``None`` too where its log was pruned."""
+    start = next((event for event in events if event["type"] == "RUN_STARTED"), {})
     parent = start.get("parentRunId")
     return parent if isinstance(parent, str) else None
 

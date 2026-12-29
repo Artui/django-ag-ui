@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from itertools import pairwise
 from typing import Any
 
 from ag_ui.core import (
@@ -164,6 +165,7 @@ def _as_stored(
     sent = next((at for at, message in enumerate(row) if message.id in own), len(row))
     began_on = {message["id"] for message in logged.before}
     is_as_begun = bool(row) and logged.follows_row and began_on.issuperset(m.id for m in row[:sent])
+    is_as_begun = is_as_begun and not _has_other_answer(row, logged)
     began_on = began_on - logged.turn if is_as_begun else set()
     shared = (at for at, m in enumerate(thread, 1) if is_shared(m) or m.id in began_on)
     end = max(shared, default=0)
@@ -178,6 +180,21 @@ def _as_stored(
     known = {*asked, *(message.id for message in thread)}
     sent_at = sent if compacted and logged.continues_row else 0
     return [*_with_added(kept, row, known, logged.turn, sent_at), *since]
+
+
+def _has_other_answer(row: Sequence[Message], logged: LoggedThread) -> bool:
+    """Whether a host changed the answer of a prompt that was posted again and kept its own."""
+    ids = [message["id"] for message in logged.before]
+    answered = {
+        one for one, after in pairwise(ids) if one in logged.turn and after not in logged.turn
+    }
+    prompt: str | None = None
+    for message in row:
+        if isinstance(message, UserMessage):
+            prompt = message.id
+        elif prompt in answered and message.id not in ids:
+            return True
+    return False
 
 
 def _is_delivery(message: Message) -> bool:

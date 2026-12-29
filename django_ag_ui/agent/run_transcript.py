@@ -425,18 +425,14 @@ def _held_id(draft: _Draft, callers: dict[str, str]) -> str | None:
     return callers.get(draft.tool_calls[0].id) if draft.tool_calls else draft.message_id
 
 
-def _message(item: _Draft | _Sent | ToolMessage) -> Message | None:
-    """The message ``item`` has streamed so far, or ``None`` while it holds nothing."""
-    if isinstance(item, ToolMessage):
-        return item
-    if isinstance(item, _Sent):
-        return item.message()
-    content = "".join(item.text) or None
-    tool_calls = list(item.tool_calls) or None
+def _message(draft: _Draft) -> Message | None:
+    """The message ``draft`` has streamed so far, or ``None`` while it holds nothing."""
+    content = "".join(draft.text) or None
+    tool_calls = list(draft.tool_calls) or None
     if content is None and tool_calls is None:
         return None
     return AssistantMessage(
-        id=item.message_id, role="assistant", content=content, tool_calls=tool_calls
+        id=draft.message_id, role="assistant", content=content, tool_calls=tool_calls
     )
 
 

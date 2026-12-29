@@ -69,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     drops what a host did before it began: the log of a killed run does not say when that was;
   - the ids its messages streamed under, so what a client keys by message id still finds them.
 
-  A prompt that a host took out of a saved thread stays out after a compaction. It came back with the next run.
+  A prompt that a host took out of a thread stays out more often, saved or killed, where a compaction had removed
+  its turn from the run's history. Where the history still holds the prompt, the next run stores it again, as before.
   An answer that a host took out right ahead of an edited prompt stays out too, where the run was killed.
 
   A run that was saved, and that another branch then replaced in the thread, gets the same back when it is

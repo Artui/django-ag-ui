@@ -812,7 +812,8 @@ whether you added it before that run began or after it was killed, because the l
 was saved writes back the thread it read, so a prompt added before it began goes. Directly ahead of a prompt that the
 killed run was sent again, an added prompt goes in both cases while the thread is not compacted. A prompt that your code
 reworded keeps your wording in the same way, once a compaction has removed it from the killed run's history; a saved run
-goes back to the text it read.
+goes back to the text it read. A prompt that your code took out stays out only where a compaction removed its turn
+from that history, and not always then: a run whose history still holds the prompt stores it again.
 
 Where the thread has no stored conversation, the log is read only if it shows no end of the run. A run that ended may
 have been saved in a conversation deleted since, which stays deleted.
