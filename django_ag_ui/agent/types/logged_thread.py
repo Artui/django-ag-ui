@@ -1,0 +1,26 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from django_ag_ui.agent.run_transcript import RunTranscript
+
+
+@dataclass(frozen=True)
+class LoggedThread:
+    """What the log of an unsaved run holds: the thread it began on, and what it streamed."""
+
+    run_id: str
+    before: tuple[dict[str, Any], ...]
+    """The thread with the run's own new turn; a prompt that was only a file has just its id."""
+    cut: Mapping[str, str]
+    """The digest of each message of ``before`` that lost its file bytes, by id."""
+    turn: frozenset[str]
+    """The ids of the messages that the client posted to the run."""
+    follows_row: bool
+    """Whether the run went on from the one that last saved the thread."""
+    transcript: RunTranscript
+
+
+__all__ = ["LoggedThread"]

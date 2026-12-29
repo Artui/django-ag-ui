@@ -20,7 +20,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
-from itertools import takewhile
+from itertools import accumulate, takewhile
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -104,6 +104,7 @@ from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.said_prompts import said_prompts
 from django_ag_ui.agent.serving_model_id import ServingModelId
+from django_ag_ui.agent.settled_thread import settled_thread
 from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
@@ -112,6 +113,7 @@ from django_ag_ui.agent.to_changed_files import to_changed_files
 from django_ag_ui.agent.tool_message_marker import ToolMessageMarker
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.agent.types.continued_thread import ContinuedThread
+from django_ag_ui.agent.types.logged_thread import LoggedThread
 from django_ag_ui.agent.types.noted_run import NotedRun
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 from django_ag_ui.agent.types.saved_run import SavedRun
@@ -131,6 +133,8 @@ from django_ag_ui.agent.utils import (
 from django_ag_ui.agent.with_client_prompts import with_client_prompts
 from django_ag_ui.agent.with_listed_prompts import with_listed_prompts
 from django_ag_ui.agent.with_logged_notes import with_logged_notes
+from django_ag_ui.agent.with_logged_steps import with_logged_steps
+from django_ag_ui.agent.with_new_turn import with_new_turn
 from django_ag_ui.agent.with_own_answers import with_own_answers
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_sent_prompts import with_sent_prompts
@@ -225,6 +229,8 @@ class AgentSession:
         message_history: list[ModelMessage] | None = None,
         source_messages: list[Message] | None = None,
         unsaved_runs: Sequence[UnsavedRun] = (),
+        logged_thread: LoggedThread | None = None,
+        settled: bool = False,
         stored_messages: list[Message] | None = None,
         model: Any = None,
         instructions: str | None = None,
@@ -290,8 +296,15 @@ class AgentSession:
         self._mentions = tuple(m for m in mentions if not isinstance(m, AgentMentionSource))
         self._agents = tuple(m for m in mentions if isinstance(m, AgentMentionSource))
         self._act = act
-        asked_for = message_history
+        asked_for, stored = message_history, source_messages
+        self._is_settled = settled or logged_thread is not None
         self._resumed = message_history or []
+        if logged_thread is not None:
+            source_messages = self._settled(logged_thread, source_messages or [])
+            asked = [m for m in source_messages if isinstance(m, UserMessage)]
+            unsaved_runs = [SavedRun(logged_thread.run_id, tuple(asked))]
+        elif settled and source_messages:
+            self._resumed = with_logged_steps(self._resumed, source_messages, run_id="")
         self._killed = unsaved_runs
         if message_history is not None:
             message_history = with_prompts_ahead(message_history, run_input.messages)
@@ -301,6 +314,8 @@ class AgentSession:
         self._saved_prompts = {prompt.id for run in saved for prompt in run.prompts}
         self._posts = tuple(run for run in unsaved_runs if run not in saved)
         history = message_history or []
+        if logged_thread is not None or settled:
+            history = with_prompts_ahead(self._resumed, run_input.messages)
         cut = self._replay(history, self._posts)
         if (turn := self._edit_not_held()) is not None:
             cut = self._replay(history, (*self._posts, turn))
@@ -311,7 +326,7 @@ class AgentSession:
         self._prior: list[Message] | None = None
         self._refusal = compacted_away_turn(
             asked_for,
-            source_messages,
+            stored,
             run_input.messages,
             preserve_file_data=config.preserve_file_data,
         )
@@ -571,6 +586,9 @@ class AgentSession:
         if self._prior is None:
             if self._message_history is None:
                 self._prior = with_stored_activities(self._posted, self._stored_messages)
+            elif self._is_settled and (parted := self._parted_by_an_unread_prompt()):
+                kept, turn = parted
+                self._prior = [*kept, *(without_answered_by(message) for message in turn)]
             else:
                 files = self._config.preserve_file_data
                 whole = self._with_own_ids(self._kept_history)
@@ -605,6 +623,41 @@ class AgentSession:
                     kept, new_turn = self._as_listed(self._thread, kept, new_turn)
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
         return self._prior
+
+    def _parted_by_an_unread_prompt(self) -> tuple[list[Message], list[Message]] | None:
+        """The thread and the new turn, where that cuts at a prompt the history does not name."""
+        _, turn = continued_history([], self._run_input.messages)
+        thread = self._source_messages or []
+        kept, added = with_new_turn(
+            thread,
+            turn,
+            waiting={call.tool_call_id for call in pending_tool_calls(self._resumed)},
+            resumes=bool(self._run_input.resume) or self._deferred_tool_results is not None,
+        )
+        first = next((m for m in added if isinstance(m, UserMessage)), None)
+        if first is None or all(message.id != first.id for message in thread):
+            return None
+        copies = _every_copy(self._dumped(self._resumed)[0])
+        named = {message.id for message, posted in copies if posted}
+        return None if first.id in named else (kept, added)
+
+    def _settled(self, logged: LoggedThread, row: Sequence[Message]) -> list[Message]:
+        """The thread as the ``logged`` run left it, whose last steps its snapshot can lack."""
+        named = accumulate((m.run_id for m in self._resumed), lambda last, now: now or last)
+        run = [m for m, by in zip(self._resumed, named, strict=True) if by == logged.run_id]
+        made = _every_copy(self._dumped(run)[0])
+        waiting = {call.tool_call_id for call in pending_tool_calls(self._resumed)}
+        posted = self._run_input.messages
+        waiting |= {m.tool_call_id for m in posted if isinstance(m, ToolMessage)}
+        thread, lacked = settled_thread(
+            logged,
+            row,
+            told=[message for message, _ in _every_copy(self._dumped(self._resumed)[0])],
+            made=[m for m, sent in made if not sent and m.id not in logged.turn],
+            waiting=waiting,
+        )
+        self._resumed = with_logged_steps(self._resumed, thread, last=lacked, run_id=logged.run_id)
+        return thread
 
     def _as_listed(
         self, thread: ContinuedThread, kept: list[Message], new_turn: list[Message]
@@ -1197,7 +1250,6 @@ def _less_cut(
     run_id: str | None = None
     for message in history:
         name = get_ui_message_id(message)
-        # A request that no model answered names no run, and follows the steps of its run.
         run_id = message.run_id or run_id
         fed_back = any(part.part_kind in _FED_BACK for part in message.parts)
         if run_id in unsaved and (message.run_id or fed_back):
