@@ -22,7 +22,7 @@ class LoggedThread:
     turn: frozenset[str]
     """The ids of the messages that the client posted to the run."""
     queued: Mapping[str, UserMessage]
-    """The prompts posted to the run with their files, by id, where a worker ran it."""
+    """The prompts a worker got with their files, by id: the run's, and older ones it lost."""
     earlier: tuple[ModelMessage, ...]
     """What unsaved runs before it hold of prompts that no other copy has the files of."""
     left: frozenset[str]

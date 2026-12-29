@@ -89,13 +89,18 @@ async def logged_thread(
     prompts = {m["id"] for m in copy["messages"] if m.get("role", "user") == "user"}
     asked_since = prompts - queued.keys() - (stored - turn - edited)
     lost = {(name, cut) for name, cut in copy["cut"].items() if name in asked_since} - whole
-    earlier = await earlier_prompts(steps, history, lost, parent=parent, saved_by=saved_by)
+
+    async def asked_of(run: str) -> dict[str, UserMessage]:
+        return {k: v for first in await read(run, 1) for k, v in _queued(first).items()}
+
+    chain = {"queued": asked_of, "parent": parent, "saved_by": saved_by}
+    earlier, before_it = await earlier_prompts(steps, history, lost, **chain)
     return LoggedThread(
         run_id=run_id,
         before=tuple(copy["messages"]),
         cut=copy["cut"],
         turn=turn,
-        queued=queued,
+        queued={**before_it, **queued},
         earlier=tuple(earlier),
         left=left,
         edited=edited,

@@ -308,6 +308,7 @@ class AgentSession:
         self._is_settled = settled is not None
         self._resumed = message_history or []
         self._killed = unsaved_runs
+        self._listed = {one.id: one for one in thread_prompts_of(self._resumed) or ()}
         if settled is not None and settled.logged is not None:
             source_messages = self._settled(settled.logged, source_messages or [])
             asked = tuple(m for m in source_messages if isinstance(m, UserMessage))
@@ -636,8 +637,17 @@ class AgentSession:
                     kept = with_settled_notes(kept, self._source_messages or [])
                 self._prior = [*kept, *(without_answered_by(message) for message in new_turn)]
             if self._is_settled:
-                self._prior = [m for m in self._prior if not _is_empty(m)]
+                thread = [*(self._source_messages or ()), *self._run_input.messages]
+                known = {message.id for message in thread}
+                self._prior = [m for m in self._prior if not self._is_lost(m, known)]
         return self._prior
+
+    def _is_lost(self, message: Message, known: Collection[str]) -> bool:
+        """Whether no store has the files ``message`` was sent as: empty, or of before that."""
+        if not isinstance(message, UserMessage):
+            return False
+        sent = None if message.id in known else self._listed.get(message.id)
+        return not message.content or (sent is not None and not all(sent.likeness(message)))
 
     def _parted_by_an_unread_prompt(self) -> tuple[list[Message], list[Message]] | None:
         _, turn = continued_history([], self._run_input.messages)
@@ -683,7 +693,7 @@ class AgentSession:
             told=[message for message, _ in self._copies(self._resumed)],
             made=[m for m, sent in made[at:] if not sent and m.id not in logged.turn],
             waiting=waiting,
-            asked={prompt.id for prompt in thread_prompts_of(self._resumed) or ()},
+            asked=self._listed.keys(),
             posted=[*posted, *(m for m, _ in self._copies(logged.earlier))],
         )
         self._resumed = with_logged_steps(whole, thread, last=lacked, run_id=logged.run_id)
@@ -1198,11 +1208,6 @@ def _read_since(prompt: str, thread: Sequence[Message], read: Sequence[Message])
         if is_read:
             kept.append(message)
     return kept
-
-
-def _is_empty(message: Message) -> bool:
-    """Whether ``message`` is a prompt that was only files, none of which any store holds."""
-    return isinstance(message, UserMessage) and not message.content
 
 
 def _is_edit(prompt: UserMessage, said: Mapping[str, str]) -> bool:

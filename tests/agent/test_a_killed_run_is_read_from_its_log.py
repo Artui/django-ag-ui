@@ -24,14 +24,14 @@ _LINK = {"type": "image", "source": {"type": "url", "value": "https://e.x/a.png"
 
 
 def _posted(run: str, said: str) -> dict[str, Any]:
-    """``u1``, ``*`` edited, a picture as ``!`` bytes, ``@`` a link, ``#`` alone; ``c?`` answers."""
+    """``u1``, ``*`` edited, a picture as ``!`` or link ``@``, alone ``#`` or ``~``; ``c?``."""
     if said.endswith("?"):
         call = said.rstrip("?")
         return {"id": f"{run}-t", "role": "tool", "toolCallId": call, "content": "blue"}
-    name = said.rstrip("*!@#")
+    name = said.rstrip("*!@#~")
     text = f"{name} edited" if "*" in said else name
-    files = [_IMAGE] * ("!" in said or "#" in said) + [_LINK] * ("@" in said)
-    content = [*([] if "#" in said else [{"type": "text", "text": text}]), *files]
+    files = [_IMAGE] * ("!" in said or "#" in said) + [_LINK] * ("@" in said or "~" in said)
+    content = [*([] if "#" in said or "~" in said else [{"type": "text", "text": text}]), *files]
     content = content if files else text
     return {"id": name, "role": "user", "content": content, "metadata": {"m": name}}
 
@@ -42,9 +42,11 @@ def _told(message: dict[str, Any]) -> str:
     if message["role"] == "user":
         parts = [{"type": "text", "text": said}] if isinstance(said, str) else said
         text = "".join(part["text"] for part in parts if part["type"] == "text")
-        marks = "*" * text.endswith("edited") + "#" * (not text)
         links = [part["source"]["type"] for part in parts if "source" in part]
-        marks += "" if marks.endswith("#") else "".join("@" if n == "url" else "!" for n in links)
+        shown = "".join(
+            ("@" if text else "~") if n == "url" else "!" if text else "#" for n in links
+        )
+        marks = "*" * text.endswith("edited") + shown
         return f"{(message.get('metadata') or {}).get('m', 'nameless')}{marks}"
     if message["role"] == "tool":
         return f"={message['toolCallId']}"

@@ -49,7 +49,7 @@ def settled_thread(
     before = with_settled_notes(_before(logged, sent, asked), logged.noted)
     thread = [*_less_unread(before, left, told), *steps]
     thread = [message for message in thread if message.id not in logged.removed]
-    thread = _as_stored(thread, row, logged)
+    thread = _as_stored(thread, row, logged, asked)
     held = {message_key(message) for message in made}
     known = max((at for at, step in enumerate(steps, 1) if message_key(step) in held), default=0)
     return _with_models(thread, told), steps[known:]
@@ -141,6 +141,7 @@ def _as_stored(
     thread: Sequence[Message],
     row: Sequence[Message],
     logged: LoggedThread,
+    asked: Collection[str],
 ) -> list[Message]:
     """``thread`` as ``row`` has it up to the last message of both, in the order of ``thread``."""
     stored = {message.id: message for message in row}
@@ -166,7 +167,7 @@ def _as_stored(
         if held[at] or (_is_unposted(message) and held[at - 1 if _is_delivery(message) else at + 1])
     ]
     since = [as_held(m) if m.id in logged.turn else m for m in thread[end:]]
-    return [*_with_added(kept, row, {message.id for message in thread}), *since]
+    return [*_with_added(kept, row, {*asked, *(message.id for message in thread)}), *since]
 
 
 def _is_delivery(message: Message) -> bool:
@@ -189,7 +190,7 @@ def _less_empty_text(stored: Message, message: Message) -> Message:
 def _with_added(
     kept: Sequence[Message], row: Sequence[Message], known: Collection[str]
 ) -> list[Message]:
-    """``kept`` with what a host added to ``row``, each after the message it follows there."""
+    """``kept`` with what a host added to ``row``, in its place; what is ``known`` was left out."""
     ids = {message.id for message in kept}
     end = max((at for at, message in enumerate(row, 1) if message.id in ids), default=0)
     added: dict[str | None, list[Message]] = {}
