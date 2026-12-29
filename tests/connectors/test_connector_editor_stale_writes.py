@@ -68,9 +68,10 @@ def _deleted_before_the_toggle(monkeypatch: pytest.MonkeyPatch, pk: Any) -> None
 
 
 def _mine() -> tuple[Any, TenantConnector]:
+    """Ann's connector, shared: an empty store still lets a PUT ask its server."""
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
-    return ann, connector(acme, "Linear", ann)
+    return ann, connector(acme, "Linear", ann, shared_credential=True)
 
 
 def test_a_put_leaves_off_what_a_patch_turned_off_meanwhile(
