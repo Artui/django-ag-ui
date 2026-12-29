@@ -500,7 +500,7 @@ async def test_a_fork_that_answers_a_browser_call_gives_the_model_the_call() -> 
 
     assert _exchange(thread.seen[-1]) == [("call", "c-pick", {}), ("result", "c-pick", "7")]
     assert thread.row == before
-    assert _said(thread.store.rows["t2"].messages) == [*_said(before), "result", "done"]
+    assert _said(_row(thread.store, "t2")) == [*_said(before), "result", "done"]
 
 
 @pytest.mark.parametrize("told", ["nothing", "already-replied-to", "another-call"])

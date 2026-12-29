@@ -40,7 +40,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.run_context_config import RunContextConfig
 from tests.authed_request_factory import authenticated_user
 from tests.move_the_clock_on import move_the_clock_on
-from tests.stored_messages import load_messages, save_messages
+from tests.stored_messages import load_messages, load_row, save_messages
 
 
 class _Model:
@@ -598,6 +598,19 @@ async def _fail_a_regenerate(server: AnswersServer, model: _Model) -> str:
     )
     assert state is not None and state.last_run_id is not None
     return state.last_run_id
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_record_of_the_run_that_saved_an_answer_is_not_part_of_it() -> None:
+    server = _server(_Model())
+    first = await _answered(server)
+
+    row = await load_row(first["thread_id"])
+
+    kinds = [message.get("activityType", message["role"]) for message in row]
+    assert kinds == ["user", "ag_ui.saved_run", "assistant", "developer"]
+    assert json.loads((await _get(server)).content) == first
+    assert "saved_run" not in json.dumps(first)
 
 
 @pytest.mark.django_db(transaction=True)

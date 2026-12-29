@@ -54,16 +54,17 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
 )
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.stored_messages import without_saved_run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def _clean(store: _ThreadStore, thread: str = "t1") -> list[dict[str, Any]]:
     """What ``agent_store_strip_inline_bytes --include-preserved`` leaves of the thread."""
-    row = _row(store, thread)
+    row = store.rows[thread].messages
     row[:], changed = strip_inline_binary_parts(list(row), include_preserved=True)
     assert changed
-    return list(row)
+    return _row(store, thread)
 
 
 @pytest.mark.parametrize("says", ["drawn", ""])
@@ -145,7 +146,7 @@ async def test_a_headless_run_of_a_cleaned_thread_keeps_its_record() -> None:
     request = AuthedAsyncRequestFactory().get("/")
     request.user = user
     row = (await DefaultConversationStore().load(first.thread_id, request=request)).messages
-    kinds = [m["activityType"] for m in row if m["role"] == "activity"]
+    kinds = [m["activityType"] for m in without_saved_run(row) if m["role"] == "activity"]
     assert kinds == [STRIPPED_FILE_ACTIVITY_TYPE, FILE_ACTIVITY_TYPE]
     assert _made(model.seen[-1]) == []
 

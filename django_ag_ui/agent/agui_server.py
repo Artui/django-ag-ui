@@ -89,6 +89,7 @@ from django_ag_ui.mentions.mentions_view import MentionsView
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
+from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.thread_read_view import ThreadReadView
 from django_ag_ui.persistence.threads_view import ThreadsView
 from django_ag_ui.persistence.transcribe_view import TranscribeView
@@ -883,7 +884,7 @@ class AGUIServer:
             conversation = await self._link(request, claimed.thread_id, parent, lineage, routine_id)
             stored_lineage = view.child_capabilities(conversation)
             stored = [] if conversation is None else conversation.messages
-            history = messages_from_jsonable(stored)
+            history, _ = split_saved_run(messages_from_jsonable(stored))
             filled = claimed.model_copy(update={"messages": [*history, *claimed.messages]})
             return filled, stored_lineage
 

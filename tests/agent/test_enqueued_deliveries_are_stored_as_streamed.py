@@ -47,6 +47,7 @@ from tests.agent.test_stored_ids_match_the_stream import (
     _session,
     _Store,
 )
+from tests.stored_messages import without_saved_run
 
 
 def _nudging_agent(nudge: Any, *, seen: list[list[Any]] | None = None) -> Agent[None, Any]:
@@ -383,12 +384,12 @@ async def test_a_run_resumed_from_a_snapshot_keeps_one_copy_of_the_delivery() ->
     )
     go = {"id": "u1", "role": "user", "content": "go"}
     ran = await _drain(await view(_post(_body([go], run_id="r1"))))
-    first = list(store.rows["t1"].messages)
+    first = without_saved_run(store.rows["t1"].messages)
     follow = {"id": "u2", "role": "user", "content": "and now?"}
 
     await _drain(await view(_post(_body([follow], run_id="r2")), resume_from="r1"))
 
-    row = store.rows["t1"].messages
+    row = without_saved_run(store.rows["t1"].messages)
     (delivery,) = _deliveries(_decoded(ran))
     assert _activity(delivery) in row
     assert row[: len(first)] == first
@@ -458,7 +459,7 @@ async def test_an_enqueued_system_prompt_is_neither_stored_nor_read_back() -> No
 
     assert _STEERING in str(seen[-1])
     assert _STEERING not in json.dumps(frames)
-    row = store.rows["t1"].messages
+    row = without_saved_run(store.rows["t1"].messages)
     assert [m["role"] for m in row] == ["user", "assistant", "tool", "assistant"]
     assert _STEERING not in json.dumps(row)
     assert _STEERING not in await _read_thread(store)

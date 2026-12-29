@@ -49,6 +49,7 @@ from tests.agent.test_an_approval_posted_with_the_whole_thread import (
 from tests.agent.test_queued_browser_start import _post
 from tests.agent.test_resumed_history_through_the_view import _frames, _user, _user_named
 from tests.move_the_clock_on import move_the_clock_on
+from tests.stored_messages import without_saved_run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -225,7 +226,7 @@ async def test_a_call_whose_queued_answer_was_stopped_can_still_be_denied(
     assert _exchange(thread.seen[-1])[-1] == _TOLD
     stored = await DefaultConversationStore().load("t1", request=_post(b"{}"))
     assert stored is not None
-    assert [m["role"] for m in stored.messages[-2:]] == ["tool", "assistant"]
+    assert [m["role"] for m in without_saved_run(stored.messages)[-2:]] == ["tool", "assistant"]
 
 
 @pytest.mark.parametrize("mount", ["runs", "both"])

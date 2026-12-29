@@ -29,6 +29,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
+from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from django_ag_ui.persistence.types.child_threads import ChildThreads
 from django_ag_ui.persistence.types.mount_identity import MountIdentity
@@ -215,7 +216,7 @@ class ThreadsView:
             if conversation is None:
                 return JsonResponse({"error": "not found"}, status=404)
             # Parsed on the way out: older rows hold Python field names, not the wire keys.
-            messages = messages_from_jsonable(conversation.messages)
+            messages, _ = split_saved_run(messages_from_jsonable(conversation.messages))
             messages, offered = split_guides_offered(messages)
             return JsonResponse(
                 {
