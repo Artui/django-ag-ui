@@ -141,3 +141,66 @@ def test_versions_that_played_other_sequences_are_not_compared() -> None:
 
     with pytest.raises(ValueError, match="not the same sequences"):
         compare({"plain:1": right}, {"plain:2": right})
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_wrong_sequence_that_stores_less_than_before_is_named(kept: bool) -> None:
+    saved = [_ran("r1", "a", "b", *["c"] * kept)]
+    before = {"killed": [_ran("r1", "a", "c")], "saved": saved}
+    now = {"killed": [_ran("r1", "a")], "saved": saved}
+
+    result = compare({"plain:1": before}, {"plain:1": now})
+
+    assert (result.worse, result.now[Verdict.WRONG]) == (set(), {"plain:1"})
+    said = "killed: at r1 prompt c" + "; its twin keeps prompt c" * kept
+    assert result.less == {"plain:1": [said]}
+    assert compare({"plain:1": now}, {"plain:1": before}).less == {}
+
+
+def test_a_saved_run_that_stores_less_is_named() -> None:
+    before, now = ([_ran("r1", *said)] for said in (("a", "a"), ("a",)))
+
+    result = compare(
+        {"plain:1": {"killed": before, "saved": before}},
+        {"plain:1": {"killed": now, "saved": now}},
+    )
+
+    assert result.now[Verdict.RIGHT] == {"plain:1"}
+    assert result.less["plain:1"][1] == "saved: at r1 prompt a"
+
+
+@pytest.mark.parametrize(
+    ("message", "less", "said"),
+    [
+        (
+            {"role": "user", "metadata": {"m": "u1"}, "content": [{"type": "image"}]},
+            {"role": "user", "metadata": {"m": "u1"}, "content": "u1 text"},
+            "image of u1",
+        ),
+        (
+            {"role": "assistant", "content": "Done", "toolCalls": [{"id": "c1"}, {"id": "c2"}]},
+            {"role": "assistant", "content": "", "toolCalls": [{"id": "c2"}]},
+            "call c1, assistant Done",
+        ),
+        (
+            {"role": "tool", "toolCallId": "c1", "content": "blue"},
+            {"role": "tool", "toolCallId": "c2", "content": "blue"},
+            "result c1",
+        ),
+        (
+            {"role": "reasoning", "content": "hm"},
+            {"role": "assistant", "content": "hm"},
+            "reasoning hm",
+        ),
+    ],
+)
+def test_each_part_of_a_message_that_goes_is_named(
+    message: dict[str, Any], less: dict[str, Any], said: str
+) -> None:
+    before, now = ([{**_ran("r1"), "thread": [one]}] for one in (message, less))
+
+    result = compare(
+        {"plain:1": {"killed": before, "saved": now}}, {"plain:1": {"killed": now, "saved": now}}
+    )
+
+    assert result.less == {"plain:1": [f"killed: at r1 {said}"]}
