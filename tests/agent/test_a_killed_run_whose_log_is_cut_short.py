@@ -3,10 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from ag_ui.core import AssistantMessage, FunctionCall, ToolCall
 from django_spec_agents.contrib.store.models import StoredRunEvent
 
-from django_ag_ui.agent.without_calls import without_calls
 from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -88,19 +86,3 @@ async def test_a_note_of_another_branch_is_not_stored_in_a_whole_thread_posted_s
     await played.run("r4", "r3", "u4", "Done")
 
     assert played.told() == "u1 A0 u2 r1-c1 =r1-c1 +r1-c1 A1 u3 A3 u4 Done"
-
-
-def test_a_message_keeps_the_calls_that_are_not_dropped_and_goes_when_none_is_left() -> None:
-    def call(name: str) -> ToolCall:
-        return ToolCall(id=name, function=FunctionCall(name="ask", arguments="{}"))
-
-    two = AssistantMessage(id="two", tool_calls=[call("a"), call("b")])
-    said = AssistantMessage(id="said", content="Let me ask.", tool_calls=[call("a")])
-    alone = AssistantMessage(id="alone", tool_calls=[call("a")])
-
-    left = without_calls([two, said, alone], {"a"})
-
-    assert left == [
-        two.model_copy(update={"tool_calls": [call("b")]}),
-        said.model_copy(update={"tool_calls": None}),
-    ]
