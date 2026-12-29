@@ -592,7 +592,7 @@ class AgentSession:
             earlier = run.before
             while earlier is not None:
                 given, earlier = [*given, *earlier.sent], earlier.before
-            thread = began_thread(run.copy, given)
+            thread = began_thread(run.copy, given, posted)
             return [*thread, *after(thread)]
         if (run.before is not None or run.sent) and run.transcript is not None:
             row = self._source_messages or []
