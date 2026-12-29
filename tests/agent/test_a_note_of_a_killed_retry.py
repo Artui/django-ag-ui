@@ -20,6 +20,7 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _summarizing,
 )
 from tests.agent.test_resumed_history_through_the_view import _user, _user_named
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -63,20 +64,23 @@ async def _two_killed(thread: _Retried, **second: Any) -> None:
     await thread.turn("m3", source="again", **{"killed": True, "fails": True, **second})
 
 
+@LOGS
 @_ANSWERS
 @_EACH
 async def test_the_note_is_stored_once_and_in_its_turn_after_a_second_killed_run(
-    strategy: Any, alike: bool
+    strategy: Any, alike: bool, copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _retried(strategy, alike=alike)
     await _two_killed(thread)
 
     await thread.turn("m4", source="m3", notes=[])
 
-    # A compaction in the second run took the Retry's answer, so the thread keeps the first one.
-    turn = ["m1", "answer", "a note"]
-    if strategy is None:
-        turn = ["m1", "call", "result", "a note", "answer"]
+    turn = ["m1", "call", "result", "a note", "answer"]
+    if strategy is not None and not copied:
+        # A compaction in the second run took the Retry's answer: the thread keeps the first one.
+        turn = ["m1", "answer", "a note"]
     assert thread.short() == [*turn, "m3", "call", "result", "m4", "answer"]
     assert _notes(thread.row) == await thread.sent("again")
 
@@ -117,26 +121,36 @@ async def test_the_note_is_stored_by_a_resume_of_the_killed_retry(
     assert _notes(thread.row) == await thread.sent("again")
 
 
+@LOGS
 @_COMPACTING
-async def test_the_note_of_each_killed_run_is_stored_in_its_own_turn(strategy: Any) -> None:
+async def test_the_note_of_each_killed_run_is_stored_in_its_own_turn(
+    strategy: Any, copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _retried(strategy)
     await _two_killed(thread, **_unanswered([["a second"]]))
 
     await thread.turn("m4", source="m3", notes=[])
 
-    turn = ["m1", "answer", "a note"]
+    turn = ["m1", "call", "result", "a note", "answer"] if copied else ["m1", "answer", "a note"]
     assert thread.short() == [*turn, "m3", "call", "result", "a second", "m4", "answer"]
 
 
-async def test_the_note_goes_before_a_later_prompt_that_was_itself_sent_again() -> None:
+@LOGS
+async def test_the_note_goes_before_a_later_prompt_that_was_itself_sent_again(
+    copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _retried(_copying)
     await _two_killed(thread, fails=False)
     await thread.turn("m3-again", source="m3", posted=[_user("m3", "m3")], killed=True, fails=True)
 
     await thread.turn("m4", source="m3-again", notes=[])
 
-    told = thread.short()
-    assert told[:4] == ["m1", "answer", "a note", "m3"]
+    turn = ["m1", "call", "result", "a note", "answer"] if copied else ["m1", "answer", "a note"]
+    assert thread.short()[: len(turn) + 1] == [*turn, "m3"]
 
 
 async def test_the_note_of_a_retry_that_a_second_retry_replaced_is_left_out() -> None:
@@ -165,15 +179,19 @@ async def test_a_second_resume_of_the_killed_retry_stores_the_note_once(alike: b
     assert _notes(thread.row) == await thread.sent("again")
 
 
+@LOGS
 @_ANSWERS
 @_COMPACTING
 async def test_a_later_resume_of_the_killed_retry_keeps_its_stored_note_once(
-    strategy: Any, alike: bool
+    strategy: Any, alike: bool, copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _retried(strategy, alike=alike)
     await _two_killed(thread)
     await thread.turn("m4", source="m3", notes=[])
-    assert thread.short()[:3] == ["m1", "answer", "a note"]
+    turn = ["m1", "call", "result", "a note", "answer"] if copied else ["m1", "answer", "a note"]
+    assert thread.short()[: len(turn)] == turn
 
     await thread.turn("m5", source="again", notes=[])
 
@@ -184,9 +202,14 @@ async def test_a_later_resume_of_the_killed_retry_keeps_its_stored_note_once(
     assert _notes(thread.row) == await thread.sent("again")
 
 
-async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one() -> None:
+@LOGS
+async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one(
+    copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _retried(_summarizing)
-    # It saves its calls, and leaves what its tool enqueued to the next run.
+    # It saves its calls, and not what its tool enqueued, which only an older log's walk restores.
     await thread.turn("m1", fails=True, notes=[["a note"]])
     stored = thread.short()
     await thread.turn("m2", source="m1", killed=True)
@@ -194,7 +217,8 @@ async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one() -> None:
     await thread.turn("m3", source="m2", notes=[])
 
     assert stored == ["m1", "call", "result"]
-    assert thread.short()[:5] == [*stored, "a note", "m2"]
+    note = [] if copied else ["a note"]
+    assert thread.short()[: len(stored + note) + 1] == [*stored, *note, "m2"]
 
 
 async def _logless(mount: str, strategy: Any, *, alike: bool) -> _Retried:
@@ -242,7 +266,7 @@ async def test_without_a_log_the_note_is_stored_if_the_history_shows_the_run_uns
     ("strategy", "notes"),
     [pytest.param(None, [], id="whole"), pytest.param(_sliding, [[]], id="its-call-kept")],
 )
-async def test_a_run_that_the_history_shows_to_be_in_the_thread_is_read_to_its_start_only(
+async def test_a_run_that_the_history_shows_to_be_in_the_thread_is_not_read(
     strategy: Any, notes: Any
 ) -> None:
     thread = await _retried(strategy, 7, alike=False)
@@ -254,12 +278,15 @@ async def test_a_run_that_the_history_shows_to_be_in_the_thread_is_read_to_its_s
     await thread.turn("m3", source="m2", notes=[])
 
     assert is_compacted(thread.seen[-2]) is (strategy is not None)
-    assert thread.runs.reads == [("m2", 2), ("m2", None), ("m1", 2)]
+    assert thread.runs.reads == [("m2", None)]
 
 
+@LOGS
 async def test_a_killed_retry_that_noted_nothing_is_not_taken_for_a_saved_run(
-    monkeypatch: pytest.MonkeyPatch,
+    copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     found: list[Any] = []
     real = django_agui_view.unsaved_runs
 
@@ -274,8 +301,10 @@ async def test_a_killed_retry_that_noted_nothing_is_not_taken_for_a_saved_run(
 
     await thread.turn("m3", source="again", notes=[])
 
-    assert len(found) == 1
-    assert not any(isinstance(run, SavedRun) for run in found[0])
+    assert thread.short() == ["m1", "call", "result", "answer", "m3", "answer"]
+    # Only a log that does not hold the thread leaves it to be worked out.
+    assert len(found) == (0 if copied else 1)
+    assert not any(isinstance(run, SavedRun) for runs in found for run in runs)
 
 
 @pytest.mark.parametrize("strategy", [_sliding, None])

@@ -29,6 +29,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -84,10 +85,13 @@ def _unanswered(notes: Any = (("a note",),)) -> dict[str, Any]:
     return {"killed": True, "fails": True, "notes": notes}
 
 
+@LOGS
 @_STRATEGIES
 async def test_a_note_a_compaction_removed_is_stored_as_the_activity_it_streamed_as(
-    strategy: Any,
+    strategy: Any, copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _killed("compacted", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True, notes=[["a note"], []])
@@ -97,8 +101,10 @@ async def test_a_note_a_compaction_removed_is_stored_as_the_activity_it_streamed
     sent = await thread.sent("m2")
     assert len(sent) == 1
     assert _notes(thread.row) == sent
-    # The compaction took the call before the note as well.
-    assert thread.told()[2:] == ["m2", "a note", "call", "result", "Answer 4.", "m3", "Answer 5."]
+    # The compaction took the call before the note as well, which only the thread's copy places.
+    calls = ["call", "result", "a note"] if copied else ["a note"]
+    rest = ["call", "result", "Answer 4.", "m3", "Answer 5."]
+    assert thread.told()[2:] == ["m2", *calls, *rest]
 
 
 @pytest.mark.parametrize("compacts", [True, False])

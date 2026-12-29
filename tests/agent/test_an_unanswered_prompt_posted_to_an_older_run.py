@@ -28,6 +28,7 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
 )
 from tests.agent.test_agui_view import _drain, _post
 from tests.agent.test_resumed_history_through_the_view import _body, _prompts, _user
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -106,8 +107,13 @@ async def test_a_killed_run_stores_unanswered_prompts_as_a_saved_one_does(
     assert _shape(rows[1]) == _shape(rows[0])
 
 
+@LOGS
 @_STRATEGIES
-async def test_an_unanswered_prompt_ahead_of_the_one_posted_again_stays(strategy: Any) -> None:
+async def test_an_unanswered_prompt_of_another_branch_goes_from_a_killed_runs_thread(
+    strategy: Any, copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _failed("poster", strategy())
     await thread.turn(
         "m3", source="m1", posted=[*thread.row, _user("m3", "m3")], fails=True, notes=[]
@@ -116,7 +122,8 @@ async def test_an_unanswered_prompt_ahead_of_the_one_posted_again_stays(strategy
     await thread.turn("m4", source="m1", posted=posted, killed=True)
     await thread.turn("m5", source="m4", notes=[])
 
-    assert _ids(thread) == ["m1", "m2", "m3", "m4", "m5"]
+    # An older log does not show that the killed run went on from m1.
+    assert _ids(thread) == ["m1", *([] if copied else ["m2"]), "m3", "m4", "m5"]
 
 
 async def test_a_prompt_two_killed_runs_were_sent_stays_ahead_of_what_followed_it() -> None:
