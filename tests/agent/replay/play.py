@@ -13,14 +13,16 @@ from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai import FunctionToolset, RunContext, ToolReturn
 from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai.exceptions import CallDeferred
-from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall
 from pydantic_ai_harness.compaction import SlidingWindowCompaction
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.replay.client_thread import ClientThread
+from tests.agent.replay.host_change import HostChange
 from tests.agent.replay.killed_worker import KilledWorker
 from tests.agent.replay.make_sequence import make_sequence
+from tests.agent.replay.painting_model import PaintingModel
 from tests.agent.replay.sequence import Sequence
 from tests.agent.replay.step import Step
 
@@ -55,7 +57,7 @@ _TOOLS = {"draw": _draw, "note": _note, "send": _send, "ask": _ask}
 class _Player:
     """One thread on a mount of its own, and the client that goes on from it."""
 
-    def __init__(self, sequence: Sequence, user: Any, *, logs: bool = True) -> None:
+    def __init__(self, sequence: Sequence, user: Any) -> None:
         self._user = user
         self._worker = KilledWorker()
         self._script: list[str] = []
@@ -74,16 +76,19 @@ class _Player:
         if sequence.keep is not None:
             window = SlidingWindowCompaction(keep_messages=sequence.keep)
             capabilities = [window, CompactionThreshold(tokens=30)]
+        paints = any(isinstance(one, Step) and "paint" in one.script for one in sequence.steps)
         self._server = AGUIServer(
             ToolRegistry(),
-            model=FunctionModel(stream_function=self._stream),
+            model=PaintingModel(stream_function=self._stream),
             csrf_exempt=True,
             conversation_store=self._worker.conversations,
             step_store=self._worker.steps,
-            run_store=self._worker.runs if logs else None,
+            run_store=self._worker.runs if sequence.logs else None,
             toolsets=[toolset],
             capabilities=capabilities,
-            config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
+            config=build_ag_ui_config(
+                heartbeat_seconds=0, run_timeout_seconds=300, preserve_file_data=paints
+            ),
         )
 
     async def _stream(self, messages: list[Any], info: Any) -> AsyncIterator[Any]:
@@ -91,6 +96,9 @@ class _Player:
         word = self._script.pop(0)
         if word == "think":
             yield {0: DeltaThinkingPart(content="hm")}
+            word = self._script.pop(0)
+        if word == "paint":
+            yield f"painted by {self._run_id}".encode()
             word = self._script.pop(0)
         if word == "FAIL":
             self._worker.gone = self._worker.killed
@@ -137,8 +145,12 @@ class _Player:
         return [m for m in posted if m["role"] == "user" or m["toolCallId"] in calls] or posted
 
     def skip(self, step: Step) -> dict[str, Any]:
-        self._stands[step.run_id] = self._stands[step.source]
-        self._answers[step.run_id] = [m for m in step.posted if m["role"] == "tool"]
+        source = self._stands[step.run_id] = self._stands[step.source]
+        # The run after two such runs answers what the first of them was asked.
+        posted = (
+            step.posted if source == step.source else self._past(step.source, step.posted, source)
+        )
+        self._answers[step.run_id] = [m for m in posted if m["role"] == "tool"]
         return {"run": step.run_id, "took": "ran"}
 
     async def run(self, step: Step, *, kills: bool) -> dict[str, Any]:
@@ -171,8 +183,10 @@ class _Player:
             self._stands[step.run_id] = step.run_id
             self._before[step.run_id] = source
             self._client[step.run_id] = self._shown(step, source, events)
+        stored = await self._stored()
+        outcome["left"] = stored["thread"]
         if not killed:
-            outcome.update(await self._stored())
+            outcome |= stored
         if passed:
             outcome["passed"] = passed
         return outcome
@@ -186,6 +200,17 @@ class _Player:
             self._sent.add(event.get("messageId") or event.get("parentMessageId") or "")
         self._sent.update(message["id"] for message in thread.messages)
         return thread.messages
+
+    async def change(self, change: HostChange) -> dict[str, Any]:
+        """Save the thread as the host's own code changes it."""
+        request = AsyncRequestFactory().get("/")
+        request.user = self._user
+        held = await self._worker.conversations.load(_THREAD, request=request)
+        messages = change.apply([*held.messages]) if held is not None else None
+        if held is None or messages is None:
+            return {"run": "host", "took": "no target"}
+        await self._worker.conversations.save(replace(held, messages=messages), request=request)
+        return {"run": "host", "took": str(change), "left": (await self._stored())["thread"]}
 
     async def _stored(self) -> dict[str, Any]:
         request = AsyncRequestFactory().get(f"/agent/threads/{_THREAD}/")
@@ -226,12 +251,15 @@ async def play(
     outcomes = []
     for step in sequence.steps:
         try:
-            if step.run_id in skipped:
+            if isinstance(step, HostChange):
+                outcomes.append(await player.change(step))
+            elif step.run_id in skipped:
                 outcomes.append(player.skip(step))
             else:
                 outcomes.append(await player.run(step, kills=kills))
         except Exception as error:
-            outcomes.append({"run": step.run_id, "took": f"raised {type(error).__name__}"})
+            run = "host" if isinstance(step, HostChange) else step.run_id
+            outcomes.append({"run": run, "took": f"raised {type(error).__name__}"})
             break
     return outcomes
 

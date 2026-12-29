@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tests.agent.replay.host_change import HostChange
 from tests.agent.replay.step import Step
 
 
@@ -12,7 +13,9 @@ class Sequence:
     name: str
     # How many messages the sliding window keeps, or ``None`` for no compaction.
     keep: int | None
-    steps: list[Step]
+    steps: list[Step | HostChange]
+    # Whether the mount has a run store, which logs what each run streamed.
+    logs: bool = True
 
 
 __all__ = ["Sequence"]

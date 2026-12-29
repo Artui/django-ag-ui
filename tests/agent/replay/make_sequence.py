@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from random import Random
 from typing import Any
 
+from tests.agent.replay.host_change import HostChange
 from tests.agent.replay.sequence import Sequence
 from tests.agent.replay.step import Step
 
-MODES = ("plain", "sliding")
+# ``links`` adds linked and painted pictures and edits that keep the text; ``unlogged`` is that with
+# no run store, ``hosts`` that with a change a host makes.
+MODES = ("plain", "sliding", "links", "unlogged", "hosts")
 
 _NEW = ("new", "new", "two")
 _EDITS = ("edit", "edit", "edit+new", "inner")
@@ -16,8 +20,8 @@ _ANY = (*_NEW, "again", "edit", "edit+new", "inner", "old+new", "whole")
 class _Client:
     """What the client would hold after each run, as far as the posts decide it."""
 
-    def __init__(self, rng: Random) -> None:
-        self.rng = rng
+    def __init__(self, rng: Random, *, links: bool = False) -> None:
+        self.rng, self._links = rng, links
         self.prompts: dict[str | None, list[dict[str, Any]]] = {None: []}
         # The call each run left open for the person to answer.
         self.asked: dict[str | None, str | None] = {None: None}
@@ -26,6 +30,8 @@ class _Client:
     def _content(self, text: str) -> Any:
         """A text, or one time in two a picture with or without a caption."""
         image = {"type": "data", "value": f"aGk{'KLMN'[self._count % 4]}", "mimeType": "image/png"}
+        if self._links and self.rng.random() < 0.6:
+            image = {**image, "type": "url", "value": f"https://e.x/{self._count}.png"}
         file = {"type": "image", "source": image}
         return self.rng.choice([text, text, [{"type": "text", "text": text}, file], [file]])
 
@@ -37,8 +43,12 @@ class _Client:
 
     def edited(self, prompt: dict[str, Any]) -> dict[str, Any]:
         self._count += 1
-        content = self._content(f"{prompt['id']} edit{self._count}")
-        return {**prompt, "content": content}
+        text = f"{prompt['id']} edit{self._count}"
+        if self._links and self.rng.random() < 0.6:
+            was = prompt["content"]
+            parts = [{"text": was}] if isinstance(was, str) else was
+            text = next((part["text"] for part in parts if "text" in part), text)
+        return {**prompt, "content": self._content(text)}
 
     def post(self, kind: str, source: str | None) -> list[dict[str, Any]]:
         prompts = self.prompts[source]
@@ -83,9 +93,25 @@ def _script(rng: Random, run_id: str, *, fails: float, asks: float) -> list[str]
     return [*script, rng.choice([f"A-{run_id}", f"A-{run_id}", "Done"])]
 
 
+def _painted(rng: Random, script: list[str]) -> list[str]:
+    """``script`` with, one time in four, a picture that the model makes before its last word."""
+    return [*script[:-1], "paint", script[-1]] if rng.random() < 0.25 else script
+
+
+def _host_change(rng: Random, steps: list[Step]) -> tuple[int, HostChange]:
+    """A change around the first killed run, of something that run began on, and its place."""
+    first = next((at for at, step in enumerate(steps) if step.killed), len(steps) - 1)
+    prompts = [m["id"] for step in steps[:first] for m in step.posted if m["role"] == "user"]
+    answers = [step.script[-1] for step in steps[:first] if step.script[-1].startswith("A-")]
+    kind = rng.choice(["add", "reword", "delete"])
+    change = HostChange(kind, rng.choice([*prompts, *answers]), after=rng.random() < 0.5)
+    return first + rng.choice([0, 1]), change
+
+
 def make_sequence(mode: str, seed: int) -> Sequence:
-    rng = Random(seed)
-    client = _Client(rng)
+    links = mode not in ("plain", "sliding")
+    rng = Random(f"{mode}:{seed}" if links else seed)
+    client = _Client(rng, links=links)
     saved, total = rng.randint(1, 2), rng.randint(3, 6)
     steps: list[Step] = []
     for index in range(total):
@@ -121,10 +147,17 @@ def make_sequence(mode: str, seed: int) -> Sequence:
             script=_script(rng, run_id, fails=0.35 if killed else 0.15, asks=0.0 if last else 0.15),
             killed=killed,
         )
+        if links:
+            step = replace(step, script=_painted(rng, step.script))
         steps.append(step)
         client.ran(step)
-    keep = rng.choice([1, 2, 4]) if mode == "sliding" else None
-    return Sequence(name=f"{mode}:{seed}", keep=keep, steps=steps)
+    windows = {"plain": [None], "sliding": [1, 2, 4]}.get(mode, [None, 1, 2, 4])
+    played: list[Step | HostChange] = [*steps]
+    if mode == "hosts":
+        place, change = _host_change(rng, steps)
+        played.insert(place, change)
+    keep = rng.choice(windows) if mode != "plain" else None
+    return Sequence(f"{mode}:{seed}", keep, played, logs=mode != "unlogged")
 
 
 __all__ = ["MODES", "make_sequence"]
