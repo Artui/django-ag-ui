@@ -9,6 +9,7 @@ from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import _asked, _sliding, _thread
 from tests.agent.test_queued_browser_start import _body, _Model, _post, _route, _server
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 from tests.agent.worker_queue import WorkerQueue
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -122,9 +123,12 @@ _IMAGE = {"type": "image", "source": {"type": "data", "value": "aGkK", "mimeType
 
 
 @pytest.mark.parametrize("killed", [("m2",), ("m2", "m3")], ids=["one-kill", "two-kills"])
+@LOGS
 async def test_a_picture_alone_that_a_worker_was_sent_is_stored_from_its_log(
-    killed: tuple[str, ...],
+    killed: tuple[str, ...], copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _thread("queued-picture", _sliding())
     late = SimpleNamespace(enqueue=lambda *args, **options: queue.enqueue(*args, **options))
     server = _server(_Model(), late, **thread.options)
