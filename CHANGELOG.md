@@ -34,7 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `views=True`, so nobody can probe for other people's connectors. The code is still `-32602`, the
   audit record is unchanged, and a server of your own that is unknown is still named.
 
-
 ## [0.135.0] — 2026-12-28
 
 ### Changed
