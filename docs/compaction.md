@@ -116,12 +116,11 @@ step the run streamed. With step persistence, the two live in two stores:
 - The stored conversation row holds the full transcript. A resume keeps every turn stored
   up to the run it resumes, under the id it was first stored under, then adds the new turn,
   so a reloaded thread shows the whole conversation. Turns stored after that run are
-  dropped. A run that compacted and ended before it was saved, as when its worker was
-  killed, has no place in the row: resuming it keeps every stored turn, whenever it was
-  stored. Where the compaction left out the run's own prompt, the resume takes it from the
-  run's log if the mount has a `run_store=` and the user is signed in; otherwise it is
-  missing from the thread. See [Conversation persistence](concepts.md#conversation-persistence) for the threads this
-  cannot be told apart from. A run that compacts its own earlier steps still
+  dropped. That holds for a run that ended before it was saved too, as when its worker was
+  killed: with a `run_store=` and a signed-in user, the resume reads its prompt and its steps
+  from the run's log. Without a log to read, such a run keeps every stored turn, whenever it was
+  stored, and a prompt or a tool call that the compaction left out is missing from the thread. See
+  [which run a resume continues](concepts.md#which-run-a-resume-continues). A run that compacts its own earlier steps still
   stores every answer, reasoning, tool call and result it streamed, and every
   [message a tool enqueued](concepts.md#conversation-persistence), app and file it showed, in the
   order it streamed them, under the ids it streamed them with. An answer the compaction removed is
@@ -130,14 +129,8 @@ step the run streamed. With step persistence, the two live in two stores:
 `SummarizingCompaction(keep_user_messages=True)` also keeps the newest user messages it
 summarized, as copies after the summary. The copies are for the model: the thread still
 stores each prompt once, under its own id, however often the run compacts. Resuming a run
-that ended before it was saved takes that run's prompt from the copy, cut to
+that ended before it was saved, on a mount without its log, takes that run's prompt from the copy, cut to
 `keep_user_messages_max_chars` where it was longer.
-
-Resuming a run that compacted its own prompt away keeps every stored turn up to the end of that run,
-also where two turns were answered with the same words. A run left with no prompt, no public tool call
-and no result can be told only by its answers. Where several stored turns gave the same ones, nothing
-says which is its own, and every stored turn stays, those after the run too. See
-[which run a resume continues](concepts.md#which-run-a-resume-continues).
 
 Every strategy writes a `CompactionPart` into the history where the messages were. Its
 `kind` is `"summary"` from a strategy that summarizes (`SummarizingCompaction`, or
