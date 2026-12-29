@@ -82,8 +82,11 @@ AGUIServer(
 Every call that passes authorisation is recorded through the endpoint's `audit_logger=`,
 refused ones included: `tool_name` is `mcp_apps.tools/call` or `mcp_apps.resources/read`
 (`mcp_apps` for a request naming neither), `arguments_repr` is the JSON of `serverId`
-and `params`, and `error` holds the code and message, or the failure's own text when it
-had no code. The record's `chain` and `impersonated` are always `None`: the route builds no run
+and `params`, and `error` holds the code and message. Where the failure had no code of its
+own, or a connector's credential could not be read, the message is replaced by the class names
+of the exception, its causes and a group's members, and the file and line it was raised at:
+`-32603: ConnectError, OSError (raised at /srv/app/tools.py:41)`. The exception's own text is
+not recorded, since it can quote a URL that holds a key. The record's `chain` and `impersonated` are always `None`: the route builds no run
 and never calls `deps_factory=`, so a view's call acts as the request's own user, even in a
 thread whose runs act as a named agent or as somebody else.
 

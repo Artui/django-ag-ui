@@ -16,6 +16,7 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import credential_user
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
+from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import ConnectorRequestError, credential_is_shared, find
 
@@ -114,8 +115,9 @@ class ConnectorAuthorizationView:
     async def _complete_page(self, request: HttpRequest, connector: Any) -> HttpResponse:
         try:
             await self._save(request, connector)
-        except Exception:
-            _logger.exception("Connector %s callback failed", connector.pk)
+        except Exception as error:
+            failed = describe_error(error)
+            _logger.error("Connector %s callback failed: %s.", connector.pk, failed)
             return _page(request, self._mount, connector, ok=False)
         return _page(request, self._mount, connector, ok=True)
 

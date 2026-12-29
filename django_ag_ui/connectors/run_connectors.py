@@ -18,6 +18,7 @@ from pydantic_ai.toolsets import (
     WrapperToolset,
 )
 
+from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import credential_is_shared
 
@@ -71,8 +72,9 @@ class RunConnectors:
         """The `connectDomains` of an offering connector; a callable that raises gives none."""
         try:
             return list(self.mount.view_connect_domains(self.request, self._rows[connector_id]))
-        except Exception:
-            _logger.exception("The view domains of connector %s could not be read.", connector_id)
+        except Exception as error:
+            message = "The view domains of connector %s could not be read: %s."
+            _logger.error(message, connector_id, describe_error(error))
             return []
 
     def _always_allow(self, connector_id: str, server_name: str) -> dict[str, bool]:
@@ -82,11 +84,12 @@ class RunConnectors:
         row = self._rows[connector_id]
         try:
             allowed = self.mount.policy.can_always_allow(self.request, row, server_name)
-        except Exception:
-            _logger.exception(
-                "Whether %s of connector %s may be always allowed could not be read.",
+        except Exception as error:
+            _logger.error(
+                "Whether %s of connector %s may be always allowed could not be read: %s.",
                 server_name,
                 row.name,
+                describe_error(error),
             )
             return {}
         return {"canAlwaysAllow": allowed}

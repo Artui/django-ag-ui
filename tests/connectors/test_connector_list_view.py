@@ -14,6 +14,7 @@ from django_ag_ui import AGUIServer
 from django_ag_ui.connectors import ConnectorListView, ConnectorMount
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
+from tests.raise_quoting_a_key import KEY, RAISED
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -150,6 +151,8 @@ def test_a_store_that_raises_for_one_connector_lists_it_signed_out(caplog: Any) 
         (str(bad.pk), False),
         (str(good.pk), True),
     ]
+    assert KEY not in caplog.text
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
-        f"The credential of connector {bad.pk} could not be read."
+        f"The credential of connector {bad.pk} could not be read: "
+        f"RuntimeError, ValueError {RAISED}."
     ]

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **An MCP Apps view's failed call is audited without the exception's text.** `error` on the
+  `mcp_apps.tools/call` and `mcp_apps.resources/read` records held `repr()` of the exception for
+  a failure with no code of its own and for a connector's credential that could not be read,
+  whether the server was a connector or one of your own toolsets. It now holds the class names of
+  the exception, its causes and a group's members, and the file and line it was raised at:
+  `-32603: RuntimeError, ValueError (raised at /srv/app/tools.py:41)`. An audit logger that
+  matched on the message needs the class name instead. What the browser is sent is unchanged.
+
+### Fixed
+
+- **A connector failure no longer logs a URL that holds a key.** A failed `callback/`, a
+  credential that could not be read or refreshed for the list, the editor or its test, and
+  a `view_connect_domains` or `can_always_allow` that raises in a run each logged the whole
+  exception with its traceback. Each `ERROR` on `django_ag_ui.connectors` now names the
+  connector, the class names and where the exception was raised, with no message and no
+  traceback. `docs/connectors.md` lists the lines. The second record a view's tool call gets,
+  and the warning for a connector that leaves a run, come from `django-spec-agents` and can
+  still hold the message.
+
 ## [0.136.0] — 2026-12-29
 
 ### Added
