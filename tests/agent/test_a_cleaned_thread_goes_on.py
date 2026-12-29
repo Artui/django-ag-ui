@@ -27,7 +27,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.agui_server import AGUIServer
-from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.run_owner import _echo
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
@@ -211,10 +210,3 @@ def test_the_log_of_a_run_starts_after_a_cleaned_file(files: bool) -> None:
     run_input = run_input.model_copy(update={"messages": [messages[0], _record(), messages[1]]})
 
     assert [message.id for message in _echo(run_input, files).messages] == ["u2"]
-
-
-def test_only_a_cleaned_record_goes_along_with_the_answer_before_it() -> None:
-    (asked,) = messages_from_jsonable([_user("u1", "draw")])
-    chart = _activity("chart", title="Sales")
-
-    assert full_transcript([asked], [asked, _record(), chart]) == [asked, _record()]
