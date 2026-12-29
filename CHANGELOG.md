@@ -26,8 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `"status": "needs_sign_in"`, and so is a `PUT` that approves views. A shared connector with no
   credential is tested as before.
 - **A server the test cannot list is logged.** The `django_ag_ui.connectors` logger gets an error
-  with the connector's id and the class names of what was raised, with no message or traceback, since
-  either can quote a URL that holds a key. The `502` answer is unchanged.
+  with the connector's id, the class names of what was raised and, when the server answered the failed
+  call with an error, its HTTP status, so a `401` and a `500` read apart. It has no message or
+  traceback, since either can quote a URL that holds a key. The `502` answer is unchanged.
 - **A view of a connector you can no longer use says so**: "This connector is not available to you
   now." The MCP Apps route answered `The agent has no server 'connector-7'`. A connector that was
   turned off, taken away or never existed gets the same answer, as does a mount without

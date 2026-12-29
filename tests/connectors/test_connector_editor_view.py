@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,6 +20,7 @@ from django_spec_agents.connectors import (
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
+from django_ag_ui.connectors.utils import list_server_tools
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
 from tests.skillapp.models import Tenant
@@ -179,7 +181,7 @@ def _views(found: Any) -> list[tuple[str, str | None]]:
 
 
 def _never_listed(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def refuse(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def refuse(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         raise AssertionError("a PUT without viewUri must not list the server")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", refuse)
@@ -353,7 +355,7 @@ def test_an_approval_the_server_cannot_list_for_is_502(monkeypatch: pytest.Monke
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
 
-    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def broken(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         raise OSError("internal detail")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
@@ -585,7 +587,7 @@ def test_csrf_is_checked_unless_explicitly_exempted() -> None:
 def _serving(monkeypatch: pytest.MonkeyPatch, tools: list[ToolDefinition]) -> list[Any]:
     seen: list[Any] = []
 
-    async def listed(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def listed(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         seen.append(credential)
         return tools
 
@@ -657,7 +659,7 @@ def test_the_test_names_a_url_policy_refusal(monkeypatch: pytest.MonkeyPatch) ->
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
 
-    async def refused(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def refused(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         raise ConnectorUrlRefusedError("A connector may not reach 10.0.0.7.")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", refused)
@@ -674,7 +676,7 @@ def test_the_test_hides_why_a_server_failed(monkeypatch: pytest.MonkeyPatch) -> 
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
 
-    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def broken(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         raise OSError("internal detail")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
@@ -996,7 +998,7 @@ def test_the_logged_failure_names_every_type_behind_it_and_no_message(
     group.__context__ = OSError(url)
     group.__context__.__context__ = group
 
-    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def broken(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         raise group
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
@@ -1006,3 +1008,108 @@ def test_the_logged_failure_names_every_type_behind_it_and_no_message(
         "ExceptionGroup, ValueError, KeyError, OSError."
     ]
     assert "s3cret" not in caplog.text
+
+
+def _rpc_server(failing: dict[str, Any]) -> Any:
+    """An MCP server for the real client; `failing` maps a method to its status or exception."""
+
+    def handle(request: Any) -> Any:
+        message = json.loads(request.content or b"{}")
+        method = message.get("method", request.method)
+        answer = failing.get(method, 400 if method == "server/discover" else None)
+        if isinstance(answer, Exception):
+            raise answer
+        if answer is not None:
+            return httpx2.Response(answer, headers={"location": "https://moved.example/mcp"})
+        if request.method != "POST":
+            return httpx2.Response(405)
+        if "id" not in message:
+            return httpx2.Response(202)
+        result: dict[str, Any] = {"tools": [{"name": "search", "inputSchema": {"type": "object"}}]}
+        if method == "initialize":
+            result = {
+                "protocolVersion": message["params"]["protocolVersion"],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "remote", "version": "1"},
+            }
+        body = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        if method == failing.get("rpc error"):
+            body = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -1, "message": "no"}}
+        return httpx2.Response(200, headers={"mcp-session-id": "s"}, json=body)
+
+    return handle
+
+
+@pytest.mark.parametrize(
+    ("failing", "ending"),
+    [
+        ({"server/discover": 401, "initialize": 401}, " (HTTP 401)."),
+        ({"server/discover": 500, "initialize": 500}, " (HTTP 500)."),
+        ({"tools/list": 500}, " (HTTP 500)."),
+        ({"tools/list": 307}, " (HTTP 307)."),
+        ({"initialize": httpx2.ConnectError("no route")}, None),
+        ({"tools/list": httpx2.ReadTimeout("slow"), "notifications/cancelled": 503}, None),
+        ({"rpc error": "tools/list"}, None),
+    ],
+    ids=["401", "500", "after a good start", "redirect", "refused", "timed out", "rpc error"],
+)
+def test_a_failed_listing_logs_the_status_of_the_call_that_failed(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failing: dict[str, Any],
+    ending: str | None,
+) -> None:
+    """The first `server/discover` gets a 400, and the event stream and the close each a 405."""
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    url = "https://linear.example/mcp?key=s3cret"
+    shared = connector(acme, "Linear", ann, shared_credential=True, url=url)
+    got = _wire(monkeypatch, _rpc_server(failing))
+    response = _call(ann, "post", {}, str(shared.pk), "test")
+    assert (response.status_code, _listing(response)["status"]) == (502, "unreachable")
+    assert "s3cret" in str(got[0].url)
+    [message] = _errors(caplog)
+    if ending is None:
+        assert "HTTP" not in message
+    else:
+        assert message.endswith(ending)
+    assert "s3cret" not in caplog.text
+
+
+async def test_two_listings_at_once_each_report_their_own_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waiting = asyncio.Barrier(2)
+    codes = iter([401, 500])
+
+    def client(policy: Any) -> httpx2.AsyncClient:
+        code = next(codes)
+
+        async def handle(request: Any) -> Any:
+            await waiting.wait()
+            return httpx2.Response(code)
+
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+
+    monkeypatch.setattr("django_ag_ui.connectors.utils.connector_http_client", client)
+    row = TenantConnector(name="Linear", url="https://linear.example/mcp")
+    first: list[int | None] = []
+    second: list[int | None] = []
+    await asyncio.gather(
+        list_server_tools(row, None, on_status=first.append),
+        list_server_tools(row, None, on_status=second.append),
+        return_exceptions=True,
+    )
+    assert (first[-1], second[-1]) == (401, 500)
+
+
+def test_a_listing_that_works_logs_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    shared = connector(acme, "Linear", ann, shared_credential=True)
+    _wire(monkeypatch, _rpc_server({}))
+    response = _call(ann, "post", {}, str(shared.pk), "test")
+    assert [tool["name"] for tool in _listing(response)["tools"]] == ["search"]
+    assert _errors(caplog) == []

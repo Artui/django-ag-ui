@@ -48,7 +48,7 @@ def _call(user: Any, method: str, body: Any, pk: Any, store: MemoryStore | None 
 def _listed(monkeypatch: pytest.MonkeyPatch, *meanwhile: Any) -> None:
     """Serve `_VIEWED`, first sending each `(user, method, body, pk, store)` through the view."""
 
-    async def listed(connector: Any, credential: Any) -> list[ToolDefinition]:
+    async def listed(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
         for user, method, body, pk, store in meanwhile:
             response = await _view(store)(request_as(user, method, body), str(pk))
             assert response.status_code in (200, 204)

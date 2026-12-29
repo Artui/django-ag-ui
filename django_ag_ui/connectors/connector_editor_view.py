@@ -132,12 +132,18 @@ class ConnectorEditorView:
         if credential is None and not credential_is_shared(connector):
             message = "Sign in to this connector first."
             raise ConnectorRequestError(message, status=409, kind="needs_sign_in")
+        status: int | None = None
+
+        def answered(code: int | None) -> None:
+            nonlocal status
+            status = code
+
         try:
-            return await list_server_tools(connector, credential)
+            return await list_server_tools(connector, credential, on_status=answered)
         except ConnectorUrlRefusedError as error:
             raise ConnectorRequestError(str(error), status=422, kind="refused") from None
         except Exception as error:
-            failed = _type_names(error)
+            failed = _type_names(error) + (f" (HTTP {status})" if status is not None else "")
             _logger.error("Listing the tools of connector %s failed: %s.", connector.pk, failed)
             message = "The server did not list its tools."
             raise ConnectorRequestError(message, status=502, kind="unreachable") from None
