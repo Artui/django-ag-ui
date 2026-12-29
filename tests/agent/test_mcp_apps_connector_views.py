@@ -687,7 +687,7 @@ def test_with_views_off_the_view_activity_is_not_stamped(
 
 
 def _stored_view(store: Any) -> dict[str, Any]:
-    (conversation,) = store.saved
+    _, conversation = store.saved
     (activity,) = [m for m in conversation.messages if m["role"] == "activity"]
     return activity
 
@@ -733,7 +733,7 @@ def test_a_resumed_run_keeps_the_stamp_and_the_id_of_a_view_stored_before_it(
         config=build_ag_ui_config(),
         conversation_store=resumed,
         message_history=seen[-1],
-        source_messages=messages_from_jsonable(store.saved[0].messages),
+        source_messages=messages_from_jsonable(store.saved[-1].messages),
     )
 
     async def drained() -> None:
@@ -775,7 +775,7 @@ def test_a_connector_view_that_streams_after_a_later_calls_view_is_stored_as_it_
         for frame in frames
         if frame["type"] == "ACTIVITY_SNAPSHOT"
     }
-    (conversation,) = store.saved
+    _, conversation = store.saved
     stored = {m["id"]: m["content"] for m in conversation.messages if m["role"] == "activity"}
     assert [content["serverId"] for content in streamed.values()][0] == "mcp"
     assert sorted("connector" in content for content in stored.values()) == [False, True]
