@@ -625,7 +625,7 @@ class AgentSession:
                 if len(saved) < len(new_turn):
                     new_turn = saved
                     kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
-                kept = [_as_posted(message, again.get(message.id)) for message in kept]
+                kept = [_as_sent_again(message, again.get(message.id)) for message in kept]
                 kept = with_sent_prompts(kept, posted={message.id for message in new_turn})
                 if self._thread is not None and not self._answers:
                     kept, new_turn = self._as_listed(self._thread, kept, new_turn)
@@ -682,7 +682,7 @@ class AgentSession:
             made=[m for m, sent in made[at:] if not sent and m.id not in logged.turn],
             waiting=waiting,
             asked={prompt.id for prompt in thread_prompts_of(self._resumed) or ()},
-            posted=posted,
+            posted=[*posted, *(m for m, _ in _every_copy(self._dumped(logged.earlier)[0]))],
         )
         self._resumed = with_logged_steps(whole, thread, last=lacked, run_id=logged.run_id)
         return thread
@@ -816,7 +816,9 @@ class AgentSession:
     def _to_changed_files(
         self, read: list[ModelMessage], posted: Iterable[Message]
     ) -> list[Message]:
-        """The row up to a prompt whose files are not those the model reads, shown with those."""
+        """The row up to a prompt the model reads with other files; a settled row has no branch."""
+        if self._is_settled:
+            return self._row
         return to_changed_files(
             self._row,
             read,
@@ -1167,6 +1169,13 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     return posted
 
 
+def _as_sent_again(stored: Message, posted: UserMessage | None) -> Message:
+    """``stored``, or the prompt ``posted`` under its id where that says or shows another thing."""
+    if posted is None or not isinstance(stored, UserMessage):
+        return stored
+    return stored if all(ThreadPrompt.of(posted).likeness(stored)) else posted
+
+
 def _as_asked(stored: Message, asked: UserMessage | None) -> Message:
     """``_as_posted``, with its metadata: what stands in for a lost prompt has none."""
     if asked is not None and stored.metadata is None:
@@ -1179,15 +1188,15 @@ def _said_texts(messages: Iterable[Message]) -> dict[str, str]:
 
 
 def _read_since(prompt: str, thread: Sequence[Message], read: Sequence[Message]) -> list[Message]:
-    """What the model ``read`` after ``prompt``: its own run whole, once it reads a step of it."""
+    """The answer to ``prompt`` if the model ``read`` a step of it, and the turns since it read."""
     keys = {message_key(message) for message in read}
     since = [*dropwhile(lambda message: message.id != prompt, thread)][1:]
-    own = [*takewhile(lambda message: not isinstance(message, UserMessage), since)]
-    is_whole = any(message_key(message) in keys for message in own)
-    kept = own if is_whole else []
-    is_read = is_whole
-    for message in since[len(own) if is_whole else 0 :]:
-        is_read = message_key(message) in keys or (is_read and message.role == "activity")
+    own = takewhile(lambda message: not isinstance(message, UserMessage), since)
+    is_read = any(message_key(message) in keys for message in own)
+    kept: list[Message] = []
+    for message in since:
+        if isinstance(message, UserMessage):
+            is_read = message_key(message) in keys
         if is_read:
             kept.append(message)
     return kept

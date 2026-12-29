@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ag_ui.core import Message, UserMessage
+from pydantic_ai.messages import ModelMessage
 
 from django_ag_ui.agent.run_transcript import RunTranscript
 
@@ -22,6 +23,8 @@ class LoggedThread:
     """The ids of the messages that the client posted to the run."""
     queued: Mapping[str, UserMessage]
     """The prompts posted to the run with their files, by id, where a worker ran it."""
+    earlier: tuple[ModelMessage, ...]
+    """What unsaved runs before it hold of prompts that no other copy has the files of."""
     left: frozenset[str]
     """The ids of the steps in ``before`` that answered a prompt the run was then sent again."""
     edited: frozenset[str]

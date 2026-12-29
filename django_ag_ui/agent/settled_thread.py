@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from ag_ui.core import (
@@ -39,12 +39,12 @@ def settled_thread(
     made = [m for m in made if not isinstance(m, ToolMessage) or m.tool_call_id in calls]
     steps = strip_binary_content(logged.transcript.with_streamed_steps(made, compacted=True))
     steps = _closed(_unbroken(steps, streamed, made), waiting)
-    sent = _sent_whole(logged, [*row, *posted], told)
+    sent = _sent_whole(logged, [*row, *posted, *told, *logged.queued.values()])
     left = logged.left.difference(message.id for message in row)
     before = with_settled_notes(_before(logged, sent, asked), logged.noted)
     thread = [*_less_unread(before, left, told), *steps]
     thread = [message for message in thread if message.id not in logged.removed]
-    thread = _as_stored(thread, row, logged, sent)
+    thread = _as_stored(thread, row, logged)
     held = {message_key(message) for message in made}
     known = max((at for at, step in enumerate(steps, 1) if message_key(step) in held), default=0)
     return _with_models(thread, told), steps[known:]
@@ -89,14 +89,10 @@ def _calls(message: Message) -> list[str]:
     return [call.id for call in calls or ()]
 
 
-def _sent_whole(
-    logged: LoggedThread, copies: Sequence[Message], told: Sequence[Message]
-) -> dict[str, UserMessage]:
-    """The prompts the copy has without their files: each by its digest, or as last ``told``."""
-    last = [m for m in [*told, *logged.queued.values()] if isinstance(m, UserMessage)]
-    exact = [m for m in [*copies, *last] if isinstance(m, UserMessage) and _digest(m) is not None]
-    found = {message.id: message for message in last if message.id in logged.cut}
-    return found | {m.id: m for m in exact if _digest(m) == logged.cut.get(m.id)}
+def _sent_whole(logged: LoggedThread, copies: Iterable[Message]) -> dict[str, UserMessage]:
+    """The prompts of ``copies`` that the log names by their digest, having left their files out."""
+    named = [(m, _digest(m)) for m in copies if isinstance(m, UserMessage)]
+    return {m.id: m for m, digest in named if digest and digest == logged.cut.get(m.id)}
 
 
 def _digest(message: UserMessage) -> str | None:
@@ -145,23 +141,21 @@ def _as_stored(
     thread: Sequence[Message],
     row: Sequence[Message],
     logged: LoggedThread,
-    whole: Mapping[str, UserMessage],
 ) -> list[Message]:
     """``thread`` as ``row`` has it up to the last message of both, in the order of ``thread``."""
     stored = {message.id: message for message in row}
-    lost = logged.cut.keys() - whole.keys()
     own = logged.turn | logged.edited
 
     def as_held(message: Message) -> Message:
         held = stored.get(message.id)
-        if held is None or (message.id in own and not _reads_alike(message, held, lost)):
+        if held is None or (message.id in own and not _reads_alike(message, held, exact=True)):
             return message
         return _less_empty_text(held, message)
 
     def is_shared(message: Message) -> bool:
         if message.id not in stored or message.id in logged.turn:
             return False
-        return logged.follows_row or _reads_alike(message, stored[message.id], lost)
+        return logged.follows_row or _reads_alike(message, stored[message.id])
 
     end = max((at for at, message in enumerate(thread, 1) if is_shared(message)), default=0)
     ahead = thread[:end]
@@ -211,13 +205,14 @@ def _with_added(
     return out
 
 
-def _reads_alike(message: Message, stored: Message, lost: Collection[str]) -> bool:
-    """Whether ``stored`` is the prompt ``message``, or that less files a host took out of it."""
+def _reads_alike(message: Message, stored: Message, *, exact: bool = False) -> bool:
+    """Whether ``stored`` is ``message``, or where not ``exact`` that less files a host took out."""
     if not isinstance(message, UserMessage) or not isinstance(stored, UserMessage):
         return True
     posted, held = ThreadPrompt.of(message), ThreadPrompt.of(stored)
-    same_files = message.id in lost or {*held.files} <= {*posted.files}
-    return posted.text == held.text and same_files
+    if posted.text != held.text:
+        return False
+    return posted.files == held.files if exact else {*held.files} <= {*posted.files}
 
 
 def _closed(steps: Sequence[Message], waiting: Collection[str]) -> list[Message]:

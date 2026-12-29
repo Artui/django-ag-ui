@@ -884,6 +884,8 @@ class DjangoAGUIView:
             runs,
             resume_from,
             steps=steps,
+            history=message_history,
+            posted=run_input.messages,
             row=row,
             saved_by=saved_by,
             thread_id=source_thread_id,

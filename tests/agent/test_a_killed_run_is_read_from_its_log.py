@@ -19,16 +19,19 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 _OWNERS = count(10_000)
 _IMAGE = {"type": "image", "source": {"type": "data", "value": "aGkK", "mimeType": "image/png"}}
+_LINK = {"type": "image", "source": {"type": "url", "value": "https://e.x/a.png"}}
 
 
 def _posted(run: str, said: str) -> dict[str, Any]:
-    """``u1`` as a prompt, with ``*`` an edit of it, with ``!`` a picture; ``r0-c1?`` answers it."""
+    """``u1``, ``*`` edited, a picture as ``!`` bytes, ``@`` a link, ``#`` alone; ``c?`` answers."""
     if said.endswith("?"):
         call = said.rstrip("?")
         return {"id": f"{run}-t", "role": "tool", "toolCallId": call, "content": "blue"}
-    name = said.rstrip("*!")
+    name = said.rstrip("*!@#")
     text = f"{name} edited" if "*" in said else name
-    content = [{"type": "text", "text": text}, _IMAGE] if "!" in said else text
+    files = [_IMAGE] * ("!" in said or "#" in said) + [_LINK] * ("@" in said)
+    content = [*([] if "#" in said else [{"type": "text", "text": text}]), *files]
+    content = content if files else text
     return {"id": name, "role": "user", "content": content, "metadata": {"m": name}}
 
 
@@ -36,8 +39,11 @@ def _told(message: dict[str, Any]) -> str:
     """A prompt as it is posted, a call by its id, its result as ``=id`` and its note as ``+id``."""
     said = message.get("content")
     if message["role"] == "user":
-        text = said if isinstance(said, str) else said[0]["text"]
-        marks = "*" * text.endswith("edited") + "!" * (not isinstance(said, str))
+        parts = [{"type": "text", "text": said}] if isinstance(said, str) else said
+        text = "".join(part["text"] for part in parts if part["type"] == "text")
+        marks = "*" * text.endswith("edited") + "#" * (not text)
+        links = [part["source"]["type"] for part in parts if "source" in part]
+        marks += "" if marks.endswith("#") else "".join("@" if n == "url" else "!" for n in links)
         return f"{(message.get('metadata') or {}).get('m', 'nameless')}{marks}"
     if message["role"] == "tool":
         return f"={message['toolCallId']}"
@@ -255,6 +261,120 @@ _TURN = "u1 r0-c1 =r0-c1 +r0-c1"
             "u1* r2-c1 =r2-c1 +r2-c1 A2 u5 r3-c1 =r3-c1 +r3-c1 A3 u6* u8 Done",
             id="a-note-that-a-whole-thread-posted-since-left-out",
         ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2", "A1"),
+                ("r2", "r1", "u2@", "note note A2 KILLED"),
+                ("r3", "r2", "u4", "Done"),
+            ],
+            2,
+            "u1 A0 u2@ r2-c1 =r2-c1 r2-c2 =r2-c2 A2 u4 Done",
+            id="a-linked-picture-added-to-a-prompt",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2", "A1"),
+                ("r2", "r1", "u2@ u3", "note note A2 KILLED"),
+                ("r3", "r2", "u4", "Done"),
+            ],
+            1,
+            "u1 A0 u2@ u3 r2-c1 =r2-c1 r2-c2 =r2-c2 A2 u4 Done",
+            id="a-linked-picture-added-ahead-of-a-new-prompt",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2", "A1"),
+                ("r2", "r1", "u2!", "note FAIL KILLED"),
+                ("r3", "r2", "u2!", "send note A3 KILLED"),
+                ("r4", "r3", "u4", "Done"),
+            ],
+            1,
+            "u1 A0 u2! r3-c1 =r3-c1 +r3-c1 r3-c2 =r3-c2 A3 u4 Done",
+            id="a-picture-added-to-a-prompt-that-two-killed-runs-were-sent",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2#", "note FAIL KILLED"),
+                ("r2", "r1", "u2#", "send note A2 KILLED"),
+                ("r3", "r2", "u4", "Done"),
+            ],
+            2,
+            "u1 A0 u2# r2-c1 =r2-c1 +r2-c1 r2-c2 =r2-c2 A2 u4 Done",
+            id="a-picture-that-only-the-run-before-still-holds",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2!", "note FAIL KILLED"),
+                ("r2", "r1", "u3", "note note A2 KILLED"),
+                ("r3", "r2", "u4", "note note A3 KILLED"),
+                ("r4", "r3", "u5", "Done"),
+            ],
+            2,
+            "u1 A0 u2! r1-c1 =r1-c1 u3 r2-c1 =r2-c1 r2-c2 =r2-c2 A2"
+            " u4 r3-c1 =r3-c1 r3-c2 =r3-c2 A3 u5 Done",
+            id="a-picture-that-only-a-run-further-back-still-holds",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2", "A1"),
+                ("r2", "r0", "u2@", "note note A2"),
+                ("r3", "r1", "u3", "A3"),
+                ("r4", "r2", "u4", "Done"),
+            ],
+            1,
+            "u1 A0 u2@ r2-c1 =r2-c1 r2-c2 =r2-c2 A2 u4 Done",
+            id="a-linked-picture-added-to-a-run-from-before-another",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2!", "note note A1"),
+                ("r2", "r0", "u2@", "A2"),
+                ("r3", "r1", "u4", "Done"),
+            ],
+            1,
+            "u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done",
+            id="another-branch-has-a-picture-for-one-in-no-store",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2", "send ask KILLED"),
+                ("r2", "r1", "u2! r1-c2?", "A2 KILLED"),
+                ("r3", "r2", "u3", "Done"),
+            ],
+            None,
+            "u1 A0 u2! r1-c1 =r1-c1 +r1-c1 r1-c2 =r1-c2 A2 u3 Done",
+            id="a-picture-added-ahead-of-an-answer",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2!", "send ask KILLED"),
+                ("r2", "r1", "u2@ r1-c2?", "A2 KILLED"),
+                ("r3", "r2", "u3", "Done"),
+            ],
+            None,
+            "u1 A0 u2@ r1-c1 =r1-c1 +r1-c1 r1-c2 =r1-c2 A2 u3 Done",
+            id="a-picture-replaced-ahead-of-an-answer",
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1", "A0"),
+                ("r1", "r0", "u2!", "send ask"),
+                ("r2", "r1", "u3 r1-c2?", "A2 KILLED"),
+                ("r3", "r1", "u2@ r1-c2?", "Done"),
+            ],
+            None,
+            "u1 A0 u2@ r1-c1 =r1-c1 +r1-c1 r1-c2 =r1-c2 Done",
+            id="a-picture-replaced-ahead-of-an-answer-given-twice",
+        ),
     ],
 )
 async def test_a_killed_run_is_stored_as_its_saved_twin(
@@ -318,6 +438,41 @@ async def test_a_call_stays_where_an_edit_takes_the_answer_posted_after_the_prom
     assert played.told() == stored
 
 
+@pytest.mark.parametrize(
+    "runs",
+    [
+        [("r1", "r0", "u2 u3", "note note A1 KILLED"), ("r2", "r1", "u2", "Done")],
+        [
+            ("r1", "r0", "u2", "note note A1 KILLED"),
+            ("r2", "r1", "u3", "note A2 KILLED"),
+            ("r3", "r2", "u2", "Done"),
+        ],
+    ],
+    ids=["posted-with-it", "posted-after-it"],
+)
+async def test_a_prompt_asked_again_drops_an_answer_to_a_later_one_that_the_model_lost(
+    runs: list[tuple[str, str | None, str, str]],
+) -> None:
+    played = _Played(keep=1)
+    for run in [("r0", None, "u1", "A0"), *runs]:
+        await played.run(*run)
+
+    assert played.told() == "u1 A0 u2 Done"
+
+
+@pytest.mark.parametrize("keep", [1, 2])
+@pytest.mark.parametrize("first", ["u1!", "u1@"], ids=["bytes", "linked"])
+async def test_an_edit_whose_picture_is_in_no_store_keeps_its_new_text_alone(
+    first: str, keep: int
+) -> None:
+    played = _Played(keep=keep)
+    await played.run("r0", None, first, "A0")
+    await played.run("r1", "r0", "u1*! u3", "note note A1 KILLED")
+    await played.run("r2", "r1", "u4", "Done")
+
+    assert played.told() == "u1* u3 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done"
+
+
 def _without(*places: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
     return lambda held: [message for at, message in enumerate(held) if at not in places]
 
@@ -345,13 +500,18 @@ def _of_a_host(change: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -
 
 
 async def _changed(
-    first: str, change: Any, keep: int | None, *, after_the_kill: bool = True
+    first: str,
+    change: Any,
+    keep: int | None,
+    *,
+    after_the_kill: bool = True,
+    asked: str = "u1",
 ) -> list[_Played]:
     """Killed and saved, a thread that a host changes on one side of the run that is killed."""
     both = []
     for kills in (True, False):
         played = _Played(kills=kills, keep=keep)
-        await played.run("r0", None, "u1", first)
+        await played.run("r0", None, asked, first)
         if not after_the_kill:
             await played.host(change)
         await played.run("r1", "r0", "u2", "draw A1 KILLED")
@@ -396,6 +556,26 @@ async def test_a_change_of_the_last_message_does_not_outlast_the_next_run(
 
     assert killed.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
     assert killed.thread == saved.thread
+
+
+def _less_pictures(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {**message, "content": message["content"][:1]}
+        if isinstance(message.get("content"), list)
+        else message
+        for message in held
+    ]
+
+
+@pytest.mark.parametrize("after_the_kill", [True, False], ids=["since", "before"])
+async def test_a_picture_that_a_host_took_out_costs_the_thread_no_step(
+    after_the_kill: bool,
+) -> None:
+    both = await _changed("draw A0", _less_pictures, 1, after_the_kill=after_the_kill, asked="u1!")
+    killed, saved = both
+
+    assert killed.told() == "u1! r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
+    assert saved.told() == killed.told()
 
 
 def _less(role: str) -> Any:

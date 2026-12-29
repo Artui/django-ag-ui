@@ -15,8 +15,10 @@ from ag_ui.core import (
 )
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
+from pydantic_ai.messages import ModelMessage
 
 from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.earlier_prompts import earlier_prompts
 from django_ag_ui.agent.logged_start import logged_start
 from django_ag_ui.agent.logged_steps import logged_steps
 from django_ag_ui.agent.noted_since import noted_since
@@ -34,6 +36,8 @@ async def logged_thread(
     run_id: str,
     *,
     steps: Any,
+    history: Sequence[ModelMessage],
+    posted: Sequence[Message],
     row: Sequence[Message] | None,
     saved_by: str | None,
     thread_id: str,
@@ -80,14 +84,22 @@ async def logged_thread(
     if parent is None and calls and saved_by is not None:
         among = {"calls": calls, "thread_id": thread_id, "request": request}
         noted = await noted_since(runs, steps, saved_by, run_id, **among)
+    queued = _queued(events[0])
+    edited = await _edited(copy, turn, row or (), parent, saved_by, read)
+    whole = ThreadBeforeRun.entry([*(row or ()), *posted])["value"]["cut"].items()
+    prompts = {m["id"] for m in copy["messages"] if m.get("role", "user") == "user"}
+    lost = {name for name, digest in copy["cut"].items() if (name, digest) not in whole}
+    lost &= prompts - queued.keys() - (stored - turn - edited)
+    earlier = await earlier_prompts(steps, history, lost, parent=parent, saved_by=saved_by)
     return LoggedThread(
         run_id=run_id,
         before=tuple(copy["messages"]),
         cut=copy["cut"],
         turn=turn,
-        queued=_queued(events[0]),
+        queued=queued,
+        earlier=tuple(earlier),
         left=left,
-        edited=await _edited(copy, turn, row or (), parent, saved_by, read),
+        edited=edited,
         removed=frozenset(removed),
         noted=noted,
         follows_row=saved_by is not None and saved_by == parent,
