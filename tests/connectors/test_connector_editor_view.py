@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx2
 import pytest
 from asgiref.sync import async_to_sync
 from django.contrib.auth.models import AnonymousUser
@@ -11,6 +12,7 @@ from django.test import RequestFactory
 from django_spec_agents.connectors import (
     ApprovedTool,
     ConnectorUrlRefusedError,
+    CredentialHolder,
     TokenPair,
     snapshot_tool,
 )
@@ -28,6 +30,13 @@ _SEARCH = ToolDefinition(
     name="search", description="Find.", parameters_json_schema={"type": "object"}
 )
 _SEND = ToolDefinition(name="send", description="Send.", parameters_json_schema={"type": "object"})
+
+
+class _SignedIn(MemoryStore):
+    """Holds a token for whoever asks, as after a sign-in."""
+
+    async def get(self, connector: Any, user: Any) -> str:
+        return "token"
 
 
 def _call(
@@ -228,7 +237,12 @@ def test_one_tool_echoing_view_uri_lists_the_server_and_a_tool_without_it_keeps_
     mine.save()
     _serving(monkeypatch, [_VIEWED, _SEND])
     tools = [_echoed(_VIEWED), {**_reviewed(_SEND), "schemaHash": "sent"}]
-    assert _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk)).status_code == 200
+    assert (
+        _call(
+            ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk), store=_SignedIn()
+        ).status_code
+        == 200
+    )
     mine.refresh_from_db()
     assert mine.get_approved_tools() == (
         snapshot_tool(_VIEWED),
@@ -245,7 +259,9 @@ def test_an_echo_equal_to_the_live_view_stores_the_live_view(
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [tool])
-    response = _call(ann, "put", {"name": "Linear", "tools": [_echoed(tool)]}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear", "tools": [_echoed(tool)]}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 200
     mine.refresh_from_db()
     assert mine.get_approved_tools() == (snapshot_tool(tool),)
@@ -261,7 +277,9 @@ def test_an_echo_that_differs_from_the_live_view_is_409_and_saves_nothing(
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_VIEWED])
     tools = [_echoed(_VIEWED, viewUri=echo)]
-    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk), store=_SignedIn()
+    )
     assert (response.status_code, _listing(response)["field"]) == (409, "tools")
     assert "changed on the server since it was reviewed" in _listing(response)["error"]
     mine.refresh_from_db()
@@ -274,7 +292,9 @@ def test_an_echo_of_a_view_the_server_dropped_is_409(monkeypatch: pytest.MonkeyP
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_SEARCH])
     tools = [_echoed(_SEARCH, viewUri="ui://linear/search")]
-    response = _call(ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear", "tools": tools}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 409
 
 
@@ -286,7 +306,9 @@ def test_an_echoed_tool_the_server_no_longer_lists_is_409_with_its_own_message(
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_SEND])
     tools = [_echoed(_SEARCH)]
-    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk), store=_SignedIn()
+    )
     assert (response.status_code, _listing(response)["field"]) == (409, "tools")
     assert _listing(response)["error"] == "search is no longer listed by the server: test again."
     mine.refresh_from_db()
@@ -301,7 +323,9 @@ def test_an_echo_with_a_stale_hash_is_409_and_saves_nothing(
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_SEARCH])
     tools = [_echoed(_SEARCH, schemaHash="stale")]
-    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk), store=_SignedIn()
+    )
     assert (response.status_code, _listing(response)["field"]) == (409, "tools")
     assert "changed on the server since it was reviewed" in _listing(response)["error"]
     mine.refresh_from_db()
@@ -316,7 +340,9 @@ def test_a_failing_echoed_tool_saves_the_others_not_either(
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_SEARCH, _SEND])
     tools = [_reviewed(_SEND), _echoed(_SEARCH, schemaHash="stale")]
-    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 409
     mine.refresh_from_db()
     assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
@@ -332,7 +358,7 @@ def test_an_approval_the_server_cannot_list_for_is_502(monkeypatch: pytest.Monke
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
     body = {"name": "Linear", "tools": [_echoed(_SEARCH)]}
-    response = _call(ann, "put", body, str(mine.pk))
+    response = _call(ann, "put", body, str(mine.pk), store=_SignedIn())
     assert response.status_code == 502
     assert _listing(response) == {
         "error": "The server did not list its tools.",
@@ -349,7 +375,7 @@ def test_the_test_shows_each_view_and_whether_it_changed_since_approval(
     mine.set_approved_tools([snapshot_tool(_SEARCH), snapshot_tool(_SEND)])
     mine.save()
     _serving(monkeypatch, [_VIEWED, _SEND])
-    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test", store=_SignedIn()))
     views = {t["name"]: (t["status"], t["viewUri"], t["viewChanged"]) for t in body["tools"]}
     assert views == {
         "search": ("approved", "ui://linear/search", True),
@@ -360,7 +386,7 @@ def test_the_test_shows_each_view_and_whether_it_changed_since_approval(
     mine.set_approved_tools([snapshot_tool(_SEARCH), ApprovedTool("send", hashed, "ui://old")])
     mine.save()
     _serving(monkeypatch, [reworded, _SEND])
-    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test", store=_SignedIn()))
     assert [(t["status"], t["viewChanged"]) for t in body["tools"]] == [
         ("changed", False),
         ("approved", False),
@@ -368,7 +394,7 @@ def test_the_test_shows_each_view_and_whether_it_changed_since_approval(
     mine.set_approved_tools([snapshot_tool(_VIEWED)])
     mine.save()
     _serving(monkeypatch, [_VIEWED, _SEND])
-    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test", store=_SignedIn()))
     assert [(t["status"], t["viewChanged"]) for t in body["tools"]] == [
         ("approved", False),
         ("new", False),
@@ -635,7 +661,7 @@ def test_the_test_names_a_url_policy_refusal(monkeypatch: pytest.MonkeyPatch) ->
         raise ConnectorUrlRefusedError("A connector may not reach 10.0.0.7.")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", refused)
-    response = _call(ann, "post", {}, str(mine.pk), "test")
+    response = _call(ann, "post", {}, str(mine.pk), "test", store=_SignedIn())
     assert response.status_code == 422
     assert _listing(response) == {
         "error": "A connector may not reach 10.0.0.7.",
@@ -652,7 +678,7 @@ def test_the_test_hides_why_a_server_failed(monkeypatch: pytest.MonkeyPatch) -> 
         raise OSError("internal detail")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
-    response = _call(ann, "post", {}, str(mine.pk), "test")
+    response = _call(ann, "post", {}, str(mine.pk), "test", store=_SignedIn())
     assert response.status_code == 502
     assert b"internal detail" not in response.content
 
@@ -745,7 +771,7 @@ def test_the_test_lists_app_only_tools_apart_and_off(monkeypatch: pytest.MonkeyP
     mine.set_approved_tools([snapshot_tool(_APP)])
     mine.save()
     _serving(monkeypatch, [_SEARCH, _APP])
-    body = _listing(_call(ann, "post", {}, str(mine.pk), "test"))
+    body = _listing(_call(ann, "post", {}, str(mine.pk), "test", store=_SignedIn()))
     assert [tool["name"] for tool in body["tools"]] == ["search"]
     (app,) = body["appTools"]
     assert (app["name"], app["status"], app["allowed"]) == ("move", "approved", False)
@@ -758,7 +784,9 @@ def test_an_app_only_tool_is_saved_as_the_live_snapshot(monkeypatch: pytest.Monk
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_APP])
-    response = _call(ann, "put", {"name": "Linear", "tools": [_app_echo()]}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear", "tools": [_app_echo()]}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 200
     mine.refresh_from_db()
     (saved,) = mine.get_approved_tools()
@@ -783,8 +811,11 @@ def test_an_app_only_tool_the_client_misdescribes_saves_nothing(
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_APP])
     tool = {k: v for k, v in _app_echo(**changes).items() if v is not None or k != "viewUri"}
-    response = _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 409
+    assert "test again" in _listing(response)["error"]
     mine.refresh_from_db()
     assert mine.get_approved_tools() == ()
 
@@ -799,8 +830,11 @@ def test_an_echo_whose_audience_differs_from_the_live_one_is_409(
     live = _VIEWED if app_only else _APP
     _serving(monkeypatch, [live])
     tool = {**_echoed(live), "appOnly": app_only}
-    response = _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 409
+    assert "changed on the server" in _listing(response)["error"]
 
 
 def test_a_later_save_without_the_marker_keeps_a_held_app_only_tool_app_only(
@@ -835,7 +869,9 @@ def test_an_app_only_tool_without_a_view_is_saved_from_the_listing_without_a_vie
     mine = connector(acme, "Linear", ann)
     _serving(monkeypatch, [_BARE_APP])
     tool = {**_reviewed(_BARE_APP), "appOnly": True}
-    response = _call(ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    response = _call(
+        ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk), store=_SignedIn()
+    )
     assert response.status_code == 200
     mine.refresh_from_db()
     (saved,) = mine.get_approved_tools()
@@ -854,3 +890,119 @@ def test_a_held_app_only_tool_is_not_always_allowed_by_a_put_that_omits_the_mark
     assert json.loads(response.content)["field"] == "tools"
     mine.refresh_from_db()
     assert mine.get_always_allowed_tools() == frozenset()
+
+
+def _wire(monkeypatch: pytest.MonkeyPatch, handle: Any) -> list[Any]:
+    """The real listing over a transport `handle` answers; returns the requests it got."""
+    got: list[Any] = []
+
+    def recorded(request: Any) -> Any:
+        got.append(request)
+        return handle(request)
+
+    transport = httpx2.MockTransport(recorded)
+    monkeypatch.setattr(
+        "django_ag_ui.connectors.utils.connector_http_client",
+        lambda policy: httpx2.AsyncClient(transport=transport),
+    )
+    return got
+
+
+def _test_or_approve(user: Any, mine: Any, method: str, store: MemoryStore | None = None) -> Any:
+    if method == "post":
+        return _call(user, "post", {}, str(mine.pk), "test", store)
+    body = {"name": "Renamed", "tools": [_echoed(_SEARCH)]}
+    return _call(user, "put", body, str(mine.pk), store=store)
+
+
+@pytest.mark.parametrize("method", ["post", "put"])
+def test_a_member_who_never_signed_in_is_asked_to_and_the_server_is_not_called(
+    monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    got = _wire(monkeypatch, lambda request: httpx2.Response(401))
+    response = _test_or_approve(ann, mine, method)
+    assert (response.status_code, got) == (409, [])
+    assert _listing(response) == {
+        "error": "Sign in to this connector first.",
+        "status": "needs_sign_in",
+    }
+    mine.refresh_from_db()
+    assert (mine.name, mine.get_approved_tools()) == ("Linear", ())
+
+
+@pytest.mark.parametrize("by_method", [False, True])
+@pytest.mark.parametrize("method", ["post", "put"])
+def test_a_shared_connector_with_no_credential_still_calls_the_server(
+    monkeypatch: pytest.MonkeyPatch, method: str, by_method: bool
+) -> None:
+    """`by_method`: a host's `credential_holder()` says it is shared, its field does not."""
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    shared = connector(acme, "Linear", ann, shared_credential=not by_method)
+    if by_method:
+        monkeypatch.setattr(
+            TenantConnector, "credential_holder", lambda self: CredentialHolder.SHARED
+        )
+    seen = _serving(monkeypatch, [_SEARCH])
+    response = _test_or_approve(ann, shared, method)
+    assert (response.status_code, seen) == (200, [None])
+
+
+@pytest.mark.parametrize("method", ["post", "put"])
+def test_a_failed_listing_is_logged_without_the_url_it_names(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, method: str
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann, url="https://linear.example/mcp?key=s3cret")
+    store = MemoryStore()
+    store.held[(mine.pk, ann.pk)] = "ann-token"
+    named: list[str] = []
+
+    def unreachable(request: Any) -> Any:
+        named.append(str(request.url))
+        raise httpx2.ConnectError(f"cannot reach {request.url}", request=request)
+
+    _wire(monkeypatch, unreachable)
+    response = _test_or_approve(ann, mine, method, store)
+    assert response.status_code == 502
+    assert _listing(response) == {
+        "error": "The server did not list its tools.",
+        "status": "unreachable",
+    }
+    assert "s3cret" in named[0]
+    messages = _errors(caplog)
+    assert len(messages) == 1
+    message = messages[0]
+    assert message.startswith(f"Listing the tools of connector {mine.pk} failed: ")
+    assert "ConnectError" in message
+    assert "s3cret" not in caplog.text
+    assert "ann-token" not in caplog.text
+
+
+def test_the_logged_failure_names_every_type_behind_it_and_no_message(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A group's member, a cause, a context and a chain that loops back on itself."""
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    shared = connector(acme, "Linear", ann, shared_credential=True)
+    url = "https://ann:s3cret@linear.example/mcp?key=s3cret"
+    group = ExceptionGroup(url, [ValueError(url)])
+    group.__cause__ = KeyError(url)
+    group.__context__ = OSError(url)
+    group.__context__.__context__ = group
+
+    async def broken(connector: Any, credential: Any) -> list[ToolDefinition]:
+        raise group
+
+    monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", broken)
+    assert _call(ann, "post", {}, str(shared.pk), "test").status_code == 502
+    assert _errors(caplog) == [
+        f"Listing the tools of connector {shared.pk} failed: "
+        "ExceptionGroup, ValueError, KeyError, OSError."
+    ]
+    assert "s3cret" not in caplog.text

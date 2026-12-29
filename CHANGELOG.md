@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The connectors editor's test no longer calls a server for a member who never signed in to it.**
+  On a connector that is not shared, with no credential stored for the caller, the test is `409`
+  with `"status": "needs_sign_in"`, and so is a `PUT` that approves views. A shared connector with no
+  credential is tested as before.
+- **A server the test cannot list is logged.** The `django_ag_ui.connectors` logger gets an error
+  with the connector's id and the class names of what was raised, with no message or traceback, since
+  either can quote a URL that holds a key. The `502` answer is unchanged.
+
 ## [0.135.0] — 2026-12-28
 
 ### Changed
