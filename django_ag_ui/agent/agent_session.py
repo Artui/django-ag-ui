@@ -150,7 +150,7 @@ from django_ag_ui.agent.with_unsaved_prompts import with_unsaved_prompts
 from django_ag_ui.agent.without_dropped_results import without_dropped_results
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
-from django_ag_ui.agent.without_server_files import without_server_files
+from django_ag_ui.agent.without_server_files import without_server_files as _without_server_files
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 from django_ag_ui.agent.without_unread_turns import without_unread_turns
@@ -883,7 +883,7 @@ class AgentSession:
         files = self._config.preserve_file_data
         dumped = EnqueuedDumpAdapter.dump_messages(shown, preserve_file_data=files)
         named = under_sent_ids(dumped)
-        return without_server_files(shown, named), history_prompts(shown, named)
+        return _without_server_files(shown, named), history_prompts(shown, named)
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
