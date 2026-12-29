@@ -120,8 +120,8 @@ async def test_a_thread_the_release_before_saved_ends_where_that_run_did(
         (True, None, "u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 u3 A2 u4 Done"),
         (True, 1, "u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 u3 A2 u4 Done"),
         (False, None, "u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 u3 A2 u4 Done"),
-        # Nothing holds the second turn any more, but the row still has the first one whole.
-        (False, 1, "u1 A0 u3 A2 u4 Done"),
+        # Nothing holds the second prompt any more, but the history has the call it left open.
+        (False, 1, "u1 A0 r1-c2 =r1-c2 u3 A2 u4 Done"),
     ],
     ids=["logged-whole", "logged-compacted", "unlogged-whole", "unlogged-compacted"],
 )

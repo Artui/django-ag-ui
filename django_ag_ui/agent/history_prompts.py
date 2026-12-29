@@ -7,7 +7,7 @@ from ag_ui.core import Message, UserMessage
 from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
 
 from django_ag_ui.agent.is_kept_copy import is_kept_copy
-from django_ag_ui.agent.said_prompts import said_prompts
+from django_ag_ui.agent.said_prompt_of import said_prompt_of
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 
 
@@ -21,7 +21,7 @@ def history_prompts(
         for part in message.parts
         if isinstance(part, UserPromptPart)
     ]
-    said = [said_prompts(message)[0] for message in dumped if isinstance(message, UserMessage)]
+    said = [said_prompt_of(message) for message in dumped if isinstance(message, UserMessage)]
     if len(said) != len(parts):
         return {}
     copied = [is_kept_copy(part) for part in parts]

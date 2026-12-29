@@ -562,10 +562,8 @@ class AgentSession:
         runs = zip(self._resumed, named, strict=True)
         whole = [replace(m, run_id=by) for m, by in runs if by not in later]
         told = [message for message, _ in self._copies(self._resumed)]
-        made = self._copies([m for m in whole if m.run_id == run.run_id])
-        calls = [m for m in run.messages or () if calls_of(m) or isinstance(m, ToolMessage)]
-        ids_of = {message_key(m): m.id for m in calls}
-        made = [(m.model_copy(update={"id": ids_of.get(message_key(m), m.id)}), s) for m, s in made]
+        own = [m for m in whole if m.run_id == run.run_id]
+        made = self._copies(own, known=run.messages or ())
         at = next((at for at, (m, _) in enumerate(made) if _is_answer(m)), len(made))
         asks = next(
             (n for n, (m, sent) in enumerate(made) if sent and isinstance(m, UserMessage)), 0
@@ -658,7 +656,7 @@ class AgentSession:
         unmarked = run is not None and run.messages is not None
         return with_history(
             row,
-            self._copies(history),
+            self._copies(history, known=row),
             listed,
             compacted=compacted,
             waiting=waiting,
@@ -710,8 +708,14 @@ class AgentSession:
         named = under_sent_ids(dumped)
         return _without_server_files(shown, named), history_prompts(shown, named)
 
-    def _copies(self, history: Sequence[ModelMessage]) -> list[tuple[Message, bool]]:
-        return every_copy(self._dumped(history)[0])
+    def _copies(
+        self, history: Sequence[ModelMessage], *, known: Sequence[Message] = ()
+    ) -> list[tuple[Message, bool]]:
+        """``history`` as messages, a call or result of ``known`` under the id it has there."""
+        calls = [m for m in known if calls_of(m) or isinstance(m, ToolMessage)]
+        ids = {message_key(m): m.id for m in calls}
+        copies = every_copy(self._dumped(history)[0])
+        return [(m.model_copy(update={"id": ids.get(message_key(m), m.id)}), s) for m, s in copies]
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
