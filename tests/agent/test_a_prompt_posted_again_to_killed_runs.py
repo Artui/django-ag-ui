@@ -202,7 +202,7 @@ async def test_a_saved_run_that_was_posted_nothing_is_stored_once(
 
 
 @pytest.mark.parametrize("strategy", [_sliding, _summarizing])
-async def test_a_prompt_the_compaction_lost_keeps_the_turn_after_it_when_asked_again(
+async def test_a_prompt_the_compaction_lost_drops_the_turn_after_it_when_asked_again(
     strategy: Any,
 ) -> None:
     thread = await _two_turns("forgetful", strategy, 5)
@@ -212,8 +212,8 @@ async def test_a_prompt_the_compaction_lost_keeps_the_turn_after_it_when_asked_a
     await thread.turn("m5", source="m4", posted=[_user("m3", "m3")], killed=True)
     await thread.turn("m6", source="m5")
 
-    assert [name for name, _ in _asked(thread)] == ["m1", "m2", "m4", "m3", "m6"]
-    assert "Answer 6." in _said(thread.row)
+    assert [name for name, _ in _asked(thread)] == ["m1", "m2", "m3", "m6"]
+    assert "Answer 6." not in _said(thread.row)
 
 
 async def test_unanswered_runs_that_called_a_tool_store_each_step_once() -> None:

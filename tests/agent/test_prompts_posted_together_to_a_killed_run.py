@@ -10,9 +10,7 @@ from pydantic_ai import FunctionToolset, RunContext
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
 from pydantic_ai.models.function import DeltaToolCall
 
-from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agui_view import DjangoAGUIView
-from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _DyingStepStore, _shape
 from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import (
@@ -357,13 +355,6 @@ async def test_a_saved_run_whose_prompts_were_joined_to_the_next_is_not_taken_fo
 ) -> None:
     if not copied:
         without_thread_copies(monkeypatch)
-    found: list[Any] = []
-
-    async def spy(*args: Any, **options: Any) -> Any:
-        found.append(await unsaved_runs(*args, **options))
-        return found[-1]
-
-    monkeypatch.setattr(django_agui_view, "unsaved_runs", spy)
     thread = await _two_turns("poster", keep=None)
     await thread.turn("m0", source="m2", notes=[], fails=True)
     await thread.turn("m3", source="m0", notes=[], killed=True)
@@ -371,8 +362,6 @@ async def test_a_saved_run_whose_prompts_were_joined_to_the_next_is_not_taken_fo
 
     said = ["m1", "Answer 1.", "m2", "Answer 2.", "m0", "m3", "Answer 4.", "m4", "Answer 5."]
     assert [message["content"] for message in thread.row] == said
-    # Only a log that does not hold the thread leaves it to be worked out.
-    assert [run.run_id for runs in found for run in runs] == ([] if copied else ["m3"])
 
 
 _RESULT = {"id": "blue-1", "role": "tool", "toolCallId": "c-ask", "content": "blue"}

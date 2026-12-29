@@ -554,7 +554,12 @@ class AgentSession:
         posted = self._run_input.messages
         waiting |= {m.tool_call_id for m in posted if isinstance(m, ToolMessage)}
         named = accumulate((m.run_id for m in self._resumed), lambda last, now: now or last)
-        whole = [replace(m, run_id=by) for m, by in zip(self._resumed, named, strict=True)]
+        later, one = set[str | None](), self._from
+        while one is not None and one is not run:
+            later.add(one.run_id)
+            one = one.before
+        runs = zip(self._resumed, named, strict=True)
+        whole = [replace(m, run_id=by) for m, by in runs if by not in later]
         told = [message for message, _ in self._copies(self._resumed)]
         made = self._copies([m for m in whole if m.run_id == run.run_id])
         at = next((at for at, (m, _) in enumerate(made) if _is_answer(m)), len(made))
