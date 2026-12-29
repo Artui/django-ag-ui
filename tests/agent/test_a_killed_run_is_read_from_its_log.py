@@ -401,6 +401,20 @@ _TURN = "u1 r0-c1 =r0-c1 +r0-c1"
             "u1# r1-c1 =r1-c1 r1-c2 =r1-c2 u3 A2 u4 r3-c1 =r3-c1 r3-c2 =r3-c2 A3 u5 Done",
             id="a-picture-where-the-model-reads-the-prompt-from-before-it",
         ),
+        *(
+            pytest.param(
+                [
+                    ("r0", None, "u1", "A0"),
+                    ("r1", "r0", "u2", "note ask KILLED"),
+                    ("r2", "r1", "r1-c2? u3", "draw A2 KILLED"),
+                    ("r3", "r2", again, "note Done"),
+                ],
+                None,
+                f"u1 A0 u2 r1-c1 =r1-c1 r1-c2 =r1-c2 {again} r3-c1 =r3-c1 Done",
+                id=f"an-answer-posted-with-a-prompt-that-is-{how}",
+            )
+            for again, how in (("u3", "asked-again"), ("u3*", "edited"))
+        ),
     ],
 )
 async def test_a_killed_run_is_stored_as_its_saved_twin(

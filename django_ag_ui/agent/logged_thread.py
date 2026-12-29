@@ -114,7 +114,7 @@ async def logged_thread(
 def _never_stored(names: Collection[str], saved: list[dict[str, Any]]) -> set[str]:
     copy = _copy(saved)
     if copy is None:
-        return set()
+        return {*names}
     held = {message["id"] for message in copy["messages"]}
     # A run that failed leaves the notes and the reasoning of its own out of what it saves.
     if not any(event["type"] == "RUN_ERROR" for event in saved):
