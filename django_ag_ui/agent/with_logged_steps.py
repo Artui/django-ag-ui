@@ -4,11 +4,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage, UserMessage
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai.messages import ModelMessage, ModelRequest
 from pydantic_ai.ui._utils import get_ui_message_id
 
+from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
+from django_ag_ui.agent.types.client_prompt import ClientPrompt
 
 
 def with_logged_steps(
@@ -46,10 +48,24 @@ def with_logged_steps(
         if after is None or not lost or len(lost) < len(names):
             continue
         at = max(at for at, one in enumerate(whole, 1) if after in _names(one))
+        whole[at - 1 : at] = parts = _ahead_of_its_prompts(whole[at - 1])
+        at += len(parts) > 1 and after not in _names(parts[0])
         whole[at:at] = _loaded([message], calls, whole[at - 1].run_id)
         held.update(names)
         after = names[-1]
     return whole
+
+
+def _ahead_of_its_prompts(message: ModelMessage) -> list[ModelMessage]:
+    """``message`` as the results it opens with, then the prompts a client posted with them."""
+    sent = [part for part, held in client_prompts_of(message) if held is not None and held.id]
+    at = next((at for at, part in enumerate(message.parts) if sent and part is sent[0]), 0)
+    if not isinstance(message, ModelRequest) or not at:
+        return [message]
+    drop = ("__pydantic_ai__", ClientPrompt.KEY)
+    marks = {key: mark for key, mark in (message.metadata or {}).items() if key not in drop}
+    results = replace(message, parts=message.parts[:at], metadata=marks or None)
+    return [results, replace(message, parts=message.parts[at:])]
 
 
 def _loaded(

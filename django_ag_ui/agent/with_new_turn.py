@@ -26,7 +26,7 @@ def with_new_turn(
         again[m.id] if m.id in again and not _alike(again[m.id], m) else m
         for m in _less_open(kept, open_calls - answered - {*waiting})
     ]
-    return kept, [message for message in turn if message.id not in again]
+    return kept, [message for message in turn if message.id not in held]
 
 
 def _up_to(thread: Sequence[Message], prompts: Collection[str]) -> list[Message]:

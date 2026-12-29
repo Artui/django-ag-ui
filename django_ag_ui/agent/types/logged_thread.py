@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ag_ui.core import UserMessage
+
 from django_ag_ui.agent.run_transcript import RunTranscript
 
 
@@ -18,6 +20,10 @@ class LoggedThread:
     """The digest of each message of ``before`` that lost its file bytes, by id."""
     turn: frozenset[str]
     """The ids of the messages that the client posted to the run."""
+    queued: Mapping[str, UserMessage]
+    """The prompts posted to the run with their files, by id, where a worker ran it."""
+    left: frozenset[str]
+    """The ids of the steps in ``before`` that answered a prompt the run was then sent again."""
     follows_row: bool
     """Whether the run went on from the one that last saved the thread."""
     transcript: RunTranscript

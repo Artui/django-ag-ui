@@ -7,7 +7,7 @@ import warnings
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, NamedTuple, cast
+from typing import Any, cast
 
 from ag_ui.core import Message, UserMessage
 from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -94,8 +94,7 @@ from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
-from django_ag_ui.agent.types.logged_thread import LoggedThread
-from django_ag_ui.agent.types.saved_run import SavedRun
+from django_ag_ui.agent.types.settled_run import SettledRun
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
@@ -472,7 +471,7 @@ class DjangoAGUIView:
         prepared = await self._prepare_run(request, run_input, resume_from, parked=parked)
         if isinstance(prepared, HttpResponseBase):
             return prepared
-        message_history, source_messages, unsaved, logged, settled = prepared
+        message_history, source_messages, unsaved = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
         if await self._lost_its_chain(stored, run_input.thread_id) or (
             stored is None and await self._answers_a_lost_thread(request, run_input, parked)
@@ -499,8 +498,6 @@ class DjangoAGUIView:
             "message_history": message_history,
             "source_messages": source_messages,
             "unsaved": unsaved,
-            "logged": logged,
-            "settled": settled,
             "stored_messages": stored_messages,
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
@@ -614,8 +611,6 @@ class DjangoAGUIView:
         message_history: list[Any] | None = None,
         source_messages: list[Message] | None = None,
         unsaved: Sequence[UnsavedRun] = (),
-        logged: LoggedThread | None = None,
-        settled: bool = False,
         stored_messages: list[Message] | None = None,
         timeout: float | None = None,
         capabilities: Sequence[Any] = (),
@@ -659,8 +654,6 @@ class DjangoAGUIView:
             message_history=message_history,
             source_messages=source_messages,
             unsaved_runs=unsaved,
-            logged_thread=logged,
-            settled=settled,
             stored_messages=stored_messages,
             timeout=timeout,
             deferred_tool_results=deferred_tool_results,
@@ -858,11 +851,11 @@ class DjangoAGUIView:
         resume_from: str | None,
         *,
         parked: bool,
-    ) -> _Prepared | HttpResponseBase:
+    ) -> tuple[list[Any] | None, list[Message] | None, Sequence[UnsavedRun]] | HttpResponseBase:
         """Refuse ids the stores cannot hold, then load what a resume seeds the run with."""
         self._preflight_identifiers(request, run_input, resume_from)
         if resume_from is None:
-            return _Prepared()
+            return None, None, []
         loaded = await self._load_resume_history(request, run_input, resume_from, parked=parked)
         if loaded is None:
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
@@ -881,20 +874,20 @@ class DjangoAGUIView:
         row, saved_by = await self._source_messages(request, source_thread_id)
         runs = self._owning_store(request)
         if runs is None or source_thread_id is None:
-            return _Prepared(message_history, row)
+            return message_history, row, []
         if row is not None and saved_by == resume_from:
             prompts = tuple(message for message in row if isinstance(message, UserMessage))
-            return _Prepared(message_history, row, [SavedRun(resume_from, prompts)], settled=True)
+            return message_history, row, [SettledRun(resume_from, prompts)]
         logged = await logged_thread(
             runs,
             resume_from,
-            has_row=row is not None,
+            row=row,
             saved_by=saved_by,
             thread_id=source_thread_id,
             request=request,
         )
         if logged is not None:
-            return _Prepared(message_history, row, logged=logged)
+            return message_history, row, [SettledRun(resume_from, (), logged=logged)]
         assert self._step_store is not None
         unsaved = await unsaved_runs(
             runs,
@@ -905,7 +898,7 @@ class DjangoAGUIView:
             thread_id=source_thread_id,
             request=request,
         )
-        return _Prepared(message_history, row, unsaved)
+        return message_history, row, unsaved
 
     def _preflight_identifiers(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
@@ -1465,16 +1458,6 @@ class DjangoAGUIView:
 
     def _resolve_audit_logger(self) -> AuditLogger:
         return self._audit_logger if self._audit_logger is not None else NullAuditLogger()
-
-
-class _Prepared(NamedTuple):
-    """What a resume seeds the run with: nothing for a run that resumes none."""
-
-    history: list[Any] | None = None
-    row: list[Message] | None = None
-    unsaved: Sequence[UnsavedRun] = ()
-    logged: LoggedThread | None = None
-    settled: bool = False
 
 
 @dataclass(frozen=True)
