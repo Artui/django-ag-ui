@@ -10,6 +10,7 @@ Plays = dict[str, dict[str, list[dict[str, Any]]]]
 
 _FACTS = {
     "took": "taken differently",
+    "passed": "resumed from another run",
     "thread": "stored differently",
     "strange": "ids the client knows",
     "read": "read by the model",
@@ -35,6 +36,11 @@ class Comparison:
     def fixed(self) -> set[str]:
         """Stored wrong before and right now."""
         return self.before[Verdict.WRONG] & self.now[Verdict.RIGHT]
+
+    @property
+    def lost(self) -> set[str]:
+        """Compared before and not now, which is no fix."""
+        return self.now[Verdict.APART] - self.before[Verdict.APART]
 
 
 def _differences(before: dict[str, Any], now: dict[str, Any]) -> list[str]:

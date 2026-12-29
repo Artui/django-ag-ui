@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
@@ -65,6 +65,7 @@ class _Player:
         # The run a client goes on from: a refused run leaves it where it was.
         self._stands: dict[str | None, str | None] = {None: None}
         self._before: dict[str, str | None] = {}
+        self._answers: dict[str | None, list[dict[str, Any]]] = {}
         self._sent: set[str] = set()
         toolset = FunctionToolset()
         for name, tool in _TOOLS.items():
@@ -127,14 +128,23 @@ class _Player:
             return await self._view("endpoint")(request)
         return await self._view("resume")(request, resume_from=source)
 
-    def _answerable(self, posted: list[Any], source: str | None) -> list[Any]:
-        """The post without the answers to calls that ``source`` does not hold."""
-        thread = self._client[source]
+    def _past(self, passed: str | None, posted: list[Any], source: str | None) -> list[Any]:
+        """The post to ``source``, with the answers ``passed`` was sent and only those it holds."""
+        thread, names = self._client[source], {message["id"] for message in posted}
+        sent = self._answers.get(passed, [])
+        posted = [*(m for m in sent if m["id"] not in names), *posted]
         calls = [call["id"] for message in thread for call in message.get("toolCalls") or ()]
         return [m for m in posted if m["role"] == "user" or m["toolCallId"] in calls] or posted
 
+    def skip(self, step: Step) -> dict[str, Any]:
+        self._stands[step.run_id] = self._stands[step.source]
+        self._answers[step.run_id] = [m for m in step.posted if m["role"] == "tool"]
+        return {"run": step.run_id, "took": "ran"}
+
     async def run(self, step: Step, *, kills: bool) -> dict[str, Any]:
         source = self._stands[step.source]
+        if source != step.source:
+            step = replace(step, posted=self._past(step.source, step.posted, source))
         killed = step.killed and kills
         self._worker.killed, self._worker.gone = killed, False
         self._script, self._run_id, self._called = list(step.script), step.run_id, 0
@@ -145,8 +155,9 @@ class _Player:
         while response.status_code == 404 and source is not None:
             passed.append(source)
             source = self._before[source]
-            step = replace(step, posted=self._answerable(step.posted, source))
+            step = replace(step, posted=self._past(passed[-1], step.posted, source))
             response = await self._posted(step, source)
+        self._answers[step.run_id] = [m for m in step.posted if m["role"] == "tool"]
         chunks = [chunk async for chunk in response] if response.streaming else []
         self._worker.killed = self._worker.gone = False
         lines = b"".join(chunks).decode().splitlines()
@@ -154,8 +165,8 @@ class _Player:
         outcome: dict[str, Any] = {"run": step.run_id, "took": "ran", "read": self._read}
         if not self._read:
             self._stands[step.run_id] = source
-            code = next((e.get("code") for e in events if e["type"] == "RUN_ERROR"), None)
-            outcome["took"] = f"refused {response.status_code} {code}"
+            said = next((e.get("message") for e in events if e["type"] == "RUN_ERROR"), None)
+            outcome["took"] = f"refused {response.status_code} {said}"
         else:
             self._stands[step.run_id] = step.run_id
             self._before[step.run_id] = source
@@ -163,7 +174,7 @@ class _Player:
         if not killed:
             outcome.update(await self._stored())
         if passed:
-            outcome["took"] += f", as {' and '.join(passed)} left nothing"
+            outcome["passed"] = passed
         return outcome
 
     def _shown(self, step: Step, source: str | None, events: list[Any]) -> list[dict[str, Any]]:
@@ -205,8 +216,9 @@ def _message(message: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
-async def play(mode: str, seed: int, *, kills: bool = True) -> list[dict[str, Any]]:
-    """Without ``kills`` every run is saved: the twin a killed sequence is held against."""
+async def play(
+    mode: str, seed: int, *, kills: bool = True, skipped: Collection[str] = ()
+) -> list[dict[str, Any]]:
     owner = next(_OWNERS)
     user = SimpleNamespace(is_authenticated=True, pk=owner, username=f"u{owner}")
     sequence = make_sequence(mode, seed)
@@ -214,7 +226,10 @@ async def play(mode: str, seed: int, *, kills: bool = True) -> list[dict[str, An
     outcomes = []
     for step in sequence.steps:
         try:
-            outcomes.append(await player.run(step, kills=kills))
+            if step.run_id in skipped:
+                outcomes.append(player.skip(step))
+            else:
+                outcomes.append(await player.run(step, kills=kills))
         except Exception as error:
             outcomes.append({"run": step.run_id, "took": f"raised {type(error).__name__}"})
             break

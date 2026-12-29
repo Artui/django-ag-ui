@@ -8,7 +8,7 @@ from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agent_session import AgentSession
 from tests.agent.replay.comparison import Plays, compare
 from tests.agent.replay.make_sequence import MODES
-from tests.agent.replay.play import play
+from tests.agent.replay.play_pair import play_pair
 from tests.agent.replay.verdict import Verdict, verdict
 
 _SEEDS = {mode: range(10) for mode in MODES}
@@ -17,13 +17,7 @@ _WRONG: dict[str, set[int]] = {"plain": {0, 3, 4, 7}, "sliding": {0, 1, 4, 7}}
 
 
 async def _plays(mode: str) -> Plays:
-    return {
-        f"{mode}:{seed}": {
-            "killed": await play(mode, seed),
-            "saved": await play(mode, seed, kills=False),
-        }
-        for seed in _SEEDS[mode]
-    }
+    return {f"{mode}:{seed}": await play_pair(mode, seed) for seed in _SEEDS[mode]}
 
 
 def _names(mode: str, seeds: set[int]) -> set[str]:
@@ -120,6 +114,26 @@ def test_a_fix_and_a_new_fault_do_not_cancel_out() -> None:
     result = compare({"plain:1": right, "plain:2": wrong}, {"plain:1": wrong, "plain:2": right})
 
     assert (result.worse, result.fixed) == ({"plain:1"}, {"plain:2"})
+
+
+def test_a_wrong_sequence_that_can_no_longer_be_compared_is_no_fix() -> None:
+    saved = [_ran("r1", "a")]
+    wrong = {"killed": [_ran("r1", "x")], "saved": saved}
+    apart = {"killed": [_ran("r1", took="refused 400")], "saved": saved}
+
+    result = compare({"plain:1": wrong}, {"plain:1": apart})
+
+    assert (result.fixed, result.lost) == (set(), {"plain:1"})
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_twin_leaves_out_a_run_that_left_nothing_to_resume() -> None:
+    pair = await play_pair("plain", 10)
+
+    assert [outcome.get("passed") for outcome in pair["killed"]].count(["r3"]) == 1
+    (left_out,) = (outcome for outcome in pair["saved"] if outcome["run"] == "r3")
+    assert left_out == {"run": "r3", "took": "ran"}
+    assert verdict(pair["killed"], pair["saved"]) is not Verdict.APART
 
 
 def test_versions_that_played_other_sequences_are_not_compared() -> None:

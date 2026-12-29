@@ -16,11 +16,11 @@ import django_ag_ui
 
 async def _record(mode: str, seeds: range, out: Path) -> None:
     # Imported once Django has loaded its apps.
-    play = import_string("tests.agent.replay.play.play")
+    play_pair = import_string("tests.agent.replay.play_pair.play_pair")
     with out.open("w") as lines:
         for seed in seeds:
-            plays = {"killed": await play(mode, seed), "saved": await play(mode, seed, kills=False)}
-            lines.write(json.dumps({"name": f"{mode}:{seed}", **plays}) + "\n")
+            pair = await play_pair(mode, seed)
+            lines.write(json.dumps({"name": f"{mode}:{seed}", **pair}) + "\n")
 
 
 def main() -> None:

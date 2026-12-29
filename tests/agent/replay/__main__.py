@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -69,7 +70,17 @@ def _named(names: set[str]) -> str:
     return " ".join(ordered) or "none"
 
 
-def _report(result: Comparison, against: str) -> str:
+def _parted(plays: Plays, names: set[str]) -> list[str]:
+    groups: dict[str, set[str]] = {}
+    for name in names:
+        pair = zip(plays[name]["killed"], plays[name]["saved"], strict=False)
+        killed, saved = next((a["took"], b["took"]) for a, b in pair if a["took"] != b["took"])
+        why = re.sub(r"Message \S+", "Message ID", f"killed {killed}; saved {saved}")
+        groups.setdefault(why, set()).add(name)
+    return [f"  {len(named)} {why}: {_named(named)}" for why, named in sorted(groups.items())]
+
+
+def _report(result: Comparison, against: str, now: Plays) -> str:
     lines = [f"Killed sequences against their saved twins, on {against} and now:"]
     for kind in Verdict:
         lines.append(f"  {kind}: {len(result.before[kind])}, now {len(result.now[kind])}")
@@ -77,6 +88,9 @@ def _report(result: Comparison, against: str) -> str:
     lines.append(f"Wrong now: {_named(result.now[Verdict.WRONG])}")
     lines.append(f"Fixed: {_named(result.fixed)}")
     lines.append(f"Right on {against}, wrong now: {_named(result.worse)}")
+    lines.append(f"Compared on {against}, not now, which is no fix: {_named(result.lost)}")
+    apart = result.now[Verdict.APART]
+    lines += ["Not compared now, as only one of the two plays was refused:", *_parted(now, apart)]
     lines.append(f"Different from {against}: {_named(set(result.changed))}")
     lines += [f"  {name} {'; '.join(found)}" for name, found in result.changed.items()]
     return "\n".join(lines)
@@ -108,7 +122,7 @@ def main() -> int:
         _read([file for file in files if file.name.startswith(side)]) for side in packages
     )
     result = compare(before, now)
-    print(_report(result, against))
+    print(_report(result, against, now))
     print(f"Plays kept in {kept} and {folder}")
     return 1 if result.changed else 0
 
