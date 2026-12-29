@@ -33,6 +33,8 @@ def with_history(
             break
         at = place
         first = next((p for p, (m, _) in enumerate(history, 1) if m.id == message.id), None)
+        if first is None and listed and message.id == listed[-1].id:
+            first = since or 0
         since = first
         last = next((p for p, ask in enumerate(asks) if ask and p >= (first or 0)), len(history))
         steps = [m for m, _ in history[first or 0 : last]] if first is not None else []
@@ -47,8 +49,10 @@ def with_history(
             )
             continue
         end = _after(row, at, steps)
-        if end is None:
+        if end is None and first:
             break
+        if end is None:
+            continue
         at, since = end, last
     while at < len(row) and isinstance(row[at], ActivityMessage):
         at += 1
