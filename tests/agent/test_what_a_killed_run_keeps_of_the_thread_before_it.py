@@ -43,6 +43,19 @@ async def test_a_message_of_a_subagent_in_the_logged_copy_is_not_stored_after_a_
     assert played.told() == "u1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
 
 
+async def test_an_activity_that_a_host_took_out_since_does_not_come_back() -> None:
+    activity = {"id": "x", "role": "activity", "activityType": "plan", "content": {}}
+    played = _Played()
+    await played.run("r0", None, "u1", "A0")
+    await played.host(_of_a_host(lambda held: [*held[:1], activity, *held[1:]]))
+    await played.run("r1", "r0", "u2", "draw A1 KILLED")
+    await played.host(_of_a_host(lambda held: [m for m in held if m["id"] != "x"]))
+
+    await played.run("r2", "r1", "u3", "Done")
+
+    assert "plan" not in [message.get("activityType") for message in played.thread]
+
+
 async def test_the_metadata_that_a_host_gave_a_prompt_sent_again_stays() -> None:
     played = _Played(keep=1)
     await played.run("r0", None, "u1", "A0")
