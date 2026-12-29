@@ -62,6 +62,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 from tests.agent.worker_queue import WorkerQueue
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -469,10 +470,13 @@ def test_a_prompt_comes_before_a_later_run_that_was_asked_nothing() -> None:
     assert [message.run_id for message in placed] == ["m2", "silent"]
 
 
+@LOGS
 @_LOSING
-async def test_a_run_a_later_resume_cut_from_its_thread_is_stored_with_its_prompt(
-    strategy: Any,
+async def test_a_run_a_later_resume_cut_from_its_thread_is_stored_without_that_resumes_turn(
+    strategy: Any, copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _thread("brancher", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1")
@@ -481,7 +485,8 @@ async def test_a_run_a_later_resume_cut_from_its_thread_is_stored_with_its_promp
 
     await thread.turn("m4", source="m2", notes=[])
 
-    assert _ids(thread) == ["m1", "m3", "m2", "m4"]
+    # Only another branch holds m3, which an older log does not show after a compaction.
+    assert _ids(thread) == ["m1", *([] if copied else ["m3"]), "m2", "m4"]
 
 
 @_LOSING
@@ -512,18 +517,29 @@ async def test_a_deleted_threads_prompts_stay_deleted(strategy: Any) -> None:
     assert "m2" not in _ids(thread)
 
 
-async def test_a_killed_fork_gets_its_own_prompt_and_none_of_the_other_thread() -> None:
+@LOGS
+async def test_a_killed_fork_gets_its_own_prompt_after_the_thread_it_was_forked_from(
+    copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _thread("forker", _summarizing())
     await thread.turn("m1", killed=True)
     await thread.turn("m2", source="m1", thread_id="t2", killed=True)
 
     await thread.turn("m3", source="m2", thread_id="t2", notes=[])
 
-    assert _contents(_row(thread.store, "t2"), "user") == ["m2", "m3"]
+    before = ["m1"] if copied else []
+    assert _contents(_row(thread.store, "t2"), "user") == [*before, "m2", "m3"]
 
 
+@LOGS
 @pytest.mark.parametrize("pruned", ["the-log", "the-steps"])
-async def test_the_walk_ends_where_a_record_is_gone(pruned: str) -> None:
+async def test_the_log_of_one_run_gives_the_thread_where_a_record_of_the_run_before_is_gone(
+    pruned: str, copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _thread("pruned", _sliding())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True)
@@ -535,7 +551,8 @@ async def test_the_walk_ends_where_a_record_is_gone(pruned: str) -> None:
 
     await thread.turn("m4", source="m3", notes=[])
 
-    found = ["m3"] if pruned == "the-log" else ["m2", "m3"]
+    # An older log sends the walk to that record, which ends it.
+    found = ["m3"] if pruned == "the-log" and not copied else ["m2", "m3"]
     assert _ids(thread) == ["m1", *found, "m4"]
 
 
@@ -586,13 +603,13 @@ async def test_a_resume_reads_a_log_only_for_a_run_its_thread_lacks(
 
     await thread.turn("m3", source="m2", notes=[])
 
-    assert thread.runs.reads == ([("m2", None), ("m1", None)] if killed else [])
+    assert thread.runs.reads == ([("m2", None), ("m1", 3)] if killed else [])
 
 
-async def test_a_run_whose_steps_a_later_compaction_removed_is_read_whole() -> None:
+async def test_only_the_log_of_the_resumed_run_is_read_whole() -> None:
     _, killed = await _saved_and_killed(_sliding)
 
-    assert killed.runs.reads == [("m2", 2), ("m2", None), ("m1", 2), ("m1", None)]
+    assert killed.runs.reads == [("m2", None)]
 
 
 async def test_a_mount_that_stores_no_thread_reads_no_log() -> None:

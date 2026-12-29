@@ -1,0 +1,40 @@
+from __future__ import annotations
+
+from collections.abc import Collection, Sequence
+
+from ag_ui.core import Message, ToolMessage, UserMessage
+
+from django_ag_ui.agent.as_sent_again import as_sent_again
+from django_ag_ui.agent.reads_alike import reads_alike
+from django_ag_ui.agent.unanswered_calls import unanswered_calls
+from django_ag_ui.agent.without_calls import without_calls
+
+
+def with_new_turn(
+    thread: Sequence[Message], turn: Sequence[Message], *, waiting: Collection[str], resumes: bool
+) -> tuple[list[Message], list[Message]]:
+    """The part of a settled ``thread`` a run goes on from, and what its new ``turn`` adds."""
+    kept, turn = [*thread], [*turn]
+    unanswered = unanswered_calls(thread)
+    if turn and isinstance(turn[-1], UserMessage):
+        kept = _up_to(kept, {turn[-1].id})
+    open_calls = unanswered_calls(kept)
+    turn = [m for m in turn if not isinstance(m, ToolMessage) or m.tool_call_id in open_calls]
+    answered = {m.tool_call_id for m in turn if isinstance(m, ToolMessage)}
+    if not answered and not (resumes and open_calls.intersection(waiting)):
+        held = {m.id: m for m in kept if isinstance(m, UserMessage)}
+        kept = _up_to(kept, {m.id for m in turn if m.id in held and not reads_alike(m, held[m.id])})
+    held = {message.id for message in kept}
+    again = {m.id: m for m in turn if isinstance(m, UserMessage) and m.id in held}
+    kept = as_sent_again(without_calls(kept, unanswered - answered - {*waiting}), again)
+    return kept, [message for message in turn if message.id not in held]
+
+
+def _up_to(thread: Sequence[Message], prompts: Collection[str]) -> list[Message]:
+    """``thread`` ahead of the first of ``prompts`` it holds, or all of it."""
+    ids = [message.id if isinstance(message, UserMessage) else None for message in thread]
+    at = next((at for at, name in enumerate(ids) if name in prompts), len(thread))
+    return [*thread[:at]]
+
+
+__all__ = ["with_new_turn"]

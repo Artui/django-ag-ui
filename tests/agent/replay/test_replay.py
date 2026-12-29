@@ -13,7 +13,7 @@ from tests.agent.replay.verdict import Verdict, verdict
 
 _SEEDS = {mode: range(10) for mode in MODES}
 # Faults of 0.136.0 among these. A change that fixes one takes it out; none is added.
-_WRONG: dict[str, set[int]] = {"plain": {0, 3, 4, 7}, "sliding": {0, 1, 4, 7}}
+_WRONG: dict[str, set[int]] = {"plain": {0, 4, 7}, "sliding": {0, 1, 4, 7}}
 
 
 async def _plays(mode: str) -> Plays:
@@ -43,9 +43,17 @@ async def test_a_fault_in_the_resume_of_a_killed_run_is_named(
 ) -> None:
     before = await _plays(mode)
 
+    real = django_agui_view.logged_thread
+
+    async def no_log(runs: Any, run_id: str, **options: Any) -> Any:
+        log = await runs.read(run_id, request=options["request"])
+        ended = any(entry.event["type"] in ("RUN_FINISHED", "RUN_ERROR") for entry in log)
+        return await real(runs, run_id, **options) if ended else None
+
     async def no_runs(*args: Any, **options: Any) -> list[Any]:
         return []
 
+    monkeypatch.setattr(django_agui_view, "logged_thread", no_log)
     monkeypatch.setattr(django_agui_view, "unsaved_runs", no_runs)
     result = compare(before, await _plays(mode))
 

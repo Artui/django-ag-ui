@@ -25,6 +25,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 
 def _sliding(keep: int) -> AbstractCapability[Any]:
@@ -291,8 +292,13 @@ async def test_a_resume_of_a_run_its_log_shows_saved_drops_the_turns_after_it(
     assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
 
 
+@LOGS
 @pytest.mark.django_db(transaction=True)
-async def test_a_run_asked_again_that_answered_like_an_earlier_turn_keeps_every_turn() -> None:
+async def test_a_run_asked_again_that_answered_like_an_earlier_turn_is_told_from_it(
+    copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     # The log says the run was posted m2, and its answer reads like that of m1.
     thread = await _thread(_summarizing(1), run_store=DefaultRunStore())
     await thread.turn("m1")
@@ -304,6 +310,10 @@ async def test_a_run_asked_again_that_answered_like_an_earlier_turn_keeps_every_
 
     await thread.turn("m4", source="again")
 
+    if copied:
+        assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+        assert "It is blue." not in str(thread.row)
+        return
     assert thread.row[: len(before)] == before
     assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
 

@@ -38,6 +38,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -350,9 +351,12 @@ async def test_a_prompt_is_stored_once_where_the_failed_run_before_the_killed_on
     assert rows == [stored, stored]
 
 
+@LOGS
 async def test_a_saved_run_whose_prompts_were_joined_to_the_next_is_not_taken_for_a_cut_one(
-    monkeypatch: pytest.MonkeyPatch,
+    copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     found: list[Any] = []
 
     async def spy(*args: Any, **options: Any) -> Any:
@@ -365,7 +369,10 @@ async def test_a_saved_run_whose_prompts_were_joined_to_the_next_is_not_taken_fo
     await thread.turn("m3", source="m0", notes=[], killed=True)
     await thread.turn("m4", source="m3", notes=[])
 
-    assert [run.run_id for run in found[-1]] == ["m3"]
+    said = ["m1", "Answer 1.", "m2", "Answer 2.", "m0", "m3", "Answer 4.", "m4", "Answer 5."]
+    assert [message["content"] for message in thread.row] == said
+    # Only a log that does not hold the thread leaves it to be worked out.
+    assert [run.run_id for runs in found for run in runs] == ([] if copied else ["m3"])
 
 
 _RESULT = {"id": "blue-1", "role": "tool", "toolCallId": "c-ask", "content": "blue"}

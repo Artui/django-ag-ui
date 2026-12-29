@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, cast
 
-from ag_ui.core import Message
+from ag_ui.core import Message, UserMessage
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
@@ -83,6 +83,7 @@ from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.logged_start import logged_start
+from django_ag_ui.agent.logged_thread import logged_thread
 from django_ag_ui.agent.open_calls import open_calls
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.parked_approvals import parked_approvals
@@ -93,6 +94,7 @@ from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
+from django_ag_ui.agent.types.settled_run import SettledRun
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
@@ -849,7 +851,7 @@ class DjangoAGUIView:
         resume_from: str | None,
         *,
         parked: bool,
-    ) -> tuple[list[Any] | None, list[Message] | None, list[UnsavedRun]] | HttpResponseBase:
+    ) -> tuple[list[Any] | None, list[Message] | None, Sequence[UnsavedRun]] | HttpResponseBase:
         """Refuse ids the stores cannot hold, then load what a resume seeds the run with."""
         self._preflight_identifiers(request, run_input, resume_from)
         if resume_from is None:
@@ -869,19 +871,37 @@ class DjangoAGUIView:
                 },
                 status=409,
             )
-        row = await self._source_messages(request, source_thread_id)
-        runs, unsaved = self._owning_store(request), []
-        if runs is not None and source_thread_id is not None:
-            assert self._step_store is not None
-            unsaved = await unsaved_runs(
-                runs,
-                self._step_store(request),
-                resume_from,
-                history=message_history,
-                row=row,
-                thread_id=source_thread_id,
-                request=request,
-            )
+        row, saved_by = await self._source_messages(request, source_thread_id)
+        runs = self._owning_store(request)
+        if runs is None or source_thread_id is None:
+            return message_history, row, []
+        if row is not None and saved_by == resume_from:
+            prompts = tuple(message for message in row if isinstance(message, UserMessage))
+            return message_history, row, [SettledRun(resume_from, prompts)]
+        assert self._step_store is not None
+        steps = self._step_store(request)
+        logged = await logged_thread(
+            runs,
+            resume_from,
+            steps=steps,
+            history=message_history,
+            posted=run_input.messages,
+            row=row,
+            saved_by=saved_by,
+            thread_id=source_thread_id,
+            request=request,
+        )
+        if logged is not None:
+            return message_history, row, [SettledRun(resume_from, (), logged=logged)]
+        unsaved = await unsaved_runs(
+            runs,
+            steps,
+            resume_from,
+            history=message_history,
+            row=row,
+            thread_id=source_thread_id,
+            request=request,
+        )
         return message_history, row, unsaved
 
     def _preflight_identifiers(
@@ -1346,20 +1366,20 @@ class DjangoAGUIView:
 
     async def _source_messages(
         self, request: HttpRequest, source_thread_id: str | None
-    ) -> list[Message] | None:
-        """The source thread's stored conversation, or ``None`` when there is none to read."""
+    ) -> tuple[list[Message] | None, str | None]:
+        """The source thread's stored messages, if any, and the run known to have saved them."""
         if source_thread_id is None:
-            return None
+            return None, None
         try:
             conversation = await self._conversation_store.load(source_thread_id, request=request)
         except AnonymousOperationError:
-            return None
+            return None, None
         if conversation is None:
-            return None
+            return None, None
         try:
-            return _row(conversation)
+            return split_saved_run(messages_from_jsonable(conversation.messages))
         except ValidationError:
-            return None
+            return None, None
 
     async def _would_overwrite_another_thread(
         self, request: HttpRequest, source_thread_id: str | None, thread_id: str
