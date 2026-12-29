@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from django.test import AsyncRequestFactory
+from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredRunEvent
 
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
@@ -473,6 +474,31 @@ async def test_an_edit_whose_picture_is_in_no_store_keeps_its_new_text_alone(
     assert played.told() == "u1* u3 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done"
 
 
+@pytest.mark.parametrize(
+    ("posted", "read"),
+    [("u1", ["r2"]), ("u1@", ["r2"]), ("u1!", ["r2", "r1"])],
+    ids=["text", "linked", "bytes"],
+)
+async def test_a_resume_reads_an_older_snapshot_only_for_a_picture_the_log_left_out(
+    posted: str, read: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    played = _Played(keep=2)
+    await played.run("r0", None, "u0", "A0")
+    await played.run("r1", "r0", posted, "A1 KILLED")
+    await played.run("r2", "r1", "u2", "note note A2 KILLED")
+    reads = []
+    held = DefaultStepStore.latest_snapshot
+
+    async def counted(self: Any, *, run_id: str, **options: Any) -> Any:
+        reads.append(run_id)
+        return await held(self, run_id=run_id, **options)
+
+    monkeypatch.setattr(DefaultStepStore, "latest_snapshot", counted)
+    await played.run("r3", "r2", "u3", "Done")
+
+    assert reads == read
+
+
 def _without(*places: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
     return lambda held: [message for at, message in enumerate(held) if at not in places]
 
@@ -556,6 +582,14 @@ async def test_a_change_of_the_last_message_does_not_outlast_the_next_run(
 
     assert killed.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
     assert killed.thread == saved.thread
+
+
+async def test_a_message_a_host_put_last_outlasts_a_killed_run_after_a_compaction() -> None:
+    put_last = _with_an_extra(99)
+    killed, saved = await _changed("draw A0", put_last, 1, after_the_kill=False)
+
+    assert killed.told() == "u1 r0-c1 =r0-c1 A0 extra u2 r1-c1 =r1-c1 A1 u3 Done"
+    assert saved.told() == "u1 r0-c1 =r0-c1 A0 u2 r1-c1 =r1-c1 A1 u3 Done"
 
 
 def _less_pictures(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
