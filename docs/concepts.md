@@ -802,6 +802,10 @@ pruned, and a thread last saved by django-ag-ui 0.137.0 or later. What the log d
   brings the old text back. A linked file stays, and so does every file sent to a [queued](detached-runs.md) run.
 - **A call that got no result**, unless the new post answers it.
 
+**An answer that was cut off partway stays in the thread**, as far as it had streamed. Where the killed run had taken no
+step before that answer, the model does not read it on the next run. This is the one place where a killed run keeps more than a
+saved one: a saved run that failed there stores the half answer too, but the next run that resumes it takes it out.
+
 Where the thread has no stored conversation, the log is read only if it shows no end of the run. A run that ended may
 have been saved in a conversation deleted since, which stays deleted.
 

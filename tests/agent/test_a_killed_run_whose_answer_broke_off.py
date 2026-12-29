@@ -63,6 +63,21 @@ async def test_what_an_answer_said_before_it_broke_off_is_stored_after_the_steps
     assert played.told() == f"u1 A0 u2 {stored} u3 Done"
 
 
+@pytest.mark.parametrize("keep", [None, 1])
+async def test_the_model_does_not_read_a_first_answer_that_broke_off_though_the_thread_keeps_it(
+    keep: int | None,
+) -> None:
+    played = _Played(keep=keep)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "dr... KILLED")
+    await played.run("r2", "r1", "u3", "Done")
+
+    read = played._player._read[-1]
+    assert ["user-prompt", "u2"] in read
+    assert ["text", "dr"] not in read
+    assert played.told() == "u1 A0 u2 dr u3 Done"
+
+
 async def test_an_answer_whose_end_never_reached_the_log_keeps_the_id_it_was_streamed_under() -> (
     None
 ):

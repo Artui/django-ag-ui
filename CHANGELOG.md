@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the new text of an edited prompt and the answer to it, where the next run was killed too;
   - a message a tool enqueued, where the client posted the whole thread to the next run and that one was killed too;
   - the turns before it, in a fork of a killed run whose history was compacted;
+  - an answer that was cut off partway, as far as it had streamed. Where that run had taken no step before it, a run
+    that was saved still loses such an answer when it is resumed, and the model reads it in neither case;
   - the ids its messages streamed under, so what a client keys by message id still finds them.
 
   A run that was saved, and that another branch then replaced in the thread, gets the same back when it is
