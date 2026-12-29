@@ -11,16 +11,26 @@ def _pieces(message: dict[str, Any]) -> Iterator[str]:
     """What the message holds, by a name that no version of the package decides."""
     role, content = message["role"], message.get("content")
     if role == "user":
-        prompt = (message.get("metadata") or {}).get("m") or message.get("id") or content
+        prompt = str((message.get("metadata") or {}).get("m") or message.get("id") or content)
         yield f"prompt {prompt}"
-        parts = content if isinstance(content, list) else []
-        yield from (f"{part['type']} of {prompt}" for part in parts if part["type"] != "text")
+        text = [{"type": "text", "text": content}]
+        parts: list[Any] = content if isinstance(content, list) else text
+        for part in parts:
+            if part["type"] != "text":
+                yield " ".join([part["type"], *_told(part), "of", prompt])
+            elif part["text"] != prompt:
+                yield f"text {part['text']!r} of {prompt}"
     elif role == "tool":
         yield f"result {message['toolCallId']}"
     else:
         yield from (f"call {call['id']}" for call in message.get("toolCalls") or ())
         if content:
             yield f"{role} {content}"
+
+
+def _told(part: dict[str, Any]) -> list[str]:
+    """Which file it is, so that another one in its place is seen."""
+    return [part["source"]["value"]] if "source" in part else []
 
 
 def _held(outcome: dict[str, Any]) -> Counter[str]:

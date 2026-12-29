@@ -169,6 +169,12 @@ def test_a_saved_run_that_stores_less_is_named() -> None:
     assert result.less["plain:1"][1] == "saved: at r1 prompt a"
 
 
+def _prompt(text: str, picture: str) -> dict[str, Any]:
+    source = {"type": "data", "value": picture}
+    content = [{"type": "text", "text": text}, {"type": "image", "source": source}]
+    return {"role": "user", "metadata": {"m": "u1"}, "content": content}
+
+
 @pytest.mark.parametrize(
     ("message", "less", "said"),
     [
@@ -176,6 +182,16 @@ def test_a_saved_run_that_stores_less_is_named() -> None:
             {"role": "user", "metadata": {"m": "u1"}, "content": [{"type": "image"}]},
             {"role": "user", "metadata": {"m": "u1"}, "content": "u1 text"},
             "image of u1",
+        ),
+        (
+            _prompt("u1 text", "aGkN"),
+            _prompt("u1 text", "aGkM"),
+            "image aGkN of u1",
+        ),
+        (
+            _prompt("u1 edit2", "aGkN"),
+            _prompt("u1 text", "aGkN"),
+            "text 'u1 edit2' of u1",
         ),
         (
             {"role": "assistant", "content": "Done", "toolCalls": [{"id": "c1"}, {"id": "c2"}]},
