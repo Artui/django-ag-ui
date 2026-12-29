@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.136.0] — 2026-12-29
+
+### Added
+
+- **The connector callback page also posts its message on a `BroadcastChannel`** named
+  `ag_ui.connector_authorized`, the message's `type`. It reaches every open page of the callback's
+  own origin, also where the browser cut the popup from the page that opened it, which Django's
+  default `Cross-Origin-Opener-Policy` does. The message to the opener is unchanged, so a client
+  that listens to both can get it twice. `docs/connectors.md` now also says what a page on another
+  origin than the API has to set.
+
+### Fixed
+
+- **`authorize/` and `callback/` answer `Cross-Origin-Opener-Policy: unsafe-none`.** Django's
+  `SecurityMiddleware` gave them `same-origin`, so the message to the opener never arrived, whatever
+  the page itself sent.
+- **The connectors editor's test no longer calls a server for a member who never signed in to it.**
+  On a connector that is not shared, with no credential stored for the caller, the test is `409`
+  with `"status": "needs_sign_in"`, and so is a `PUT` that approves views. A shared connector with no
+  credential is tested as before.
+- **A server the test cannot list is logged.** The `django_ag_ui.connectors` logger gets an error
+  with the connector's id, the class names of what was raised and, when the server answered the failed
+  call with an error, its HTTP status, so a `401` and a `500` read apart, except for a server that
+  refuses the older SSE transport's stream, which logs no status. It has no message or
+  traceback, since either can quote a URL that holds a key. The `502` answer is unchanged.
+- **A view of a connector you can no longer use says so**: "This connector is not available to you
+  now." The MCP Apps route answered `The agent has no server 'connector-7'`. A connector that was
+  turned off, taken away or never existed gets the same answer, as does a mount without
+  `views=True`, so nobody can probe for other people's connectors. The code is still `-32602`, the
+  audit record is unchanged, and a server of your own that is unknown is still named.
+
 ## [0.135.0] — 2026-12-28
 
 ### Changed
@@ -7341,7 +7372,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...HEAD
+[0.136.0]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...v0.136.0
 [0.135.0]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...v0.135.0
 [0.134.0]: https://github.com/Artui/django-ag-ui/compare/v0.133.0...v0.134.0
 [0.133.0]: https://github.com/Artui/django-ag-ui/compare/v0.132.0...v0.133.0

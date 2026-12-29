@@ -128,11 +128,23 @@ class ConnectorEditorView:
             _logger.exception("The credential of connector %s could not be read.", connector.pk)
             message = "Sign in to this connector again."
             raise ConnectorRequestError(message, status=409, kind="needs_sign_in") from None
+        # The rule `connector_view_toolset` refuses by: a run and a view send this member nowhere.
+        if credential is None and not credential_is_shared(connector):
+            message = "Sign in to this connector first."
+            raise ConnectorRequestError(message, status=409, kind="needs_sign_in")
+        status: int | None = None
+
+        def answered(code: int | None) -> None:
+            nonlocal status
+            status = code
+
         try:
-            return await list_server_tools(connector, credential)
+            return await list_server_tools(connector, credential, on_status=answered)
         except ConnectorUrlRefusedError as error:
             raise ConnectorRequestError(str(error), status=422, kind="refused") from None
-        except Exception:
+        except Exception as error:
+            failed = _type_names(error) + (f" (HTTP {status})" if status is not None else "")
+            _logger.error("Listing the tools of connector %s failed: %s.", connector.pk, failed)
             message = "The server did not list its tools."
             raise ConnectorRequestError(message, status=502, kind="unreachable") from None
 
@@ -254,6 +266,23 @@ class ConnectorEditorView:
         offered = {tool_def.name for tool_def in tools}
         removed = sorted(set(approved) - offered)
         return {"tools": listed, "appTools": app_tools, "removed": removed}
+
+
+def _type_names(error: BaseException) -> str:
+    """Class names only, of `error` and all behind it: a message or traceback can quote a key."""
+    names: dict[str, None] = {}
+    seen: set[int] = set()
+    waiting: list[BaseException | None] = [error]
+    while waiting:
+        current = waiting.pop(0)
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        names[type(current).__name__] = None
+        if isinstance(current, BaseExceptionGroup):
+            waiting += current.exceptions
+        waiting += [current.__cause__, current.__context__]
+    return ", ".join(names)
 
 
 def _view_changed(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:

@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 from asgiref.sync import async_to_sync
 from django.contrib.auth.models import AnonymousUser
+from django.middleware.security import SecurityMiddleware
+from django.test import override_settings
 
 from django_ag_ui.connectors import ConnectorAuthorizationView, ConnectorMount
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
@@ -93,9 +95,60 @@ def test_the_callback_page_posts_to_the_mounts_configured_origin(fail: bool) -> 
     origin = "https://app.example:8443"
     response = _call(ann, str(mine.pk), callback=True, flow=flow, callback_origin=origin)
     page = response.content.decode()
-    assert 'postMessage({"type": "ag_ui.connector_authorized"' in page
-    assert f', "{origin}");' in page
+    assert f'window.opener.postMessage(message, "{origin}");' in page
     assert "testserver" not in page
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_the_callback_page_posts_one_message_to_its_opener_and_on_the_channel(fail: bool) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    flow = FakeFlow()
+    flow.fail = fail
+    page = _call(ann, str(mine.pk), callback=True, flow=flow).content.decode()
+    script = page.partition("<script>")[2].partition("</script>")[0].strip().splitlines()
+    ok = "false" if fail else "true"
+    assert script == [
+        f'const message = {{"type": "ag_ui.connector_authorized", "id": "{mine.pk}", "ok": {ok}}};',
+        "if (window.BroadcastChannel) "
+        '{ new BroadcastChannel("ag_ui.connector_authorized").postMessage(message); }',
+        'if (window.opener) { window.opener.postMessage(message, "http://testserver"); }',
+        "window.close();",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("callback", "fail", "status"),
+    [(False, False, 302), (True, False, 200), (True, True, 400)],
+)
+def test_the_popups_answers_keep_their_opener_under_the_security_middleware(
+    callback: bool, fail: bool, status: int
+) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    mine = connector(acme, "Linear", ann)
+    flow = FakeFlow()
+    flow.fail = fail
+    answer = _call(ann, str(mine.pk), callback=callback, flow=flow)
+    assert answer.status_code == status
+    with override_settings(SECURE_CROSS_ORIGIN_OPENER_POLICY="same-origin"):
+        response = SecurityMiddleware(lambda _: answer)(request_as(ann, "get", None))
+    assert response["Cross-Origin-Opener-Policy"] == "unsafe-none"
+
+
+@pytest.mark.parametrize("callback", [False, True])
+@pytest.mark.parametrize("status", [401, 403, 404, 405])
+def test_a_refusal_in_the_popup_keeps_its_opener_too(callback: bool, status: int) -> None:
+    acme = Tenant.objects.create(name="acme")
+    ann = member("ann", acme)
+    team = connector(acme, "Team Docs", shared_credential=True)
+    user = AnonymousUser() if status == 401 else ann
+    pk = "999999" if status == 404 else str(team.pk)
+    method = "put" if status == 405 else "get"
+    response = _call(user, pk, callback=callback, method=method)
+    assert response.status_code == status
+    assert response["Cross-Origin-Opener-Policy"] == "unsafe-none"
 
 
 def test_authorize_redirects_to_the_flow() -> None:

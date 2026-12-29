@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -100,10 +101,15 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
 
 
 async def list_server_tools(
-    connector: Any, credential: httpx2.Auth | str | None
+    connector: Any,
+    credential: httpx2.Auth | str | None,
+    *,
+    on_status: Callable[[int | None], None] | None = None,
 ) -> list[ToolDefinition]:
-    """The server's model tools, then its app-only ones, within the call deadline, client closed."""
+    """The server's model tools, then app-only ones; `on_status` hears each call's HTTP error."""
     client = connector_http_client(type(connector).url_policy())
+    if on_status is not None:
+        _report_status(client, on_status)
     try:
         toolset = connector_server_toolset(connector, credential, http_client=client)
         async with asyncio.timeout(type(connector).connector_limits().call_timeout):
@@ -113,3 +119,30 @@ async def list_server_tools(
         with anyio.CancelScope(shield=True):
             await client.aclose()
     return [*model, *app_only]
+
+
+def _report_status(client: httpx2.AsyncClient, on_status: Callable[[int | None], None]) -> None:
+    """`None` as each call starts, then its error: the MCP client's exceptions carry no response."""
+    newest: httpx2.Request | None = None
+
+    async def sent(request: httpx2.Request) -> None:
+        nonlocal newest
+        if _is_call(await request.aread()):
+            newest = request
+            on_status(None)
+
+    async def answered(response: httpx2.Response) -> None:
+        if response.request is newest and not response.is_success:
+            on_status(response.status_code)
+
+    client.event_hooks["request"].append(sent)
+    client.event_hooks["response"].append(answered)
+
+
+def _is_call(body: bytes) -> bool:
+    """A notification has no `id`, and a reply to the server no `method`."""
+    try:
+        message = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(message, dict) and message.keys() >= {"id", "method"}
