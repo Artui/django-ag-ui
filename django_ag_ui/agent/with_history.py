@@ -27,6 +27,8 @@ def with_history(
     asked |= {one.id: one for one in listed}
     names = {one.id for one in listed} or {*asked}
     told = {message.id for message, _ in history}
+    order = [*names] if not listed else [one.id for one in listed]
+    lost = {one for one in told & names if one not in {m.id for m in row}}
     at, since = 0, None
     for place, message in enumerate(row, 1):
         if not isinstance(message, UserMessage) or message.id not in asked or place < at:
@@ -37,6 +39,7 @@ def with_history(
             continue
         if not all(asked[message.id].likeness(message)):
             break
+        before = at, since
         at = place
         first = max((p for p, (m, _) in enumerate(history, 1) if m.id == message.id), default=None)
         if first is None and listed and message.id == listed[-1].id:
@@ -57,7 +60,11 @@ def with_history(
             continue
         end = _after(row, at, steps)
         if end is None and first:
-            if not compacted or turn == len(row) or row[turn].id not in names - told:
+            following = {one.id for one in listed[order.index(message.id) + 1 :][:1]}
+            following |= {m.id for m in row[turn : turn + 1]}
+            if not compacted or not following & (names - told):
+                if lost & {*order[: order.index(message.id)]}:
+                    at, since = before
                 break
             at = turn
             continue

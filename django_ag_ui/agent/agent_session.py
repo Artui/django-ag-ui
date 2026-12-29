@@ -591,10 +591,19 @@ class AgentSession:
             stored = bool(steps) and message_key(steps[-1]) in held
             called = [m for m in steps if calls_of(m) or isinstance(m, ToolMessage)]
             stored = stored and all(message_key(m) in held for m in called)
+            ids = {m.id for m in run.messages}
             if run.transcript is not None and steps:
-                stored = steps[-1].id in {m.id for m in run.messages}
-            if not steps or (stored and not lacks):
-                return up_to_turn_of(run.messages, [*run.sent, *(m for m, _ in made)])
+                stored = steps[-1].id in ids
+            elif stored:
+                known = thread_prompts_of(self._resumed) is not None
+                copies = [m for m, sent in self._copies(self._resumed) if sent or not known]
+                copies = [m for m in copies if Delivery.KEY not in (m.metadata or {})]
+                prompts = [m.id for m in copies if isinstance(m, UserMessage)]
+                stored = {*prompts[-1:]} <= ids
+            if not steps or (stored and (not lacks or run.transcript is None)):
+                asked = {call.tool_call_id for call in pending_tool_calls(self._resumed)}
+                own = [*run.sent, *(m for m, _ in made)]
+                return up_to_turn_of(run.messages, own, asked)
             if run.transcript is None and not stored:
                 return self._with_history(run.messages, whole, waiting)
             if run.copy is None or stored:
