@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from itertools import dropwhile, takewhile
 from typing import Any
 
-from ag_ui.core import Event, Message, RunAgentInput, ToolMessage, UserMessage
+from ag_ui.core import (
+    ActivityMessage,
+    Event,
+    Message,
+    ReasoningMessage,
+    RunAgentInput,
+    ToolMessage,
+    UserMessage,
+)
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 from pydantic import TypeAdapter
@@ -42,10 +50,7 @@ async def logged_thread(
         return None
     if row is None and any(event["type"] in _ENDS for event in events):
         return None
-    transcript = RunTranscript()
-    for event in events:
-        if event["type"].startswith(_STEPS):
-            transcript.add(_EVENT.validate_python(event))
+    transcript = _transcript(events)
     if not transcript.streamed():
         return None
     turn = _turn(copy["messages"], started)
@@ -58,6 +63,16 @@ async def logged_thread(
     if parent is not None and asked and unsaved and not answers:
         entries = await runs.read(parent, request=request, limit=_TO_THE_COPY)
         left = _left(copy["messages"], turn, _copy(entry.event for entry in entries), asked[-1])
+
+    async def read(run: str, limit: int | None = None) -> list[dict[str, Any]]:
+        return [entry.event for entry in await runs.read(run, request=request, limit=limit)]
+
+    unread = {m["id"] for m in copy["messages"] if m.get("role") in ("activity", "reasoning")}
+    unread |= {
+        m.id for m in transcript.streamed() if isinstance(m, ActivityMessage | ReasoningMessage)
+    }
+    unread -= stored
+    removed = unread - _never_stored(unread, await read(saved_by)) if unread and saved_by else ()
     return LoggedThread(
         run_id=run_id,
         before=tuple(copy["messages"]),
@@ -65,9 +80,64 @@ async def logged_thread(
         turn=turn,
         queued=_queued(events[0]),
         left=left,
+        edited=await _edited(copy, turn, row or (), parent, saved_by, read),
+        removed=frozenset(removed),
         follows_row=saved_by is not None and saved_by == parent,
         transcript=transcript,
     )
+
+
+def _transcript(events: Iterable[dict[str, Any]]) -> RunTranscript:
+    transcript = RunTranscript()
+    for event in events:
+        if event["type"].startswith(_STEPS):
+            transcript.add(_EVENT.validate_python(event))
+    return transcript
+
+
+def _never_stored(names: Collection[str], saved: list[dict[str, Any]]) -> set[str]:
+    copy = _copy(saved)
+    if copy is None:
+        return set()
+    held = {message["id"] for message in copy["messages"]}
+    # A run that failed leaves the notes and the reasoning of its own out of what it saves.
+    if not any(event["type"] == "RUN_ERROR" for event in saved):
+        held |= {message.id for message in _transcript(saved).streamed()}
+    return {*names} - held
+
+
+async def _edited(
+    copy: dict[str, Any],
+    turn: Collection[str],
+    row: Sequence[Message],
+    parent: str | None,
+    saved_by: str | None,
+    read: Callable[[str, int], Awaitable[list[dict[str, Any]]]],
+) -> frozenset[str]:
+    """The prompts of ``copy`` that a run before this one was sent with new text, as no row says."""
+    stored = ThreadBeforeRun.entry([m for m in row if isinstance(m, UserMessage)])["value"]
+    held = _prompts(stored)
+    said = {name: prompt for name, prompt in _prompts(copy).items() if name not in turn}
+    unlike = {name for name, prompt in said.items() if held.get(name, prompt) != prompt}
+    edited: set[str] = set()
+    seen: set[str] = set()
+    while unlike and parent is not None and parent not in seen:
+        seen.add(parent)
+        events = await read(parent, _TO_THE_COPY)
+        before = _copy(events)
+        if before is None:
+            break
+        earlier = _prompts(before)
+        edited |= (now := {n for n in unlike if earlier.get(n, said[n]) != said[n]})
+        unlike -= now
+        parent = None if parent == saved_by else _parent(events)
+    return frozenset(edited)
+
+
+def _prompts(copy: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
+    """What each prompt of ``copy`` says, by id, with the digest of one that lost its files."""
+    users = [m for m in copy["messages"] if m.get("role", "user") == "user"]
+    return {m["id"]: (m.get("content"), copy["cut"].get(m["id"])) for m in users}
 
 
 def _copy(events: Iterable[dict[str, Any]]) -> dict[str, Any] | None:

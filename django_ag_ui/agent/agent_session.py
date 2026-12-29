@@ -774,7 +774,7 @@ class AgentSession:
             prompts=prompts,
             lost=lost.values(),
         )
-        return [lost.get(m.id) or _as_posted(m, asked.get(m.id)) for m in transcript]
+        return [lost.get(m.id) or _as_asked(m, asked.get(m.id)) for m in transcript]
 
     def _replay(self, history: list[ModelMessage], runs: Sequence[UnsavedRun]) -> set[str]:
         """Set what this run goes on from, and return which ``runs`` it cuts."""
@@ -1150,6 +1150,13 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     if posted is None or said_prompts(posted)[0].text == said_prompts(stored)[0].text:
         return stored
     return posted
+
+
+def _as_asked(stored: Message, asked: UserMessage | None) -> Message:
+    """``_as_posted``, with its metadata: what stands in for a lost prompt has none."""
+    if asked is not None and stored.metadata is None:
+        stored = stored.model_copy(update={"metadata": asked.metadata})
+    return _as_posted(stored, asked)
 
 
 def _said_texts(messages: Iterable[Message]) -> dict[str, str]:

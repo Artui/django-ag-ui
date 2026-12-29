@@ -24,6 +24,10 @@ class LoggedThread:
     """The prompts posted to the run with their files, by id, where a worker ran it."""
     left: frozenset[str]
     """The ids of the steps in ``before`` that answered a prompt the run was then sent again."""
+    edited: frozenset[str]
+    """The ids of the prompts of ``before`` that an earlier run was sent with new text."""
+    removed: frozenset[str]
+    """The ids of the notes and the reasoning that a host took out of the thread."""
     follows_row: bool
     """Whether the run went on from the one that last saved the thread."""
     transcript: RunTranscript

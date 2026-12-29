@@ -39,6 +39,7 @@ def settled_thread(
     sent = _sent_whole(logged, row, told)
     left = logged.left.difference(message.id for message in row)
     thread = [*_less_unread(_before(logged, sent), left, told), *steps]
+    thread = [message for message in thread if message.id not in logged.removed]
     thread = _as_stored(thread, row, logged, sent)
     held = {message_key(message) for message in made}
     known = max((at for at, step in enumerate(steps, 1) if message_key(step) in held), default=0)
@@ -140,10 +141,11 @@ def _as_stored(
     """``thread`` as ``row`` has it up to the last message of both, in the order of ``thread``."""
     stored = {message.id: message for message in row}
     lost = logged.cut.keys() - whole.keys()
+    own = logged.turn | logged.edited
 
     def as_held(message: Message) -> Message:
         held = stored.get(message.id)
-        if held is None or (message.id in logged.turn and not _reads_alike(message, held, lost)):
+        if held is None or (message.id in own and not _reads_alike(message, held, lost)):
             return message
         return _less_empty_text(held, message)
 
