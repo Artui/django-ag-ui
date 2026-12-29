@@ -12,6 +12,7 @@ def with_new_turn(
 ) -> tuple[list[Message], list[Message]]:
     """The part of a settled ``thread`` a run goes on from, and what its new ``turn`` adds."""
     kept, turn = [*thread], [*turn]
+    unanswered = _open(thread)
     if turn and isinstance(turn[-1], UserMessage):
         kept = _up_to(kept, {turn[-1].id})
     open_calls = _open(kept)
@@ -24,7 +25,7 @@ def with_new_turn(
     again = {m.id: m for m in turn if isinstance(m, UserMessage) and m.id in held}
     kept = [
         again[m.id] if m.id in again and not _alike(again[m.id], m) else m
-        for m in _less_open(kept, open_calls - answered - {*waiting})
+        for m in _less_open(kept, unanswered - answered - {*waiting})
     ]
     return kept, [message for message in turn if message.id not in held]
 

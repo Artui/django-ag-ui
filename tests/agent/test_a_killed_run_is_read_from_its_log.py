@@ -181,6 +181,33 @@ _TURN = "u1 r0-c1 =r0-c1 +r0-c1"
             )
             for keep in (None, 1)
         ),
+        *(
+            pytest.param(
+                [
+                    ("r0", None, "u1", "A0"),
+                    ("r1", "r0", "u2", "draw FAIL KILLED"),
+                    ("r2", "r1", "u3", "ask"),
+                    ("r3", "r1", "u4", "note Done KILLED"),
+                    ("r4", "r3", "u5", "Done"),
+                ],
+                keep,
+                "u1 A0 u2 r1-c1 =r1-c1 u4 r3-c1 =r3-c1 Done u5 Done",
+                id=f"a-fork-from-a-killed-run-{'compacted' if keep else 'whole'}",
+            )
+            for keep in (None, 1)
+        ),
+        pytest.param(
+            [
+                ("r0", None, "u1! u2!", "send draw ask"),
+                ("r1", "r0", "u2* r0-c3?", "send FAIL KILLED"),
+                ("r2", "r1", "u4 u5", "draw FAIL KILLED"),
+                ("r3", "r2", "u5 u6", "Done"),
+            ],
+            None,
+            "u1! u2* r0-c1 =r0-c1 +r0-c1 r0-c2 =r0-c2 r0-c3 =r0-c3 r1-c1 =r1-c1 +r1-c1 u4 u5"
+            " r2-c1 =r2-c1 u6 Done",
+            id="a-prompt-posted-again-after-an-edit-ahead-of-an-answer",
+        ),
         pytest.param(
             [
                 ("r0", None, "u1", "A0"),
@@ -237,6 +264,58 @@ async def test_a_killed_run_is_stored_as_its_saved_twin(
 
     assert killed.told() == stored
     assert killed.thread == saved.thread
+
+
+@pytest.mark.parametrize("keep", [None, 1], ids=["whole", "compacted"])
+@pytest.mark.parametrize(
+    ("runs", "stored"),
+    [
+        pytest.param(
+            [
+                ("r1", "r0", "u2 r0-c2?", "draw A1 KILLED"),
+                ("r2", "r1", "u2*", "send note Done KILLED"),
+                ("r3", "r2", "u3", "Done"),
+            ],
+            f"{_TURN} r0-c2 u2* r2-c1 =r2-c1 +r2-c1 r2-c2 =r2-c2 Done u3 Done",
+            id="edited-in-a-killed-run",
+        ),
+        pytest.param(
+            [
+                ("r1", "r0", "u2 r0-c2?", "send A1 KILLED"),
+                ("r2", "r1", "u2*", "send Done"),
+            ],
+            f"{_TURN} r0-c2 u2* r2-c1 =r2-c1 +r2-c1 Done",
+            id="edited-in-a-saved-run",
+        ),
+        pytest.param(
+            [
+                ("r1", "r0", "u2 r0-c2?", "note send A1"),
+                ("r2", "r1", "u3", "note FAIL KILLED"),
+                ("r3", "r2", "u2*", "draw Done KILLED"),
+                ("r4", "r3", "u5", "Done"),
+            ],
+            f"{_TURN} r0-c2 u2* r3-c1 =r3-c1 Done u5 Done",
+            id="edited-after-the-run-it-was-posted-to",
+        ),
+        pytest.param(
+            [
+                ("r1", "r0", "r0-c2? u2", "draw A1 KILLED"),
+                ("r2", "r1", "u2*", "send Done KILLED"),
+                ("r3", "r2", "u3", "Done"),
+            ],
+            f"{_TURN} r0-c2 =r0-c2 u2* r2-c1 =r2-c1 +r2-c1 Done u3 Done",
+            id="an-answer-ahead-of-the-prompt",
+        ),
+    ],
+)
+async def test_a_call_stays_where_an_edit_takes_the_answer_posted_after_the_prompt(
+    runs: list[tuple[str, str | None, str, str]], stored: str, keep: int | None
+) -> None:
+    played = _Played(keep=keep)
+    for run in [("r0", None, "u1", "send ask"), *runs]:
+        await played.run(*run)
+
+    assert played.told() == stored
 
 
 def _without(*places: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
