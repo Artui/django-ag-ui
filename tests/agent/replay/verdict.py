@@ -1,0 +1,26 @@
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Any
+
+
+class Verdict(StrEnum):
+    """How a killed sequence compares with its twin, the same runs all saved."""
+
+    RIGHT = "right"
+    WRONG = "wrong"
+    # The server took a run in one and refused it in the other: no longer the same sequence.
+    APART = "apart"
+
+
+def verdict(killed: list[dict[str, Any]], saved: list[dict[str, Any]]) -> Verdict:
+    """Compare each thread both plays stored, up to the run where they part."""
+    for one, other in zip(killed, saved, strict=False):
+        if one["took"] != other["took"]:
+            return Verdict.APART
+        if "thread" in one and one["thread"] != other["thread"]:
+            return Verdict.WRONG
+    return Verdict.RIGHT
+
+
+__all__ = ["Verdict", "verdict"]

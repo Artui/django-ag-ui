@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from django_ag_ui.agent import django_agui_view
+from django_ag_ui.agent.agent_session import AgentSession
+from tests.agent.replay.comparison import Plays, compare
+from tests.agent.replay.make_sequence import MODES
+from tests.agent.replay.play import play
+from tests.agent.replay.verdict import Verdict, verdict
+
+_SEEDS = {mode: range(10) for mode in MODES}
+# Faults of 0.136.0 among these. A change that fixes one takes it out; none is added.
+_WRONG: dict[str, set[int]] = {"plain": {0, 3, 4, 7}, "sliding": {0, 1, 4, 7}}
+
+
+async def _plays(mode: str) -> Plays:
+    return {
+        f"{mode}:{seed}": {
+            "killed": await play(mode, seed),
+            "saved": await play(mode, seed, kills=False),
+        }
+        for seed in _SEEDS[mode]
+    }
+
+
+def _names(mode: str, seeds: set[int]) -> set[str]:
+    return {f"{mode}:{seed}" for seed in seeds}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", MODES)
+async def test_a_killed_sequence_is_stored_as_its_saved_twin(mode: str) -> None:
+    plays = await _plays(mode)
+
+    same = compare(plays, plays)
+
+    assert same.changed == {}
+    assert same.now[Verdict.WRONG] == _names(mode, _WRONG[mode])
+    assert same.now[Verdict.RIGHT]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", MODES)
+async def test_a_fault_in_the_resume_of_a_killed_run_is_named(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = await _plays(mode)
+
+    async def no_runs(*args: Any, **options: Any) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(django_agui_view, "unsaved_runs", no_runs)
+    result = compare(before, await _plays(mode))
+
+    assert result.changed
+    said = [line for lines in result.changed.values() for line in lines]
+    assert all(line.startswith("killed: ") for line in said)
+    # After a compaction this fault only makes worse what was wrong already.
+    assert bool(result.worse) is (mode == "plain")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", MODES)
+async def test_a_fault_in_every_resume_is_named_though_the_twins_agree(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = await _plays(mode)
+    whole = AgentSession._prior_messages
+    monkeypatch.setattr(AgentSession, "_prior_messages", lambda self: whole(self)[:-1])
+
+    result = compare(before, await _plays(mode))
+
+    assert result.now[Verdict.RIGHT] & result.changed.keys()
+
+
+def _ran(run: str, *said: str, took: str = "ran") -> dict[str, Any]:
+    thread = [{"role": "user", "content": text} for text in said]
+    return {"run": run, "took": took, "read": [], "strange": [], "thread": thread}
+
+
+def test_a_run_refused_in_one_play_only_parts_them() -> None:
+    refused = _ran("r2", took="refused 400")
+
+    assert verdict([_ran("r1", "a"), refused], [_ran("r1", "a"), _ran("r2", "b")]) is Verdict.APART
+    # What was stored before they part still counts.
+    assert verdict([_ran("r1", "x"), refused], [_ran("r1", "a"), _ran("r2")]) is Verdict.WRONG
+
+
+@pytest.mark.parametrize(
+    ("fact", "value"),
+    [("took", "refused 404"), ("thread", []), ("strange", [0]), ("read", [["text", "b"]])],
+)
+@pytest.mark.parametrize("play_", ["killed", "saved"])
+def test_each_fact_that_differs_is_named_with_its_run(play_: str, fact: str, value: Any) -> None:
+    plays = {"killed": [_ran("r1", "a")], "saved": [_ran("r1", "a")]}
+    now = {**plays, play_: [{**_ran("r1", "a"), fact: value}]}
+
+    (found,) = compare({"plain:1": plays}, {"plain:1": now}).changed["plain:1"]
+
+    assert found.startswith(f"{play_}: ")
+    assert found.endswith(" at r1")
+
+
+def test_a_play_that_ends_early_is_named() -> None:
+    whole = {"killed": [_ran("r1"), _ran("r2")], "saved": [_ran("r1"), _ran("r2")]}
+    short = {**whole, "killed": [_ran("r1")]}
+
+    changed = compare({"plain:1": whole}, {"plain:1": short}).changed
+
+    assert changed == {"plain:1": ["killed: played to r2, now r1"]}
+
+
+def test_a_fix_and_a_new_fault_do_not_cancel_out() -> None:
+    right = {"killed": [_ran("r1", "a")], "saved": [_ran("r1", "a")]}
+    wrong = {"killed": [_ran("r1", "x")], "saved": [_ran("r1", "a")]}
+
+    result = compare({"plain:1": right, "plain:2": wrong}, {"plain:1": wrong, "plain:2": right})
+
+    assert (result.worse, result.fixed) == ({"plain:1"}, {"plain:2"})
+
+
+def test_versions_that_played_other_sequences_are_not_compared() -> None:
+    right = {"killed": [_ran("r1", "a")], "saved": [_ran("r1", "a")]}
+
+    with pytest.raises(ValueError, match="not the same sequences"):
+        compare({"plain:1": right}, {"plain:2": right})

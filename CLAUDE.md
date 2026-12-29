@@ -21,6 +21,9 @@ there first. Nothing here knows about `django.contrib.admin`: that is `django-ad
 - `tests/agent/test_replay_against_client.py` feeds replayed streams to the published
   `@ag-ui/client`. It skips until you run `npm ci` in `tests/fixtures/replay_verify`; in CI a
   skip is a failure.
+- After a change to how a run is saved or resumed: `uv run python -m tests.agent.replay`. It plays
+  generated sequences, some with a run killed before its save, on this tree and on the last
+  release, and names each one that is stored differently. CI plays only a few of them.
 
 Style, layering, comment length and the like are checks, in `pyproject.toml` and
 `.pre-commit-config.yaml`; their messages say what to do.
