@@ -804,8 +804,13 @@ pruned, and a thread last saved by django-ag-ui 0.137.0 or later. What the log d
 - **A call that got no result**, unless the new post answers it.
 
 **An answer that was cut off partway stays in the thread**, as far as it had streamed. Where the killed run had taken no
-step before that answer, the model does not read it on the next run. This is the one place where a killed run keeps more than a
-saved one: a saved run that failed there stores the half answer too, but the next run that resumes it takes it out.
+step before that answer, the model does not read it on the next run. A killed run keeps more than a
+saved one here: a saved run that failed there stores the half answer too, but the next run that resumes it takes it out.
+
+**A prompt that your code adds to a stored thread stays when it stands ahead of a turn that the killed run read whole**,
+whether you added it before that run began or after it was killed, because the log cannot tell the two apart. A run that
+was saved writes back the thread it read, so a prompt added before it began goes. Directly ahead of a prompt that the
+killed run was sent again, an added prompt goes in both cases while the thread is not compacted.
 
 Where the thread has no stored conversation, the log is read only if it shows no end of the run. A run that ended may
 have been saved in a conversation deleted since, which stays deleted.

@@ -93,3 +93,25 @@ async def test_a_prompt_added_before_a_run_that_was_not_compacted_goes_with_the_
     await played.run("r3", "r2", "u3", "Done")
 
     assert played.told() == "u1 A0 u2* A2 u3 Done"
+
+
+def _with_a_prompt_first(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"id": "host", "role": "user", "content": "host", "metadata": {"m": "host"}}, *held]
+
+
+@pytest.mark.parametrize(
+    ("kills", "added"), [(False, ""), (True, "host ")], ids=["saved", "killed"]
+)
+@pytest.mark.parametrize("sent", ["u2", "u2*"])
+async def test_only_a_killed_run_keeps_a_prompt_added_to_a_whole_thread_ahead_of_a_turn_before_it(
+    sent: str, kills: bool, added: str
+) -> None:
+    played = _Played(kills=kills)
+    await played.run("r0", None, "u1", "draw A0")
+    await played.run("r1", "r0", "u2", "draw A1")
+    await played.host(_with_a_prompt_first)
+    await played.run("r2", "r1", sent, "A2 KILLED")
+
+    await played.run("r3", "r2", "u3", "Done")
+
+    assert played.told() == f"{added}u1 r0-c1 =r0-c1 A0 {sent} A2 u3 Done"
