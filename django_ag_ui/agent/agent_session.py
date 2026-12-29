@@ -612,10 +612,10 @@ class AgentSession:
     ) -> list[Message]:
         """What the run before left, then what this one was sent and its steps."""
         sent = run.sent or [m for m, sent in made if sent and isinstance(m, UserMessage)]
-        if lacks:
-            kept = [*row]
-        elif run.before is not None:
+        if run.before is not None:
             kept = self._left_by(run.before)
+        elif lacks:
+            kept = [*row]
         else:
             kept = self._with_history(row, [m for m in whole if m.run_id != run.run_id], answered)
         kept, new = with_new_turn(kept, sent, waiting=answered, resumes=True)
