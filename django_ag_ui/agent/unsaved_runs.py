@@ -120,7 +120,7 @@ def _told_by(run: Sequence[ModelMessage], row: Sequence[Message]) -> set[str]:
 
 
 def _lacks_a_note(run: UnsavedRun, row: Sequence[Message], *, compacted: bool) -> bool:
-    """Whether ``row`` lacks a note of ``run``: a failed run saves its calls and leaves it out."""
+    """Whether ``row`` lacks a note of ``run``, which failed runs left out before 0.137.0."""
     if not isinstance(run, NotedRun) or (_calls(run.steps) & _calls(row) and not compacted):
         return False
     held = {message.id for message in row}

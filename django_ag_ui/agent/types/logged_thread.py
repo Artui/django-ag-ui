@@ -35,6 +35,8 @@ class LoggedThread:
     """What killed runs before it streamed, where a client that posts no notes sent their steps."""
     follows_row: bool
     """Whether the run went on from the one that last saved the thread."""
+    continues_row: bool
+    """Whether what the thread has beside a prompt sent again is a host's, not another branch's."""
     transcript: RunTranscript
 
 

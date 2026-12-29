@@ -58,10 +58,11 @@ async def logged_thread(
     if row is None and any(event["type"] in _ENDS for event in events):
         return None
     transcript = logged_steps(events)
-    if not transcript.streamed():
+    parent = _parent(events)
+    follows_row = saved_by == parent
+    if not transcript.streamed() and not follows_row:
         return None
     turn = _turn(copy["messages"], started)
-    parent = _parent(events)
     prompts = [m["id"] for m in copy["messages"] if m.get("role", "user") == "user"]
     asked = [name for name in prompts if name in turn]
     answers = started.resume or any(isinstance(m, ToolMessage) for m in started.messages)
@@ -86,6 +87,10 @@ async def logged_thread(
         noted = await noted_since(runs, steps, saved_by, run_id, **among)
     queued = _queued(events[0])
     edited = await _edited(copy, turn, row or (), parent, saved_by, read)
+    is_unsure = not (turn | edited).isdisjoint(stored) and bool(
+        stored - turn - {m["id"] for m in copy["messages"]}
+    )
+    continues_row = is_unsure and await _descends(parent, saved_by, read)
     whole = ThreadBeforeRun.entry([*(row or ()), *posted])["value"]["cut"].items()
     asked_since = {*prompts} - queued.keys() - (stored - turn - edited)
     lost = {(name, cut) for name, cut in copy["cut"].items() if name in asked_since} - whole
@@ -106,7 +111,8 @@ async def logged_thread(
         edited=edited,
         removed=frozenset(removed),
         noted=noted,
-        follows_row=saved_by is not None and saved_by == parent,
+        follows_row=follows_row,
+        continues_row=continues_row,
         transcript=transcript,
     )
 
@@ -116,10 +122,24 @@ def _never_stored(names: Collection[str], saved: list[dict[str, Any]]) -> set[st
     if copy is None:
         return {*names}
     held = {message["id"] for message in copy["messages"]}
-    # A run that failed leaves the notes and the reasoning of its own out of what it saves.
-    if not any(event["type"] == "RUN_ERROR" for event in saved):
-        held |= {message.id for message in logged_steps(saved).streamed()}
+    failed = any(event["type"] == "RUN_ERROR" for event in saved)
+    # A run that failed leaves the reasoning of its own out of what it saves.
+    unsaved = ReasoningMessage if failed else ()
+    held |= {m.id for m in logged_steps(saved).streamed() if not isinstance(m, unsaved)}
     return {*names} - held
+
+
+async def _descends(
+    parent: str | None,
+    saved_by: str | None,
+    read: Callable[[str, int], Awaitable[list[dict[str, Any]]]],
+) -> bool:
+    """Whether ``parent`` is the run ``saved_by``, or went on from it through unsaved ones."""
+    seen: set[str] = set()
+    while parent is not None and parent != saved_by and parent not in seen:
+        seen.add(parent)
+        parent = _parent(await read(parent, _TO_THE_COPY))
+    return parent == saved_by
 
 
 async def _edited(

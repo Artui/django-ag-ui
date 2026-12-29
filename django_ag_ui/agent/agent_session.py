@@ -308,6 +308,7 @@ class AgentSession:
         self._stored = {message.id for message in source_messages or ()}
         settled = next((run for run in unsaved_runs if isinstance(run, SettledRun)), None)
         self._is_settled = settled is not None
+        self._settled_id = settled.run_id if settled is not None else None
         self._resumed = message_history or []
         self._killed = unsaved_runs
         self._listed = {one.id: one for one in thread_prompts_of(self._resumed) or ()}
@@ -662,8 +663,14 @@ class AgentSession:
         )
         copies = self._copies(self._resumed)
         named = {message.id for message, posted in copies if posted}
-        held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
+        run = [message for message in self._resumed if message.run_id == self._settled_id]
+        own = {message.id for message, posted in self._copies(run) if posted}
+        taken_out = own - {message.id for message in thread}
         sent = {message.id for message in turn}
+        is_out = bool(taken_out) and taken_out.isdisjoint(sent)
+        if is_out and not self._killed and _is_compacted(self._resumed):
+            return kept, added
+        held = {m.id: m for m in thread if isinstance(m, UserMessage) and m.id not in named}
         if held.keys().isdisjoint(sent):
             return None
         first = next((m for m in added if isinstance(m, UserMessage) and m.id in held), None)
@@ -703,6 +710,7 @@ class AgentSession:
             waiting=waiting,
             asked=self._listed.keys(),
             posted=[*posted, *(m for m, _ in self._copies(logged.earlier))],
+            compacted=_is_compacted(self._resumed),
         )
         self._resumed = with_logged_steps(whole, thread, last=lacked, run_id=logged.run_id)
         return thread
@@ -1036,7 +1044,7 @@ class AgentSession:
             try:
                 if save is not None and persist and self._persist_partial and self._refusal is None:
                     with contextlib.suppress(IdentifierTooLongError):
-                        partial = transcript.messages()
+                        partial = strip_binary_content(transcript.messages())
                         await save(self._with_offered(self._prior_messages(), partial))
             finally:
                 if not self._audited:

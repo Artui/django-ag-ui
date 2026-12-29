@@ -623,8 +623,9 @@ later turn that posts those ids back stores the same message under the same id.
 That holds whichever way the run ends: completed, failed or cancelled. An
 activity a completed run stores, such as pydantic-ai's `pydantic_ai_compaction`,
 is stored under the `messageId` of its `ACTIVITY_SNAPSHOT`, which is the id the
-client materialised it under. A failed or cancelled run does not store the
-activities it streamed itself.
+client materialised it under. Of the activities it streamed itself, a failed or cancelled
+run stores the views and files it showed and the [messages its tools
+enqueued](#conversation-persistence), and no others. It does not store its reasoning.
 
 **A stored message never carries another message's id.** Where the server cannot
 tell for certain which streamed message a stored one is, it gives the stored one
@@ -680,12 +681,12 @@ pydantic-ai streams each delivery as an `ACTIVITY_SNAPSHOT` of type
 (`pydantic_ai_enqueued_messages`), under the id `enqueue` returned and with the
 delivered messages as its `content`. Those entries carry the same metadata as
 ordinary messages, such as the model that gave an answer, its citations or a
-failed tool call's outcome. A completed run stores it as that activity, under
-that id, not as a user message, so a reloaded thread shows it as it was shown
+failed tool call's outcome. A run stores it as that activity, under
+that id, however the run ended, not as a user message, so a reloaded thread shows it as it was shown
 live and never posts the tool's words back as the user's. A delivery the run's
 history does not hold whole, in stream order, leaves every delivery of the run as
-the history has it, unless a [compaction](compaction.md) removed or moved it: a run that
-compacted stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
+the history has it, unless the run failed, was cancelled, or had a [compaction](compaction.md)
+that removed or moved it: such a run stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
 `@ag-ui/client` leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
@@ -722,9 +723,9 @@ run's worker was killed:
   A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what
   it delivers is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
 
-One from a saved run that failed on its tool's result goes to the model with the next prompt, and is stored with the
-next run that saves itself. A compaction before that can lose it. A thread that a resume already stored without such a
-message does not get it back.
+One from a saved run that failed or was cancelled on its tool's result is in the thread at once, on any mount, and goes to the
+model with the next prompt. Before 0.137.0 such a run was saved without it, and a thread that a resume then stored so does not get
+it back.
 
 The step snapshots of a run say which messages its tools enqueued, in the messages' metadata, which no
 provider is sent. The snapshots of a run made before 0.126.0 do not, so without the run's log, a resume of
@@ -802,6 +803,17 @@ pruned, and a thread last saved by django-ag-ui 0.137.0 or later. What the log d
   brings the old text back. A linked file stays, and so does every file sent to a [queued](detached-runs.md) run.
 - **A call that got no result**, unless the new post answers it.
 
+**An answer that was cut off partway stays in the thread**, as far as it had streamed. Where the killed run had taken no
+step before that answer, the model does not read it on the next run. A killed run keeps more than a
+saved one here: a saved run that failed there stores the half answer too, but the next run that resumes it takes it out.
+
+**A prompt that your code adds to a stored thread stays when it stands ahead of a turn that the killed run read whole**,
+whether you added it before that run began or after it was killed, because the log cannot tell the two apart. A run that
+was saved writes back the thread it read, so a prompt added before it began goes. Directly ahead of a prompt that the
+killed run was sent again, an added prompt goes in both cases while the thread is not compacted. A prompt that your code
+reworded keeps your wording in the same way, once a compaction has removed it from the killed run's history; a saved run
+goes back to the text it read.
+
 Where the thread has no stored conversation, the log is read only if it shows no end of the run. A run that ended may
 have been saved in a conversation deleted since, which stays deleted.
 
@@ -809,7 +821,8 @@ have been saved in a conversation deleted since, which stays deleted.
 anonymous caller, once the log is pruned, for a run logged before 0.131.0, whose log has no copy, and until a thread
 stored by an earlier release is saved again. The rules above hold there for a run that the stored
 thread holds. They hold for one that was not compacted too, except that a message a tool enqueued, or a call that was
-answered beside an edited prompt, can be lost. A run that was compacted, and that the stored thread does not
+answered beside an edited prompt, can be lost. Where the model never answered the run, and its post held an edited
+prompt and a new one ahead of the answer to a call, the reply to the edited prompt is stored twice. A run that was compacted, and that the stored thread does not
 hold, follows other rules:
 
 - **Every stored turn is kept, other branches' turns too.** The run's own turn follows them.
