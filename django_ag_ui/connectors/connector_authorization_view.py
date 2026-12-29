@@ -22,13 +22,16 @@ from django_ag_ui.connectors.utils import ConnectorRequestError, credential_is_s
 _logger = logging.getLogger("django_ag_ui.connectors")
 
 CONNECTOR_AUTHORIZED_MESSAGE = "ag_ui.connector_authorized"
-"""``type`` of the message the callback page posts to its opener, with ``id`` and ``ok``."""
+"""``type`` of the message the callback page posts, with ``id`` and ``ok``, to its opener and on
+the ``BroadcastChannel`` of this same name."""
 
 _PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>{title}</title></head>
 <body><p>{title}. You can close this window.</p>
 <script>
-if (window.opener) {{ window.opener.postMessage({message}, {origin}); }}
+const message = {message};
+if (window.opener) {{ window.opener.postMessage(message, {origin}); }}
+if (window.BroadcastChannel) {{ new BroadcastChannel({channel}).postMessage(message); }}
 window.close();
 </script></body></html>
 """
@@ -62,6 +65,12 @@ class ConnectorAuthorizationView:
         markcoroutinefunction(cast("Any", self))
 
     async def __call__(self, request: HttpRequest, connector_id: str) -> HttpResponseBase:
+        response = await self._answer(request, connector_id)
+        # `same-origin`, which SecurityMiddleware sets where no value is, cuts a popup's opener.
+        response.headers["Cross-Origin-Opener-Policy"] = "unsafe-none"
+        return response
+
+    async def _answer(self, request: HttpRequest, connector_id: str) -> HttpResponseBase:
         deny = await aauthorize(
             request,
             get_user=self._get_user,
@@ -120,13 +129,14 @@ def _connector(mount: ConnectorMount, request: HttpRequest, connector_id: str) -
 
 
 def _page(request: HttpRequest, mount: ConnectorMount, connector: Any, *, ok: bool) -> HttpResponse:
-    """The callback's page: it tells only an opener on the mount's one origin how it went."""
+    """The callback's page: it tells its own origin and an opener on the mount's how it went."""
     origin = mount.callback_origin or f"{request.scheme}://{request.get_host()}"
     message = {"type": CONNECTOR_AUTHORIZED_MESSAGE, "id": str(connector.pk), "ok": ok}
     page = _PAGE.format(
         title="Connected" if ok else "Not connected",
         message=_script_json(message),
         origin=_script_json(origin),
+        channel=_script_json(CONNECTOR_AUTHORIZED_MESSAGE),
     )
     return HttpResponse(page, status=200 if ok else 400)
 

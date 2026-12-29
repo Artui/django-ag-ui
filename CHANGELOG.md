@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The connector callback page also posts its message on a `BroadcastChannel`** named
+  `ag_ui.connector_authorized`, the message's `type`. It reaches every open page of the callback's
+  own origin, also where the browser cut the popup from the page that opened it, which Django's
+  default `Cross-Origin-Opener-Policy` does. The message to the opener is unchanged, so a client
+  that listens to both can get it twice. `docs/connectors.md` now also says what a page on another
+  origin than the API has to set.
+
+### Fixed
+
+- **`authorize/` and `callback/` answer `Cross-Origin-Opener-Policy: unsafe-none`.** Django's
+  `SecurityMiddleware` gave them `same-origin`, so the message to the opener never arrived, whatever
+  the page itself sent.
+
 ## [0.135.0] — 2026-12-28
 
 ### Changed

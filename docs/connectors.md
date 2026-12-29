@@ -277,11 +277,24 @@ they agree with where the credential is kept.
   answers `204`, deleting nothing else. It is CSRF-checked like the editor.
 - `GET callback/` is where your flow's redirect lands: it calls `flow.complete(...)`, saves
   the credential and answers a page that posts
-  `{"type": "ag_ui.connector_authorized", "id", "ok"}` to its opener on the mount's own
-  origin only, never `"*"`, then closes. A failed `complete` answers `ok: false` with no
-  detail. Checking the OAuth `state` is the flow's job.
+  `{"type": "ag_ui.connector_authorized", "id", "ok"}`, then closes. A failed `complete`
+  answers `ok: false` with no detail. Checking the OAuth `state` is the flow's job.
 
-The connectors panel opens `authorize/` in a popup and waits for that message.
+The connectors panel opens `authorize/` in a popup and waits for that message. The page posts
+the same message two ways, so a client that listens to both can get it twice:
+
+| Sent | Reaches |
+| --- | --- |
+| `window.opener.postMessage`, to one origin and never `"*"` | the page that opened the popup, when it is on that origin and the browser kept the link between the two windows |
+| a `BroadcastChannel` named `ag_ui.connector_authorized`, the message's `type` | every open page of the callback's own origin, whatever headers it sends |
+
+**A channel message is a hint.** Any script of that origin can post on the channel, so read the
+list again before you show a connector as connected.
+
+`authorize/` and `callback/` answer `Cross-Origin-Opener-Policy: unsafe-none`, and Django's
+`SecurityMiddleware` leaves it. The `same-origin` it sets elsewhere would cut the popup from the
+page that opened it. The page that opens the popup sends its own header, and Django's default
+there cuts the link too: on one origin the channel still arrives.
 
 **The popup carries the session, not a header.** The panel opens `authorize/`, and the
 provider redirects to `callback/`, as top-level navigations: the browser sends cookies and
@@ -307,7 +320,7 @@ agent = AGUIServer(registry, connectors=ConnectorMount(...), get_user=get_user)
 
 The origin is `ConnectorMount(callback_origin=)` when you set it, else the callback
 request's own: `request.scheme` and `request.get_host()`. When the page that opened the
-popup is on another origin, the message is dropped and Connect never finishes. That happens
+popup is on another origin, the browser drops the message to the opener. That happens
 behind a dev proxy that rewrites the `Host` header (vite's `changeOrigin: true`) and behind
 TLS termination without `SECURE_PROXY_SSL_HEADER`. Name the origin the browser sees:
 
@@ -318,6 +331,21 @@ ConnectorMount(policy, store, flow, callback_origin="https://app.example")
 It is one origin, `http` or `https` with a host and an optional valid port: `"*"`, a path, a
 query, a fragment or user info is refused with `ImproperlyConfigured` when the mount is
 built. Without it, set `USE_X_FORWARDED_HOST` or `SECURE_PROXY_SSL_HEADER` behind a proxy.
+
+### A page and an API on different origins
+
+When the page is on `https://app.example` and the agent on `https://api.example`, the channel
+never reaches the page: it stays on the callback's origin. Only the message to the opener can,
+and it needs both of these:
+
+- `ConnectorMount(callback_origin="https://app.example")`, the **page's** origin.
+- The page's own response sends `Cross-Origin-Opener-Policy: same-origin-allow-popups` (or
+  `unsafe-none`). In a Django project that serves the page, that is
+  `SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin-allow-popups"`.
+
+A provider whose sign-in page sends `same-origin` cuts the link whatever you set. Then, or
+without either setting, the credential is still saved, but the panel shows it only when the page
+gets the focus back and the panel reads the list again.
 
 ## Members: the read-only list
 
