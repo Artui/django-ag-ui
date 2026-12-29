@@ -464,7 +464,7 @@ async def test_the_answered_call_stays_after_a_compaction_dropped_its_result(pos
     await asker.answered(posted, notes=[()], killed=True)
 
     assert "blue" not in str(asker.seen[-1])
-    assert _said(asker.row)[:4] == ["m1 edited", "Answer 1.", "m2", "call"]
+    assert _said(asker.row)[:5] == ["m1 edited", "Answer 1.", "m2", "call", "result"]
 
 
 async def test_an_edit_after_an_answer_cuts_the_call_in_a_compacted_killed_run_too() -> None:
