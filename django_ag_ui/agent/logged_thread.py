@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from itertools import dropwhile, takewhile
 from typing import Any
 
 from ag_ui.core import (
     ActivityMessage,
-    AssistantMessage,
     Message,
     ReasoningMessage,
     RunAgentInput,
@@ -17,6 +16,7 @@ from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 from pydantic_ai.messages import ModelMessage
 
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.earlier_prompts import earlier_prompts
 from django_ag_ui.agent.logged_start import logged_start
@@ -46,7 +46,11 @@ async def logged_thread(
     """What the log of ``run_id`` says the thread held, or ``None`` (a deleted row stays so)."""
     if row is not None and saved_by is None:
         return None
-    events = [entry.event for entry in await runs.read(run_id, request=request)]
+
+    async def read(run: str, limit: int | None = None) -> list[dict[str, Any]]:
+        return [entry.event for entry in await runs.read(run, request=request, limit=limit)]
+
+    events = await read(run_id)
     started = logged_start(events)
     copy = _copy(events)
     if started is None or started.thread_id != thread_id or copy is None:
@@ -64,11 +68,8 @@ async def logged_thread(
     stored = {message.id for message in row or ()}
     unsaved = any(m["id"] not in stored | turn and "role" in m for m in copy["messages"])
     if parent is not None and asked and unsaved and not answers:
-        entries = await runs.read(parent, request=request, limit=_TO_THE_COPY)
-        left = _left(copy["messages"], turn, _copy(entry.event for entry in entries), asked[-1])
-
-    async def read(run: str, limit: int | None = None) -> list[dict[str, Any]]:
-        return [entry.event for entry in await runs.read(run, request=request, limit=limit)]
+        before = _copy(await read(parent, _TO_THE_COPY))
+        left = _left(copy["messages"], turn, before, asked[-1])
 
     unread = {m["id"] for m in copy["messages"] if m.get("role") in ("activity", "reasoning")}
     unread |= {
@@ -77,9 +78,7 @@ async def logged_thread(
     unread -= stored
     removed = unread - _never_stored(unread, await read(saved_by)) if unread and saved_by else ()
     calls = {c["id"] for m in copy["messages"] for c in m.get("toolCalls") or ()}
-    calls -= {
-        c.id for m in row or () if isinstance(m, AssistantMessage) for c in m.tool_calls or ()
-    }
+    calls -= {call.id for message in row or () for call in calls_of(message)}
     noted: tuple[Message, ...] = ()
     if parent is None and calls and saved_by is not None:
         among = {"calls": calls, "thread_id": thread_id, "request": request}
@@ -152,7 +151,7 @@ def _prompts(copy: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
     return {m["id"]: (m.get("content"), copy["cut"].get(m["id"])) for m in users}
 
 
-def _copy(events: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
+def _copy(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     return next((event["value"] for event in events if ThreadBeforeRun.is_entry(event)), None)
 
 

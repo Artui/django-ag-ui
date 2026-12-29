@@ -12,12 +12,16 @@ from ag_ui.core import (
     UserMessage,
 )
 
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.message_key import message_key
+from django_ag_ui.agent.reads_alike import reads_alike
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.types.logged_thread import LoggedThread
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
+from django_ag_ui.agent.unanswered_calls import unanswered_calls
 from django_ag_ui.agent.with_settled_notes import with_settled_notes
+from django_ag_ui.agent.without_calls import without_calls
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -35,10 +39,11 @@ def settled_thread(
 ) -> tuple[list[Message], list[Message]]:
     """The thread the ``logged`` run left, and the steps at its end that its snapshot lacks."""
     streamed = logged.transcript.streamed()
-    calls = {name for message in [*streamed, *made] for name in _calls(message)}
+    calls = {call.id for message in [*streamed, *made] for call in calls_of(message)}
     made = [m for m in made if not isinstance(m, ToolMessage) or m.tool_call_id in calls]
     steps = strip_binary_content(logged.transcript.with_streamed_steps(made, compacted=True))
-    steps = _closed(_unbroken(steps, streamed, made), waiting)
+    steps = _unbroken(steps, streamed, made)
+    steps = without_calls(steps, unanswered_calls(steps).difference(waiting))
     sent = _sent_whole(logged, [*row, *posted, *told, *logged.queued.values()])
     left = logged.left.difference(message.id for message in row)
     before = with_settled_notes(_before(logged, sent, asked), logged.noted)
@@ -82,11 +87,6 @@ def _with_models(thread: Sequence[Message], told: Sequence[Message]) -> list[Mes
                 message = message.model_copy(update={"metadata": metadata})
         out.append(message)
     return out[::-1]
-
-
-def _calls(message: Message) -> list[str]:
-    calls = message.tool_calls if isinstance(message, AssistantMessage) else None
-    return [call.id for call in calls or ()]
 
 
 def _sent_whole(logged: LoggedThread, copies: Iterable[Message]) -> dict[str, UserMessage]:
@@ -148,14 +148,14 @@ def _as_stored(
 
     def as_held(message: Message) -> Message:
         held = stored.get(message.id)
-        if held is None or (message.id in own and not _reads_alike(message, held, exact=True)):
+        if held is None or (message.id in own and not reads_alike(message, held)):
             return message
         return _less_empty_text(held, message)
 
     def is_shared(message: Message) -> bool:
         if message.id not in stored or message.id in logged.turn:
             return False
-        return logged.follows_row or _reads_alike(message, stored[message.id])
+        return logged.follows_row or _is_less_files(stored[message.id], message)
 
     end = max((at for at, message in enumerate(thread, 1) if is_shared(message)), default=0)
     ahead = thread[:end]
@@ -205,28 +205,12 @@ def _with_added(
     return out
 
 
-def _reads_alike(message: Message, stored: Message, *, exact: bool = False) -> bool:
-    """Whether ``stored`` is ``message``, or where not ``exact`` that less files a host took out."""
+def _is_less_files(stored: Message, message: Message) -> bool:
+    """Whether ``stored`` is ``message``, or that less files a host took out."""
     if not isinstance(message, UserMessage) or not isinstance(stored, UserMessage):
         return True
     posted, held = ThreadPrompt.of(message), ThreadPrompt.of(stored)
-    if posted.text != held.text:
-        return False
-    return posted.files == held.files if exact else {*held.files} <= {*posted.files}
-
-
-def _closed(steps: Sequence[Message], waiting: Collection[str]) -> list[Message]:
-    """``steps`` less the calls that never got a result, save one that something waits on."""
-    done = {m.tool_call_id for m in steps if isinstance(m, ToolMessage)} | {*waiting}
-    kept: list[Message] = []
-    for message in steps:
-        calls = message.tool_calls if isinstance(message, AssistantMessage) else None
-        left = [call for call in calls or () if call.id in done]
-        if len(left) == len(calls or ()):
-            kept.append(message)
-        elif left or message.content:
-            kept.append(message.model_copy(update={"tool_calls": left or None}))
-    return kept
+    return posted.text == held.text and {*held.files} <= {*posted.files}
 
 
 __all__ = ["settled_thread"]

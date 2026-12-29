@@ -8,6 +8,7 @@ from ag_ui.core import AssistantMessage, Message
 from django.http import HttpRequest
 from django_spec_agents.persistence.types.run_store import RunStore
 
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.logged_steps import logged_steps
 
 
@@ -29,7 +30,7 @@ async def noted_since(
         entries = await runs.read(run.run_id, request=request)
         streamed = logged_steps(entry.event for entry in entries).streamed()
         made = [m for m in streamed if isinstance(m, AssistantMessage)]
-        asked = {call.id for message in made for call in message.tool_calls or ()}
+        asked = {call.id for message in made for call in calls_of(message)}
         # A run that ended on a tool's result failed, and one that is saved then stores no note.
         if asked.intersection(calls) and streamed[-1] is made[-1]:
             found += streamed

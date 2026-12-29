@@ -7,6 +7,7 @@ from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage, 
 from pydantic_ai.messages import ModelMessage, ModelRequest
 from pydantic_ai.ui._utils import get_ui_message_id
 
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
@@ -24,8 +25,7 @@ def with_logged_steps(
     calls = {
         call.id: AssistantMessage(id="", role="assistant", tool_calls=[call])
         for message in [*thread, *last]
-        if isinstance(message, AssistantMessage)
-        for call in message.tool_calls or ()
+        for call in calls_of(message)
     }
     whole = [*history, *_loaded(last, calls, run_id)]
     if is_compacted(history):
@@ -72,13 +72,13 @@ def _loaded(
     steps: Iterable[Message], calls: dict[str, AssistantMessage], run_id: str | None
 ) -> list[ModelMessage]:
     steps = [step for step in steps if not isinstance(step, ActivityMessage)]
-    made = {name for step in steps if isinstance(step, AssistantMessage) for name in _told(step)}
+    made = {call.id for step in steps for call in calls_of(step)}
     # The adapter names a result after its call, so one that is told apart from it is lent it.
     asked = [
         calls[step.tool_call_id]
         for step in steps
         if isinstance(step, ToolMessage)
-        and f"call {step.tool_call_id}" not in made
+        and step.tool_call_id not in made
         and step.tool_call_id in calls
     ]
     loaded = OutcomeAGUIAdapter.load_messages([*asked, *steps])
@@ -87,11 +87,11 @@ def _loaded(
 
 def _told(message: Message) -> list[str]:
     """What names ``message`` in a history: its calls, the call it answers, or its prompt's id."""
-    if isinstance(message, AssistantMessage):
-        return [f"call {call.id}" for call in message.tool_calls or ()]
     if isinstance(message, ToolMessage):
         return [f"result {message.tool_call_id}"]
-    return [f"prompt {message.id}"] if isinstance(message, UserMessage) else []
+    if isinstance(message, UserMessage):
+        return [f"prompt {message.id}"]
+    return [f"call {call.id}" for call in calls_of(message)]
 
 
 def _names(message: ModelMessage) -> list[str]:

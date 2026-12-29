@@ -68,8 +68,10 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.address_digest import address_digest
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
+from django_ag_ui.agent.as_sent_again import as_sent_again
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
+from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.client_prompts_of import client_prompts_of
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
@@ -124,6 +126,7 @@ from django_ag_ui.agent.types.settled_run import SettledRun
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.untrusted_context_item import UntrustedContextItem
+from django_ag_ui.agent.unanswered_calls import unanswered_calls
 from django_ag_ui.agent.under_sent_ids import under_sent_ids
 from django_ag_ui.agent.unsaved_since import unsaved_since
 from django_ag_ui.agent.utils import (
@@ -625,7 +628,7 @@ class AgentSession:
                 if len(saved) < len(new_turn):
                     new_turn = saved
                     kept = with_logged_notes(self._with_stored(whole, history, saved), *noted)
-                kept = [_as_sent_again(message, again.get(message.id)) for message in kept]
+                kept = as_sent_again(kept, again)
                 kept = with_sent_prompts(kept, posted={message.id for message in new_turn})
                 if self._thread is not None and not self._answers:
                     kept, new_turn = self._as_listed(self._thread, kept, new_turn)
@@ -645,7 +648,7 @@ class AgentSession:
             waiting={call.tool_call_id for call in pending_tool_calls(self._resumed)},
             resumes=bool(self._run_input.resume) or self._deferred_tool_results is not None,
         )
-        copies = every_copy(self._dumped(self._resumed)[0])
+        copies = self._copies(self._resumed)
         named = {message.id for message, posted in copies if posted}
         held = {message.id for message in thread if isinstance(message, UserMessage)} - named
         if held.isdisjoint(message.id for message in turn):
@@ -659,16 +662,15 @@ class AgentSession:
     def _lost_calls(self, row: Sequence[Message]) -> list[Message]:
         """The calls this run answers that the history lost to a killed run's answer."""
         posted = {m.tool_call_id for m in self._run_input.messages if isinstance(m, ToolMessage)}
-        held = {message_key(message) for message, _ in every_copy(self._dumped(self._resumed)[0])}
-        calls = [m for m in row if isinstance(m, AssistantMessage) and m.tool_calls]
-        asked = [m for m in calls if posted.intersection(call.id for call in m.tool_calls or ())]
+        held = {message_key(message) for message, _ in self._copies(self._resumed)}
+        asked = [m for m in row if posted.intersection(call.id for call in calls_of(m))]
         return [message for message in asked if message_key(message) not in held]
 
     def _settled(self, logged: LoggedThread, row: Sequence[Message]) -> list[Message]:
         named = accumulate((m.run_id for m in self._resumed), lambda last, now: now or last)
         whole = [replace(m, run_id=by) for m, by in zip(self._resumed, named, strict=True)]
         run = [message for message in whole if message.run_id == logged.run_id]
-        made = every_copy(self._dumped(run)[0])
+        made = self._copies(run)
         # Its first request can also deliver what the tools of the run before it enqueued.
         answers = (at for at, (m, _) in enumerate(made) if isinstance(m, _ANSWERS))
         at = next(answers, len(made))
@@ -678,11 +680,11 @@ class AgentSession:
         thread, lacked = settled_thread(
             logged,
             row,
-            told=[message for message, _ in every_copy(self._dumped(self._resumed)[0])],
+            told=[message for message, _ in self._copies(self._resumed)],
             made=[m for m, sent in made[at:] if not sent and m.id not in logged.turn],
             waiting=waiting,
             asked={prompt.id for prompt in thread_prompts_of(self._resumed) or ()},
-            posted=[*posted, *(m for m, _ in every_copy(self._dumped(logged.earlier)[0]))],
+            posted=[*posted, *(m for m, _ in self._copies(logged.earlier))],
         )
         self._resumed = with_logged_steps(whole, thread, last=lacked, run_id=logged.run_id)
         return thread
@@ -738,7 +740,7 @@ class AgentSession:
         ran_here = {message.run_id for message in self._resumed}
         runs = [run for run in self._noted if run.run_id in ran_here]
         noted = with_unsaved_notes(self._resumed, runs, self._row)
-        posted = [message for message, _ in every_copy(self._dumped(noted)[0])]
+        posted = [message for message, _ in self._copies(noted)]
         listed = with_listed_prompts(posted, thread.before, copies, cut=cut, whole=True)
         listed = with_logged_notes(listed, self._noted, self._row)
         marks = [(message, SentPrompt.of(message)) for message in dumped]
@@ -884,6 +886,9 @@ class AgentSession:
         dumped = EnqueuedDumpAdapter.dump_messages(shown, preserve_file_data=files)
         named = under_sent_ids(dumped)
         return _without_server_files(shown, named), history_prompts(shown, named)
+
+    def _copies(self, history: Sequence[ModelMessage]) -> list[tuple[Message, bool]]:
+        return every_copy(self._dumped(history)[0])
 
     def _for_client(self, messages: Sequence[ModelMessage]) -> list[ModelMessage]:
         """``messages`` as the stored copy may hold them: the rule the live stream applies."""
@@ -1169,13 +1174,6 @@ def _as_posted(stored: Message, posted: UserMessage | None) -> Message:
     return posted
 
 
-def _as_sent_again(stored: Message, posted: UserMessage | None) -> Message:
-    """``stored``, or the prompt ``posted`` under its id where that says or shows another thing."""
-    if posted is None or not isinstance(stored, UserMessage):
-        return stored
-    return stored if all(ThreadPrompt.of(posted).likeness(stored)) else posted
-
-
 def _as_asked(stored: Message, asked: UserMessage | None) -> Message:
     """``_as_posted``, with its metadata: what stands in for a lost prompt has none."""
     if asked is not None and stored.metadata is None:
@@ -1279,15 +1277,9 @@ def _answering(
         for run_id, post in posts.items()
         if any(isinstance(p, ToolReturnPart) and p.tool_call_id not in told for p in post.parts)
     }
-    if runs and runs[0].run_id not in posts and _open_calls(row):
+    if runs and runs[0].run_id not in posts and unanswered_calls(row):
         found.add(runs[0].run_id)
     return found & {run.run_id for run in runs if run.answers}
-
-
-def _open_calls(row: Sequence[Message]) -> set[str]:
-    calls = [m.tool_calls or () for m in row if isinstance(m, AssistantMessage)]
-    answered = {m.tool_call_id for m in row if isinstance(m, ToolMessage)}
-    return {call.id for made in calls for call in made} - answered
 
 
 def _less_runs(history: list[ModelMessage], dropped: Collection[str]) -> list[ModelMessage]:
@@ -1315,6 +1307,7 @@ def _less_cut(
     run_id: str | None = None
     for message in history:
         name = get_ui_message_id(message)
+        # A request that no model answered names no run, and follows the steps of its run.
         run_id = message.run_id or run_id
         fed_back = any(part.part_kind in _FED_BACK for part in message.parts)
         if run_id in unsaved and (message.run_id or fed_back):
