@@ -209,16 +209,14 @@ async def test_a_saved_run_that_failed_is_not_taken_for_a_killed_one(
     if not copied:
         without_thread_copies(monkeypatch)
     thread = await _retried(_summarizing)
-    # It saves its calls, and not what its tool enqueued, which only an older log's walk restores.
     await thread.turn("m1", fails=True, notes=[["a note"]])
     stored = thread.short()
     await thread.turn("m2", source="m1", killed=True)
 
     await thread.turn("m3", source="m2", notes=[])
 
-    assert stored == ["m1", "call", "result"]
-    note = [] if copied else ["a note"]
-    assert thread.short()[: len(stored + note) + 1] == [*stored, *note, "m2"]
+    assert stored == ["m1", "call", "result", "a note"]
+    assert thread.short()[: len(stored) + 1] == [*stored, "m2"]
 
 
 async def _logless(mount: str, strategy: Any, *, alike: bool) -> _Retried:

@@ -1036,7 +1036,7 @@ class AgentSession:
             try:
                 if save is not None and persist and self._persist_partial and self._refusal is None:
                     with contextlib.suppress(IdentifierTooLongError):
-                        partial = transcript.messages()
+                        partial = strip_binary_content(transcript.messages())
                         await save(self._with_offered(self._prior_messages(), partial))
             finally:
                 if not self._audited:

@@ -59,7 +59,7 @@ async def logged_thread(
         return None
     transcript = logged_steps(events)
     parent = _parent(events)
-    follows_row = saved_by is not None and saved_by == parent
+    follows_row = saved_by == parent
     if not transcript.streamed() and not follows_row:
         return None
     turn = _turn(copy["messages"], started)
@@ -117,9 +117,10 @@ def _never_stored(names: Collection[str], saved: list[dict[str, Any]]) -> set[st
     if copy is None:
         return {*names}
     held = {message["id"] for message in copy["messages"]}
-    # A run that failed leaves the notes and the reasoning of its own out of what it saves.
-    if not any(event["type"] == "RUN_ERROR" for event in saved):
-        held |= {message.id for message in logged_steps(saved).streamed()}
+    failed = any(event["type"] == "RUN_ERROR" for event in saved)
+    # A run that failed leaves the reasoning of its own out of what it saves.
+    unsaved = ReasoningMessage if failed else ()
+    held |= {m.id for m in logged_steps(saved).streamed() if not isinstance(m, unsaved)}
     return {*names} - held
 
 

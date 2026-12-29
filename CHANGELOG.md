@@ -67,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A run that was saved, and that another branch then replaced in the thread, gets the same back when it is
   resumed. This lifts the limits that 0.134.0 listed for the stored thread. A thread already stored without
   something is not changed.
+- **A run that fails or is cancelled keeps the message its tool enqueued.** The run was saved without it, and
+  a later compaction could lose it for good. It is now stored with the run, once, as the activity it streamed as and where it
+  streamed. A file enqueued as bytes is left out, as when a run completes. This is so on every mount and needs nothing from a
+  host. A thread saved without such a message is not changed.
 - **A prompt keeps its `metadata` where a compaction removed it** from the history of a run that the thread does
   not hold. That is so for a run logged by an earlier release too.
 - **A connector failure no longer logs a URL that holds a key.** A failed `callback/`, a

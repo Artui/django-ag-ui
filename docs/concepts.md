@@ -623,8 +623,9 @@ later turn that posts those ids back stores the same message under the same id.
 That holds whichever way the run ends: completed, failed or cancelled. An
 activity a completed run stores, such as pydantic-ai's `pydantic_ai_compaction`,
 is stored under the `messageId` of its `ACTIVITY_SNAPSHOT`, which is the id the
-client materialised it under. A failed or cancelled run does not store the
-activities it streamed itself.
+client materialised it under. Of the activities it streamed itself, a failed or cancelled
+run stores the views and files it showed and the [messages its tools
+enqueued](#conversation-persistence), and no others. It does not store its reasoning.
 
 **A stored message never carries another message's id.** Where the server cannot
 tell for certain which streamed message a stored one is, it gives the stored one
@@ -680,12 +681,12 @@ pydantic-ai streams each delivery as an `ACTIVITY_SNAPSHOT` of type
 (`pydantic_ai_enqueued_messages`), under the id `enqueue` returned and with the
 delivered messages as its `content`. Those entries carry the same metadata as
 ordinary messages, such as the model that gave an answer, its citations or a
-failed tool call's outcome. A completed run stores it as that activity, under
-that id, not as a user message, so a reloaded thread shows it as it was shown
+failed tool call's outcome. A run stores it as that activity, under
+that id, however the run ended, not as a user message, so a reloaded thread shows it as it was shown
 live and never posts the tool's words back as the user's. A delivery the run's
 history does not hold whole, in stream order, leaves every delivery of the run as
-the history has it, unless a [compaction](compaction.md) removed or moved it: a run that
-compacted stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
+the history has it, unless the run failed, was cancelled, or had a [compaction](compaction.md)
+that removed or moved it: such a run stores each delivery as it streamed, where it streamed. And a message removed with `dequeue` never streams and is never stored.
 `@ag-ui/client` leaves activities out of what it posts, so the model sees a
 delivery in the run it arrived in, and a client that does post one has it
 loaded once as the delivered messages.
@@ -722,9 +723,9 @@ run's worker was killed:
   A `StepPersistence(capture_frontier=True)` of your own also snapshots a request before what
   it delivers is marked, so with one, a tool's message that the model had not answered can be stored as the user's.
 
-One from a saved run that failed on its tool's result goes to the model with the next prompt, and is stored with the
-next run that saves itself. A compaction before that can lose it. A thread that a resume already stored without such a
-message does not get it back.
+One from a saved run that failed or was cancelled on its tool's result is in the thread at once, on any mount, and goes to the
+model with the next prompt. Before 0.137.0 such a run was saved without it, and a thread that a resume then stored so does not get
+it back.
 
 The step snapshots of a run say which messages its tools enqueued, in the messages' metadata, which no
 provider is sent. The snapshots of a run made before 0.126.0 do not, so without the run's log, a resume of
