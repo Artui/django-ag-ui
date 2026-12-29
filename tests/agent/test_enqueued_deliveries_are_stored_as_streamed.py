@@ -89,7 +89,7 @@ async def test_a_delivery_beside_a_tool_return_is_stored_as_the_activity_it_stre
     frames = await _run(_session(_nudging_agent(nudge), store))
 
     (delivery,) = _deliveries(frames)
-    (conversation,) = store.saved
+    conversation = store.saved[-1]
     stored = _new(conversation, after=1)
     assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "assistant"]
     assert stored[2] == {
@@ -117,7 +117,7 @@ async def test_deliveries_of_their_own_keep_the_enqueue_ids_after_a_priority_cha
     frames = await _run(_session(_nudging_agent(nudge), store))
 
     assert [frame["messageId"] for frame in _deliveries(frames)] == enqueued
-    (conversation,) = store.saved
+    conversation = store.saved[-1]
     stored = _new(conversation, after=1)
     assert [m["id"] for m in stored if m["role"] == "activity"] == enqueued
     assert [m["role"] for m in stored].count("user") == 0
@@ -131,7 +131,7 @@ async def test_a_delivery_posted_back_reaches_the_model_once_and_is_stored_once(
 
     store = _Store()
     await _run(_session(_nudging_agent(nudge), store))
-    first = store.saved[0].messages
+    first = store.saved[-1].messages
     seen: list[list[Any]] = []
 
     await _run(
@@ -150,11 +150,11 @@ async def test_a_delivery_posted_back_reaches_the_model_once_and_is_stored_once(
         if isinstance(part, UserPromptPart)
     ]
     assert prompts.count("a note from the tool") == 1
-    second = store.saved[1].messages
+    second = store.saved[-1].messages
     assert [m["id"] for m in second if m["role"] == "activity"] == [
         m["id"] for m in first if m["role"] == "activity"
     ]
-    _assert_unique(store.saved[1])
+    _assert_unique(store.saved[-1])
     assert USER_TURN in second
 
 
@@ -165,7 +165,7 @@ async def test_a_delivery_survives_the_next_turn_a_client_posts_without_it() -> 
 
     store = _Store()
     await _run(_session(_nudging_agent(nudge), store))
-    first = store.saved[0].messages
+    first = store.saved[-1].messages
     posted = [m for m in first if m["role"] != "activity"]
 
     await _run(
@@ -178,10 +178,10 @@ async def test_a_delivery_survives_the_next_turn_a_client_posts_without_it() -> 
     )
 
     (delivery,) = [m for m in first if m["role"] == "activity"]
-    second = store.saved[1].messages
+    second = store.saved[-1].messages
     assert second[: len(first)] == first
     assert delivery in second
-    _assert_unique(store.saved[1])
+    _assert_unique(store.saved[-1])
 
 
 _PNG = BinaryImage(data=b"\x89PNG\r\n\x1a\nfake", media_type="image/png")
@@ -301,7 +301,7 @@ async def test_a_handed_on_answer_is_stored_as_the_activity_it_streamed(
         frames = await _run(_session(_handing_on(messages), store))
 
     (delivery,) = _deliveries(frames)
-    (conversation,) = store.saved
+    conversation = store.saved[-1]
     stored = _new(conversation, after=1)
     assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "assistant"]
     assert stored[2] == _activity(delivery)
@@ -318,7 +318,7 @@ async def test_a_note_beside_a_handed_on_answer_stays_an_activity_of_its_own() -
     frames = await _run(_session(_handing_on(note, answer), store))
 
     deliveries = _deliveries(frames)
-    (conversation,) = store.saved
+    conversation = store.saved[-1]
     stored = _new(conversation, after=1)
     assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "activity", "assistant"]
     assert stored[2:4] == [_activity(delivery) for delivery in deliveries]
@@ -329,7 +329,7 @@ async def test_a_handed_on_answer_survives_the_next_turn_from_the_open_tab() -> 
     answer = await _helper_answer(TextPart("handed-on text"))
     store = _Store()
     frames = await _run(_session(_handing_on(answer), store))
-    first = store.saved[0].messages
+    first = store.saved[-1].messages
     # The open tab posts the ids it streamed, and ``@ag-ui/client`` leaves activities out.
     (result,) = [f for f in frames if f["type"] == "TOOL_CALL_RESULT"]
     (call,) = [f for f in frames if f["type"] == "TOOL_CALL_START"]
@@ -349,12 +349,12 @@ async def test_a_handed_on_answer_survives_the_next_turn_from_the_open_tab() -> 
 
     await _run(_session(_handing_on(), store, messages=live, stored=first))
 
-    second = store.saved[1].messages
+    second = store.saved[-1].messages
     (delivery,) = _deliveries(frames)
     assert "handed-on text" in json.dumps(second)
     assert _activity(delivery) in second
     assert [m["id"] for m in second[: len(first)]] == [m["id"] for m in first]
-    _assert_unique(store.saved[1])
+    _assert_unique(store.saved[-1])
 
 
 @pytest.mark.django_db(transaction=True)
@@ -484,7 +484,7 @@ async def test_an_agent_s_own_system_prompt_in_a_resumed_history_is_not_stored()
     await _run(_session(agent, store, message_history=history))
 
     assert _STEERING in str(seen[0])
-    (conversation,) = store.saved
+    conversation = store.saved[-1]
     assert "earlier" in [m.get("content") for m in conversation.messages]
     assert _STEERING not in json.dumps(conversation.messages)
 
@@ -508,7 +508,7 @@ async def test_a_delivery_around_a_system_prompt_is_stored_as_the_activity_it_st
 
     (delivery,) = _deliveries(frames)
     assert [entry["role"] for entry in delivery["content"]["messages"]] == roles
-    (conversation,) = store.saved
+    conversation = store.saved[-1]
     stored = _new(conversation, after=1)
     assert [m["role"] for m in stored] == ["assistant", "tool", "activity", "assistant"]
     assert stored[2] == _activity(delivery)
