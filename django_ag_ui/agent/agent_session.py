@@ -569,14 +569,17 @@ class AgentSession:
         asks = min(asks, at)
         answered = waiting | {m.tool_call_id for m, _ in made if isinstance(m, ToolMessage)}
 
-        def after(thread: Sequence[Message]) -> list[Message]:
+        def after(thread: Sequence[Message], *, lacking: bool = True) -> list[Message]:
             ids = {m.id for m in thread}
             own = made[asks:]
             marked = [(m, (m.metadata or {}).get(Delivery.KEY)) for m, sent in own if not sent]
             early = {m.id for m, _ in made[:at]}
             mine = [m for m, by in marked if by or m.id not in early]
             again = {m.id for m, by in marked if by and by.enqueue_id in ids}
-            mine = [m for m in mine if m.id not in ids and m.id not in again]
+            called = {message_key(m) for m in thread if calls_of(m) or isinstance(m, ToolMessage)}
+            mine = [m for m in mine if m.id not in ids | again]
+            if lacking:
+                mine = [m for m in mine if message_key(m) not in called]
             return steps_of(run.transcript, mine, waiting=waiting, told=told)
 
         if run.messages is not None:
@@ -585,7 +588,7 @@ class AgentSession:
             if run.began:
                 return [*run.messages, *after(run.messages)]
             held = {message_key(m) for m in run.messages}
-            steps = after(run.messages)
+            steps = after(run.messages, lacking=False)
             notes = {m.id for m in steps if isinstance(m, ActivityMessage)}
             lacks = bool(notes - {m.id for m in run.messages})
             stored = bool(steps) and message_key(steps[-1]) in held
@@ -600,7 +603,7 @@ class AgentSession:
                 copies = [m for m in copies if Delivery.KEY not in (m.metadata or {})]
                 prompts = [m.id for m in copies if isinstance(m, UserMessage)]
                 stored = {*prompts[-1:]} <= ids
-            if not steps or (stored and (not lacks or run.transcript is None)):
+            if not steps or (stored and not lacks):
                 asked = {call.tool_call_id for call in pending_tool_calls(self._resumed)}
                 own = [*run.sent, *(m for m, _ in made)]
                 return up_to_turn_of(run.messages, own, asked)

@@ -80,7 +80,7 @@ async def test_the_thread_ends_where_that_run_did(
                 ("r1", "r0", "u2", "send draw FAIL"),
                 ("r2", "r1", "u3", "Done"),
             ],
-            "u1 A0 u2 r1-c1 =r1-c1{note} r1-c2 =r1-c2 u3 Done",
+            "u1 A0 u2 r1-c1 =r1-c1{logged} r1-c2 =r1-c2{unlogged} u3 Done",
             id="its-own-steps-once",
         ),
         pytest.param(
@@ -102,13 +102,16 @@ async def test_a_thread_the_release_before_saved_ends_where_that_run_did(
     *before, last = runs
     for run in before:
         await played.run(*run)
-        # That release stored no failed run's note, whose place only the log tells.
         await played.host(lambda row: [m for m in row if m["role"] != "activity"])
     await saved_by_an_older_release()
 
     await played.run(*last)
 
-    assert played.told() == stored.format(note=" +r1-c1" if logs else "")
+    # Only a log places the note.
+    places = (
+        {"logged": " +r1-c1", "unlogged": ""} if logs else {"logged": "", "unlogged": " +r1-c1"}
+    )
+    assert played.told() == stored.format(**places)
 
 
 @pytest.mark.parametrize(
