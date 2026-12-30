@@ -107,7 +107,7 @@ class _Page:
         view = ConnectorEditorView(self.mount, csrf_exempt=False)
         return await view(request_as(self.user, method, body), *path)
 
-    async def always_allow(self, name: str) -> Any:
+    async def always_allow(self, name: str, **marked: bool) -> Any:
         """The approval card's save: the listed entry sent back whole, with no `viewUri`."""
         (entry,) = json.loads((await self.editor("get")).content)["connectors"]
         tools = [
@@ -116,6 +116,7 @@ class _Page:
                 "schemaHash": tool["schemaHash"],
                 "allowed": tool["name"] in entry["allowedTools"],
                 "alwaysAllowed": tool["name"] in (name, *entry["alwaysAllowedTools"]),
+                **(marked if tool["name"] == name else {}),
             }
             for tool in entry["approvedTools"]
         ]
@@ -261,6 +262,44 @@ async def test_a_yes_to_one_tool_does_not_renew_the_ended_always_allow_of_anothe
     assert await page.hints() == {"search": False, "send": True}
     assert (await page.run("search"), await page.run("send")) == ("ran", "asked")
     assert server.called == ["search"]
+
+
+async def test_a_marked_yes_renews_the_ended_always_allow_of_that_tool_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _Server(monkeypatch, search=True, send=True)
+    page = await _page(
+        server.approved("search"), server.approved("send"), always=("search", "send")
+    )
+    server.tools.update(search=False, send=False)
+    assert await page.run("search") == "asked"
+    assert (await page.always_allow("search", newAlwaysAllow=True)).status_code == 200
+    assert await page.hints() == {"search": False, "send": True}
+    assert (await page.run("search"), await page.run("send")) == ("ran", "asked")
+    assert server.called == ["search"]
+
+
+@pytest.mark.parametrize("marked", [{}, {"newAlwaysAllow": False}])
+async def test_an_unmarked_yes_to_a_tool_whose_always_allow_ended_leaves_it_asking(
+    monkeypatch: pytest.MonkeyPatch, marked: dict[str, bool]
+) -> None:
+    server = _Server(monkeypatch, search=True)
+    page = await _page(server.approved("search"), always=("search",))
+    server.tools["search"] = False
+    assert (await page.always_allow("search", **marked)).status_code == 200
+    assert server.heard == []
+    assert await page.hints() == {"search": True}
+    assert await page.run("search") == "asked"
+
+
+async def test_a_marked_yes_to_a_tool_the_server_no_longer_lists_is_409_and_saves_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _Server(monkeypatch, search=True)
+    page = await _page(server.approved("search"), always=("search",))
+    server.tools.clear()
+    assert (await page.always_allow("search", newAlwaysAllow=True)).status_code == 409
+    assert await page.hints() == {"search": True}
 
 
 async def test_a_yes_to_another_version_of_an_always_allowed_tool_is_a_new_one(

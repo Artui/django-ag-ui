@@ -287,9 +287,13 @@ lists it under another `schemaHash` or audience. Only the newly allowed tool get
 another whose always-allow has ended still asks. A `PUT` with no `viewUri`, no `appOnly` and no
 new always-allow does not call the server.
 
-**An always-allow that ended is still stored**, so a `PUT` without `viewUri` that sends it again
-looks like one that only sends back what is there, and does not renew it: the tool goes on
-asking. To renew it, save the tool from the tools screen, whose `PUT` carries `viewUri`.
+**An always-allow that ended is still stored**, so sending the tool back with `alwaysAllowed`
+alone looks like any other save and does not renew it. A client marks the tool the person just
+ticked with `"newAlwaysAllow": true`: that tool, and no other, is recorded as a new always-allow,
+with the server listed again. `newAlwaysAllow` is a boolean, and `true` on a tool without
+`alwaysAllowed` is a `400` on `tools`. The approval card of agents-web-components 0.82.0 and
+older does not send it, so there the tool goes on asking until it is saved from the tools screen,
+whose `PUT` carries `viewUri`.
 
 When the server cannot be listed, the save fails as the test does (`409` `needs_sign_in`, `422`
 `refused`, `502` `unreachable`), within the connector's call deadline. Nothing is saved when

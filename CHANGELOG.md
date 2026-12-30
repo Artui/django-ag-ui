@@ -27,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was recorded. **That tick now calls the connector's server**, once, before it saves: when the server cannot be
   reached, asks for a sign-in or lists the tool otherwise than approved, the save answers `502`, `409` or `422` and
   stores nothing. A client of your own that sends `alwaysAllowed` without `viewUri` gets the same answers. The
-  editor's Test answers `alwaysAllowed: false` for a tool whose always-allow has ended. **Ticking *Always allow* on the
-  card of such a tool does not renew it yet**: save it from the tools screen. See
+  editor's Test answers `alwaysAllowed: false` for a tool whose always-allow has ended. **To renew one from an approval
+  card, the save has to mark that tool with `"newAlwaysAllow": true`**, which renews no other. agents-web-components
+  0.82.0 and older does not send it, so there the tool goes on asking until it is saved from the tools screen. See
   [Connectors](https://artui.github.io/django-ag-ui/connectors/#the-editor).
 - **A thread parked on a connector's call now names the connector in the thread list.** Its interrupt
   carries `metadata.connector` with the keys and values the live stream's had when the run stopped, so

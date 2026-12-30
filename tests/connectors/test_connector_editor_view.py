@@ -499,6 +499,24 @@ def test_always_allow_is_403_where_the_policy_refuses_it() -> None:
         [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": False, "viewUri": 5}],
         [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": False, "appOnly": 1}],
         [{"name": "s", "schemaHash": "h", "allowed": True, "alwaysAllowed": True, "appOnly": True}],
+        [
+            {
+                "name": "s",
+                "schemaHash": "h",
+                "allowed": True,
+                "alwaysAllowed": True,
+                "newAlwaysAllow": 1,
+            }
+        ],
+        [
+            {
+                "name": "s",
+                "schemaHash": "h",
+                "allowed": True,
+                "alwaysAllowed": False,
+                "newAlwaysAllow": True,
+            }
+        ],
     ],
 )
 def test_malformed_tools_are_400(tools: Any) -> None:

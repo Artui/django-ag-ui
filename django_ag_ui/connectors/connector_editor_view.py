@@ -298,13 +298,14 @@ def _always_allow_ended(held: ApprovedTool | None, snapshot: ApprovedTool) -> bo
 
 
 def _new_yeses(connector: Any, tools: list[dict[str, Any]]) -> set[str]:
-    """Every PUT sends the standing yeses back, so those, ended or not, are not new."""
+    """Every PUT sends the standing yeses back, ended or not: one is new only where marked."""
     always = connector.get_always_allowed_tools()
     standing = {(e.name, e.schema_hash) for e in connector.get_approved_tools() if e.name in always}
     return {
         tool["name"]
         for tool in tools
-        if tool["alwaysAllowed"] and (tool["name"], tool["schemaHash"]) not in standing
+        if tool["alwaysAllowed"]
+        and (tool.get("newAlwaysAllow") or (tool["name"], tool["schemaHash"]) not in standing)
     }
 
 
@@ -368,7 +369,8 @@ def _tools(body: dict[str, Any]) -> list[dict[str, Any]]:
     tools = body.get("tools")
     if not isinstance(tools, list) or not all(_is_tool(tool) for tool in tools):
         raise ConnectorRequestError(
-            "'tools' is a list of {name, schemaHash, allowed, alwaysAllowed[, viewUri, appOnly]}.",
+            "'tools' is a list of {name, schemaHash, allowed, alwaysAllowed"
+            "[, viewUri, appOnly, newAlwaysAllow]}.",
             field="tools",
         )
     return tools
@@ -385,6 +387,8 @@ def _is_tool(tool: Any) -> bool:
         and isinstance(tool.get("viewUri", ""), str | None)
         and isinstance(tool.get("appOnly", False), bool)
         and not (tool.get("appOnly") and tool.get("alwaysAllowed"))
+        and isinstance(tool.get("newAlwaysAllow", False), bool)
+        and not (tool.get("newAlwaysAllow") and not tool.get("alwaysAllowed"))
     )
 
 
