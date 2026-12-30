@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Always allow on a connector's tool records whether the server says the tool only reads**, so a run asks again once
+  the server stops saying so. Saving the tools screen records it for each tool, and ticking *Always allow* on an
+  approval card records it for that tool, also where the approval is older than this record. Any other save keeps what
+  was recorded. **That tick now calls the connector's server**, once, before it saves: when the server cannot be
+  reached, asks for a sign-in or lists the tool otherwise than approved, the save answers `502`, `409` or `422` and
+  stores nothing. A client of your own that sends `alwaysAllowed` without `viewUri` gets the same answers. The
+  editor's Test answers `alwaysAllowed: false` for a tool whose always-allow has ended. **Ticking *Always allow* on the
+  card of such a tool does not renew it yet**: save it from the tools screen. See
+  [Connectors](https://artui.github.io/django-ag-ui/connectors/#the-editor).
+
 ### Changed
 
 - **Requires django-spec-agents 0.74.0 or newer** (was 0.70.0). Read its
