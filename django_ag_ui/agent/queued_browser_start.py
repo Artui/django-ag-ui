@@ -72,11 +72,17 @@ class QueuedBrowserStart:
     async def stored(
         runs: RunStore, run_id: str, request: HttpRequest
     ) -> StoredBrowserInput | None:
-        """The input a queued browser start kept for ``run_id``; ``None`` for any other run."""
+        """The input kept for a queued ``run_id``; one from 0.137.0 or older names no approvals."""
         value = await kept_for_worker(runs, run_id, request)
         if value is None or "input" not in value:
             return None
-        return StoredBrowserInput(value["input"], value["resume_from"], value["resume_parked"])
+        return StoredBrowserInput(
+            value["input"],
+            value["resume_from"],
+            value["resume_parked"],
+            asked_by=value.get("asked_by"),
+            asked_calls=tuple(value.get("asked_calls", ())),
+        )
 
 
 def _record(stored: StoredBrowserInput, mark: int | None) -> dict[str, Any]:
@@ -84,6 +90,8 @@ def _record(stored: StoredBrowserInput, mark: int | None) -> dict[str, Any]:
         "input": stored.body,
         "resume_from": stored.resume_from,
         "resume_parked": stored.resume_parked,
+        "asked_by": stored.asked_by,
+        "asked_calls": list(stored.asked_calls),
         "inbox_mark": mark,
     }
     return queued_record(value)

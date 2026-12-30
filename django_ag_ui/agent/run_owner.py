@@ -96,6 +96,7 @@ class RunOwner:
         self._pending: _Delta | None = None
         self._pending_since = 0.0
         self._running = False
+        self._before_finish: Callable[[], Awaitable[None]] | None = None
         self._after_finish: Callable[[RunOutcome], Awaitable[None]] | None = None
 
     async def claim(self, *, resumes: str | None = None) -> RunClaim:
@@ -109,6 +110,10 @@ class RunOwner:
             lease=RUN_LEASE,
             resumes=resumes,
         )
+
+    def before_finish(self, callback: Callable[[], Awaitable[None]]) -> None:
+        """Call ``callback`` once the run is over, while it still holds its thread."""
+        self._before_finish = callback
 
     def after_finish(self, callback: Callable[[RunOutcome], Awaitable[None]]) -> None:
         """Call ``callback`` with the outcome once the run's end is recorded and delivered."""
@@ -191,6 +196,8 @@ class RunOwner:
         finally:
             last = await self._wind_down(ended, failure)
             await _quietly(discard_tasks(watcher), "stopping a run's watcher")
+            if self._before_finish is not None:
+                await _quietly(self._before_finish(), "giving back what a run did not use")
             await self._finish(outcome)
             if self._feed is not None:
                 self._feed.close()

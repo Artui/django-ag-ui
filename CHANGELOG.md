@@ -19,6 +19,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   owner as its only check. Without it, the mount's entry in an `AgentsDirectory` declares
   `transport.resumable` false; see [The routes](https://artui.github.io/django-ag-ui/answers/#the-routes).
 
+### Changed
+
+- **With a `run_store=` and a `step_store=`, an answer to a held call is claimed in the step store too**, as it is on a
+  mount with only a `step_store=`. Each such answer writes a claim there. After a worker is killed, the approval gets
+  the `404` until that claim lapses, `RUN_TIMEOUT_SECONDS` after the answer or 30 seconds with no such limit.
+- **With a `run_store=`, resuming a run with the approval of a call that already ran answers `404`** and names the call
+  in `calls`, as on a mount without one. It ended in `RUN_ERROR` and left the thread failed.
+
+### Fixed
+
+- **With a `run_store=`, a run that ends before an approved call started gives its approval back.** When a run was
+  stopped during the first of two approved calls, or stopped, timed out or failed before any call started, no request
+  could approve what was left, and the person had to ask the model again. Post the whole thread with the approval
+  that is left, or, where no call had started, resume the run that asked. A call that started stays used up. This takes
+  a `step_store=` that [hands an approval to one
+  run](https://artui.github.io/django-ag-ui/tool-approval/#one-approval-runs-a-call-once), as `DefaultStepStore` does;
+  with only a `run_store=` such an approval is still used up.
+- **A resume that answers a held call and sends the prompt that led to it again is refused** with a `400` that names
+  the call in `calls`, with and without a `run_store=`. It ended in `RUN_ERROR`, stored the prompt without an answer, and with a
+  `run_store=` left the call with no way to approve it. The call now stays held. Send the answer alone, or post the
+  whole thread with the edited prompt, the call and the answer, which takes both.
+
 ## [0.137.0] — 2026-12-30
 
 ### Added
