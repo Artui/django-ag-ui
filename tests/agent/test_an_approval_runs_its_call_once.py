@@ -28,6 +28,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui import ScopedStepStore
 from django_ag_ui.agent.django_agui_view import DjangoAGUIView
+from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
 from tests.agent.test_a_resume_that_answers_an_open_call import (
@@ -362,8 +363,38 @@ async def test_an_approval_is_free_by_the_time_its_failed_run_frees_the_thread(
     assert (runs.answered, thread.ran) == ("RUN_FINISHED", ["old"])
 
 
-async def test_an_approval_under_asgi_runs_its_call_though_nothing_reads_the_response() -> None:
+@pytest.mark.parametrize(("runs", "named"), [(None, None), (DefaultRunStore(), "first")])
+async def test_a_posted_approval_given_back_names_the_run_that_asked_beside_a_run_store(
+    runs: Any, named: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    starts = _Starts()
+    thread = await _thread(run_store=runs, capabilities=[starts])
+    starts.fails = True
+    assert await _ended(await _answered(thread, "second", "posted")) == "RUN_ERROR"
+    starts.fails = False
+    session, parents = thread.view._session, []
+
+    def seen(request: Any, run_input: Any, **options: Any) -> Any:
+        parents.append(run_input.parent_run_id)
+        return session(request, run_input, **options)
+
+    monkeypatch.setattr(thread.view, "_session", seen)
+    assert await _ended(await _answered(thread, "third", "posted")) == "RUN_FINISHED"
+
+    assert (parents, thread.ran) == ([named], ["old"])
+
+
+async def test_an_approval_under_asgi_runs_its_call_though_nothing_reads_the_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     thread = await _thread(run_store=DefaultRunStore())
+    start, freed = RunOwner.start, []
+
+    def started(self: RunOwner, *, outlives_caller: bool = False) -> Any:
+        freed.append(outlives_caller)
+        return start(self, outlives_caller=outlives_caller)
+
+    monkeypatch.setattr(RunOwner, "start", started)
     body = json.loads(_body([], run_id="second", tools=[_PICK])) | {"resume": [_APPROVED]}
     request = AuthedAsyncRequestFactory().post(
         "/agent/", data=json.dumps(body), content_type="application/json"
@@ -371,6 +402,7 @@ async def test_an_approval_under_asgi_runs_its_call_though_nothing_reads_the_res
 
     response = await thread.view(request, resume_from="first")
 
+    assert freed[:1] == [True]
     # A client that left before the body was sent: the taken approval is not left unused.
     assert response.status_code == 200
     for _ in range(500):

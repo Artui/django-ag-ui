@@ -1436,7 +1436,8 @@ class DjangoAGUIView:
         meant = as_last_held(posted, held)
         unheld = sorted({*unheld_approvals(approved, meant, held), *closed})
         if not unheld:
-            return parked or asked_by, with_held_arguments(run_input, posted, meant), asked
+            named = parked if runs is None else parked or asked_by
+            return named, with_held_arguments(run_input, posted, meant), asked
         if owner_id_for(request) is None and not await keeps_runs(
             steps, run_id=run_input.run_id, thread_id=thread_id
         ):
