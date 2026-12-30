@@ -764,6 +764,111 @@ async def test_a_button_still_drawn_keeps_its_binding_or_nothing_is_written(
     assert (row["version"], list(row["actions"])) == (2, ["mark_paid"] if drawn else [])
 
 
+COLUMN = {"id": "root", "component": "Column", "children": ["t"]}
+
+
+def _both(first: str, second: str) -> dict[str, Any]:
+    """One component that sends two actions."""
+    return button("pay", first, {"order": 7}) | {"more": button("", second, {"order": 7})["action"]}
+
+
+NAMELESS = {key: value for key, value in BUTTON.items() if key != "id"}
+
+
+async def _update_buttons(
+    *components: Any, binds: Any = (), drew: Any = None
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """What an update that draws ``components`` answers, and the row before it and after it."""
+    ana = await person("ana")
+    widget = await saved(ana, actions=acts(mark_paid=PAYS))
+    if drew is not None:
+        widget.operations[0]["createSurface"]["components"] = drew
+        await widget.asave()
+    before = await stored(widget)
+    talk = Chat(
+        ana,
+        widget,
+        READING,
+        LISTING,
+        drawing(components=[COLUMN, SURFACE["components"][1], *components]),
+        updating(widget),
+        compiler=Compiler(
+            {"/total": TOTAL}, binds=binds if isinstance(binds, Exception) else list(binds)
+        ),
+        mount={"action_tools": ["set_status"]},
+    )
+    await talk.ask()
+    return results(await talk.answer())["u-1"], before, await stored(widget)
+
+
+@pytest.mark.parametrize(
+    ("components", "binds", "said"),
+    [
+        ([button("pay", "paid_now", {})], [], "the button 'paid_now' would stop working"),
+        (
+            [button("pay", "paid_now", {})],
+            RuntimeError("no model"),
+            "could not be made live now; try again",
+        ),
+        ([button("pay", "archive", {})], [], "the button 'archive' would stop working"),
+        (
+            [button("pay", "paid_now", {}), button("other", "mark_paid", {"order": 8})],
+            [PROPOSED],
+            "the button 'paid_now' would stop working",
+        ),
+    ],
+    ids=["no tool", "the model failed", "another's unbound name", "the old name kept elsewhere"],
+)
+async def test_a_renamed_button_that_would_do_nothing_is_refused(
+    components: Any, binds: Any, said: str
+) -> None:
+    answered, before, after = await _update_buttons(*components, binds=binds)
+
+    assert said in answered
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    ("drew", "components", "binds", "bound", "unbound"),
+    [
+        (
+            None,
+            [button("pay", "paid_now", {"order": 7})],
+            [PROPOSED | {"action": "paid_now"}],
+            ["paid_now"],
+            None,
+        ),
+        (None, [], [], [], None),
+        (None, [button("settle", "paid_now", {})], [], [], ["paid_now"]),
+        (None, [button("settle", "paid_now", {})], RuntimeError("no model"), [], ["paid_now"]),
+        (None, [button("settle", "archive", {})], [], [], None),
+        (None, [button("hide", "snooze", {})], [], [], ["snooze"]),
+        (None, [_both("mark_paid", "snooze")], [PROPOSED], ["mark_paid"], ["snooze"]),
+        ([_both("mark_paid", "snooze")], [button("pay", "snooze", {})], [], [], None),
+        (["text", NAMELESS], [], [], [], None),
+    ],
+    ids=[
+        "renamed and bound again",
+        "no longer drawn",
+        "under a new id",
+        "under a new id, and the model failed",
+        "a name that was unbound before",
+        "in place of an unbound one",
+        "beside the one it had",
+        "the unbound one of two is left",
+        "a stored component without an id",
+    ],
+)
+async def test_the_answer_names_each_new_action_no_tool_is_bound_to(
+    drew: Any, components: Any, binds: Any, bound: list[str], unbound: list[str] | None
+) -> None:
+    answered, before, after = await _update_buttons(*components, binds=binds, drew=drew)
+
+    told = {} if unbound is None else {"newlyUnbound": unbound}
+    assert json.loads(answered) == {"id": str(before["id"]), "title": "Orders", "version": 2} | told
+    assert (after["version"], list(after["actions"])) == (2, bound)
+
+
 @pytest.mark.parametrize("why", ["the model failed", "no time", "half was proven", "throttled"])
 async def test_an_update_that_cannot_be_made_live_leaves_the_widget_and_says_why(
     monkeypatch: pytest.MonkeyPatch, why: str
@@ -942,6 +1047,131 @@ async def test_the_answer_names_what_was_not_frozen_before() -> None:
     answer = json.loads(results(await talk.answer())["u-1"])
 
     assert (answer["version"], answer["newlyFrozen"]) == (2, ["/footer"])
+
+
+async def test_a_button_added_to_a_snapshot_is_named_since_a_snapshot_binds_nothing() -> None:
+    ana = await person("ana")
+    widget = await saved(ana, mode="snapshot", recipe=None)
+    components = [COLUMN, SURFACE["components"][1], button("settle", "paid_now", {})]
+    talk = Chat(ana, widget, READING, LISTING, drawing(components=components), updating(widget))
+    await talk.ask()
+
+    answer = json.loads(results(await talk.answer())["u-1"])
+
+    assert answer == {
+        "id": str(widget.pk),
+        "title": "Orders",
+        "version": 2,
+        "newlyUnbound": ["paid_now"],
+    }
+
+
+METER = "calls.c2.reading"
+AS_TEXT = [SURFACE["components"][0], {"id": "t", "component": "Text", "text": "Total 30"}]
+
+
+@pytest.mark.parametrize(
+    ("data", "components", "binds", "told"),
+    [
+        ({"title": 30}, None, {}, {"noLongerBound": ["/total"]}),
+        ({"head": {"note": "x", "sum": 30}}, None, {}, {"noLongerBound": ["/total"]}),
+        ({"title": "This month"}, AS_TEXT, {}, {"noLongerBound": ["/total"]}),
+        ({"sum": 30}, None, {}, {"newlyFrozen": ["/sum"], "noLongerBound": ["/total"]}),
+        ({"sum": 30}, None, {"/sum": TOTAL}, {"noLongerBound": ["/total"]}),
+        (
+            {"head": {"note": "x", "sum": 30}},
+            None,
+            {"/head/sum": TOTAL},
+            {"noLongerBound": ["/total"]},
+        ),
+        ({"total": 30}, None, {"/total": TOTAL}, {}),
+    ],
+    ids=[
+        "frozen path",
+        "frozen subtree",
+        "text",
+        "new path",
+        "new path, bound",
+        "beside a frozen one",
+        "kept",
+    ],
+)
+async def test_the_answer_names_each_path_that_is_no_longer_bound(
+    data: Any, components: Any, binds: dict[str, str], told: dict[str, Any]
+) -> None:
+    ana = await person("ana")
+    old = {"total": 30, "meter": 7002, "title": "This month", "head": {"note": "x"}}
+    widget = await saved(ana, old, recipe=TWO | {"frozen": ["/title", "/head"]})
+    data = {"meter": 7002, **data}
+    drawn = SURFACE["components"] if components is None else components
+    talk = Chat(
+        ana,
+        widget,
+        READING,
+        LISTING,
+        ("read_meter", {"meter": 1}, "call-2"),
+        drawing(components=drawn, data=data),
+        updating(widget),
+        compiler=Compiler({"/meter": METER} | binds),
+    )
+    await talk.ask()
+
+    answer = json.loads(results(await talk.answer())["u-1"])
+
+    assert answer == {"id": str(widget.pk), "title": "Orders", "version": 2} | told
+    assert set((await stored(widget))["recipe"]["paths"]) == {"/meter", *binds}
+
+
+@pytest.mark.parametrize(
+    ("data", "expression", "told"),
+    [
+        ({"summary": {"total": 30}}, f"{{'total': {TOTAL}}}", []),
+        ({"summary": {"rows": 2}}, "{'rows': $count(calls.c1.rows)}", ["/summary/total"]),
+    ],
+    ids=["still in it", "gone from it"],
+)
+async def test_a_path_inside_one_that_is_bound_whole_is_still_bound_while_it_is_there(
+    data: Any, expression: str, told: Any
+) -> None:
+    ana = await person("ana")
+    bound = recipe(reads("c1"), paths={"/summary/total": (["c1"], TOTAL)})
+    widget = await saved(ana, {"summary": {"total": 30}}, recipe=bound)
+    talk = Chat(
+        ana,
+        widget,
+        READING,
+        LISTING,
+        drawing(data=data),
+        updating(widget),
+        compiler=Compiler({"/summary": expression}),
+    )
+    await talk.ask()
+
+    answer = json.loads(results(await talk.answer())["u-1"])
+
+    assert answer.get("noLongerBound", []) == told
+    assert list((await stored(widget))["recipe"]["paths"]) == ["/summary"]
+
+
+async def test_a_path_that_was_bound_whole_and_is_now_bound_in_part_is_named() -> None:
+    ana = await person("ana")
+    whole = f"{{'total': {TOTAL}, 'rows': $count(calls.c1.rows)}}"
+    bound = recipe(reads("c1"), paths={"/summary": (["c1"], whole)}, frozen=("/title",))
+    widget = await saved(ana, {"summary": {"total": 30, "rows": 2}, "title": "x"}, recipe=bound)
+    talk = Chat(
+        ana,
+        widget,
+        READING,
+        LISTING,
+        drawing(data={"summary": {"total": 30}, "title": 2}),
+        updating(widget),
+        compiler=Compiler({"/summary/total": TOTAL}),
+    )
+    await talk.ask()
+
+    answer = json.loads(results(await talk.answer())["u-1"])
+
+    assert (answer["version"], answer["noLongerBound"]) == (2, ["/summary"])
 
 
 @pytest.mark.parametrize(

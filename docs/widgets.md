@@ -631,16 +631,32 @@ After the approval, a live widget gets a new recipe from the calls of this chat,
 - the person edited the arguments on the card. The agent has to call again, so the person sees a card for them;
 - a value the widget refreshes is still in the drawing's data and would stop refreshing, because no call of this
   chat gave it. The answer names it. One the drawing leaves out is dropped;
-- a button that worked is still drawn and no tool could be bound to it. The answer names it;
+- a button that worked is still drawn and no tool could be bound to it. The answer names it. A component that
+  keeps its id is the same button, so giving it another action does not get past this;
 - the model failed or ran out of time, or the throttle is spent;
 - the save itself is refused, a frozen path on a shared widget for example;
 - the widget changed while the recipe was written. The row is locked and compared before the write.
 
+### What the answer lists
+
+An update that is written answers with the widget's `id`, `title` and new `version`. A key is added for each
+of these that has something to list:
+
+| Key | What it lists |
+| --- | --- |
+| `noLongerBound` | The data paths the old widget refreshed that the new one does not refresh there. The value was dropped, moved or written as text in a component |
+| `newlyFrozen` | The data paths that are frozen now, where neither the path nor one around it was before |
+| `newlyUnbound` | The actions the new drawing sends that no tool is bound to and that the old one did not send. A click on such a button does nothing |
+
 !!! note "A value that moves is not followed"
-    A path counts as lost when the new data still holds it and the new recipe freezes that path, one inside
-    it or one around it. A value the agent moves to a new path and leaves frozen there, or writes as text
-    in a component, is not caught while another stays bound or a button still works. The
-    agent's answer lists the paths that are frozen now and were not before, as `newlyFrozen`.
+    A path counts as lost, and the update is refused, when the new data still holds it and the new recipe
+    freezes that path, one inside it or one around it. A value the agent moves to another path and leaves
+    frozen there, or writes as text in a component, is not refused while another stays bound or a button still
+    works. `noLongerBound` lists the path it left. It lists that path too when the value is refreshed at its new one.
+
+!!! note "A button under a new component id is a new button"
+    Nothing tells it from one the person asked to add, so it is not refused when no tool could be bound to it.
+    `newlyUnbound` lists its action. A snapshot binds nothing, so each new action in one is listed.
 
 ### What an open page sees
 
