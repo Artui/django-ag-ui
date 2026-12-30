@@ -32,6 +32,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   colleague updated is theirs once it is taken back, which the card says. **A `widget_toolset` you pass to
   `DjangoAGUIView` yourself** now takes four arguments and returns a `FunctionToolset`. See [Updating from the
   chat](https://artui.github.io/django-ag-ui/widgets/#updating-from-the-chat).
+- **`AGUIServer(before_run=...)` lets you refuse a chat run with your own answer**, such as a `402` for a plan with no
+  runs left. It is a plain `def` that gets the request, the thread id and the run id, and returns a response to refuse
+  or `None` to go on. It is asked about a start, a resume, a fork and a detached start for a queue, after the other
+  checks and before the thread is claimed, so a refused resume leaves its call to be answered and a refused fork leaves
+  no copy. `throttle=` still runs before it and is spent either way. An `AnswersServer` keeps its own `before_run=`,
+  whose type is `BeforeRun`; this one's is `BeforeChatRun`. See
+  [`before_run=`](https://artui.github.io/django-ag-ui/configuration/#before_run).
+- **`AGUIServer(headless_throttle=...)` limits the runs nobody posted**: child sessions, wakes, routine firings and
+  your own headless starts, which `throttle=` never saw. It takes the same `Throttle`, counts a run once, also with a
+  queue, and raises the new `HeadlessThrottledError`, with `retry_after`, before the thread is claimed. The
+  child-session tool tells the model when to try again. **A refused wake is logged and leaves its message queued, and
+  nothing retries it by itself.** See [When the limit is
+  spent](https://artui.github.io/django-ag-ui/detached-runs/#when-the-limit-is-spent). Without either argument
+  nothing changes.
 
 ## [0.139.0] — 2026-12-30
 

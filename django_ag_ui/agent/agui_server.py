@@ -68,6 +68,7 @@ from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.runs_view import RunsView
 from django_ag_ui.agent.task_controls_view import TaskControlsView
 from django_ag_ui.agent.tools_view import ToolsView
+from django_ag_ui.agent.types.before_chat_run import BeforeChatRun
 from django_ag_ui.agent.types.spec_capability_source import SpecCapabilitySource
 from django_ag_ui.agent.types.spec_toolset_source import SpecToolsetSource
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
@@ -298,6 +299,12 @@ class AGUIServer:
             ),
         )
 
+    ``headless_throttle`` counts the runs nobody posted, a wake included, and refuses one with
+    [`HeadlessThrottledError`][django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError].
+    ``before_run(request, thread_id, run_id)`` may refuse a run a browser posted by returning a
+    response, after ``throttle`` and the other checks and before the run claims its thread. See
+    [`before_run=`](configuration.md#before_run).
+
     **Per-run dependencies.** ``deps_factory`` is a ``request -> AgentDeps``
     callable replacing the default, which binds the acting user, their IP, and
     the run's request under ``call_context["request"]``. Use it to carry
@@ -433,6 +440,8 @@ class AGUIServer:
         step_store: Callable[[HttpRequest], Any] | None = None,
         deps_factory: Callable[[HttpRequest], AgentDeps] | None = None,
         throttle: Throttle | None = None,
+        headless_throttle: Throttle | None = None,
+        before_run: BeforeChatRun | None = None,
         transcribe_throttle: Throttle | None = None,
         mcp_apps_throttle: Throttle | None = None,
         attachment_store: AttachmentStore | None = None,
@@ -651,6 +660,8 @@ class AGUIServer:
             step_store=self._step_store,
             deps_factory=self._deps_factory,
             throttle=throttle,
+            headless_throttle=headless_throttle,
+            before_run=before_run,
             config=self._config,
             run_store=run_store,
             agent_id=id,
@@ -921,7 +932,13 @@ class AGUIServer:
         store = self._run_store
         assert store is not None
         parked = await claim_headless(
-            store, thread_id, run_id, request=request, lease=lease, answers=answers
+            store,
+            thread_id,
+            run_id,
+            request=request,
+            lease=lease,
+            answers=answers,
+            admit=self._view.admit_headless,
         )
         try:
             await self._link(request, thread_id, parent, lineage, routine_id)
