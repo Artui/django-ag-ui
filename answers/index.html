@@ -702,6 +702,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#detached-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detached answers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-key" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1296,6 +1307,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#detached-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detached answers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-key" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1526,18 +1548,24 @@ messages, state or context.</p>
 <li><strong><code>"running"</code></strong>: <code>text</code> is <code>""</code>, <code>message_id</code> and <code>generated_at</code> are <code>null</code>, and
   <code>run_id</code> is the run in progress.</li>
 </ul>
+<p>An answer is <code>"done"</code> from the moment its run stores it, so a GET sent when a followed
+run's response closes carries the answer, its date and <code>degraded</code>.</p>
 <p><code>degraded</code> is true for an answer a <a href="#degraded-answers">failed tool call</a> shaped, per-principal
 or shared, and false otherwise. <code>can_regenerate</code> says whether this reader may send
 <code>regenerate: true</code>. Each run stores these with its answer, so they outlive the run
 log; <code>run_id</code> and <code>generated_at</code> are <code>null</code> only for an answer stored without them.
 - <strong><code>POST answers/&lt;skill&gt;/</code></strong> with <code>{"subject": "&lt;id&gt;", "regenerate": false}</code> answers the
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
-  AG-UI events. While the answer runs, a POST answers 409 with its <code>thread_id</code>.
+  AG-UI events. While the answer runs, a POST answers 409 with its <code>thread_id</code>. For a moment
+  after a run stores its answer it still holds the thread: a plain POST then answers the
+  stored answer, and one with <code>regenerate: true</code> still answers 409.
 - <strong><code>GET answers/&lt;skill&gt;/events/?subject=&lt;id&gt;&amp;after=&lt;n&gt;</code></strong> follows the subject's current
   run, replayed then tailed, as an <code>AGUIServer</code>'s
   <a href="../detached-runs/"><code>threads/&lt;id&gt;/events/</code></a> does. It runs the same <code>subject</code> check and key
   derivation as the GET, and answers 404 when there is no run. It serves per-principal and
   shared answers alike.
+- <strong><code>POST answers/&lt;skill&gt;/cancel/</code></strong> is mounted only with <code>detach=True</code>, and cancels the
+  answer's run. See <a href="#detached-answers">Detached answers</a>.
 - <strong><code>GET threads/&lt;thread_id&gt;/events/</code></strong> is mounted only with <code>thread_events=True</code>. It
   follows a per-principal answer's run by its thread id, and never serves a shared answer.</p>
 <div class="admonition warning">
@@ -1558,16 +1586,71 @@ chat thread that way. Follow an answer here, through <code>answers/&lt;skill&gt;
 </div>
 <p><code>regenerate: true</code> runs the answer again under the same key. The stored answer stays
 until the new run completes, and only a completed run replaces it: a regenerate that
-fails, times out, is cancelled or loses its client leaves the previous answer, which
+fails, times out, is cancelled or, without <a href="#detached-answers"><code>detach=True</code></a>, loses its client leaves the previous answer, which
 every GET and plain POST keep serving with its own <code>run_id</code> and <code>generated_at</code>. Send
 <code>regenerate: true</code> again to retry. An answer's first run that does not complete stores
 nothing, so the answer stays 404; a partial is never served. While a regenerate runs,
 <code>events/</code> replays only that run, never the answer it may replace. A skill's
 <code>can_regenerate(request)</code> decides who may regenerate: when it returns false, the POST
 answers 403 and the stored answer stays. Without one, a per-principal skill allows it.</p>
+<h2 id="detached-answers">Detached answers<a class="headerlink" href="#detached-answers" title="Permanent link">&para;</a></h2>
+<p>By default an answer's run lives inside its response: when the reader leaves, the run is
+cancelled and nothing is stored, so the next reader pays for it again. With <code>detach=True</code>
+the run finishes and its answer is stored, on a first run and on a regenerate, for
+per-principal and <a href="#shared-answers">shared</a> skills alike:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">answers</span> <span class="o">=</span> <span class="n">AnswersServer</span><span class="p">(</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">read_only_registry</span><span class="p">,</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    <span class="n">skills</span><span class="o">=</span><span class="p">[</span><span class="n">AnswerSkill</span><span class="p">(</span><span class="s2">"explain-event"</span><span class="p">,</span> <span class="s2">"Explain event </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span> <span class="n">event_subject</span><span class="p">)],</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">ScopedConversationStore</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"answers"</span><span class="p">),</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">detach</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>It needs <a href="../configuration/#run_timeout_seconds"><code>RUN_TIMEOUT_SECONDS</code></a>, since a run nobody returns to needs an
+end of its own; without it the mount is refused at construction (<code>ImproperlyConfigured</code>).
+So is one whose <code>conversation_store=</code> is a <code>DjangoSessionConversationStore</code> or a
+<code>NullConversationStore</code>: Django saves the session before the run ends, and the other keeps
+nothing, so the answer would be paid for and lost. A store you wrap is not inspected.
+It also needs ASGI, as <a href="../detached-runs/#detach-a-run">any detached run</a> does. A reader who
+comes back finds the answer <code>"running"</code>, follows it through <code>events/</code>, or finds it <code>"done"</code>.</p>
+<p>Closing the request no longer stops the run, so the mount serves a route that does.
+<strong><code>POST answers/&lt;skill&gt;/cancel/</code></strong> with <code>{"subject": "&lt;id&gt;"}</code> runs the same authorization,
+<code>subject</code> check and key derivation as the GET, and is checked by CSRF as the answer's POST
+is. <code>throttle</code> does not apply to it. It answers:</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>202 {"thread_id", "cancel_requested": true}</code></td>
+<td>The cancel is recorded. The run acts on it the next time it renews its lease, about every ten seconds, and then stores nothing, so a previous answer stays. A run that completes before that still stores its answer, so ask the GET how it ended.</td>
+</tr>
+<tr>
+<td><code>400</code></td>
+<td>The body names no <code>subject</code>.</td>
+</tr>
+<tr>
+<td><code>403</code></td>
+<td>The answer is shared and this reader may not cancel it.</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td>The skill is unknown, <code>subject</code> refuses the reader, or the answer has no run in progress. A run that has stored its answer is no longer in progress.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Who may cancel.</strong> A person may always cancel the run of their own per-principal answer,
+whatever <code>can_regenerate</code> says. A shared answer's run may have other readers waiting on it,
+so only a reader whom the skill's <code>can_regenerate</code> admits may cancel it. A shared skill
+without one refuses everyone, the reader who started the run included, and the run ends by
+itself or at <code>RUN_TIMEOUT_SECONDS</code>.</p>
 <h2 id="the-key">The key<a class="headerlink" href="#the-key" title="Permanent link">&para;</a></h2>
 <p>An answer's thread id is derived on the server:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>"ans-" + sha256(json([owner_id, skill, revision, subject id, version]))[:40]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>"ans-" + sha256(json([owner_id, skill, revision, subject id, version]))[:40]
 </span></code></pre></div>
 <ul>
 <li><strong>The owner</strong> keeps two users off one thread id in the run store, the step log and the
@@ -1607,8 +1690,8 @@ tool is external (its result would come from outside the run), returns the tool 
 "An answer run cannot wait for a deferred result, so this call did not run." and the run
 goes on to answer without it, so an answer run always completes or fails and never parks.
 Both refusals count as <a href="#degraded-answers">failed calls</a>.</p>
-<p><code>throttle=</code> applies to every POST, since each one may be a paid run; a GET is never
-throttled.</p>
+<p><code>throttle=</code> applies to every POST to <code>answers/&lt;skill&gt;/</code>, since each one may be a paid run; a
+GET and a <a href="#detached-answers">cancel</a> are never throttled.</p>
 <h3 id="tools-per-skill">Tools per skill<a class="headerlink" href="#tools-per-skill" title="Permanent link">&para;</a></h3>
 <p>Every skill on a mount sees the mount's read-only tools unless it says otherwise:</p>
 <ul>
@@ -1623,8 +1706,8 @@ throttled.</p>
 </ul>
 <p>Both are part of the <a href="#the-key">key</a>: changing a skill's <code>tools=</code> names or its toolsets'
 tools makes a new answer, as a changed prompt does.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">AnswerSkill</span><span class="p">(</span><span class="s2">"brief"</span><span class="p">,</span> <span class="s2">"Summarise </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span> <span class="n">event_subject</span><span class="p">,</span> <span class="n">tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"lookup_event"</span><span class="p">])</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">AnswerSkill</span><span class="p">(</span><span class="s2">"history"</span><span class="p">,</span> <span class="s2">"Explain </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span> <span class="n">event_subject</span><span class="p">,</span> <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span><span class="n">audit_trail_tools</span><span class="p">])</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">AnswerSkill</span><span class="p">(</span><span class="s2">"brief"</span><span class="p">,</span> <span class="s2">"Summarise </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span> <span class="n">event_subject</span><span class="p">,</span> <span class="n">tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"lookup_event"</span><span class="p">])</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">AnswerSkill</span><span class="p">(</span><span class="s2">"history"</span><span class="p">,</span> <span class="s2">"Explain </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span> <span class="n">event_subject</span><span class="p">,</span> <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span><span class="n">audit_trail_tools</span><span class="p">])</span>
 </span></code></pre></div>
 <h3 id="the-subject-on-a-runs-deps">The subject on a run's deps<a class="headerlink" href="#the-subject-on-a-runs-deps" title="Permanent link">&para;</a></h3>
 <p>A run's <code>ctx.deps.call_context["answer_subject"]</code> is the resolved
@@ -1645,8 +1728,8 @@ tool's. A <code>deps_factory</code> whose deps have no <code>call_context</code>
 server builds:</p>
 <ul>
 <li><strong><code>instructions_for_request(request)</code></strong> returns this run's instructions, in place of
-  <code>instructions=</code>. It is called off the event loop on every GET, POST and
-  <code>answers/&lt;skill&gt;/events/</code> request, since its text is part of the key, so keep it cheap.
+  <code>instructions=</code>. It is called off the event loop on every GET, POST,
+  <code>answers/&lt;skill&gt;/events/</code> and <code>answers/&lt;skill&gt;/cancel/</code> request, since its text is part of the key, so keep it cheap.
   A changed text is a new answer. The mount's <code>instructions=</code> stays in the key too, so
   changing it is also a new answer, though the run reads only the hook's text.</li>
 <li><strong><code>deps_factory(request)</code></strong> returns the run's <code>ctx.deps</code>. The request it receives has
@@ -1679,34 +1762,34 @@ request on both kinds of skill.</p>
 <p>A per-principal answer is paid for once per reader. A <strong>shared</strong> answer is stored once per
 skill, subject and version, and read by every reader your <code>subject</code> admits. A skill is
 shared when it has a <code>shared_subject</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">public_event_subject</span><span class="p">(</span><span class="n">subject_id</span><span class="p">):</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="n">event</span> <span class="o">=</span> <span class="n">Event</span><span class="o">.</span><span class="n">objects</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">pk</span><span class="o">=</span><span class="n">subject_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="k">if</span> <span class="n">event</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>        <span class="k">return</span> <span class="kc">None</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="k">return</span> <span class="n">AnswerSubject</span><span class="p">(</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>        <span class="n">event</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">updated_at</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span> <span class="n">context</span><span class="o">=</span><span class="n">event</span><span class="o">.</span><span class="n">agenda</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="sa">f</span><span class="s2">"event:</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="p">)</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">answers</span> <span class="o">=</span> <span class="n">AnswersServer</span><span class="p">(</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="n">read_only_registry</span><span class="p">,</span>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"answers"</span><span class="p">,</span>
-</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>    <span class="n">skills</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>        <span class="n">AnswerSkill</span><span class="p">(</span>
-</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>            <span class="s2">"explain-event"</span><span class="p">,</span>
-</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>            <span class="s2">"Explain event </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span>
-</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>            <span class="n">subject</span><span class="o">=</span><span class="n">event_subject</span><span class="p">,</span>
-</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>            <span class="n">shared_subject</span><span class="o">=</span><span class="n">public_event_subject</span><span class="p">,</span>
-</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a>            <span class="n">can_regenerate</span><span class="o">=</span><span class="k">lambda</span> <span class="n">request</span><span class="p">:</span> <span class="n">request</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">has_perm</span><span class="p">(</span><span class="s2">"board.change_event"</span><span class="p">),</span>
-</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>        <span class="p">)</span>
-</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>    <span class="p">],</span>
-</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span>
-</span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
-</span><span id="__span-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">public_event_subject</span><span class="p">(</span><span class="n">subject_id</span><span class="p">):</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">event</span> <span class="o">=</span> <span class="n">Event</span><span class="o">.</span><span class="n">objects</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">pk</span><span class="o">=</span><span class="n">subject_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="k">if</span> <span class="n">event</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>        <span class="k">return</span> <span class="kc">None</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="k">return</span> <span class="n">AnswerSubject</span><span class="p">(</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>        <span class="n">event</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">updated_at</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span> <span class="n">context</span><span class="o">=</span><span class="n">event</span><span class="o">.</span><span class="n">agenda</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="sa">f</span><span class="s2">"event:</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="p">)</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="n">answers</span> <span class="o">=</span> <span class="n">AnswersServer</span><span class="p">(</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="n">read_only_registry</span><span class="p">,</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"answers"</span><span class="p">,</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>    <span class="n">skills</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>        <span class="n">AnswerSkill</span><span class="p">(</span>
+</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>            <span class="s2">"explain-event"</span><span class="p">,</span>
+</span><span id="__span-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>            <span class="s2">"Explain event </span><span class="si">{label}</span><span class="s2">."</span><span class="p">,</span>
+</span><span id="__span-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>            <span class="n">subject</span><span class="o">=</span><span class="n">event_subject</span><span class="p">,</span>
+</span><span id="__span-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a>            <span class="n">shared_subject</span><span class="o">=</span><span class="n">public_event_subject</span><span class="p">,</span>
+</span><span id="__span-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>            <span class="n">can_regenerate</span><span class="o">=</span><span class="k">lambda</span> <span class="n">request</span><span class="p">:</span> <span class="n">request</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">has_perm</span><span class="p">(</span><span class="s2">"board.change_event"</span><span class="p">),</span>
+</span><span id="__span-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>        <span class="p">)</span>
+</span><span id="__span-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>    <span class="p">],</span>
+</span><span id="__span-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span>
+</span><span id="__span-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">run_store</span><span class="p">,</span>
+</span><span id="__span-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="p">)</span>
 </span></code></pre></div>
 <ul>
 <li><strong><code>subject(request, subject_id)</code> is the gate.</strong> It runs under the reader on every GET,
-  POST and <code>answers/&lt;skill&gt;/events/</code> request. <code>None</code> answers 404, and nothing else of its
+  POST, <code>answers/&lt;skill&gt;/events/</code> and <code>answers/&lt;skill&gt;/cancel/</code> request. <code>None</code> answers 404, and nothing else of its
   result is used.</li>
 <li><strong><code>shared_subject(subject_id)</code> is what everyone may be told.</strong> It takes no request, so
   one reader's view of the subject never reaches another. Its <code>label</code>, <code>version</code> and
@@ -1752,7 +1835,7 @@ per-principal and shared alike, so a page that cares can show a note.</p>
 <p>There is no automatic retry, since every retry would be another paid run. A degraded
 answer stays until a new version or a changed prompt replaces it, or until a reader whom
 <code>can_regenerate</code> admits regenerates it after you fix the cause. Without <code>can_regenerate</code>,
-regenerate on a shared skill answers 403.</p>
+regenerate on a shared skill answers 403, and so does a <a href="#detached-answers">cancel</a>.</p>
 <p>A degraded answer usually means a tool that fails under the shared identity. The audit
 entry names it: move that data into <code>shared_subject</code>'s <code>context</code>, or turn on
 <code>shared_user</code>.</p>

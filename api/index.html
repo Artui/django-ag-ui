@@ -11785,9 +11785,13 @@ names a source; it is what <code>data-mentions-url</code> points at.</p>
   <code>status</code> being <code>"done"</code> or <code>"running"</code>, or 404. <code>POST {subject, regenerate?}</code>
   answers the stored answer when it is current, else streams a new run's AG-UI events.
   A POST while the answer runs answers 409 with its <code>thread_id</code>, for <code>events/</code> to
-  follow.</li>
+  follow. An answer is <code>"done"</code> from the moment its run stores it.</li>
 <li><code>answers/&lt;skill&gt;/events/?subject=&lt;id&gt;&amp;after=&lt;n&gt;</code>: follows the subject's current
   run, gated like <code>GET</code>, for per-principal and shared skills alike.</li>
+<li><code>answers/&lt;skill&gt;/cancel/</code>, only with <code>detach=True</code>: <code>POST {subject}</code>, gated like
+  <code>GET</code>, records a cancel for the answer's run and answers 202, or 404 with no run in
+  progress. A shared answer's run is cancelled only by whom the skill's
+  <code>can_regenerate</code> admits; anyone else gets 403.</li>
 <li><code>threads/&lt;id&gt;/events/</code>, only with <code>thread_events=True</code>: follows a per-principal
   answer's run by its thread id, as on an <a class="autorefs autorefs-internal" title="AGUIServer" href="#django_ag_ui.AGUIServer"><code>AGUIServer</code></a>. It
   checks the owner and never the skill's <code>subject</code>, so it still replays an answer to a
@@ -11804,10 +11808,14 @@ revision of its prompt and the run's instructions, the subject id and the subjec
 version, so each user has their own answers and a changed version, prompt or
 instructions is a new answer. <code>regenerate</code> runs it again; only a run that completes
 replaces the stored answer, and a first run that does not stores none. <code>throttle</code>
-applies to every POST, since each one may be a paid run, and runs before the subject
+applies to every POST that may start a paid run, and runs before the subject
 resolves. <code>before_run(request, skill, key, run_id)</code>, when given, runs
 after it, before a POST starts a run, off the event loop; a response it returns refuses
 the run.</p>
+<p><code>detach=True</code> lets a run finish and store its answer after its reader disconnects;
+without it the run is cancelled and stores nothing. It needs <code>RUN_TIMEOUT_SECONDS</code> and
+a conversation store that outlives the request, or is refused at construction. See
+<a href="../answers/#detached-answers">Detached answers</a>.</p>
 <p><code>instructions_for_request</code> and <code>deps_factory</code> are as on an <code>AGUIServer</code>, with two
 differences. The request <code>deps_factory</code> receives has the built <code>RunAgentInput</code> as its
 JSON body. On a shared skill both receive the tool-facing request, never the reader's.
@@ -11888,7 +11896,9 @@ request and returns what every such reader may be told: the label, version and
 context, and the canonical <code>id</code>. <code>subject</code> stays the gate on every read, and
 nothing else of its result is used. <code>can_regenerate(request)</code> decides whether the
 reader may regenerate; without it a shared skill refuses regenerate with 403 and a
-per-principal skill allows it. See <a href="../answers/#shared-answers">Shared answers</a>.</p>
+per-principal skill allows it. On a mount with <code>detach=True</code> it also decides who may
+cancel a shared answer's run, by the same rule; a person may always cancel their own
+per-principal answer. See <a href="../answers/#shared-answers">Shared answers</a>.</p>
 <p><code>tools</code>, when given, names the only tools this skill's runs are offered: it narrows
 the mount's read-only set and never widens it. <code>toolsets</code> are this skill's own,
 offered to its runs alone and filtered as the mount's are. See
