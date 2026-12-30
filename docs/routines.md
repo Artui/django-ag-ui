@@ -118,7 +118,8 @@ mount needs no `work_items=` for that. One that has both must name the same mode
 
 The chain is kept on the thread, so a run of a deleted one would act as the person alone:
 
-- **An answer to a call a deleted thread parked is a `409`**, whichever firing it was, as on
+- **An answer to a call a deleted thread parked runs nothing**, whichever firing it was. It is a
+  `404`, or a `409` where the row went without the store's `delete`, as on
   [any mount with `inbound_queue=`](detached-runs.md#child-sessions).
 - **A turn on the deleted thread of the routine's last firing is a `409`.** The thread of an earlier
   firing is not known as one after it is deleted: a turn its owner then sends to that id starts an
@@ -131,7 +132,7 @@ The chain is kept on the thread, so a run of a deleted one would act as the pers
   that edits a duty leaves it without a requester. Set them in your own code or admin.
 - **`canOpenThread` is whether the firings' threads are the caller's.** A duty's threads are its
   agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
-  its `state`, but the thread is a `404` to them, its times are `null`, and its approvals go to
+  its `state` and `outcome`, but the thread is a `404` to them, its times are `null`, and its approvals go to
   the sponsor. A page should not link `lastThreadId`, or a run's `threadId`, for them.
 
 ### Run now and recent runs
@@ -146,13 +147,30 @@ queue raises is a `403`. Two clicks at once cannot fire it twice: the checks run
 on the row, locked for the write. `run/` does not look at `enabled`: **run now fires a
 paused routine once; it stays paused.**
 
-`runs/` lists `{"runId", "threadId", "state", "startedAt", "finishedAt"}` for each firing,
+`runs/` lists `{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}` for each firing,
 newest first. The routine records only its last firing, so that one leads with its run id
 and its `state`, the queue's `pending`, `lapsed` or `finished`, even before its thread
 exists; `state` is left out when the queue cannot say. The earlier ones come from the
 conversation store: each thread among the caller's newest `thread_list_limit` whose
-conversation names the routine, without `runId` or `state`, since the queue's id is not
+conversation names the routine, without `runId`, `state` or `outcome`, since the queue's id is not
 kept past the next firing.
+
+The newest firing has an `outcome` too, once its `state` is `finished` and your queue can say how
+it ended. **Opt in by adding an `outcome` method to your queue**: copy it from
+[Queuing a headless run](https://artui.github.io/django-spec-agents/spec-tools/background-runs/#queuing-a-headless-run).
+A firing that failed otherwise reads the same as one that worked.
+
+| `outcome` | The firing |
+| --- | --- |
+| `completed` | ended with an answer |
+| `error` | failed, also before it had a thread |
+| `cancelled` | was cancelled |
+| `timed_out` | ran out of time |
+| `waiting` | stopped for a person, and its thread still waits |
+
+The key is absent when the queue has no such method or answers `None`, and once a firing that waited
+has been answered: what the thread does after that is not the firing's outcome. `waiting` relies on
+your model's `thread_waits`, so a model that keeps the default, which is always false, never sends it.
 
 The times are ISO 8601, read from the mount's [`step_store`](step-persistence.md), which
 every mount that fires routines has. `startedAt` is when the first run recorded in the
@@ -185,6 +203,26 @@ mount does not offer, the routine cap) is a `400`; a write `can_write` refuses a
 each `{"error": "..."}`. A write with a body must be `application/json` (else `415`). Authentication
 follows the mount's policy, and like the skill editor the routines editor is
 CSRF-checked unless `csrf_exempt=True` is passed explicitly.
+
+A `400` also says which field broke which rule, so a page can put the message beside the field, in
+its own words or language:
+
+```json
+{"error": "...", "field": "name", "code": "name_too_long", "params": {"limit": 120}}
+```
+
+| Key | What it holds |
+| --- | --- |
+| `error` | the message, always there |
+| `field` | the key of the write at fault, such as `preapprovedTools`, or `agentId`, which no write sends, when the mount's own agent id is blank or too long; absent where no one field is, as for the routine cap |
+| `code` | the rule: one of django-spec-agents' [refusal codes](https://artui.github.io/django-spec-agents/routines/#wording-a-refusal-yourself), or one of the editor's own below |
+| `params` | the values a message of your own needs, such as `limit`; absent when there are none |
+
+The editor's own codes are for a value of the wrong JSON type: `name_malformed`,
+`prompt_malformed`, `timezone_malformed`, `enabled_malformed`, `tool_names_malformed` (for
+`preapprovedTools` or `confirmDestructive`) and `body_malformed`, which names no field. A later
+release may add a code, so show `error` for one you do not know. An `InvalidRoutineError` your own
+policy raises sends `field`, `code` and `params` as you gave them, and `error` alone without them.
 
 ### What can be granted
 

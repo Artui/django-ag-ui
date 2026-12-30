@@ -65,6 +65,7 @@ class RunConnectors:
         rows = list(self.mount.policy.visible(self.request))
         listed = _Listed(self.mount.policy, rows)
         built = connector_toolsets(listed, self.request, self.mount.store, claimed=self.claimed)
+        listed.built()
         self._rows = {str(row.pk): row for row in rows}
         return built, {str(row.pk): self._provenance(row) for row in rows}
 
@@ -156,14 +157,23 @@ class _Recording(WrapperToolset[Any]):
 
 
 class _Listed:
-    """The consumer's policy, answering `visible` from rows already read once for this run."""
+    """The consumer's policy, answering `visible` from one read until the run is built."""
 
     def __init__(self, policy: Any, rows: Iterable[Any]) -> None:
         self.policy = policy
-        self.rows = list(rows)
+        self.rows: list[Any] | None = list(rows)
+
+    def built(self) -> None:
+        """`visible` asked from here on is about one call, so the policy answers it afresh."""
+        self.rows = None
 
     def visible(self, request: HttpRequest) -> Iterable[Any]:
-        return self.rows
+        return self.policy.visible(request) if self.rows is None else self.rows
+
+    @property
+    def recheck_call(self) -> Any:
+        """The policy's own; one without it raises here, which `getattr` reads as absent."""
+        return self.policy.recheck_call
 
     def can_write(self, request: HttpRequest, connector: Any) -> bool:
         return self.policy.can_write(request, connector)

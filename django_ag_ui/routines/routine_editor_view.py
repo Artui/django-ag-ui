@@ -16,6 +16,7 @@ from django_spec_agents import ToolGuard
 from django_spec_agents.headless.types.firing_state import FiringState
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.routines import (
     AbstractRoutine,
     InvalidRoutineError,
@@ -38,6 +39,8 @@ from pydantic_ai.tools import ToolDefinition
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FIRED_FIELDS = ["last_run_id", "last_thread_id"]
 _RUN_ENDS = frozenset({"run_completed", "run_failed"})
+_NOT_AN_OBJECT = "The request body must be a JSON object."
+_WIRE_KEY = {"agent_id": "agentId", "preapproved_tools": "preapprovedTools"}
 
 
 class _Refused(Exception):
@@ -82,13 +85,15 @@ class RoutineEditorView:
     An ``<id>`` outside that set is a ``404``, whichever rule left it out, except that a
     ``DELETE`` of a routine the caller sees and may not write is a ``403``. A broken rule is
     a ``400``, a refused write a ``403``, and a firing that cannot start now, or a delete while
-    the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``.
+    the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``. A
+    ``400`` adds ``field``, ``code`` and ``params`` where the ``InvalidRoutineError`` has them.
 
-    ``runs/`` lists ``{"runId", "threadId", "state", "startedAt", "finishedAt"}`` for each
-    firing, newest first: the one the routine records, with its id and its queue's ``state``
-    (left out when the queue cannot say), then each earlier thread among the caller's newest
+    ``runs/`` lists ``{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}``
+    for each firing, newest first: the one the routine records, with its id, its queue's
+    ``state`` (left out when the queue cannot say) and, once finished, the ``outcome`` of a queue
+    that has an ``outcome`` method, then each earlier thread among the caller's newest
     ``thread_list_limit`` in ``conversation_store`` whose ``routine_id`` names this routine,
-    without either. ``startedAt`` is when the first run ``step_store`` holds in the thread
+    without any of these. ``startedAt`` is when the first run ``step_store`` holds in the thread
     started, and ``finishedAt`` when that run ended, for the newest firing only; a time the
     store does not hold, and every time without a ``step_store``, is ``null``.
 
@@ -146,7 +151,7 @@ class RoutineEditorView:
         except _Refused as refused:
             return JsonResponse(refused.body, status=refused.status)
         except InvalidRoutineError as error:
-            return JsonResponse({"error": str(error)}, status=400)
+            return JsonResponse(_invalid(error), status=400)
         except (PermissionDenied, NotPermitted) as error:
             return JsonResponse({"error": str(error)}, status=403)
 
@@ -218,7 +223,11 @@ class RoutineEditorView:
     def _toggle(self, request: HttpRequest, routine: AbstractRoutine) -> AbstractRoutine:
         enabled = _body(request).get("enabled")
         if not isinstance(enabled, bool):
-            raise InvalidRoutineError("PATCH takes {'enabled': true} or {'enabled': false}.")
+            raise InvalidRoutineError(
+                "PATCH takes {'enabled': true} or {'enabled': false}.",
+                field="enabled",
+                code="enabled_malformed",
+            )
         if not enabled:
             return pause_routine(self._policy, request, routine)
         draft = RoutineDraft(
@@ -305,13 +314,27 @@ class RoutineEditorView:
         return JsonResponse({"runs": runs})
 
     def _last_firing(self, routine: AbstractRoutine) -> list[dict[str, Any]]:
-        """The firing the routine records, with its queue state; it may have no thread yet."""
+        """The firing the routine records, with what its queue says; it may have no thread yet."""
         if routine.last_run_id is None:
             return []
         run = {"runId": routine.last_run_id, "threadId": routine.last_thread_id}
         sweep = self._model.routine_sweep()
         state = None if sweep is None else sweep.queue.state(routine.last_run_id)
-        return [run if state is None else {**run, "state": str(state)}]
+        if sweep is None or state is None:
+            return [run]
+        return [{**run, "state": str(state), **self._outcome(sweep, state, routine)}]
+
+    def _outcome(
+        self, sweep: RoutineSweep, state: FiringState, routine: AbstractRoutine
+    ) -> dict[str, str]:
+        """How the last firing ended, where its queue can tell; an answered one waits no more."""
+        ask = getattr(sweep.queue, "outcome", None)
+        if state != FiringState.FINISHED or not callable(ask):
+            return {}
+        outcome = ask(routine.last_run_id)
+        if outcome is None or (outcome == RunOutcome.WAITING and not self._waits(routine)):
+            return {}
+        return {"outcome": str(outcome)}
 
     async def _run_times(
         self, request: HttpRequest, latest: str | None
@@ -342,11 +365,15 @@ class RoutineEditorView:
         fields: dict[str, Any] = {}
         for key in ("name", "prompt", "timezone"):
             if not isinstance(body.get(key), str):
-                raise InvalidRoutineError(f"A routine needs {key!r} as a string.")
+                raise InvalidRoutineError(
+                    f"A routine needs {key!r} as a string.", field=key, code=f"{key}_malformed"
+                )
             fields[key] = body[key]
         enabled = body.get("enabled", True)
         if not isinstance(enabled, bool):
-            raise InvalidRoutineError("'enabled' must be true or false.")
+            raise InvalidRoutineError(
+                "'enabled' must be true or false.", field="enabled", code="enabled_malformed"
+            )
         return RoutineDraft(
             agent_id=self._agent_id,
             schedule=parse_schedule(body.get("schedule")),
@@ -419,17 +446,31 @@ def _iso(moment: datetime | None) -> str | None:
 def _names(body: dict[str, Any], key: str) -> tuple[str, ...]:
     value = body.get(key, [])
     if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
-        raise InvalidRoutineError(f"{key!r} must be a list of tool names.")
+        raise InvalidRoutineError(
+            f"{key!r} must be a list of tool names.", field=key, code="tool_names_malformed"
+        )
     return tuple(value)
+
+
+def _invalid(error: InvalidRoutineError) -> dict[str, Any]:
+    """The refusal's body: its message, and each of field, code and params the error has."""
+    body: dict[str, Any] = {"error": str(error)}
+    if error.field is not None:
+        body["field"] = _WIRE_KEY.get(error.field, error.field)
+    if error.code is not None:
+        body["code"] = error.code
+    if error.params:
+        body["params"] = error.params
+    return body
 
 
 def _body(request: HttpRequest) -> dict[str, Any]:
     try:
         body = json.loads(request.body)
     except (ValueError, TypeError, RecursionError) as error:
-        raise InvalidRoutineError("The request body must be a JSON object.") from error
+        raise InvalidRoutineError(_NOT_AN_OBJECT, code="body_malformed") from error
     if not isinstance(body, dict):
-        raise InvalidRoutineError("The request body must be a JSON object.")
+        raise InvalidRoutineError(_NOT_AN_OBJECT, code="body_malformed")
     return body
 
 

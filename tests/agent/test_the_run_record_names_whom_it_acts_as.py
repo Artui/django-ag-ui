@@ -4,10 +4,13 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
+from uuid import UUID
 
 import pytest
 from asgiref.sync import sync_to_async
+from django.contrib.auth.models import AnonymousUser
 from django.http import HttpRequest
+from django.test import AsyncRequestFactory
 from django_service_specs import Impersonating, ServiceSpec, Unrestricted
 from django_spec_agents import AgentDeps, AuditEvent
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
@@ -28,6 +31,7 @@ from tests.authed_request_factory import AuthedRequestFactory, authenticated_use
 pytestmark = pytest.mark.django_db(transaction=True)
 
 _CUSTOMER = authenticated_user(pk=42, username="customer")
+_KEY = UUID("6f1c2a3e-9b0d-4c51-8a57-2f4e6d7c8b90")
 _ENDINGS = {
     "fails": "run failed: ",
     "is stopped": "cancelled: run stopped",
@@ -92,6 +96,7 @@ async def test_the_record_of_an_impersonated_run_names_the_subject(ending: str) 
     event = await _cut_off(ending, authenticated_user(), deps_factory=_as_the_customer)
 
     assert (event.impersonated, event.chain) == (("user", "42"), None)
+    assert (event.user_id, event.clearance) == ("1", None)
 
 
 @endings
@@ -106,6 +111,7 @@ async def test_the_record_of_a_named_agents_run_carries_its_chain(ending: str) -
 
     assert event.chain == (("agent", "triage"), ("user", str(ana.pk)))
     assert event.impersonated is None
+    assert (event.user_id, event.clearance) == (str(ana.pk), None)
 
 
 async def test_a_run_refused_before_its_chain_was_looked_up_records_none() -> None:
@@ -125,6 +131,7 @@ async def test_the_record_of_a_run_as_its_user_names_nobody_else(ending: str) ->
     event = await _cut_off(ending, authenticated_user())
 
     assert (event.chain, event.impersonated) == (None, None)
+    assert (event.user_id, event.clearance) == ("1", None)
 
 
 @pytest.mark.parametrize(
@@ -150,6 +157,35 @@ async def test_the_record_of_a_run_its_client_left_names_the_subject(
     event = audit.run()
     assert (event.error or "").startswith("cancelled: client disconnected")
     assert (event.chain, event.impersonated) == (None, impersonated)
+    assert (event.user_id, event.clearance) == ("1", None)
+
+
+@pytest.mark.parametrize(
+    ("user", "user_id"),
+    [(AnonymousUser(), None), (authenticated_user(pk=_KEY), str(_KEY))],
+    ids=["anonymous", "uuid key"],
+)
+async def test_the_record_of_a_run_its_client_left_names_its_user(
+    user: Any, user_id: str | None
+) -> None:
+    audit, closed = _Audit(), asyncio.Event()
+    server = AGUIServer(
+        ToolRegistry(),
+        model=_blocking_model(closed),
+        csrf_exempt=True,
+        require_authenticated=False,
+        audit_logger=audit,
+        conversation_store=NullConversationStore(),
+    )
+    view = next(route for route in server.urls[0] if route.name == "endpoint").callback
+    request = AsyncRequestFactory().post("/", _run_input("hi"), content_type="application/json")
+    request.user = user
+
+    await _cancel_mid_stream(await view(request), "answer")
+
+    event = audit.run()
+    assert (event.error or "").startswith("cancelled: client disconnected")
+    assert (event.user_id, event.clearance) == (user_id, None)
 
 
 async def test_a_views_own_call_on_an_impersonating_mount_acts_as_the_requests_user() -> None:

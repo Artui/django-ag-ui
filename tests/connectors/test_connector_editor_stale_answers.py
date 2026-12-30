@@ -11,18 +11,26 @@ from pydantic_ai.tools import ToolDefinition
 from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
 from django_ag_ui.connectors.utils import json_object
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
-from tests.connectorapp.people import FakeFlow, MemoryStore, connector
+from tests.connectorapp.people import FakeFlow, connector
+from tests.connectors.test_connector_editor_view import _serving, _SignedIn
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 _MODULE = "django_ag_ui.connectors.connector_editor_view"
-_SNAPSHOT = snapshot_tool(
-    ToolDefinition(name="search", description="Find.", parameters_json_schema={"type": "object"})
+_SEARCH = ToolDefinition(
+    name="search", description="Find.", parameters_json_schema={"type": "object"}
 )
+_SNAPSHOT = snapshot_tool(_SEARCH)
 _TOOL = {"name": "search", "schemaHash": _SNAPSHOT.schema_hash}
 _PUT = {"name": "Linear 2", "tools": [{**_TOOL, "allowed": True, "alwaysAllowed": True}]}
+
+
+@pytest.fixture(autouse=True)
+def _listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`_PUT` always allows a tool, so the server is listed for it."""
+    _serving(monkeypatch, [_SEARCH])
 
 
 def _mine() -> tuple[Any, TenantConnector]:
@@ -32,7 +40,7 @@ def _mine() -> tuple[Any, TenantConnector]:
 
 
 def _call(user: Any, method: str, body: Any, pk: Any) -> tuple[int, dict[str, Any]]:
-    mount = ConnectorMount(TenantConnectorPolicy(), MemoryStore(), FakeFlow())
+    mount = ConnectorMount(TenantConnectorPolicy(), _SignedIn(), FakeFlow())
     view = ConnectorEditorView(mount, csrf_exempt=False)
     response = async_to_sync(view)(request_as(user, method, body), str(pk))
     return response.status_code, json.loads(response.content)

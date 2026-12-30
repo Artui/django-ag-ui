@@ -7,6 +7,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.139.0] — 2026-12-30
+
+### Added
+
+- **`routines/<id>/runs/` says how the newest firing ended. Opt in: add an `outcome` method to your firing queue.**
+  Its entry then has `outcome` beside `state`: `completed`, `error`, `cancelled`, `timed_out`, or `waiting` while its
+  thread still waits on a person. Until now a firing that failed read `finished`, like one that worked. Copy the
+  method from [Queuing a headless
+  run](https://artui.github.io/django-spec-agents/spec-tools/background-runs/#queuing-a-headless-run). A queue without
+  it gets the answer it got before, and a model that keeps the default `thread_waits` never sends `waiting`. See
+  [Run now and recent runs](https://artui.github.io/django-ag-ui/routines/#run-now-and-recent-runs).
+- **The routines editor's `400` says which field broke which rule.** Beside `error` it has `field`, the key of the
+  write at fault, `code`, such as `name_too_long`, and `params`, such as `{"limit": 120}`, so a page can word the
+  refusal itself. A key is absent where the refusal has no such part, and an `InvalidRoutineError` your own policy
+  raises without them answers `error` alone, as before. See
+  [Errors](https://artui.github.io/django-ag-ui/routines/#errors).
+- **Always allow on a connector's tool records whether the server says the tool only reads**, so a run asks again once
+  the server stops saying so. Saving the tools screen records it for each tool, and ticking *Always allow* on an
+  approval card records it for that tool, also where the approval is older than this record. Any other save keeps what
+  was recorded. **That tick now calls the connector's server**, once, before it saves: when the server cannot be
+  reached, asks for a sign-in or lists the tool otherwise than approved, the save answers `502`, `409` or `422` and
+  stores nothing. A client of your own that sends `alwaysAllowed` without `viewUri` gets the same answers. The
+  editor's Test answers `alwaysAllowed: false` for a tool whose always-allow has ended. **To renew one from an approval
+  card, the save has to mark that tool with `"newAlwaysAllow": true`**, which renews no other. agents-web-components
+  0.82.0 and older does not send it, so there the tool goes on asking until it is saved from the tools screen, where
+  any save renews. A save is a `409` when another one changed the connector's tools after it began. See
+  [Connectors](https://artui.github.io/django-ag-ui/connectors/#the-editor).
+- **A thread parked on a connector's call now names the connector in the thread list.** Its interrupt
+  carries `metadata.connector` with the keys and values the live stream's had when the run stopped, so
+  an approval card drawn after a reload, or on a routine's thread, says whose server is asking and can
+  offer "Always allow". `canAlwaysAllow` is left out where unknown, and no other call has the key. A
+  thread parked by an earlier release lists none. **Deploy order:** every process that reads the run
+  store runs django-spec-agents 0.71.0 or newer before any of them runs this release, and a rollback
+  below 0.71.0 fails while a thread is parked with a connector. **A `RunStore` of your own** has
+  to load `connector` back as django-spec-agents' `WaitingConnector`: with a plain dict the thread list fails.
+- **The audit records this package writes name their user.** `user_id` is now set on the `agent.run` record of a
+  run that was cut off or failed, on `answers.shared_run`, and on the `mcp_apps.*` record of a view's request, which
+  also has `clearance="approved"` for a `tools/call`. A connector's tool called from a view names the person on its
+  own record too. `None` stands for an anonymous user. A shared answer's run acts as the shared identity, so its
+  `user_id` is the `shared_user=` account or `None`, and who asked stays in `reader`. Nothing to set. See
+  [Whom a record names](https://artui.github.io/django-ag-ui/concepts/#whom-a-record-names).
+
+### Changed
+
+- **Requires django-spec-agents 0.74.0 or newer** (was 0.70.0). Read its
+  [changelog](https://github.com/Artui/django-spec-agents/blob/main/CHANGELOG.md) from 0.71.0; what you notice through this
+  package:
+    - **An approval of a call whose conversation was deleted is now a `404`**, and the call does not run. With `DefaultConversationStore` and `DefaultRunStore` it was a `409` on a mount with
+      `inbound_queue=`, and **on a mount without one the call still ran**. The `409` stays where the conversation's
+      row went without the store's `delete`. See
+      [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+    - **A connector call that its server refuses is drawn as failed**, where it was retried, and it no longer counts
+      against the tool's retries. An audit query that matches `ToolRetryError:` has to match `ToolFailedError:`.
+    - **Turning a connector off, signing out of it or taking back an always-allow stops the next call** of a run
+      already going.
+    - **A deleted conversation's files go when the outermost transaction commits.** A test inside Django's `TestCase`
+      sees them go only under `captureOnCommitCallbacks(execute=True)`.
+    - **`agent_store_prune_run_logs` keeps the logs of a waiting thread**, so an approval that waited longer than the
+      window can still be answered. A thread nobody answers keeps its logs until its conversation is deleted.
+    - **`LoggingAuditLogger` lines have `user=` and `clearance=` before `answered_by=`.** Check any code that parses
+      them.
+- **A connector your policy hides from the caller now stops the next call of a run already going.** A run asks
+  the policy's `visible` again before each connector call, where it read it once, so a `visible` that queries
+  makes those queries per call. Building a run still reads it once. A policy with a `recheck_call` method is asked
+  that before each call, in place of `visible`, `can_write` and `can_always_allow`. See
+  [In a run](https://artui.github.io/django-ag-ui/connectors/#in-a-run).
+
 ## [0.138.0] — 2026-12-30
 
 ### Security
@@ -7517,7 +7584,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...HEAD
+[0.139.0]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...v0.139.0
 [0.138.0]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...v0.137.0
 [0.136.0]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...v0.136.0
