@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from django.test import AsyncRequestFactory
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai_harness.compaction import SummarizingCompaction
@@ -90,10 +91,13 @@ async def test_a_compacted_prompt_posted_beside_a_new_one_is_not_refused(
     assert "SUMMARY" in str(played._player._read[-1])
 
     await played.run("r4", "r3", "u1 u5", "A4")
-    await played.run("r5", "r4", "u6", "A5")
 
-    turns = ["u2", "A1", "u3", "A2", "u4", "A3", "u5", "A4", "u6", "A5"]
+    turns = ["u2", "A1", "u3", "A2", "u4", "A3", "u5", "A4"]
     assert _said(played) == ["u1", "picture", "A0", *turns]
+    request = AsyncRequestFactory().get("/")
+    request.user = played.user
+    held = await played._player._worker.runs.get("t1", request=request)
+    assert (held and held.last_run_id) == ("r4" if logs else None)
 
 
 async def test_the_picture_stays_when_the_client_posts_the_thread_without_its_greeting() -> None:
