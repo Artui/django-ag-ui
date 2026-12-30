@@ -21,7 +21,7 @@ async def test_a_run_that_failed_and_was_saved_drops_the_turns_stored_since() ->
     assert _said(thread.row) == ["m1", "Answer 1.", "failed", "last", "Answer 4."]
 
 
-async def test_an_edit_of_the_unanswered_prompt_keeps_the_turns_stored_since() -> None:
+async def test_an_edit_of_the_unanswered_prompt_drops_the_turns_stored_since() -> None:
     thread = await _thread("editor", _sliding(), capabilities=[])
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", notes=[])
@@ -30,10 +30,10 @@ async def test_an_edit_of_the_unanswered_prompt_keeps_the_turns_stored_since() -
     edit = [_user("failed", "failed edited")]
     await thread.turn("last", source="failed", posted=edit, notes=[])
 
-    assert _said(thread.row) == ["m1", "Answer 1.", "m2", "Answer 2.", "failed edited", "Answer 4."]
+    assert _said(thread.row) == ["m1", "Answer 1.", "failed edited", "Answer 4."]
 
 
-async def test_an_unanswered_run_after_a_killed_answer_keeps_the_turns_stored_since() -> None:
+async def test_an_unanswered_run_after_a_killed_answer_drops_the_turns_stored_since() -> None:
     thread = await _thread("chained", _sliding(), capabilities=[])
     await thread.turn("m1", notes=[])
     await thread.turn("answered", source="m1", notes=[], killed=True)
@@ -42,7 +42,7 @@ async def test_an_unanswered_run_after_a_killed_answer_keeps_the_turns_stored_si
 
     await thread.turn("last", source="failed", notes=[])
 
-    kept = ["m1", "Answer 1.", "m2", "Answer 3.", "answered", "Answer 2.", "failed"]
+    kept = ["m1", "Answer 1.", "answered", "Answer 2.", "failed"]
     assert _said(thread.row) == [*kept, "last", "Answer 5."]
 
 

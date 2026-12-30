@@ -316,13 +316,15 @@ async def test_a_run_that_failed_with_only_private_calls_left_keeps_the_stored_t
 
     await thread.turn("new", source="peek")
 
-    assert thread.row[: len(before)] == before
+    # A saved run that failed loses its thoughts at the next run; a killed one keeps them.
+    kept = before if killed else [turn for turn in before if turn["role"] != "reasoning"]
+    assert thread.row[: len(kept)] == kept
     assert _contents(thread.row, "user")[-1] == "new"
     _assert_no_id_twice(thread.row)
     _assert_no_summary(thread.row)
     thoughts = _contents(thread.row, "reasoning")
     assert len(thoughts) == len(set(thoughts))
-    assert bool(thoughts) is thinks
+    assert bool(thoughts) is (thinks and killed)
 
 
 # --- Another branch's turn, which goes after a compaction too ---

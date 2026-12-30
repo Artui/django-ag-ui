@@ -119,7 +119,7 @@ async def test_an_edit_saved_before_the_killed_runs_is_not_undone(strategy: Any)
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["answered", "unanswered"])
-async def test_a_killed_branch_of_an_older_run_keeps_later_turns_only_if_unanswered(
+async def test_a_killed_branch_of_an_older_run_drops_the_turns_of_the_other_branch(
     fails: bool,
 ) -> None:
     thread = await _two_turns("brancher", keep=None)
@@ -128,7 +128,7 @@ async def test_a_killed_branch_of_an_older_run_keeps_later_turns_only_if_unanswe
     await thread.turn("m4", source="m3", notes=[])
 
     names = [name for name, _ in _asked(thread)]
-    assert names == (["m1", "m2", "m3", "m4"] if fails else ["m1", "m3", "m4"])
+    assert names == ["m1", "m3", "m4"]
 
     await thread.turn("m5", source="m4", notes=[])
 

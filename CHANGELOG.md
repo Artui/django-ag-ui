@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   See [Which run a resume
   continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **The thoughts of a failed run that was saved leave the stored thread with the next run**, also where a compaction
+  had removed that run's turn from the history. They stayed in that one case. A killed run's thoughts still stay.
 - **An MCP Apps view's failed call is audited without the exception's text.** `error` on the
   `mcp_apps.tools/call` and `mcp_apps.resources/read` records held `repr()` of the exception for
   a failure with no code of its own and for a connector's credential that could not be read,
