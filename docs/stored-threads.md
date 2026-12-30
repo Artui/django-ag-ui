@@ -9,8 +9,8 @@ This page is for whoever changes how a run is saved or resumed. What a host sees
 steps. The model's history decides only what the model reads, so a compaction changes nothing in the thread.
 
 The other way round, the thread can decide what the model reads. A prompt that is sent again cuts the history where its
-request records it. Where a compaction removed that request, or left a summary that may tell of what is cut, the model
-reads the row up to the prompt instead.
+request records it. Where a compaction removed that request, or left a summary ahead of it, which may tell of what is
+cut, the model reads the row up to the prompt instead.
 
 The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
 with the steps. `OnceResumable` finds that first step. It is not sooner, because a run killed before it cannot be

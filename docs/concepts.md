@@ -856,10 +856,15 @@ what followed it. That holds for any of several prompts sent in one turn, for on
 and for an edited prompt posted ahead of a new one. An unedited stored prompt posted ahead of a new one cuts nothing, so
 the model reads it in its place and again in the new turn.
 
-After a [compaction](compaction.md) the history may no longer hold that prompt, or hold a summary that tells of
+There are two exceptions. A post that also answers the call that the run waits on cuts nothing: the model reads the old
+text, the call and its answer, then the new turn. And without a conversation store there is no stored thread to go back
+to, so after a compaction the model can still read what followed the prompt.
+
+After a [compaction](compaction.md) the history may no longer hold that prompt, or hold a summary, which can tell of
 what is cut. The model then reads the turns before the prompt from the stored thread, in full, as if the client had
 posted them. The run may compact them again. What only the history held of those turns, such as a file the stored thread
-leaves out, is not read again.
+leaves out, is not read again. If the host removed the thread's first prompt, the tool calls ahead of the next one are
+not read either: a compaction could keep a result without its call.
 
 A run that is sent the thread's first prompt again has no turn ahead of it. If it fails before any reply, it leaves
 nothing to resume, as the first run of a thread does.

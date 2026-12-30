@@ -3,17 +3,19 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from ag_ui.core import AssistantMessage, UserMessage
+from ag_ui.core import AssistantMessage, ReasoningMessage, UserMessage
 from pydantic_ai.messages import (
     CompactionPart,
     ModelMessage,
     ModelRequest,
     ModelResponse,
     TextPart,
+    ThinkingPart,
 )
 from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
+from django_ag_ui.agent.held_by import held_by
 from django_ag_ui.agent.is_compacted import is_compacted
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _shape
@@ -257,3 +259,11 @@ def test_a_compacted_run_told_only_by_its_words_is_not_placed_by_them() -> None:
     first = [UserMessage(id="m1", content="m1"), AssistantMessage(id="a1", content="ok")]
 
     assert compacted_away_turn(history, [*first, asked], [asked, new]) == _refusal("m2")
+
+
+def test_a_run_that_only_thought_is_told_by_what_it_thought() -> None:
+    run: list[ModelMessage] = [ModelResponse(parts=[ThinkingPart("hm")], run_id="k")]
+    thought, other = (ReasoningMessage(id=text, content=text) for text in ("hm", "well"))
+
+    assert held_by(run, [UserMessage(id="m1", content="hm"), other, thought]) == {"thought"}
+    assert held_by(run, [other]) == set()

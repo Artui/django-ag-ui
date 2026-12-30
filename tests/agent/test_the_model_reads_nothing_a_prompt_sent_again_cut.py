@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredSnapshot
+from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai.messages import (
     CapabilityLoadDeltaPart,
     CompactionPart,
@@ -17,17 +19,24 @@ from pydantic_ai.messages import (
     ModelResponse,
     RetryPromptPart,  # ty: ignore[deprecated]
     TextPart,
+    ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
+from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.ui import _adapter
+from pydantic_ai_harness.compaction import RelevanceCompaction, SummarizingCompaction
 
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
+from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_resume_that_answers_an_open_call import _APPROVED, _PURGE, _Purges
 from tests.agent.test_a_resumed_thread_keeps_what_it_held import _posted, _Story
+from tests.agent.test_agui_view import _post
+from tests.agent.test_an_answer_posted_with_its_earlier_prompt import _ASKED, _BLUE, _asked
 from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import _run
-from tests.agent.test_resumed_history_through_the_view import _user, _user_named
+from tests.agent.test_resumed_history_through_the_view import _body, _user, _user_named
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -39,10 +48,14 @@ _threads = pytest.mark.parametrize("turns", [_TOGETHER, _FAILED], ids=["together
 _keeps = pytest.mark.parametrize("keep", [None, 1, 2, 3])
 _logs = pytest.mark.parametrize("logged", [True, False], ids=["logged", "steps-only"])
 _ends = pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+_revokes = pytest.mark.skipif(
+    not hasattr(_adapter, "keep_capability_revocations"),
+    reason="this Pydantic AI revokes no capability for good",
+)
 
 
 class _Told(_Story):
-    """A story that keeps what its model was sent last."""
+    """A story that keeps what its model was sent last, and ``BREAK`` fails in an answer."""
 
     def __init__(self, user: Any, **options: Any) -> None:
         super().__init__(user, **options)
@@ -50,6 +63,9 @@ class _Told(_Story):
 
     async def _stream(self, messages: Any, info: Any) -> Any:
         self.sent = list(messages)
+        if self._left[0] == "BREAK":
+            yield self._left.pop(0)
+            raise RuntimeError("the provider went away")
         async for step in super()._stream(messages, info):
             yield step
 
@@ -155,6 +171,21 @@ async def test_a_resend_that_fails_before_a_reply_leaves_a_run_to_resume_if_a_tu
     assert story.read() == ["u0", "A0", "u1 edited", "u4"]
 
 
+@pytest.mark.parametrize(
+    ("first", "again"), [("u0", "u0* u4"), ("u0 u1", "u0*")], ids=["with-others", "one-of-several"]
+)
+async def test_a_first_prompt_sent_again_that_fails_before_a_reply_leaves_no_run_to_resume(
+    first: str, again: str
+) -> None:
+    story = await _told([("r0", None, first, "A0")], logged=True, keep=None, killed=False)
+    await story.turn("r1", "r0", again, "FAIL")
+
+    request = _post(_body([_posted("u5")], run_id="r2"))
+    response = await story._view(request, resume_from="r1")
+
+    assert response.status_code == 404
+
+
 async def test_a_calls_answer_stays_ahead_of_the_prompt_that_is_asked_again() -> None:
     turns = [("r0", None, "u0", "note A0"), ("r1", "r0", "u1 u2", "note A1")]
     story = await _told(turns, logged=True, keep=1, killed=False)
@@ -163,6 +194,33 @@ async def test_a_calls_answer_stays_ahead_of_the_prompt_that_is_asked_again() ->
 
     assert story.told() == "u0 note A0 u1* A9"
     assert "c2" not in str(story.sent)
+
+
+@pytest.mark.parametrize("mount", ["steps", "both"])
+async def test_an_answer_posted_after_two_prompts_stays_when_the_second_is_sent_again(
+    mount: str,
+) -> None:
+    asker = await _asked(mount)
+    await asker.post("third", _ASKED, _user("u5", "and why?"), _BLUE, source="second")
+
+    await asker.post("fourth", _user("u5", "and how?"), source="third")
+    await asker.post("fifth", _user("u6", "thanks"), source="fourth")
+
+    sent = [part for message in asker.seen[-1] for part in message.parts]
+    assert [p.content for p in sent if isinstance(p, ToolReturnPart)] == ["ok", "blue"]
+    assert "and why?" not in str(sent)
+
+
+async def test_a_prompt_is_asked_again_from_a_run_that_failed_after_a_call_and_a_compaction() -> (
+    None
+):
+    story = _Told(await _user_named("teller"), logged=False, keep=1, adds=())
+    await story.turn("r0", None, "u0", "A0")
+    await story.turn("r1", "r0", "u1 u2", "note note BREAK")
+
+    assert "RUN_FINISHED" in await story.ask("u1*", "r1")
+
+    assert story.told() == "u0 A0 u1* A9"
 
 
 async def test_the_thread_the_model_reads_again_is_as_untrusted_as_a_posted_one() -> None:
@@ -181,6 +239,7 @@ async def test_the_thread_the_model_reads_again_is_as_untrusted_as_a_posted_one(
     assert "s3://private" not in str(story.sent)
 
 
+@_revokes
 async def test_a_capability_revoked_before_a_compaction_stays_revoked() -> None:
     story = await _told(_TOGETHER, logged=True, keep=2, killed=False)
     revoked = CapabilityLoadDeltaPart(unloaded=["billing"], reloadable=False)
@@ -204,6 +263,75 @@ async def test_a_prompt_the_host_took_out_of_a_compacted_thread_can_still_be_sen
 
     assert story.read()[-1] == "u1 edited"
     assert story.told().endswith("u1* A9")
+
+
+async def test_a_thread_whose_first_prompt_the_host_took_out_leaves_a_run_to_resume() -> None:
+    story = _Told(await _user_named("teller"), logged=True, keep=2, adds=())
+    await story.turn("r0", None, "u0", "note send A0")
+    await story.turn("r1", "r0", "u1 u2", "A1")
+    await story.turn("r2", "r1", "u3", "A2")
+    held = story.store.rows["t1"]
+    left = [message for message in held.messages if _name(message) != "u0"]
+    story.store.rows["t1"] = replace(held, messages=left)
+
+    await story.turn("r3", "r2", "u2*", "A3")
+    await story.turn("r4", "r3", "u4", "A4")
+
+    assert story.told().endswith("A0 u1 u2* A3 u4 A4")
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        {"role": "user", "metadata": {SENT_BY_TOOL_FIELD: True}},
+        {"role": "assistant", "subagentRunId": "child"},
+    ],
+    ids=["a-host-tools", "a-sub-agents"],
+)
+async def test_the_thread_the_model_reads_again_tells_only_what_the_model_was_told(
+    planted: dict[str, Any],
+) -> None:
+    story = await _told(_TOGETHER, logged=True, keep=2, killed=False)
+    held = story.store.rows["t1"]
+    shown = {"id": "shown", "content": "for the reader", **planted}
+    story.store.rows["t1"] = replace(held, messages=[*held.messages[:1], shown, *held.messages[1:]])
+
+    assert "RUN_FINISHED" in await story.ask("u1*", "r2")
+
+    assert "u0" in story.read()
+    assert "for the reader" not in str(story.sent)
+
+
+def _judge(messages: list[ModelMessage], info: Any) -> ModelResponse:
+    """Keeps the step that holds ``A1`` word for word, and sums up the others."""
+    asked = str(messages[-1].parts[-1])
+    needed = float("A1" in asked[asked.rindex("<earlier_step") :])
+    said = {"needed_verbatim": needed, "still_matters": 0.9}
+    return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, said)])
+
+
+def _sum_up(messages: list[ModelMessage], _info: Any) -> ModelResponse:
+    told = sorted(set(re.findall(r"[uA]\d(?!\d)", str(messages))))
+    return ModelResponse(parts=[TextPart(" ".join(["Summary:", *told]))])
+
+
+async def test_a_summary_ahead_of_turns_kept_whole_tells_nothing_that_was_cut() -> None:
+    summarizer = SummarizingCompaction(model=FunctionModel(_sum_up))
+    relevance = RelevanceCompaction(
+        FunctionModel(_judge), summarizer=summarizer, target_tokens=2750, keep_tokens=1
+    )
+    folds = [relevance, CompactionThreshold(tokens=30)]
+    story = _Told(await _user_named("teller"), logged=True, keep=None, adds=folds)
+    for turn in range(6):
+        source = f"r{turn - 1}" if turn else None
+        await story.turn(f"r{turn}", source, f"u{turn}", f"A{turn}" + "-pad" * 100)
+    assert "Summary:" in str(story.sent)
+    story._view._capabilities = []
+
+    assert "RUN_FINISHED" in await story.ask("u2*", "r5")
+
+    assert "A1" in str(story.sent)
+    assert not any(gone in str(story.sent) for gone in ("A2", "u3", "A3", "u4", "A4"))
 
 
 def _name(message: Any) -> str:
@@ -233,7 +361,7 @@ async def test_an_approval_with_the_first_of_two_prompts_that_led_to_its_call_is
     assert (thread.ran, thread.row) == ([], row)
 
 
-def _asked(*names: str, ahead: Sequence[Any] = ()) -> ModelRequest:
+def _asking(*names: str, ahead: Sequence[Any] = ()) -> ModelRequest:
     prompts = [UserPromptPart(name) for name in names]
     held = [asdict(ClientPrompt.of(p, str(p.content), {"file": p.content})) for p in prompts]
     parts = [*ahead, *prompts]
@@ -248,7 +376,7 @@ def test_the_results_of_a_request_stay_when_its_first_prompt_is_sent_again() -> 
     result = ToolReturnPart(tool_name="note", content="noted", tool_call_id="c1")
     retry = RetryPromptPart(content="again", tool_name="note", tool_call_id="c2")  # ty: ignore[deprecated]
     loose = RetryPromptPart(content="say more")  # ty: ignore[deprecated]
-    history = [_answered("A0"), _asked("u1", "u2", ahead=[result, retry, loose])]
+    history = [_answered("A0"), _asking("u1", "u2", ahead=[result, retry, loose])]
 
     kept = with_prompts_ahead(history, "u1")
 
@@ -257,16 +385,20 @@ def test_the_results_of_a_request_stay_when_its_first_prompt_is_sent_again() -> 
     assert [part for message in kept[1:] for part in message.parts] == [result, retry]
 
 
-def test_a_summary_with_no_answer_after_it_may_tell_of_what_is_cut() -> None:
-    summary = ModelRequest(parts=[CompactionPart(content="A summary.")])
+def test_a_summary_ahead_may_tell_of_what_is_cut_and_a_truncation_tells_of_nothing() -> None:
+    summary = CompactionPart(content="A summary.")
+    cleared = CompactionPart(content="2 earlier messages omitted.", kind="truncation")
+    answered = [_answered("A0"), _asking("u1", "u2")]
 
-    assert with_prompts_ahead([summary, _asked("u1", "u2")], "u2") is None
-    assert with_prompts_ahead([summary, _answered("A0"), _asked("u1", "u2")], "u2") is not None
+    assert with_prompts_ahead([ModelRequest(parts=[summary]), *answered], "u2") is None
+    assert with_prompts_ahead([_asking("u1", "u2", ahead=[summary])], "u2") is None
+    assert with_prompts_ahead([ModelRequest(parts=[cleared]), *answered], "u2") is not None
 
 
+@_revokes
 def test_a_capability_revoked_in_what_is_cut_stays_revoked() -> None:
     revoked = CapabilityLoadDeltaPart(unloaded=["billing"], reloadable=False)
-    history = [_asked("u0"), _answered("A0"), _asked("u1"), ModelRequest(parts=[revoked])]
+    history = [_asking("u0"), _answered("A0"), _asking("u1"), ModelRequest(parts=[revoked])]
 
     kept = with_prompts_ahead(history, "u1")
 

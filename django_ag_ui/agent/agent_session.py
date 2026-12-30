@@ -53,7 +53,6 @@ from django_spec_agents.policy.audit.utils import (
 )
 from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
 from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
-from pydantic_ai._capability_loads import keep_capability_revocations
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
@@ -130,6 +129,7 @@ from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_history import with_history
 from django_ag_ui.agent.with_new_turn import with_new_turn
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
+from django_ag_ui.agent.with_revocations import with_revocations
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.without_file_activities import without_file_activities
@@ -571,9 +571,7 @@ class AgentSession:
     def _read_before(self, history: list[ModelMessage]) -> list[ModelMessage]:
         """What the model reads ahead of the new turn: nothing from a prompt that is sent again."""
         turn = continued_history([], self._run_input.messages)[1]
-        answers = self._thread is not None and self._answers
-        name = asked_again(self._thread, turn, answers=answers)
-        if name is None:
+        if (name := asked_again(self._thread, turn)) is None:
             return history
         if (kept := with_prompts_ahead(history, name)) is not None:
             return kept
@@ -582,12 +580,11 @@ class AgentSession:
         if name not in listed or name not in asked:
             return history
         at = next(at for at, message in enumerate(self._base) if message.id == name)
-        return keep_capability_revocations(
-            history, kept := self._loaded(self._base[:at]), index=len(kept), deferred_ids=None
-        )
+        return with_revocations(history, self._loaded(self._base[:at]))
 
     def _loaded(self, thread: list[Message]) -> list[ModelMessage]:
         """The stored ``thread`` as the model reads it, as untrusted as when a client posts it."""
+        thread = _without_calls_before_a_prompt(thread)
         run_input = self._run_input.model_copy(update={"messages": thread})
         messages = without_tool_messages(without_subagent_messages(run_input).messages)
         adapter = self._adapter_for(run_input.model_copy(update={"messages": messages}), "client")
@@ -975,6 +972,13 @@ class AgentSession:
 
 
 _Told = Callable[[], Awaitable[str | None]]
+
+
+def _without_calls_before_a_prompt(thread: Sequence[Message]) -> list[Message]:
+    """A compaction keeps the first prompt, and may keep a result sent with it but not its call."""
+    first = next((n for n, m in enumerate(thread) if isinstance(m, UserMessage)), len(thread))
+    ahead = [m for m in thread[:first] if not calls_of(m) and not isinstance(m, ToolMessage)]
+    return [*ahead, *thread[first:]]
 
 
 def _is_answer(message: Message) -> bool:
