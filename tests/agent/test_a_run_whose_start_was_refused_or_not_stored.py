@@ -16,6 +16,7 @@ from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.is_start_save import is_start_save
 from tests.agent.replay.step import Step
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
 from tests.agent.test_agui_view import _drain, _post
 from tests.agent.test_resumed_history_through_the_view import _body, _user
@@ -135,6 +136,7 @@ async def test_an_edit_refused_after_a_killed_run_leaves_the_row_that_run_began(
     edit = [{"id": "u2", "role": "user", "content": "u2 edited"}]
     step = Step("r3", "r2", kind="", posted=edit, whole=False, script=["A3"], killed=False)
 
+    await saved_by_an_older_release()
     outcome = await played._player.run(step, kills=True)
 
     assert outcome["took"].startswith("refused")

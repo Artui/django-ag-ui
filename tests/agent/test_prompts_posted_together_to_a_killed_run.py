@@ -26,6 +26,7 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _KilledRuns,
     _sliding,
     _Thread,
+    _thread,
 )
 from tests.agent.test_a_resume_keeps_the_stored_turns import _said
 from tests.agent.test_agui_view import _drain, _post, _registry
@@ -324,11 +325,19 @@ async def test_what_a_saved_edit_removed_stays_out_after_a_killed_run(
     assert [m["role"] for m in thread.row] == ["user", "user", "assistant", "user", "assistant"]
 
 
+async def _three_turns(name: str, strategy: Any = _sliding, keep: int | None = 1) -> _Thread:
+    options = {"capabilities": []} if keep is None else {}
+    thread = await _thread(name, strategy(keep or 1), **options)
+    for turn, source in (("m", None), ("m1", "m"), ("m2", "m1")):
+        await thread.turn(turn, source=source, notes=[])
+    return thread
+
+
 @_COMPACTIONS
 @pytest.mark.parametrize(
     ("failed", "said"),
     [
-        ([_SAME, _user("m0", "m0")], ["m1", "Answer 1.", "m2", "Answer 2.", "m0"]),
+        ([_SAME, _user("m0", "m0")], ["m1", "Answer 2.", "m2", "Answer 3.", "m0"]),
         ([_FIRST_EDIT, _EDIT, _user("m0", "m0")], ["m1 edited", "m2 edited", "m0"]),
         ([_FIRST_EDIT, _SAME, _user("m0", "m0")], ["m1 edited", "m2", "m0"]),
     ],
@@ -339,13 +348,13 @@ async def test_a_prompt_is_stored_once_where_the_failed_run_before_the_killed_on
 ) -> None:
     rows = []
     for killed in (False, True):
-        thread = await _two_turns(f"poster-{killed}", strategy, keep)
+        thread = await _three_turns(f"poster-{killed}", strategy, keep)
         await thread.turn("m0", source="m2", posted=failed, notes=[], fails=True)
         await thread.turn("m3", source="m0", notes=[], killed=killed)
         await thread.turn("m4", source="m3", notes=[])
         rows.append(_said(thread.row))
 
-    stored = [*said, "m3", "Answer 4.", "m4", "Answer 5."]
+    stored = ["m", "Answer 1.", *said, "m3", "Answer 5.", "m4", "Answer 6."]
     assert rows == [stored, stored]
 
 
@@ -712,7 +721,7 @@ async def test_an_edit_drops_what_a_compaction_left_of_a_killed_run_whose_prompt
 
 
 async def test_a_prompt_posted_after_one_the_thread_holds_edited_is_in_the_thread() -> None:
-    thread = await _two_turns("editor", keep=None)
+    thread = await _three_turns("editor", keep=None)
     posted = [_FIRST_EDIT, _user("m3", "m3")]
     await thread.turn("m3", source="m2", posted=posted, notes=[], fails=True)
     posted = [_FIRST_EDIT, _SAME, _user("m5", "m5")]
@@ -720,8 +729,8 @@ async def test_a_prompt_posted_after_one_the_thread_holds_edited_is_in_the_threa
 
     await thread.turn("m4", source="m5", notes=[])
 
-    said = ["m1 edited", "m3", "m2", "m5", "Answer 4.", "m4", "Answer 5."]
-    assert _said(thread.row) == said
+    said = ["m1 edited", "m3", "m2", "m5", "Answer 5.", "m4", "Answer 6."]
+    assert _said(thread.row) == ["m", "Answer 1.", *said]
 
 
 async def test_a_later_run_that_answers_a_call_does_not_undo_the_cut_at_an_earlier_edit() -> None:

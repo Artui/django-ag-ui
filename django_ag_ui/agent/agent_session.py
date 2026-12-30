@@ -20,7 +20,7 @@ from functools import partial
 from hashlib import sha256
 from itertools import accumulate
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from ag_ui.core import (
     ActivityMessage,
@@ -53,6 +53,7 @@ from django_spec_agents.policy.audit.utils import (
 )
 from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
 from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
+from pydantic_ai._capability_loads import keep_capability_revocations
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
 from pydantic_ai.messages import (
     BinaryContent,
@@ -71,6 +72,7 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.address_digest import address_digest
 from django_ag_ui.agent.announce_guides_offered import announce_guides_offered
+from django_ag_ui.agent.asked_again import asked_again
 from django_ag_ui.agent.began_thread import began_thread
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
@@ -288,14 +290,14 @@ class AgentSession:
         self._from = goes_on_from
         self._stored = {message.id for message in source_messages or ()}
         self._resumed = message_history or []
-        if message_history is not None:
-            message_history = with_prompts_ahead(message_history, run_input.messages)
-        self._message_history = message_history
         self._source_messages = source_messages
         self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
         self._base = self._resumed_thread()
+        if message_history is not None:
+            message_history = self._read_before(message_history)
+        self._message_history = message_history
         self._refusal = compacted_away_turn(
             asked_for,
             source_messages
@@ -308,11 +310,18 @@ class AgentSession:
         self._ended: RunOutcome | None = None
         self._audited = False
         self._forward_reasoning = config.forward_reasoning
-        self._adapter = _ClientFilesAdapter(
-            agent,
+        owner: Literal["client", "server"] = "client" if message_history is None else "server"
+        self._adapter = self._adapter_for(run_input, owner)
+
+    def _adapter_for(
+        self, run_input: Any, history_owner: Literal["client", "server"]
+    ) -> _ClientFilesAdapter:
+        config = self._config
+        return _ClientFilesAdapter(
+            self._agent,
             run_input,
             manage_system_prompt=cast("Any", config.manage_system_prompt),
-            manage_message_history="client" if message_history is None else "server",
+            manage_message_history=history_owner,
             allow_uploaded_files=config.allow_uploaded_files,
             include_usage=config.include_usage,
             preserve_file_data=config.preserve_file_data,
@@ -558,6 +567,31 @@ class AgentSession:
         if self._source_messages is not None:
             return [*self._source_messages]
         return strip_binary_content(with_deliveries(self._dumped(self._resumed)[0]))
+
+    def _read_before(self, history: list[ModelMessage]) -> list[ModelMessage]:
+        """What the model reads ahead of the new turn: nothing from a prompt that is sent again."""
+        turn = continued_history([], self._run_input.messages)[1]
+        answers = self._thread is not None and self._answers
+        name = asked_again(self._thread, turn, answers=answers)
+        if name is None:
+            return history
+        if (kept := with_prompts_ahead(history, name)) is not None:
+            return kept
+        asked = [message.id for message in self._base if isinstance(message, UserMessage)]
+        listed = {prompt.id for prompt in thread_prompts_of(history) or ()}
+        if name not in listed or name not in asked:
+            return history
+        at = next(at for at, message in enumerate(self._base) if message.id == name)
+        return keep_capability_revocations(
+            history, kept := self._loaded(self._base[:at]), index=len(kept), deferred_ids=None
+        )
+
+    def _loaded(self, thread: list[Message]) -> list[ModelMessage]:
+        """The stored ``thread`` as the model reads it, as untrusted as when a client posts it."""
+        run_input = self._run_input.model_copy(update={"messages": thread})
+        messages = without_tool_messages(without_subagent_messages(run_input).messages)
+        adapter = self._adapter_for(run_input.model_copy(update={"messages": messages}), "client")
+        return adapter.sanitize_messages(adapter.messages)
 
     def _left_by(self, run: RunThread) -> list[Message]:
         """The thread ``run`` left: the stored one it began on, then its own steps."""

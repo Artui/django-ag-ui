@@ -512,7 +512,7 @@ async def test_a_prompt_asked_again_drops_an_answer_to_a_later_one_that_the_mode
 @_STARTED
 @pytest.mark.parametrize("keep", [1, 2])
 @pytest.mark.parametrize("first", ["u1!", "u1@"], ids=["bytes", "linked"])
-async def test_an_edit_keeps_its_new_picture_or_its_text_alone_where_no_store_has_that(
+async def test_an_edit_keeps_its_new_picture_where_no_store_had_it(
     first: str, keep: int, started: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if not started:
@@ -522,8 +522,7 @@ async def test_an_edit_keeps_its_new_picture_or_its_text_alone_where_no_store_ha
     await played.run("r1", "r0", "u1*! u3", "note note A1 KILLED")
     await played.run("r2", "r1", "u4", "Done")
 
-    edited = "u1*!" if started else "u1*"
-    assert played.told() == f"{edited} u3 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done"
+    assert played.told() == "u1*! u3 r1-c1 =r1-c1 r1-c2 =r1-c2 A1 u4 Done"
 
 
 @pytest.mark.parametrize("posted", ["u1", "u1@", "u1!"], ids=["text", "linked", "bytes"])

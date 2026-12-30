@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TypeGuard
 
 from ag_ui.core import ActivityMessage, AssistantMessage, Message, ToolMessage
 from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
@@ -12,13 +11,12 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelRequestPart,
     ModelResponse,
-    RetryPromptPart,  # ty: ignore[deprecated]
-    ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.ui._adapter import pending_tool_calls
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
+from django_ag_ui.agent.is_tool_result import is_tool_result
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
 
 
@@ -41,7 +39,7 @@ def continued_history(
     kept = list(history)
     if cut is not None:
         results: list[ModelRequestPart] = [
-            part for part in history[cut].parts if _is_tool_result(part)
+            part for part in history[cut].parts if is_tool_result(part)
         ]
         kept = [*history[:cut], *([ModelRequest(parts=results)] if results else [])]
     answered = {
@@ -49,7 +47,7 @@ def continued_history(
         for message in kept
         if isinstance(message, ModelRequest)
         for part in message.parts
-        if _is_tool_result(part)
+        if is_tool_result(part)
     } - {call.tool_call_id for call in pending_tool_calls(kept)}
     resubmitted = [
         message
@@ -109,13 +107,6 @@ def _names(message: ModelMessage, turn_id: str, files: bool) -> bool:
         return False
     dumped = AGUIAdapter.dump_messages([message], preserve_file_data=files)
     return any(written.id == turn_id for written in dumped)
-
-
-def _is_tool_result(part: object) -> TypeGuard[ToolReturnPart | RetryPromptPart]:  # ty: ignore[deprecated]
-    """Whether ``part`` answers a tool call, as the adapter's cut counts one."""
-    if isinstance(part, ToolReturnPart):
-        return True
-    return isinstance(part, RetryPromptPart) and part.tool_name is not None  # ty: ignore[deprecated]
 
 
 __all__ = ["continued_history"]

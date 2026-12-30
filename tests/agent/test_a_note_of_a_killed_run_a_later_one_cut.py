@@ -105,7 +105,7 @@ async def test_a_run_before_a_new_prompt_sent_again_keeps_its_note() -> None:
 
 
 async def test_a_prompt_sent_again_drops_what_a_later_run_without_a_prompt_answered() -> None:
-    # A compaction dropped the prompt, so the model still reads that run's answer to it.
+    # A compaction dropped the prompt, and the model reads that run's answer to it no longer.
     thread = await _killed("promptless", _sliding(3))
     await thread.turn("m1", notes=[])
     await thread.turn("r0", source="m1", posted=[_NEW], **_unanswered())
@@ -114,7 +114,7 @@ async def test_a_prompt_sent_again_drops_what_a_later_run_without_a_prompt_answe
 
     await thread.turn("m4", source="r2", notes=[])
 
-    assert "note 1" in str(thread.seen[-2])
+    assert "note 1" not in str(thread.seen[-2])
     assert thread.told()[2:] == ["new", "Answer 7.", "m4", "Answer 8."]
 
 

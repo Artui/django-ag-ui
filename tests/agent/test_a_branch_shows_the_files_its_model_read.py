@@ -162,12 +162,12 @@ async def test_an_image_sent_again_beside_a_new_prompt_stays_when_that_one_is_as
     await mount.run("r4", _prompt("u4", "four"), source="r3")
     assert mount.shown == {"u1": [b"b"], "u3": ["three"], "u4": ["four"]}
 
-    # The model reads both images, and the thread shows the one sent last.
+    # The model reads the image sent last alone, as the thread shows it.
     await mount.run("r5", _prompt("u3", "three, again"), source="r3")
     asked = [part for message in mount.seen[-1] for part in message.parts]
     read = [part.content for part in asked if isinstance(part, UserPromptPart)]
     images = [part.data for content in read for part in content if isinstance(part, BinaryContent)]
-    assert (images, read[-1]) == ([b"a", b"b"], "three, again")
+    assert (images, read[-1]) == ([b"b"], "three, again")
     assert mount.shown == {"u1": [b"b"], "u3": ["three, again"]}
 
 

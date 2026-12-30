@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A prompt that a compaction dropped can be edited or asked again on a resumed run.** It ended in `RUN_ERROR`. The
+  model now reads the turns before it from the stored thread, in full, and the run may compact them again. A run
+  recorded before 0.134.0, or in a thread where two prompts share an id, is still refused, and the error says "was
+  compacted out of" only where there was a compaction.
+- **A run that is sent the thread's first prompt again, edited, with others, and fails before any reply leaves nothing to
+  resume**, as it already did when that prompt was sent alone. A resume of it is a `404`.
+- **An approval posted with the first of several prompts that led to its call is a `400`**, as it already was with the
+  last of them: a prompt sent again takes back the call.
+
+### Fixed
+
+- **The model no longer reads what an edit or a resend cut.** Where the prompt was one of several sent in one turn, its run
+  had failed before any reply, or it was posted ahead of a new one, the model still read the old text and what followed
+  it, ahead of the new text, on that run and on every resume after it.
+- **A file sent with an edited prompt stays** in more threads whose run was killed and whose start was not saved: a
+  compaction could remove the prompt before the run took a snapshot.
+
 ## [0.141.0] — 2026-12-30
 
 ### Added

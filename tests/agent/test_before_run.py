@@ -12,6 +12,7 @@ from django_spec_agents.persistence.types.thread_run_status import ThreadRunStat
 
 from django_ag_ui import FixedWindowThrottle
 from django_ag_ui.agent.agui_server import AGUIServer
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_compaction_strategies import _long_thread, _sliding
 from tests.agent.test_park_run import _DELETE_ARGS, _Calls, _guarded, _parked
 from tests.agent.test_queued_browser_start import (
@@ -169,6 +170,7 @@ async def test_an_edit_of_a_compacted_prompt_does_not_reach_the_hook() -> None:
     server = _server(_Model(), before_run=gate, capabilities=_sliding())
     await _drain(await _start(server, "r1", messages=_long_thread()))
     gate.asked.clear()
+    await saved_by_an_older_release()
     edited = [_user("u5", "question 5, reworded")]
 
     refused = await _drain(await _start(server, "r2", "t2", fork="r1", messages=edited))

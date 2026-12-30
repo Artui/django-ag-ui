@@ -15,6 +15,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.is_compacted import is_compacted
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _shape
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _LOSING,
@@ -161,13 +162,16 @@ async def test_the_turn_of_a_killed_run_stays_ahead_of_a_prompt_it_never_read() 
 
 
 @_LOSING
-async def test_only_the_prompt_a_compaction_dropped_is_refused(strategy: Any) -> None:
+async def test_only_the_prompt_a_compaction_dropped_unrecorded_is_refused(
+    strategy: Any,
+) -> None:
     thread = await _thread("editor", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", notes=[])
     await thread.turn("m3", source="m2")
     await thread.turn("m4", source="m3", fails=True, notes=[])
 
+    await saved_by_an_older_release()
     assert _refusal("m2") in await _error(thread, "m3", [_user("m2", "edited")])
     await thread.turn("m5", source="m3", posted=[*thread.row, _user("m5", "m5")], notes=[])
     assert is_compacted(thread.seen[-1])
@@ -234,11 +238,14 @@ async def test_a_dropped_prompt_is_refused_once_the_summary_is_gone_too() -> Non
     await thread.turn("m1", source="m0")
     await thread.turn("m2", source="m1", killed=True)
     await thread.turn("m3", source="m2", killed=True, notes=[])
+    await saved_by_an_older_release()
     again = [_user("m2", "m2")]
     await thread.turn("k", source="m3", posted=again, killed=True, notes=[])
 
     assert not is_compacted(thread.seen[-1])
-    assert _refusal("m1") in await _error(thread, "k", [_user("m1", "edited")])
+    await saved_by_an_older_release()
+    refused = await _error(thread, "k", [_user("m1", "edited")])
+    assert "Message m1 is not named in the history this run resumes," in refused
 
 
 def test_a_compacted_run_told_only_by_its_words_is_not_placed_by_them() -> None:

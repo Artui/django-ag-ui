@@ -68,6 +68,7 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.approved_calls import approved_calls
 from django_ag_ui.agent.as_last_held import as_last_held
+from django_ag_ui.agent.asked_again import asked_again
 from django_ag_ui.agent.build_a2ui_toolset import build_a2ui_toolset
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
 from django_ag_ui.agent.claimed_approvals import ClaimedApprovals
@@ -101,6 +102,7 @@ from django_ag_ui.agent.steps_of import steps_of
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
+from django_ag_ui.agent.thread_prompts_of import thread_prompts_of
 from django_ag_ui.agent.types.before_chat_run import BeforeChatRun
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
@@ -126,6 +128,7 @@ from django_ag_ui.agent.waiting_approvals import waiting_approvals
 from django_ag_ui.agent.with_a2ui_action import with_a2ui_action
 from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_held_arguments import with_held_arguments
+from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.agent.without_lone_answers import without_lone_answers
@@ -1675,7 +1678,10 @@ def _answers_what_it_cuts(ready: _Ready) -> list[str]:
     if history is None or not answered:
         return []
     files = ready.preserve_file_data
-    kept, _ = continued_history(history, ready.run_input.messages, preserve_file_data=files)
+    kept, turn = continued_history(history, ready.run_input.messages, preserve_file_data=files)
+    again = asked_again(None, turn, answers=True)
+    if again in {prompt.id for prompt in thread_prompts_of(history) or ()}:
+        kept = with_prompts_ahead(history, again) or []
     return sorted(answered & (_pending(history) - _pending(kept)))
 
 

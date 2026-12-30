@@ -2,36 +2,62 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, replace
-from typing import Any
 
-from ag_ui.core import Message
-from pydantic_ai.messages import ModelMessage, ModelRequest
-from pydantic_ai.ui._utils import get_ui_message_id, set_ui_message_id
+from pydantic_ai._capability_loads import keep_capability_revocations
+from pydantic_ai.messages import (
+    CompactionPart,
+    ModelMessage,
+    ModelRequest,
+    ModelRequestPart,
+    ModelResponse,
+    UserPromptPart,
+)
+from pydantic_ai.ui._utils import set_ui_message_id
 
 from django_ag_ui.agent.client_prompts_of import client_prompts_of
-from django_ag_ui.agent.continued_history import continued_history
+from django_ag_ui.agent.is_tool_result import is_tool_result
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.constants import CLIENT_FILES_KEY, CLIENT_METADATA_KEY
 
-
-def with_prompts_ahead(history: list[Any], posted: Sequence[Message]) -> list[Any]:
-    """``history`` cut where ``posted`` cuts it, less only the prompts from the one sent again."""
-    kept, _ = continued_history(history, posted)
-    at = next((i for i, m in enumerate(history) if i >= len(kept) or kept[i] is not m), None)
-    if at is None:
-        return history
-    ahead = _ahead(history[at])
-    return history if ahead is None else [*history[:at], ahead]
+_Sent = tuple[UserPromptPart, ClientPrompt]
 
 
-def _ahead(message: ModelMessage) -> ModelRequest | None:
+def with_prompts_ahead(history: Sequence[ModelMessage], name: str) -> list[ModelMessage] | None:
+    """``history`` up to ``name``, ``None`` if it is unrecorded or a summary may tell more."""
+    for index, message in enumerate(history):
+        sent = _sent(message)
+        at = next((i for i, (_, held) in enumerate(sent) if held.id == name), None)
+        if at is None:
+            continue
+        ahead = _ahead(message, sent, at)
+        kept = [*history[:index], *ahead]
+        if _may_tell_more([*history[:index], message]):
+            return None
+        return keep_capability_revocations(history, kept, index=len(kept), deferred_ids=None)
+    return None
+
+
+def _sent(message: ModelMessage) -> list[_Sent]:
     if not isinstance(message, ModelRequest) or ClientPrompt.KEY not in (message.metadata or {}):
-        return None
-    name = get_ui_message_id(message)
-    sent = [(part, held) for part, held in client_prompts_of(message) if held is not None]
-    at = next((i for i, (_, held) in enumerate(sent) if held.id == name), 0)
+        return []
+    return [(part, held) for part, held in client_prompts_of(message) if held is not None]
+
+
+def _may_tell_more(history: Sequence[ModelMessage]) -> bool:
+    """An answer after a summary shows it covers nothing later: a compaction keeps the end."""
+    for message in reversed(history):
+        if isinstance(message, ModelResponse):
+            return False
+        if any(isinstance(part, CompactionPart) for part in message.parts):
+            return True
+    return False
+
+
+def _ahead(message: ModelMessage, sent: Sequence[_Sent], at: int) -> list[ModelMessage]:
+    """What stays of the request: the prompts ahead, or its tool results, as upstream cuts."""
     if not at:
-        return None
+        results: list[ModelRequestPart] = [part for part in message.parts if is_tool_result(part)]
+        return [ModelRequest(parts=results)] if results else []
     stop = next(i for i, part in enumerate(message.parts) if part is sent[at][0])
     drop = (CLIENT_FILES_KEY, CLIENT_METADATA_KEY, "__pydantic_ai__")
     marks = {k: v for k, v in (message.metadata or {}).items() if k not in drop}
@@ -45,7 +71,7 @@ def _ahead(message: ModelMessage) -> ModelRequest | None:
     one = replace(message, parts=list(message.parts[:stop]), metadata=marks)
     if last.id:
         set_ui_message_id(one, last.id)
-    return one
+    return [one]
 
 
 __all__ = ["with_prompts_ahead"]

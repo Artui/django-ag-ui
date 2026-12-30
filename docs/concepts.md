@@ -849,12 +849,20 @@ answers the call the run waits on keeps the call: the new text is then stored in
 followed it stays.
 
 The same prompt sent again to a run that was killed drops that run's steps from the thread, edited or not, also after a
-compaction. A saved run whose history a compaction left without the prompt refuses it, as it did.
+compaction.
 
-Only the stored thread is put right. A run that is sent an edited prompt goes on from the resumed run's history, and the
-model can still read the old text there, before the new one: where the old one got no answer, and where the edited
-prompt was posted ahead of another. Each resume after it sends the old text again. Post the whole thread, without
-resuming a run, and the model reads the new text alone.
+**The model reads the thread up to the prompt that is sent again, then the new turn.** It reads neither the old text nor
+what followed it. That holds for any of several prompts sent in one turn, for one whose run failed before any reply,
+and for an edited prompt posted ahead of a new one. An unedited stored prompt posted ahead of a new one cuts nothing, so
+the model reads it in its place and again in the new turn.
+
+After a [compaction](compaction.md) the history may no longer hold that prompt, or hold a summary that tells of
+what is cut. The model then reads the turns before the prompt from the stored thread, in full, as if the client had
+posted them. The run may compact them again. What only the history held of those turns, such as a file the stored thread
+leaves out, is not read again.
+
+A run that is sent the thread's first prompt again has no turn ahead of it. If it fails before any reply, it leaves
+nothing to resume, as the first run of a thread does.
 
 A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that,
 whose history still holds the prompt, and the thread shows the image that run was sent, or none if it had none: the one
@@ -865,23 +873,18 @@ go with it.
 A prompt the thread stores after the resumed run can be posted again too, such as one that got no answer because
 the provider failed. A post of the whole thread and a new prompt to an earlier run is accepted, the model reads
 both, and they are stored in the order they were posted. If that run was killed before its save, its turn goes
-before them. A stored prompt that the resumed run had, and that a [compaction](compaction.md) dropped from its
-history, cannot be asked again: the run ends in `RUN_ERROR` before the model is called. One that was posted to a run that
-was killed can be, until a run saves the thread at its end. The run is refused too where the thread does not show which
-of the two it is:
+before them.
+
+A stored prompt that the resumed run's history no longer names can be asked again where a step snapshot lists it. For a
+run with no such list, as one recorded before 0.134.0, the run ends in `RUN_ERROR` before the model is called. One that
+was posted to a run that was killed can still be asked again, until a run saves the thread at its end. A run with no
+list is refused too where the thread does not show whether it had the prompt:
 
 - the thread does not hold the resumed run, as when another branch was saved over it, and the run's history was
   compacted;
 - the thread holds nothing of the resumed run's history, and the prompt or one after it was answered.
 
 Post the new prompt alone there, or resume a run the thread holds.
-
-Any of several prompts sent in one turn can be sent again to a resumed run, edited or not, and cuts the thread
-there. The model is still told the whole turn when it is not the last of them: it reads the old text, and what
-followed it, ahead of the new one. The same goes for a prompt whose run failed before any reply, once another was sent
-after it. Post the whole thread up to the prompt instead, without resuming a run, and the model reads only that.
-After a compaction, or for a run recorded before the list was kept, such a prompt is refused with the same
-`RUN_ERROR` while the thread holds it.
 
 ### Thread history
 
