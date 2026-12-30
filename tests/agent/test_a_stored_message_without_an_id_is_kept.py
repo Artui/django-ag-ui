@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -11,6 +12,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui import AGUIServer
+from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _drain,
@@ -21,6 +23,7 @@ from tests.agent.test_a_run_logs_the_thread_it_began_on import (
 )
 from tests.agent.test_events_view import _body, _events, _route, _server
 from tests.agent.test_replay_head import _Client
+from tests.authed_request_factory import authenticated_user
 from tests.stored_messages import load_messages, load_row, save_messages
 
 _ADDED = {"role": "assistant", "content": "from the host"}
@@ -190,3 +193,36 @@ async def test_the_model_still_gets_its_picture_from_behind_the_message() -> Non
 
     assert picture.data in [getattr(part, "data", None) for part in read[-1]]
     assert "f1" in [message["id"] for message in await load_messages("t1")]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_reading_the_thread_shows_the_message_under_the_id_the_next_run_stores() -> None:
+    server = _mount([])
+    await _posted(server, [_prompt("u1")], "r1")
+    posted = await load_messages("t1")
+    await _add(_ADDED)
+
+    response = await _route(server, "thread")(_factory().get("/"), thread_id="t1")
+
+    shown = [(m["id"], m["content"]) for m in json.loads(response.content)["messages"]]
+    assert shown[2] == ("t1-2", _ADDED["content"])
+    await _posted(server, [*posted, _prompt("u2")], "r2")
+    assert "t1-2" in [message["id"] for message in await load_messages("t1")]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_headless_run_reads_the_message_and_keeps_it_in_its_place() -> None:
+    read: list[Any] = []
+    server = _mount(read, id="helper")
+    await _posted(server, [_prompt("u1")], "r1")
+    await _add(_ADDED)
+
+    runner, user = AGUIHeadlessRunner(server), authenticated_user()
+    await runner.start("helper", "u2", user, timeout=60, thread_id="t1")
+    async with asyncio.timeout(10):
+        while "answer 2" not in await _said():
+            await asyncio.sleep(0.01)
+
+    added = _ADDED["content"]
+    assert read[-1] == ["u1", "answer 1", added, "u2"]
+    assert await _said() == ["u1", "answer 1", added, "u2", "answer 2"]

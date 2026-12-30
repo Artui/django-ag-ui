@@ -55,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run called a tool under a call id the thread already had. What the model reads does not change. A picture
   the model made after such answers is still dropped.
 - **A thread that holds a message without an `id` takes the next message again.** Where a host's own code had stored
-  one, each post failed with a server error, and a resume dropped it from the thread. The run now names it as a replay
+  one, each post, each headless run and reading the thread through `threads/<id>/` failed with an error, and a resume
+  dropped the message from the thread. The run now names it as a replay
   does, after the thread and its place, and marks it with
   [`named_by_server`](https://artui.github.io/django-ag-ui/configuration/#what-the-server-records-in-a-stored-thread)
   in its `metadata`. It stays in its place, also where a client that does not know it posts the whole thread.

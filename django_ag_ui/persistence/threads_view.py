@@ -25,6 +25,7 @@ from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
+from django_ag_ui.agent.read_row import read_row
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
@@ -34,7 +35,7 @@ from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from django_ag_ui.persistence.types.child_threads import ChildThreads
 from django_ag_ui.persistence.types.mount_identity import MountIdentity
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
-from django_ag_ui.persistence.utils import messages_from_jsonable, messages_to_jsonable
+from django_ag_ui.persistence.utils import messages_to_jsonable
 from django_ag_ui.persistence.with_activities import with_activities
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
@@ -216,7 +217,7 @@ class ThreadsView:
             if conversation is None:
                 return JsonResponse({"error": "not found"}, status=404)
             # Parsed on the way out: older rows hold Python field names, not the wire keys.
-            messages, _ = split_saved_run(messages_from_jsonable(conversation.messages))
+            messages, _ = split_saved_run(read_row(conversation))
             messages, offered = split_guides_offered(messages)
             return JsonResponse(
                 {

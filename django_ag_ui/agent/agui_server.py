@@ -63,6 +63,7 @@ from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.fork_view import ForkView
 from django_ag_ui.agent.mcp_apps_view import MCPAppsView
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
+from django_ag_ui.agent.read_row import read_row
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.runs_view import RunsView
 from django_ag_ui.agent.task_controls_view import TaskControlsView
@@ -97,7 +98,6 @@ from django_ag_ui.persistence.types.child_threads import ChildThreads
 from django_ag_ui.persistence.types.mount_identity import MountIdentity
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
 from django_ag_ui.persistence.types.transcription_backend import TranscriptionBackend
-from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.skills.skill_registry import SkillRegistry
 from django_ag_ui.skills.skills_view import SkillsView
 
@@ -883,8 +883,8 @@ class AGUIServer:
         async def prepare(claimed: Any) -> tuple[Any, list[Any]]:
             conversation = await self._link(request, claimed.thread_id, parent, lineage, routine_id)
             stored_lineage = view.child_capabilities(conversation)
-            stored = [] if conversation is None else conversation.messages
-            history, _ = split_saved_run(messages_from_jsonable(stored))
+            stored = [] if conversation is None else read_row(conversation)
+            history, _ = split_saved_run(stored)
             filled = claimed.model_copy(update={"messages": [*history, *claimed.messages]})
             return filled, stored_lineage
 
