@@ -1101,6 +1101,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../stored-threads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How a thread is stored
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../api/" class="md-nav__link">
         
   
@@ -1372,8 +1399,11 @@ seam, answering the same <code>429</code>:</p>
 <p>Every call that passes authorisation is recorded through the endpoint's <code>audit_logger=</code>,
 refused ones included: <code>tool_name</code> is <code>mcp_apps.tools/call</code> or <code>mcp_apps.resources/read</code>
 (<code>mcp_apps</code> for a request naming neither), <code>arguments_repr</code> is the JSON of <code>serverId</code>
-and <code>params</code>, and <code>error</code> holds the code and message, or the failure's own text when it
-had no code. The record's <code>chain</code> and <code>impersonated</code> are always <code>None</code>: the route builds no run
+and <code>params</code>, and <code>error</code> holds the code and message. Where the failure had no code of its
+own, or a connector's credential could not be read, the message is replaced by the class names
+of the exception, its causes and a group's members, and the file and line it was raised at:
+<code>-32603: ConnectError, OSError (raised at /srv/app/tools.py:41)</code>. The exception's own text is
+not recorded, since it can quote a URL that holds a key. The record's <code>chain</code> and <code>impersonated</code> are always <code>None</code>: the route builds no run
 and never calls <code>deps_factory=</code>, so a view's call acts as the request's own user, even in a
 thread whose runs act as a named agent or as somebody else.</p>
 <h2 id="which-toolsets-answer">Which toolsets answer<a class="headerlink" href="#which-toolsets-answer" title="Permanent link">&para;</a></h2>

@@ -687,6 +687,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-a-failure-leaves-on-record" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a failure leaves on record
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#members-the-read-only-list" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1090,6 +1101,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../stored-threads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How a thread is stored
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../api/" class="md-nav__link">
         
   
@@ -1194,6 +1232,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-failure-leaves-on-record" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a failure leaves on record
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1309,7 +1358,8 @@ card offers "Always allow" only where the save would be taken. It is <code>false
 own tool name (<code>search</code>, not <code>linear__search</code>). A run asks once for each tool it offers from a
 connector the caller may edit, before the model first sees the tools and off the event loop,
 so a policy that queries per tool makes that many queries. A widget's own requests stamp no call
-and do not ask for it. If the policy raises, the error is logged and the key is left out. Calls
+and do not ask for it. If the policy raises, the error is
+<a href="#what-a-failure-leaves-on-record">logged</a> and the key is left out. Calls
 streamed by an earlier version have no key either; read a missing key as unknown, and the save
 still decides.</p>
 <p><strong>When connectors change.</strong> The page refetches its list on the <code>ag_ui.connectors_changed</code>
@@ -1571,15 +1621,55 @@ and it needs both of these:</p>
 without either setting, the credential is still saved, but the panel shows it only when it reads
 the list again: when it sees the popup closed, or when the page gets the focus back. A popup cut
 from its page looks closed at once, so there it is the focus.</p>
+<h2 id="what-a-failure-leaves-on-record">What a failure leaves on record<a class="headerlink" href="#what-a-failure-leaves-on-record" title="Permanent link">&para;</a></h2>
+<p>An error raised while a connector is read or signed in can quote a URL that holds a key, so
+this package records what kind of error it was and where it was raised, never its message or
+its traceback. Each is an <code>ERROR</code> on the <code>django_ag_ui.connectors</code> logger:</p>
+<table>
+<thead>
+<tr>
+<th>what failed</th>
+<th>logged</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>callback/</code></td>
+<td><code>Connector &lt;id&gt; callback failed: &lt;error&gt;.</code></td>
+</tr>
+<tr>
+<td>reading or refreshing a credential, for the list, the editor or its test</td>
+<td><code>The credential of connector &lt;id&gt; could not be read: &lt;error&gt;.</code></td>
+</tr>
+<tr>
+<td><code>view_connect_domains</code>, in a run</td>
+<td><code>The view domains of connector &lt;id&gt; could not be read: &lt;error&gt;.</code></td>
+</tr>
+<tr>
+<td><code>can_always_allow</code>, in a run</td>
+<td><code>Whether &lt;tool&gt; of connector &lt;name&gt; may be always allowed could not be read: &lt;error&gt;.</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>&lt;error&gt;</code> is the class names of the exception, its causes and a group's members, then the file
+and line the exception itself was raised at, which can be inside a library your code calls:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>Connector 4 callback failed: RuntimeError, ValueError (raised at /srv/app/flows.py:41).
+</span></code></pre></div>
+<p>To see a message, catch the error in your own <code>AuthorizationFlow</code>, <code>CredentialStore</code> or
+policy or callable, and log there what you know is safe.</p>
+<p>The <a href="../mcp-apps/#authorisation">MCP Apps route</a> puts the same <code>&lt;error&gt;</code> in its audit
+record. The record the connector's toolset adds for a view's tool call is
+<code>django-spec-agents</code>' own, and so is what it logs for a connector that leaves a run: both can
+still hold the message.</p>
 <h2 id="members-the-read-only-list">Members: the read-only list<a class="headerlink" href="#members-the-read-only-list" title="Permanent link">&para;</a></h2>
 <p><code>GET connectors/available/</code> mounts with <code>connectors=</code> alone, as <code>authorize/</code> does, so a
 host that sets connectors up itself (<code>connector_editor=False</code>) still lets members connect
 and sign out. It lists every connector the policy's <code>visible</code> returns, disabled ones too:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">   </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">],</span><span class="w"> </span><span class="nt">"appTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[]}</span>
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="p">]}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="p">{</span><span class="nt">"connectors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Linear"</span><span class="p">,</span><span class="w"> </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mcp.linear.app"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">   </span><span class="nt">"editable"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"sharedCredential"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"authorized"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">   </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"search"</span><span class="p">,</span><span class="w"> </span><span class="s2">"get_issue"</span><span class="p">],</span><span class="w"> </span><span class="nt">"appTools"</span><span class="p">:</span><span class="w"> </span><span class="p">[]}</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="p">]}</span>
 </span></code></pre></div>
 <p>A row the caller's <code>can_write</code> admits is the editor's entry with <code>"editable": true</code>. A
 read-only row carries no <code>url</code> (a pasted URL can hold a key in its query string), nothing
