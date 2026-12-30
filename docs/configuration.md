@@ -694,7 +694,8 @@ Give each message your code adds an `id`. One without is named after the thread 
 next run, which stores that id and `"named_by_server": true` in the message's `metadata`. It then stays in the thread
 also where a client that was never sent it posts the whole thread without it, and the model reads it only where the
 client posts it. `threads/<id>/` shows the message under the same id before that run too. A run started with
-`AGUIHeadlessRunner` reads the whole stored thread, so its model reads the message.
+`AGUIHeadlessRunner` reads the whole stored thread, so its model reads the message. Only the server sets the mark: it
+drops it from a posted message unless the stored thread has it on that id, and keeps it where one is posted without it.
 
 ## `attachment_store=`
 

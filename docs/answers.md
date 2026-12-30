@@ -88,6 +88,10 @@ messages, state or context.
         and follow the run through `answers/<skill>/events/?subject=<id>`, which asks
         `subject` on every request.
 
+        Leaving it off covers this mount only. A chat `AGUIServer` on the same run store
+        still serves an answer's log at its own `threads/<id>/events/`, with the owner as
+        the only check, and the answer's `GET` tells the client that thread id.
+
 `regenerate: true` runs the answer again under the same key. The stored answer stays
 until the new run completes, and only a completed run replaces it: a regenerate that
 fails, times out, is cancelled or loses its client leaves the previous answer, which

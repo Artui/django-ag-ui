@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
@@ -13,7 +14,9 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
+from tests.agent.replay.killed_worker import KilledWorker
 from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _drain,
     _factory,
@@ -22,7 +25,11 @@ from tests.agent.test_a_run_logs_the_thread_it_began_on import (
     _replayed,
 )
 from tests.agent.test_events_view import _body, _events, _route, _server
+from tests.agent.test_queued_browser_start import _body as _queued_body
+from tests.agent.test_queued_browser_start import _Model, _post
+from tests.agent.test_queued_browser_start import _server as _queued_server
 from tests.agent.test_replay_head import _Client
+from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import authenticated_user
 from tests.stored_messages import load_messages, load_row, save_messages
 
@@ -32,6 +39,27 @@ _CHART = {"id": "x1", "role": "activity", "activityType": "chart", "content": {"
 
 def _prompt(message_id: str) -> dict[str, Any]:
     return {"id": message_id, "role": "user", "content": message_id}
+
+
+def _claiming(message_id: str) -> dict[str, Any]:
+    """A posted message that claims the server named it."""
+    return {**_prompt(message_id), "metadata": {"named_by_server": True}}
+
+
+async def _marked() -> list[str]:
+    return [
+        message["id"]
+        for message in await load_messages("t1")
+        if (message.get("metadata") or {}).get("named_by_server")
+    ]
+
+
+async def _lost(*args: Any, **kwargs: Any) -> None:
+    """A store write that the dead worker never made."""
+
+
+def _unwritable(messages: Any) -> dict[str, Any]:
+    raise ValueError("no copy")
 
 
 def _mount(read: list[Any], *, stores: bool = True, **options: Any) -> AGUIServer:
@@ -47,8 +75,8 @@ def _mount(read: list[Any], *, stores: bool = True, **options: Any) -> AGUIServe
     )
 
 
-async def _resumed(server: AGUIServer, run_id: str, source: str, prompt: dict[str, Any]) -> None:
-    body = json.dumps(json.loads(_body(run_id)) | {"messages": [prompt]})
+async def _resumed(server: AGUIServer, run_id: str, source: str, *messages: dict[str, Any]) -> None:
+    body = json.dumps(json.loads(_body(run_id)) | {"messages": list(messages)})
     request = _factory().post("/agent/", data=body, content_type="application/json")
     await _drain(await _route(server, "resume")(request, resume_from=source))
 
@@ -104,6 +132,12 @@ async def test_a_client_that_rejoined_posts_the_message_and_it_is_stored_once() 
     assert "t1-2" in held
     assert [message["id"] for message in stored[:-1]] == [*held, "u2"]
     assert (await _said()).count(_ADDED["content"]) == 1
+
+    # A client that was never sent the message posts without it: the mark still holds it.
+    lacking = [m for m in await load_messages("t1") if m["id"] != "t1-2"]
+    await _posted(server, [*lacking, _prompt("u3")], "r3")
+
+    assert await _marked() == ["t1-2"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -226,3 +260,78 @@ async def test_a_headless_run_reads_the_message_and_keeps_it_in_its_place() -> N
     added = _ADDED["content"]
     assert read[-1] == ["u1", "answer 1", added, "u2"]
     assert await _said() == ["u1", "answer 1", added, "u2", "answer 2"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("resumes", [False, True], ids=["a post", "a resume"])
+async def test_a_client_cannot_mark_a_message_as_named_by_the_server(resumes: bool) -> None:
+    server = _mount([])
+    client = _Client([_prompt("u1")])
+    for event in _events(await _posted(server, client.messages, "r1")):
+        client.add(event)
+    planted = [_claiming("planted"), _prompt("u2")]
+
+    if resumes:
+        await _resumed(server, "r2", "r1", *planted)
+    else:
+        await _posted(server, [*client.messages, *planted], "r2")
+
+    assert "planted" in [message["id"] for message in await load_messages("t1")]
+    assert await _marked() == []
+
+    left = [m for m in await load_messages("t1") if m["id"] != "planted"]
+    await _posted(server, [*left, _prompt("u3")], "r3")
+
+    assert "planted" not in [message["id"] for message in await load_messages("t1")]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_resume_from_an_earlier_run_keeps_the_mark_of_a_prompt_posted_back() -> None:
+    server = _mount([])
+    await _posted(server, [_prompt("u1")], "r1")
+    first = [m for m in await load_messages("t1") if m["role"] != "activity"]
+    await _posted(server, [*first, _prompt("u2")], "r2")
+    await _add({"role": "user", "content": "from the host"})
+
+    # The run resumed is older than the message, so the client's post is what brings it.
+    asked = {"id": "t1-4", "role": "user", "content": "from the host"}
+    await _resumed(server, "r3", "r1", *first, asked, _prompt("u3"))
+
+    assert await _marked() == ["t1-4"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("copies", [True, False], ids=["its copy logged", "no copy logged"])
+async def test_a_resume_of_a_killed_queued_run_takes_no_mark_from_its_kept_input(
+    copies: bool,
+) -> None:
+    worker = KilledWorker()
+    queue: WorkerQueue
+
+    class _Late:
+        def enqueue(self, *args: Any, **kwargs: Any) -> str:
+            return queue.enqueue(*args, **kwargs)
+
+    server = _queued_server(
+        _Model(),
+        _Late(),
+        run_store=worker.runs,
+        step_store=worker.steps,
+        conversation_store=worker.conversations,
+    )
+    queue = WorkerQueue(AGUIHeadlessRunner(server))
+    body = _queued_body("r1", messages=[_claiming("planted")])
+    await _route(server, "endpoint")(_post(body))
+    # The thread is not saved, and without its copy the kept input is what a resume reads.
+    worker.killed = True
+    entry = ThreadBeforeRun.entry if copies else _unwritable
+    save = patch.object(worker.conversations, "save", _lost)
+    with save, patch.object(ThreadBeforeRun, "entry", entry):
+        await queue.work()
+    worker.killed = False
+
+    request = _post(_queued_body("r2", detach=False, messages=[_prompt("u2")]))
+    await _drain(await _route(server, "resume")(request, resume_from="r1"))
+
+    assert "planted" in [message["id"] for message in await load_messages("t1")]
+    assert await _marked() == []

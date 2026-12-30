@@ -327,6 +327,60 @@ async def test_an_approval_is_free_by_the_time_the_client_hears_that_the_run_fai
     assert held == [False]
 
 
+class _NextRequestStore(DefaultRunStore):
+    """Sends ``next_request`` as soon as a run's end has freed its thread."""
+
+    next_request: Callable[[], Any] | None = None
+    answered: Any = None
+
+    async def finish(self, *args: Any, **options: Any) -> bool:
+        finished = await super().finish(*args, **options)
+        if self.next_request is not None:
+            send, self.next_request = self.next_request, None
+            self.answered = await send()
+        return finished
+
+
+@_each_way
+async def test_an_approval_is_free_by_the_time_its_failed_run_frees_the_thread(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = _NextRequestStore()
+    thread = await _thread(run_store=runs)
+    # Whom the run acts as cannot be read, so it fails before the claim's own hook is entered.
+    monkeypatch.setattr(thread.view, "_acting", lambda *_args: _never_acts)
+
+    async def again() -> Any:
+        monkeypatch.undo()
+        response = await _answered(thread, "third", way)
+        return await _ended(response) if response.streaming else _refusal(response)
+
+    runs.next_request = again
+
+    assert await _ended(await _answered(thread, "second", way)) == "RUN_ERROR"
+
+    assert (runs.answered, thread.ran) == ("RUN_FINISHED", ["old"])
+
+
+async def test_an_approval_under_asgi_runs_its_call_though_nothing_reads_the_response() -> None:
+    thread = await _thread(run_store=DefaultRunStore())
+    body = json.loads(_body([], run_id="second", tools=[_PICK])) | {"resume": [_APPROVED]}
+    request = AuthedAsyncRequestFactory().post(
+        "/agent/", data=json.dumps(body), content_type="application/json"
+    )
+
+    response = await thread.view(request, resume_from="first")
+
+    # A client that left before the body was sent: the taken approval is not left unused.
+    assert response.status_code == 200
+    for _ in range(500):
+        if thread.ran:
+            break
+        await asyncio.sleep(0.01)
+    assert thread.ran == ["old"]
+    assert await _ended(response) == "RUN_FINISHED"
+
+
 @_each_way
 @_each_mount
 async def test_an_approval_whose_client_left_before_the_call_can_be_given_again(
