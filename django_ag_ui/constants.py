@@ -13,6 +13,11 @@ A2UI_SURFACE_ID_PREFIX = "a2ui-surface-"
 ENQUEUED_MESSAGES_ACTIVITY_TYPE = "pydantic_ai_enqueued_messages"
 """``activity_type`` pydantic-ai streams a ``RunContext.enqueue`` delivery under."""
 
+ANSWER_KEY_HEX_LENGTH = 40
+
+ANSWER_KEY_PREFIX = "ans-"
+"""What an answer's thread id starts with, before ``ANSWER_KEY_HEX_LENGTH`` characters of a hash."""
+
 CLIENT_FILES_KEY = "django_ag_ui_client_files"
 """The metadata key of a request for the digests of the inline files its prompt was posted with."""
 
@@ -263,6 +268,8 @@ __all__ = [
     "A2UI_RENDER_TOOL_NAME",
     "A2UI_SURFACE_ID_PREFIX",
     "A2UI_VERSION_1_0",
+    "ANSWER_KEY_HEX_LENGTH",
+    "ANSWER_KEY_PREFIX",
     "CONNECT_DOMAINS_FIELD",
     "CONTRACT_VERSION",
     "DETACH_PROP",

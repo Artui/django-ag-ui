@@ -88,6 +88,15 @@ messages, state or context.
         and follow the run through `answers/<skill>/events/?subject=<id>`, which asks
         `subject` on every request.
 
+!!! note "A chat mount serves no answer"
+    An `AGUIServer` may share its `run_store=` with this mount. Its own `threads/<id>/events/`
+    answers `404` for a thread id of [an answer's form](#the-key), whoever asks, so do not name a
+    chat thread that way. Follow an answer here, through `answers/<skill>/events/?subject=<id>`.
+
+    The stored answer is a row in the `conversation_store=`. Give the chat mount a scope of its
+    own as well, such as `ScopedConversationStore(store, scope="chat")`. On an unscoped `store`,
+    its `threads/` lists the person's own answers, opens them and never asks `subject`.
+
 `regenerate: true` runs the answer again under the same key. The stored answer stays
 until the new run completes, and only a completed run replaces it: a regenerate that
 fails, times out, is cancelled or loses its client leaves the previous answer, which

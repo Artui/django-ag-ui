@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs `subject` on every request. `AnswersServer(thread_events=True)` mounts the route again, with the
   owner as its only check. Without it, the mount's entry in an `AgentsDirectory` declares
   `transport.resumable` false; see [The routes](https://artui.github.io/django-ag-ui/answers/#the-routes).
+- **A chat mount no longer replays an answer either.** An `AGUIServer` that shares its `run_store=` with an
+  `AnswersServer` sent the same person the same answer from its own `threads/<id>/events/`, also after `subject`
+  refused them. It now answers the `404` of a thread with no run for a thread id with the whole form of an answer's:
+  `ans-` and 40 characters from `0-9a-f`. Any other thread of yours whose name begins with `ans-` is served as before.
+  **This breaks a client that follows an answer through the chat mount**: use
+  `answers/<skill>/events/?subject=<id>` on the answers mount.
 
 ### Changed
 

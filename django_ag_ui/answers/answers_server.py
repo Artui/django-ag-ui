@@ -314,6 +314,9 @@ class _AnswersAGUIView(DjangoAGUIView):
 class _AnswerEventsView(EventsView):
     """Replays only the stored answer its followed run wrote, never a kept earlier one."""
 
+    def _serves(self, thread_id: str) -> bool:
+        return True
+
     async def _transcript(
         self, request: HttpRequest, thread_id: str, run_id: str
     ) -> list[dict[str, Any]] | None:

@@ -28,6 +28,7 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 from django_ag_ui.agent.client_fold import ClientFold
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
+from django_ag_ui.agent.is_answer_key import is_answer_key
 from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.messages_before_run import messages_before_run
@@ -107,7 +108,8 @@ class EventsView:
         if after is None:
             return JsonResponse({"error": "after must be a whole number"}, status=400)
         try:
-            state = await self._runs.get(thread_id, request=request)
+            served = self._serves(thread_id)
+            state = await self._runs.get(thread_id, request=request) if served else None
             run_id = None if state is None else state.active_run_id or state.last_run_id
             if state is None or run_id is None:
                 body = {"error": "the thread has no run", "thread_id": thread_id}
@@ -118,6 +120,10 @@ class EventsView:
             return await self._page(request, state, run_id, after)
         except AnonymousOperationError:
             return auth_error_response(403)
+
+    def _serves(self, thread_id: str) -> bool:
+        """Not an answer's thread: only its ``AnswersServer`` asks who may see the subject."""
+        return not is_answer_key(thread_id)
 
     async def _page(
         self, request: HttpRequest, state: ThreadRunState, run_id: str, after: int
