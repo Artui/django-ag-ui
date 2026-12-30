@@ -671,6 +671,7 @@ async def test_a_legacy_partial_stays_refused() -> None:
     failed_run = await _fail_a_regenerate(server, model)
     messages = await load_messages(first["thread_id"])
     messages[-1]["metadata"]["answer_record"]["run_id"] = failed_run
+    del messages[-1]["metadata"]["answer_record"]["completed"]
     await save_messages(first["thread_id"], messages)
 
     assert (await _get(server)).status_code == 404

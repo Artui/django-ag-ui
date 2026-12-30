@@ -27,6 +27,7 @@ from django_ag_ui.answers.types.answer_subject import AnswerSubject
 from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.answers.utils import sentinel, shared_requests
+from django_ag_ui.constants import DETACH_PROP
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
@@ -45,7 +46,7 @@ class _Resolved:
 class AnswersView:
     """``answers/<skill>/``: GET reads the current answer, POST returns it or runs it.
 
-    With ``follow``, ``answers/<skill>/events/`` follows the answer's current run."""
+    ``follow`` is ``answers/<skill>/events/``, and ``cancel`` is ``answers/<skill>/cancel/``."""
 
     def __init__(
         self,
@@ -60,6 +61,7 @@ class AnswersView:
         instructions: str = "",
         instructions_for_request: Callable[[HttpRequest], str] | None = None,
         before_run: BeforeRun | None = None,
+        detach: bool = False,
         get_user: GetUser | None = None,
         authorize: AuthorizePredicate | None = None,
         csrf_exempt: bool | None = None,
@@ -74,6 +76,7 @@ class AnswersView:
         self._instructions = instructions
         self._instructions_for_request = instructions_for_request
         self._before_run = before_run
+        self._detach = detach
         self._get_user = get_user
         self._authorize_predicate = authorize
         warn_if_csrf_unstated(csrf_exempt, get_user)
@@ -81,7 +84,7 @@ class AnswersView:
         markcoroutinefunction(cast("Any", self))
 
     async def __call__(
-        self, request: HttpRequest, skill: str, follow: bool = False
+        self, request: HttpRequest, skill: str, follow: bool = False, cancel: bool = False
     ) -> HttpResponseBase:
         deny = await aauthorize(
             request,
@@ -91,10 +94,10 @@ class AnswersView:
         )
         if deny is not None:
             return auth_error_response(deny)
-        allowed = ["GET"] if follow else ["GET", "POST"]
+        allowed = ["GET"] if follow else ["POST"] if cancel else ["GET", "POST"]
         if request.method not in allowed:
             return HttpResponseNotAllowed(allowed)
-        if request.method == "POST":
+        if request.method == "POST" and not cancel:
             throttled = await self._view.throttled(request)
             if throttled is not None:
                 return throttled
@@ -110,26 +113,30 @@ class AnswersView:
             return _not_found()
         if follow:
             return await self._follow(resolved.request, resolved.key)
+        if cancel:
+            return await self._cancel(request, answer_skill, resolved)
         may_regenerate = await self._may_regenerate(request, answer_skill)
         if regenerate and not may_regenerate:
             return JsonResponse({"error": "regenerate is not allowed"}, status=403)
         key, stores = resolved.key, resolved.request
         state = await self._runs.get(key, request=stores)
-        running = state is not None and state.status is ThreadRunStatus.RUNNING
+        holds = state is not None and state.status is ThreadRunStatus.RUNNING
+        unstored = holds and not await self._wrote(resolved, state)
         if request.method == "GET":
-            if running:
+            if unstored:
                 assert state is not None
                 return _body(key, "running", None, state.active_run_id, None, False, may_regenerate)
             stored = await self._stored(resolved, state, may_regenerate)
             return stored or _not_found()
-        if running:
+        # A run that stored its answer holds the thread a moment longer, so no other can start.
+        if unstored or (holds and regenerate):
             body = {"error": "the answer is being generated", "thread_id": key}
             return JsonResponse(body, status=409)
         if not regenerate:
             stored = await self._stored(resolved, state, may_regenerate)
             if stored is not None:
                 return stored
-        run_input = _run_input(key, answer_skill, resolved.subject)
+        run_input = _run_input(key, answer_skill, resolved.subject, detach=self._detach)
         if self._before_run is not None:
             refused = await sync_to_async(self._before_run, thread_sensitive=True)(
                 request, answer_skill, key, run_input.run_id
@@ -147,6 +154,27 @@ class AnswersView:
             subject=resolved.subject,
         ).attach(stores)
         return await self._view.serve(stores, run_input)
+
+    async def _cancel(
+        self, request: HttpRequest, skill: AnswerSkill, resolved: _Resolved
+    ) -> JsonResponse:
+        """Record a cancel for the answer's run, until that run has stored its answer."""
+        if skill.shared and not await self._may_regenerate(request, skill):
+            return JsonResponse({"error": "cancel is not allowed"}, status=403)
+        key, stores = resolved.key, resolved.request
+        stored = await self._wrote(resolved, await self._runs.get(key, request=stores))
+        if stored or not await self._runs.request_cancel(key, request=stores):
+            body = {"error": "the answer has no run in progress", "thread_id": key}
+            return JsonResponse(body, status=404)
+        return JsonResponse({"thread_id": key, "cancel_requested": True}, status=202)
+
+    async def _wrote(self, resolved: _Resolved, state: ThreadRunState | None) -> bool:
+        """Whether the run that holds the answer's thread has already stored its answer."""
+        if state is None or state.active_run_id is None:
+            return False
+        return await self._conversations.wrote(
+            resolved.key, state.active_run_id, request=resolved.request
+        )
 
     async def _resolve(
         self, request: HttpRequest, skill: AnswerSkill, subject_id: str
@@ -216,8 +244,9 @@ class AnswersView:
             return None
         record = await self._conversations.record(key, request=request)
         ran = None if record is None else record.run_id
+        partial = record is None or not record.completed
         # A partial saved before partials were dropped: test_a_legacy_partial_stays_refused.
-        if ran is not None and ran == state.last_run_id and state.reason is not None:
+        if partial and ran is not None and ran == state.last_run_id and state.reason is not None:
             return None
         if record is not None and record.generated_at is not None:
             generated_at: str | None = record.generated_at
@@ -260,7 +289,9 @@ def _last_answer(messages: list[Any]) -> dict[str, Any] | None:
     return None
 
 
-def _run_input(key: str, skill: AnswerSkill, subject: AnswerSubject) -> RunAgentInput:
+def _run_input(
+    key: str, skill: AnswerSkill, subject: AnswerSubject, *, detach: bool
+) -> RunAgentInput:
     context = (
         [] if subject.context is None else [Context(description=skill.name, value=subject.context)]
     )
@@ -273,7 +304,7 @@ def _run_input(key: str, skill: AnswerSkill, subject: AnswerSubject) -> RunAgent
         ],
         tools=[],
         context=context,
-        forwarded_props={},
+        forwarded_props={DETACH_PROP: True} if detach else {},
     )
 
 
