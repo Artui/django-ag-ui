@@ -690,6 +690,11 @@ routes, a replay, the run log and the model never get it, and one a client posts
 of your own keeps it like any other message. Code of yours that reads a thread from the store and
 shows it should skip an `activity` it does not know, as a client does.
 
+Give each message your code adds an `id`. One without is named after the thread and its place, such as `t1-2`, by the
+next run, which stores that id and `"named_by_server": true` in the message's `metadata`. It then stays in the thread
+also where a client that was never sent it posts the whole thread without it, and the model reads it only where the
+client posts it. Until that run, reading the thread through `threads/<id>/` fails.
+
 ## `attachment_store=`
 
 An [`AttachmentStore`][django_ag_ui.AttachmentStore] instance. Omitted (the

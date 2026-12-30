@@ -91,6 +91,7 @@ from django_ag_ui.agent.parked_approvals import parked_approvals
 from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.ran_since import ran_since
+from django_ag_ui.agent.read_row import read_row
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_thread import RunThread
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
@@ -103,6 +104,7 @@ from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.agent.uncalled_results import uncalled_results
 from django_ag_ui.agent.unheld_approvals import unheld_approvals
+from django_ag_ui.agent.unshown_ids import unshown_ids
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
     a2ui_validator,
@@ -131,7 +133,6 @@ from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
-from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
@@ -510,7 +511,9 @@ class DjangoAGUIView:
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
             stored_messages = [] if stored is None else await self._left_in(request, stored)
+            unshown = unshown_ids(stored_messages, run_input.messages)
             own = without_lone_answers(stored_messages, run_input.messages)
+            own = [message for message in own if message.id not in unshown]
         elif source_messages:
             message_history = without_cleaned_files(message_history, source_messages)
             lent = lend_sent_by_tool(run_input.messages, source_messages)
@@ -1002,7 +1005,7 @@ class DjangoAGUIView:
 
     async def _left_in(self, request: HttpRequest, stored: Conversation) -> list[Message]:
         """``stored``'s row, with the logged steps of the run that began it and never ended."""
-        row, mark = split_saved_run(messages_from_jsonable(stored.messages))
+        row, mark = split_saved_run(read_row(stored))
         runs = self._owning_store(request)
         if mark is None or not mark.began or runs is None:
             return row
@@ -1494,7 +1497,7 @@ class DjangoAGUIView:
         if conversation is None:
             return None, None
         try:
-            return split_saved_run(messages_from_jsonable(conversation.messages))
+            return split_saved_run(read_row(conversation))
         except ValidationError:
             return None, None
 
@@ -1671,12 +1674,12 @@ def _after_cleaned_file(posted: list[Message]) -> list[Message]:
 
 def _row(stored: Conversation) -> list[Message]:
     """The messages of the ``stored`` thread, without the record of the run that saved them."""
-    return split_saved_run(messages_from_jsonable(stored.messages))[0]
+    return split_saved_run(read_row(stored))[0]
 
 
 def _stored_offered(stored: Conversation | None) -> list[str]:
     try:
-        messages = [] if stored is None else messages_from_jsonable(stored.messages)
+        messages = [] if stored is None else read_row(stored)
     except ValidationError:
         return []
     return split_guides_offered(messages)[1]

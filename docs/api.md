@@ -133,6 +133,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.constants.ENQUEUED_MESSAGES_ACTIVITY_TYPE
 
+::: django_ag_ui.constants.NAMED_BY_SERVER_FIELD
+
 ::: django_ag_ui.constants.SENT_BY_TOOL_FIELD
 
 ::: django_ag_ui.ToolsView

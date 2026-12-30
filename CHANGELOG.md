@@ -49,6 +49,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compaction had shortened the history, the second of those runs could start without the compaction's summary. In 0.137.0 a
   resume from it, made after another branch was stored, then dropped whole turns before that prompt. A thread already stored
   without them is not changed.
+- **A tool's view stays in the thread where a client shows the answers in another order than the server stored them.**
+  The next post dropped the view, and those after it, from the stored thread, so from a reload and a rejoin. It
+  happened where one of several parallel tools sent a message of its own or they finished out of order, and where a
+  resumed run called a tool under a call id the thread already had. What the model reads does not change. A picture
+  the model made after such answers is still dropped.
+- **A thread that holds a message without an `id` takes the next message again.** Where a host's own code had stored
+  one, each post failed with a server error, and a resume dropped it from the thread. The run now names it as a replay
+  does, after the thread and its place, and marks it with
+  [`named_by_server`](https://artui.github.io/django-ag-ui/configuration/#what-the-server-records-in-a-stored-thread)
+  in its `metadata`. It stays in its place, also where a client that does not know it posts the whole thread.
 
 ## [0.137.0] — 2026-12-30
 
