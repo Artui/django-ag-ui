@@ -183,7 +183,10 @@ async def test_a_surface_a_routine_drew_is_saved_live_and_refreshed() -> None:
     refreshed = await send(server, ana, "post", f"widgets/{saved['id']}/refresh/")
 
     assert saved["paths"][0] == {"path": "/total", "binding": "bound"}
-    assert read(refreshed, "refresh") == {"paths": [{"path": "/total", "status": "ok", "value": 3}]}
+    assert read(refreshed, "refresh") == {
+        "paths": [{"path": "/total", "status": "ok", "value": 3}],
+        "version": 1,
+    }
 
 
 @pytest.mark.parametrize(
