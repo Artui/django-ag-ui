@@ -75,6 +75,7 @@ from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.dump_a2ui_catalog import dump_a2ui_catalog
 from django_ag_ui.agent.edited_arguments import edited_arguments
+from django_ag_ui.agent.headless_throttled_error import HeadlessThrottledError
 from django_ag_ui.agent.held_approvals import held_approvals
 from django_ag_ui.agent.held_history import held_history
 from django_ag_ui.agent.keep_edited_arguments import KeepEditedArguments
@@ -100,6 +101,7 @@ from django_ag_ui.agent.steps_of import steps_of
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
+from django_ag_ui.agent.types.before_chat_run import BeforeChatRun
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.agent.types.widget_tools import WidgetTools
@@ -112,6 +114,7 @@ from django_ag_ui.agent.utils import (
     answered_calls,
     claim_headless,
     give_back,
+    is_async_hook,
     is_permission_refusal,
     is_queued_input,
     left_open,
@@ -163,10 +166,12 @@ class DjangoAGUIView:
     over construction wholesale — see [`AGUIServer`][django_ag_ui.AGUIServer] for what
     that turns off.
 
-    ``widget_toolset`` takes the request and the run's input and returns the toolset
-    that reads the saved widget the run names (``read_widget``), or ``None`` for a run
-    that names none. ``AGUIServer`` sets it when it serves widgets; leave it unset
-    otherwise.
+    ``widget_toolset`` takes the request, the run's input, the history a resume loaded
+    (``None`` for a run that posts its own) and whether a person started the run. It
+    returns the ``FunctionToolset`` that reads the saved widget the run is about
+    (``read_widget``) and, for a person's run, replaces it (``update_widget``), or
+    ``None`` for a run about none. ``AGUIServer`` sets it when it serves widgets; leave
+    it unset otherwise.
 
     ``routine_toolset`` takes a run's request and returns the toolset that writes its
     caller's routines. Only a run a person started is offered it: never one started
@@ -238,6 +243,8 @@ class DjangoAGUIView:
         step_store: Callable[[HttpRequest], Any] | None = None,
         deps_factory: Callable[[HttpRequest], AgentDeps] | None = None,
         throttle: Throttle | None = None,
+        headless_throttle: Throttle | None = None,
+        before_run: BeforeChatRun | None = None,
         config: AGUIConfig | None = None,
         run_store: RunStore | None = None,
         agent_id: str | None = None,
@@ -252,7 +259,7 @@ class DjangoAGUIView:
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
-        widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
+        widget_toolset: Callable[[HttpRequest, Any, Any, bool], Any] | None = None,
         routine_toolset: Callable[[HttpRequest], Any] | None = None,
         mentions: Sequence[MentionSource] = (),
         work_items: Any = None,
@@ -298,6 +305,11 @@ class DjangoAGUIView:
         self._deps_factory = deps_factory
         reject_async_throttle(throttle, allows="run")
         self._throttle = throttle
+        reject_async_throttle(headless_throttle, allows="run")
+        self._headless_throttle = headless_throttle
+        if before_run is not None and is_async_hook(before_run):
+            raise ImproperlyConfigured("before_run must be synchronous")
+        self._before_run = before_run
         self._config: AGUIConfig = config if config is not None else build_ag_ui_config()
         self._live_runs = LiveRuns() if self._config.live_reattach else None
         self._require_authenticated = require_authenticated
@@ -397,6 +409,9 @@ class DjangoAGUIView:
                 asked_by=None if asked is None else asked.by,
                 asked_calls=() if asked is None else tuple(sorted(asked.calls)),
             )
+            declined = await self._declined(request, run_input)
+            if declined is not None:
+                return declined
             return await self._enqueue(request, run_input, stored, resumes)
         hidden = await self._hidden_guides(request)
         claims = self._claims(request, run_input.run_id, asked)
@@ -406,6 +421,9 @@ class DjangoAGUIView:
             if await self._step_store(request).get_run(run_id=run_input.run_id) is not None:
                 return _reused(run_input.run_id)
             options = {**options, "capabilities": [*options["capabilities"], claims]}
+        declined = None if refuses else await self._declined(request, run_input)
+        if declined is not None:
+            return declined
         session = self._session(
             request, ready.run_input, detached=detached, hidden_guides=hidden, **options
         )
@@ -604,6 +622,7 @@ class DjangoAGUIView:
                 request=request,
                 lease=RUN_LEASE,
                 answers=answers,
+                admit=self.admit_headless,
             )
         try:
             run_input, prepared = await prepare(run_input)
@@ -674,7 +693,7 @@ class DjangoAGUIView:
             toolsets=[
                 *self._run_toolsets(request),
                 *a2ui,
-                *self._widget_toolsets(request, run_input),
+                *self._widget_toolsets(request, run_input, message_history, writes_routines),
                 *self._connector_toolsets(connectors),
                 *_beside_client_tools(routines, client_tools),
             ],
@@ -1173,14 +1192,18 @@ class DjangoAGUIView:
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
 
-    def _widget_toolsets(self, request: HttpRequest, run_input: Any) -> list[Any]:
+    def _widget_toolsets(
+        self, request: HttpRequest, run_input: Any, message_history: Any, updates: bool
+    ) -> list[Any]:
         """`test_a_mount_without_...`, `..._already_calls_...` and `..._offered_only_...`."""
         if self._widget_toolset is None:
             return []
-        if "read_widget" in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+        toolset = self._widget_toolset(request, run_input, message_history, updates)
+        if toolset is None:
             return []
-        toolset = self._widget_toolset(request, run_input)
-        return [] if toolset is None else [toolset]
+        for name in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+            toolset.tools.pop(name, None)
+        return [toolset]
 
     def _routine_tools(self, deps: Any) -> FunctionToolset[Any] | None:
         if self._routine_toolset is None:
@@ -1202,7 +1225,7 @@ class DjangoAGUIView:
 
         claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
         if self._widget_toolset is not None:
-            claimed.add("read_widget")
+            claimed |= {"read_widget", "update_widget"}
         claimed.update(client_tools)
         return RunConnectors(self._connectors, request, claimed, stamps)
 
@@ -1523,6 +1546,21 @@ class DjangoAGUIView:
         seen.add("read_attachment")
         return [build_attachment_toolset(store, request, inline=self._config.attachment_inline)]
 
+    async def _declined(self, request: HttpRequest, run_input: Any) -> HttpResponseBase | None:
+        """``before_run``'s refusal; a start its claim would answer 409 is not put to it."""
+        if self._before_run is None:
+            return None
+        runs = self._owning_store(request)
+        thread_id, run_id = run_input.thread_id, run_input.run_id
+        if runs is not None:
+            if await runs.read(run_id, request=request, limit=1):
+                return _reused(run_id)
+            state = await runs.get(thread_id, request=request)
+            if state is not None and state.active_run_id is not None:
+                return _busy(thread_id, state.active_run_id)
+        ask = sync_to_async(self._before_run, thread_sensitive=True)
+        return await ask(request, thread_id, run_id)
+
     async def throttled(self, request: HttpRequest) -> HttpResponseBase | None:
         """Apply the ``throttle`` hook, or ``None`` when the run may proceed."""
         if self._throttle is None:
@@ -1533,6 +1571,21 @@ class DjangoAGUIView:
         response = JsonResponse({"error": "rate limited", "retry_after": retry_after}, status=429)
         response["Retry-After"] = str(retry_after)
         return response
+
+    @property
+    def admit_headless(self) -> Callable[[HttpRequest], Awaitable[None]] | None:
+        """Counts a headless start or raises ``HeadlessThrottledError``; ``None`` with no limit."""
+        throttle = self._headless_throttle
+        if throttle is None:
+            return None
+        consume = sync_to_async(throttle.consume, thread_sensitive=True)
+
+        async def admit(request: HttpRequest) -> None:
+            retry_after = await consume(request)
+            if retry_after is not None:
+                raise HeadlessThrottledError(retry_after)
+
+        return admit
 
     async def _authorize(self, request: HttpRequest) -> int | None:
         """Establish the user (via ``get_user``) and apply the auth gates."""

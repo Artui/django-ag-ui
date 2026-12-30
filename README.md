@@ -124,6 +124,8 @@ the persistence stores, and the MCP bridge.
 - **Rate limiting** — a `throttle` hook on the agent endpoint (`consume(request)`
   → `Retry-After` seconds or `None`), with a cache-backed `FixedWindowThrottle`
   shipped; runs after authentication, so a limiter keys on the acting user.
+  `headless_throttle` limits the runs nobody posted, and `before_run` may refuse a
+  posted one with a response of yours.
 - **Audit boundary** — an `AuditLogger` Protocol (`Null` / `Logging` shipped,
   your own passed as `audit_logger=`) records every server-side tool call.
 - **Opt-in conversation persistence** — a `ConversationStore` Protocol with a

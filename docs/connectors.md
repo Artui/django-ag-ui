@@ -26,7 +26,8 @@ The libraries hold the shape and the safety; the secrets and the rules are yours
 - **A model**: a subclass of `AbstractConnector` with your tenant relation, whose
   `connector_policy()` returns your `ConnectorPolicy` (`visible`, `can_write`,
   `new_connector`, `can_always_allow`). Personal and team connectors are a policy answer.
-  It may also define `recheck_call`, asked [before each call](#in-a-run).
+  It may also define `recheck_call`, asked [before each call](#in-a-run), and
+  `unavailable_reason`, [why a connector may not be used](#a-connector-that-may-not-be-used).
 - **A `CredentialStore`**: `get`, `save` and `revoke` a user's credential for a
   connector, and `revoke_all` of a removed connector's. `user` is `None` for a connector's
   shared credential. Nothing ships, not even a development one.
@@ -167,6 +168,27 @@ snapshot names, for a connector the caller still sees and has enabled, connectin
 caller within the connector's `view_timeout`. A caller with no credential gets `-32001`, so
 the frame can say "Connect Linear"; [MCP Apps](mcp-apps.md#a-connectors-view) has the rest.
 Views are off by default: a connector tool's view is never read without `views=True`.
+
+## A connector that may not be used
+
+A policy may say in words why a connector the caller sees cannot be used, a plan that has
+ended for one, by defining `unavailable_reason(request, connector)`, which returns the text or
+`None`. An empty string is a reason too. It is sync, off the event loop, and may query, and it
+is never asked about a connector the caller cannot see. It must not raise: a list then answers `500`, and
+so does a write that is already saved. Catch your own failure, and return a text or `None`.
+
+- Both lists, and the answer to every editor write, carry the text as `unavailableReason`. A
+  connector with no reason has no such key. It is served as written, so put nothing in it that
+  a member may not read.
+- `POST connectors/<id>/test/`, `GET` and `POST connectors/<id>/authorize/`, and a `PATCH` that
+  turns the connector on answer `409` `{"error": "<the reason>"}`.
+- Removing it, turning it off, signing out and saving its tool choices are not refused. A save
+  that has to list the server's tools still calls the server. `callback/` does not ask, so a
+  sign-in already under way completes.
+- A run leaves it out, as it does a disabled one, and a reason given during a run refuses the
+  next call to it. Neither tells the model the text.
+- Reading a view of it, or a view calling its tool, answers
+  `This connector cannot be used right now.`, never the reason, and the server is sent nothing.
 
 ## The editor
 

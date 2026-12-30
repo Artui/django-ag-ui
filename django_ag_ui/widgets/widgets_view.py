@@ -39,6 +39,7 @@ from django_ag_ui.widgets.widget_reader import WidgetReader
 from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from django_ag_ui.widgets.widget_saver import WidgetSaver
+from django_ag_ui.widgets.widget_updater import WidgetUpdater
 
 _REQUEST_KEYS = frozenset({"title", "scope", "mode"})
 
@@ -101,7 +102,13 @@ class WidgetsView:
         self._release = getattr(files, "release_widget", None)
         self._refresher = WidgetRefresher(mount, namespace=namespace, tools=in_thread)
         self._reader = WidgetReader(
-            policy, refresher=self._refresher, find=self._find, detail=self._detail
+            policy,
+            refresher=self._refresher,
+            find=self._find,
+            detail=self._detail,
+            updater=WidgetUpdater(
+                policy, saver=self._saver, step_store=step_store, find=self._find, files=files
+            ),
         )
         self._get_user = get_user
         self._authorize_predicate = authorize
@@ -131,9 +138,11 @@ class WidgetsView:
         except WidgetWriteRefusedError as error:
             return _refused(WidgetRequestError(403, str(error)))
 
-    def _toolset(self, request: HttpRequest, run_input: Any) -> Any:
-        """The ``read_widget`` toolset of a run whose context names a widget, else ``None``."""
-        return self._reader.toolset(request, run_input)
+    def _toolset(
+        self, request: HttpRequest, run_input: Any, message_history: Any, updates: bool
+    ) -> Any:
+        """The tools of a run about a widget, ``update_widget`` with ``updates``, else ``None``."""
+        return self._reader.toolset(request, run_input, message_history, updates)
 
     async def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":
@@ -194,11 +203,13 @@ class WidgetsView:
             self._policy, request, widget
         )
         if "clientResults" not in body:
-            return await self._refresher.first_leg(request, widget, seconds)
+            answer = await self._refresher.first_leg(request, widget, seconds)
+            return answer | {"version": widget.version}
         results = body["clientResults"]
         if not isinstance(results, dict):
             raise WidgetRequestError(400, "clientResults must be an object", field="clientResults")
-        return await self._refresher.second_leg(request, widget, seconds, results)
+        answer = await self._refresher.second_leg(request, widget, seconds, results)
+        return answer | {"version": widget.version}
 
     async def _act(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, Any]:
         """Only the name, the context and the consent are read: the binding says what to call."""
@@ -291,6 +302,7 @@ class WidgetsView:
             "paths": widget_paths(widget),
             "actions": widget_actions(widget),
             "minRefreshSeconds": refresh_seconds(self._policy, request, widget),
+            "version": widget.version,
         }
 
     def _delete(self, request: HttpRequest, widget: AbstractWidget) -> None:

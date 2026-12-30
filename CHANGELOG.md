@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.140.0] — 2026-12-30
+
+### Added
+
+- **A saved widget's `version` is in its fetch, in each refresh and in what `read_widget` tells the agent**, so an open
+  page or an agent can notice that the widget's content was replaced after it was read. Sharing a widget leaves it as it
+  is. A list row and the answer to a save do not have it. See [Which version an answer is
+  of](https://artui.github.io/django-ag-ui/widgets/#which-version-an-answer-is-of).
+- **A connector policy can say why a connector cannot be used. Opt in: add `unavailable_reason(request, connector)`
+  to your `ConnectorPolicy`.** Both connector lists carry the text as `unavailableReason`, and Test, Connect and
+  turning the connector on answer `409` with it; removing it and signing out still work. A run leaves the connector
+  out, a reason given during a run refuses the next call, and its views answer
+  `This connector cannot be used right now.` without the text. A policy without the method behaves as before. See
+  [A connector that may not be used](https://artui.github.io/django-ag-ui/connectors/#a-connector-that-may-not-be-used).
+- **A [Recipes](https://artui.github.io/django-ag-ui/recipes/) page**: tools for one group of people, telling a
+  browser's run from one the server started, hearing that a run ended, and testing your mounted server without a model.
+  Each recipe says what it does not cover: `tools/` lists nothing that a `toolsets=` function returns, a person's
+  queued run looks headless on the worker, and no hook runs when the process dies. Nothing changes in the package.
+- **In the chat about a saved widget, the agent can replace it, once the person approves.** A new tool,
+  `update_widget`, puts the latest drawing in the widget's own row, so its id, pins, owner and scope stay and nobody
+  saves, shares and pins a second one. The card says that the update is final, and for a shared widget that everyone
+  gets the new one. It is offered with nothing to switch on, wherever `read_widget` is and the policy's `can_write`
+  admits the person, and never in a routine or another run nobody is watching. A tool of yours called `update_widget`
+  keeps the name when it is in the registry, the MCP server, the specs or a plain function toolset. **Rename one held by
+  a wrapped toolset, a function that returns a toolset or a capability**, or a chat about a widget ends with an error. **`saved_by` becomes the person who approved**: where your `can_write` goes by it, a shared widget a
+  colleague updated is theirs once it is taken back, which the card says. **A `widget_toolset` you pass to
+  `DjangoAGUIView` yourself** now takes four arguments and returns a `FunctionToolset`. See [Updating from the
+  chat](https://artui.github.io/django-ag-ui/widgets/#updating-from-the-chat).
+- **`AGUIServer(before_run=...)` lets you refuse a chat run with your own answer**, such as a `402` for a plan with no
+  runs left. It is a plain `def` that gets the request, the thread id and the run id, and returns a response to refuse
+  or `None` to go on. It is asked about a start, a resume, a fork and a detached start for a queue, after the other
+  checks and before the thread is claimed, so a refused resume leaves its call to be answered and a refused fork leaves
+  no copy. `throttle=` still runs before it and is spent either way. An `AnswersServer` keeps its own `before_run=`,
+  whose type is `BeforeRun`; this one's is `BeforeChatRun`. See
+  [`before_run=`](https://artui.github.io/django-ag-ui/configuration/#before_run).
+- **`AGUIServer(headless_throttle=...)` limits the runs nobody posted**: child sessions, wakes, routine firings and
+  your own headless starts, which `throttle=` never saw. It takes the same `Throttle`, counts a run once, also with a
+  queue, and raises the new `HeadlessThrottledError`, with `retry_after`, before the thread is claimed. The
+  child-session tool tells the model when to try again. **A refused wake is logged and leaves its message queued, and
+  nothing retries it by itself.** See [When the limit is
+  spent](https://artui.github.io/django-ag-ui/detached-runs/#when-the-limit-is-spent). Without either argument
+  nothing changes.
+- **An approval card for a routine can name the day: Monday, where it showed `0`.** With `routine_authoring=True`,
+  `tools/` now lists `list_routines`, `create_routine`, `update_routine` and `pause_routine`, with the weekdays' names in
+  the language of the request. agents-web-components reads them from there, and View raw still shows the numbers.
+  There is nothing to switch on, and without `routine_authoring` the route answers as before. A `ToolsView` you build
+  yourself lists them when you pass it the new, optional `routine_toolset=`. See [Let the agent write
+  routines](https://artui.github.io/django-ag-ui/routines/#let-the-agent-write-routines).
+
 ## [0.139.0] — 2026-12-30
 
 ### Added
@@ -7584,7 +7633,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...HEAD
+[0.140.0]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...v0.140.0
 [0.139.0]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...v0.139.0
 [0.138.0]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...v0.137.0

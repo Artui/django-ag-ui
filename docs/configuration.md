@@ -100,6 +100,8 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `toolsets=[...]` | Extra Pydantic-AI toolsets. |
 | `capabilities=[...]` | Pydantic-AI capabilities. |
 | `throttle=...` | Rate limiter for the agent endpoint (see [`throttle=`](#throttle)). |
+| `headless_throttle=...` | Rate limiter for the runs nobody posted: child sessions, wakes, routine firings (see [`headless_throttle=`](#headless_throttle)). |
+| `before_run=fn` | `(request, thread_id, run_id) -> response or None`, which may refuse a run with your own answer (see [`before_run=`](#before_run)). |
 | `transcribe_throttle=...` | Rate limiter for `transcribe/`, the other route that spends provider money (see [`throttle=`](#throttle)). |
 | `mcp_apps_throttle=...` | Rate limiter for `mcp-apps/`, whose `tools/call` runs a service per request (see [MCP Apps views](mcp-apps.md#authorisation)). |
 | `mentions_throttle=...` | Rate limiter for the searches of `mentions/`, sent while a person types (see [`mentions_throttle=`](#mentions_throttle)). |
@@ -386,6 +388,34 @@ rate-limited rather than misconfigured.
 The contract mirrors `djangorestframework-mcp-server`'s `MCPRateLimit`, so a
 project protecting both transports writes one kind of limiter.
 
+### `headless_throttle=`
+
+`throttle=` sees only what a browser posts. `headless_throttle=` takes the same `Throttle` and counts
+the runs that nobody posted: a [headless start](detached-runs.md#start-a-headless-run), a child
+session, a routine's firing, work a named agent does, and a wake, which counts like any other.
+
+```python
+AGUIServer(
+    registry,
+    throttle=FixedWindowThrottle(max_runs=20, per_seconds=60),
+    headless_throttle=FixedWindowThrottle(max_runs=60, per_seconds=3600, namespace="headless"),
+)
+```
+
+`consume` gets the run's [`headless_request`](detached-runs.md#start-a-headless-run), whose `user` is
+the person the run is for, so `FixedWindowThrottle` counts per person here too. The limit is that of
+the mount the run is on, so a child session counts on the child's mount. Give it its own `namespace`:
+two limiters with the same one share a counter.
+
+A refused run raises
+[`HeadlessThrottledError`][django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError], with
+`retry_after`, before it claims its thread. [When the limit is
+spent](detached-runs.md#when-the-limit-is-spent) says what each kind of run then does. A run is
+counted once, when it is accepted: a [queued](queued-runs.md) one at the call, not again when a worker
+takes it up. A start on a thread that has a run already is refused as busy and not counted.
+
+It defaults to `None`, and then no headless run is limited or counted.
+
 ### `transcribe_throttle=`
 
 The same seam on `transcribe/` — the other route that spends provider money per
@@ -421,6 +451,46 @@ AGUIServer(
     mentions_throttle=FixedWindowThrottle(max_runs=300, per_seconds=60, namespace="mentions"),
 )
 ```
+
+## `before_run=`
+
+A throttle can only answer `429`, and it knows nothing of the run. `before_run=` is asked about one run
+just before it starts, and may refuse it with any response of yours:
+
+```python
+from django.http import JsonResponse
+
+
+def within_plan(request, thread_id, run_id):
+    if request.user.plan.runs_left() > 0:
+        return None
+    return JsonResponse({"error": "Your plan has no runs left this month."}, status=402)
+
+
+AGUIServer(registry, before_run=within_plan)
+```
+
+The POST answers a returned response as it is. `None` lets the run start.
+
+- **It covers every run a browser posts**: a start, a resume, a fork, and a
+  [detached start](queued-runs.md#a-detached-browser-start) that goes to a queue, once, before it is
+  enqueued. It is not asked about a run that nobody posted: those have
+  [`headless_throttle=`](#headless_throttle).
+- **A refusal changes nothing that is stored.** The thread is not claimed yet, so a parked call can still
+  be answered, and a refused fork leaves no copy of the thread. A hook that raises is a `500`, and leaves
+  the thread free as well.
+- **`throttle=` comes first, and is spent even when the hook refuses.** It runs before the body is read,
+  so it cannot know what the hook will say.
+- **A start that a check answers `400`, `404` or `409` does not reach it**: a busy thread, a used run id, a
+  fork into a stored thread. Three refusals can still come after it: another request
+  took the thread or the approval meanwhile, the log of the run that had the id is
+  gone, or the spec that starts a queued run answers `403`. So count what a run used when it has run, not in the hook.
+- **It is a plain `def`**, called off the event loop, so it may query. It gets the request that the mount
+  authorised. An `async def`, or an object whose `__call__` is one, raises `ImproperlyConfigured` when the
+  mount is built.
+
+It defaults to `None`, and then nothing is asked. An `AnswersServer` has a `before_run=` of its own, which
+also gets the [answer's skill and key](answers.md).
 
 ## `agent_factory=`
 
@@ -468,7 +538,8 @@ AGUIServer(registry, toolsets=[weather_toolset])
 
 Two endpoints can now hold different toolsets — the point of the change. With a
 single global toolset setting, a public agent necessarily carried the internal
-one's tools.
+one's tools. An entry may also be a function of the run, which
+[gives each group of people its own tools](recipes.md#give-each-group-its-own-tools).
 
 ## `capabilities=`
 

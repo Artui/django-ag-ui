@@ -87,7 +87,8 @@ async def test_a_saved_widget_outlives_its_conversation() -> None:
     assert (gone.status_code, resaved.status_code) == (204, 404)
     assert {w["id"] for w in listed["widgets"]} == {live["id"], snapshot["id"]}
     assert [(d["mode"], shown(d)["total"]) for d in opened] == [("live", 30), ("snapshot", 30)]
-    assert refreshed == {"paths": [{"path": "/total", "status": "ok", "value": 3}]}
+    total = {"path": "/total", "status": "ok", "value": 3}
+    assert refreshed == {"paths": [total], "version": 1}
     assert shown(await _open(later, ana, live["id"]))["total"] == 3
     assert (asked["status"], run) == ("consent", {"status": "ok"})
     assert again.written == [("ana", 7, "paid")]

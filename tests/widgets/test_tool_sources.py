@@ -44,7 +44,7 @@ from tests.widgetapp.people import (
 
 pytestmark = pytest.mark.django_db(transaction=True)
 MODEL = chatting(("look", {"a": 30}, "call-1"), ("render_a2ui", WITH_BUTTONS, "draw-1"))
-REFRESHED = {"paths": [{"path": "/total", "status": "ok", "value": 30}]}
+REFRESHED = {"paths": [{"path": "/total", "status": "ok", "value": 30}], "version": 1}
 
 
 @pytest.fixture(autouse=True)
@@ -179,7 +179,7 @@ async def test_a_refresh_never_runs_a_capability_that_became_a_function() -> Non
 
     refreshed = read(await send(server, ana, "post", f"widgets/{widget.pk}/refresh/"))
 
-    assert refreshed == {"paths": [{"path": "/total", "status": "unavailable"}]}
+    assert refreshed == {"paths": [{"path": "/total", "status": "unavailable"}], "version": 1}
     assert ran == []
     assert "a capability given as a function" in audit.events[-1].error
 

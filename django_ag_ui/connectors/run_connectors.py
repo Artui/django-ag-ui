@@ -7,7 +7,11 @@ from typing import Any, cast
 
 from asgiref.sync import sync_to_async
 from django.http import HttpRequest
-from django_spec_agents.connectors import ConnectorToolset, connector_toolsets
+from django_spec_agents.connectors import (
+    ConnectorToolset,
+    connector_toolsets,
+    connector_unavailable_reason,
+)
 from django_spec_agents.types.connector_metadata_key import CONNECTOR_METADATA_KEY
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import (
@@ -174,6 +178,9 @@ class _Listed:
     def recheck_call(self) -> Any:
         """The policy's own; one without it raises here, which `getattr` reads as absent."""
         return self.policy.recheck_call
+
+    def unavailable_reason(self, request: HttpRequest, connector: Any) -> str | None:
+        return connector_unavailable_reason(self.policy, request, connector)
 
     def can_write(self, request: HttpRequest, connector: Any) -> bool:
         return self.policy.can_write(request, connector)

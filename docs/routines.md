@@ -297,7 +297,11 @@ out fails the run with `ImproperlyConfigured`. An agent an `agent_factory=` buil
 tools too. A [guide](guides.md) may name them in `tools=`, and is offered only in the runs
 that have them.
 
-`tools/` does not list the four, so their cards are labelled from the tool's name.
+[`tools/`](concepts.md#tool-metadata-catalog) lists the four, with a name for each weekday in the
+language of the request, so an approval card can show Monday where the call sends `0`. It lists them
+for every caller it answers, since each of them is offered the tools in a chat of their own. It
+cannot tell which thread the caller is in, so it lists them in a child session's thread too. When
+your `routine_policy()` raises, the error is logged and `tools/` answers without the four.
 
 ### Word the approval card
 

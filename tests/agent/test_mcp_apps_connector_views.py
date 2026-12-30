@@ -133,7 +133,13 @@ class _Audit:
         self.events.append(event)
 
 
-def _setup(*, views: bool = True, store: MemoryStore | None = None, **fields: Any) -> Any:
+def _setup(
+    *,
+    views: bool = True,
+    store: MemoryStore | None = None,
+    policy: TenantConnectorPolicy | None = None,
+    **fields: Any,
+) -> Any:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     fields.setdefault("url", URL)
@@ -144,7 +150,7 @@ def _setup(*, views: bool = True, store: MemoryStore | None = None, **fields: An
     store = store or MemoryStore()
     store.held.setdefault((row.pk, ann.pk), "token")
     audit = _Audit()
-    mount = ConnectorMount(TenantConnectorPolicy(), store, FakeFlow(), views=views)
+    mount = ConnectorMount(policy or TenantConnectorPolicy(), store, FakeFlow(), views=views)
     view = MCPAppsView(lambda: [], connectors=mount, audit_logger=audit, csrf_exempt=True)
     return view, ann, row, audit
 
@@ -904,3 +910,40 @@ def test_a_call_that_finished_is_not_held_by_a_server_slow_to_close(
     assert answer["result"]["structuredContent"] == {"moved": "c1"}
     assert time.monotonic() - started < 10
     assert "timed out" in caplog.text
+
+
+_WHY = "Your plan no longer includes this connector."
+
+
+class _Reasoned(TenantConnectorPolicy):
+    """Gives `why` for every connector, once set; it reads the database, so not on the loop."""
+
+    why: str | None = None
+
+    def unavailable_reason(self, request: Any, connector: Any) -> str | None:
+        Tenant.objects.get(pk=connector.tenant_id)
+        return self.why
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+@pytest.mark.parametrize("method", ["resources/read", "tools/call"])
+def test_a_connector_with_a_reason_answers_the_plain_sentence_and_is_sent_nothing(
+    wire: _Wire, method: str, signed_in: bool
+) -> None:
+    policy = _Reasoned()
+    store = MemoryStore()
+    view, ann, row, audit = _setup(policy=policy, store=store)
+    if not signed_in:
+        store.held.clear()
+    policy.why = _WHY
+    answer = _ask(view, ann, row, method=method)
+    sentence = "This connector cannot be used right now."
+    assert answer["error"] == {"code": -32602, "message": sentence}
+    assert _WHY not in json.dumps(answer)
+    assert _WHY not in f"{audit.events[0].error} {audit.events[0].arguments_repr}"
+    assert wire.methods == []
+
+
+def test_a_view_of_a_connector_the_policy_gives_no_reason_for_loads(wire: _Wire) -> None:
+    view, ann, row, _ = _setup(policy=_Reasoned())
+    assert "result" in _ask(view, ann, row)

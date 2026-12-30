@@ -67,6 +67,8 @@ cost off the stream, and was considered and rejected for two reasons:
 
 Merging deltas is what keeps the number of writes down instead.
 
+To hear how each run ended, [extend the store's `finish`](recipes.md#hear-that-a-run-ended).
+
 ## Detach a run
 
 The client opts in for each run, through `RunAgentInput.forwardedProps`:
@@ -352,8 +354,8 @@ stop = await runner.run_to_first_stop("assistant", "Summarise today's tickets", 
 - **`timeout=` is required.** It is passed to the run as pydantic-ai's `timeout=`. A run
   that passes it ends `timed_out`, with the partial kept.
 - **The principal must be a user.** An anonymous principal is refused. The caller
-  authorizes the run: the mount's `get_user`, `authorize` and `throttle` are not
-  consulted.
+  authorizes the run: the mount's `get_user`, `authorize`, `throttle` and `before_run` are not
+  consulted. Its [`headless_throttle`](configuration.md#headless_throttle) is, when it has one.
 - **History comes from the thread.** The prompt is the run's only new message. The
   thread's stored conversation is its history. It carries no client tools.
 - **Capabilities are added.** `capabilities=` are composed into the run beside the
@@ -363,6 +365,25 @@ stop = await runner.run_to_first_stop("assistant", "Summarise today's tickets", 
   [`ThreadBusyError`][django_ag_ui.agent.thread_busy_error.ThreadBusyError].
 - **Cancelling.** `cancel(thread_id, principal)` records a cancel. The run acts on it
   the next time it renews its lease.
+
+### When the limit is spent
+
+A mount's [`headless_throttle=`](configuration.md#headless_throttle) refuses a run before it claims its
+thread, with [`HeadlessThrottledError`][django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError]
+and its `retry_after` in seconds. Nothing starts it later by itself. What is left depends on who asked:
+
+| Who asked | What happens |
+| --- | --- |
+| Your code, through `start`, `run_to_first_stop` or `start_from_sync` | The error is raised to it. With a `queue=`, `start` raises at the call and enqueues nothing. |
+| `start_session`, the child-session tool | The model is told that the run was not started and in how many seconds to try again. Its own run goes on, and no child is listed. |
+| A wake: a message, a child's report or an answer for an idle or parked thread | It is logged with the error. The message stays queued and unread, and a thread that waits on a question keeps waiting. |
+| A routine's firing, "run now" included | The firing fails on its worker with the error. The routine stays on, and its next firing is tried as usual. |
+| Work a named agent does | The item ends `failed`, with the error's name in its `reason`. Its parent thread is sent no report. |
+
+The message of a refused wake is read by the thread's next run, whoever starts it, or by the next wake:
+another message, or `await waking_queue.wake(thread, request=request)` on your `WakingInboundQueue`. **A
+thread that waits on a question starts no other run meanwhile**, so call that once the limit allows it, or
+a child may wait until its parent writes again.
 
 ## A run that parks
 
@@ -668,7 +689,8 @@ runs such an answer.
 Every seam a run reaches takes a request: the stores, `deps_factory`, the MCP bridge and
 `step_store`. A headless run gets the mount's `headless_request(principal)`, an
 `HttpRequest` whose `user` is the principal, with no session. Override it in a subclass
-when one of your hooks reads state that your middleware sets.
+when one of your hooks reads state that your middleware sets, or
+[to tell runs apart](recipes.md#tell-runs-apart).
 The request has no posted input: `body` and `read()` give `b""`, and `POST` and `FILES` are
 empty. An empty body still fails `json.loads`, so a hook that parses it checks first.
 

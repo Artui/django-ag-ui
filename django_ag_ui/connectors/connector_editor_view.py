@@ -14,6 +14,7 @@ from django_spec_agents.connectors import (
     ApprovedTool,
     ConnectorUrlRefusedError,
     connector_credential,
+    connector_unavailable_reason,
     credential_user,
     delete_connector,
     snapshot_tool,
@@ -31,6 +32,7 @@ from django_ag_ui.connectors.utils import (
     find,
     json_object,
     list_server_tools,
+    refuse_if_unavailable,
 )
 
 _logger = logging.getLogger("django_ag_ui.connectors")
@@ -122,6 +124,8 @@ class ConnectorEditorView:
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
         connector = await self._one(request, connector_id)
+        refuse = sync_to_async(refuse_if_unavailable, thread_sensitive=True)
+        await refuse(self._policy, request, connector)
         tools = await self._server_tools(request, connector)
         listing = await sync_to_async(self._listing, thread_sensitive=True)(
             request, connector, tools
@@ -165,7 +169,9 @@ class ConnectorEditorView:
         except Exception as error:
             _log_unread_credential(connector, error)
             held = None
-        return editor_entry(connector, authorized=held is not None)
+        ask = sync_to_async(connector_unavailable_reason, thread_sensitive=True)
+        reason = await ask(self._policy, request, connector)
+        return editor_entry(connector, authorized=held is not None, unavailable_reason=reason)
 
     def _writable(self, request: HttpRequest) -> list[Any]:
         """Every connector the caller sees that ``can_write`` admits: the only ones it may touch."""
@@ -245,6 +251,8 @@ class ConnectorEditorView:
             raise ConnectorRequestError(
                 "PATCH takes {'enabled': true} or {'enabled': false}.", field="enabled"
             )
+        if enabled:
+            refuse_if_unavailable(self._policy, request, connector)
         connector.enabled = enabled
         _save_fields(connector, ["enabled"])
         _read_again(connector, _ENTRY_FIELDS)

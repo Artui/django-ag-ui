@@ -59,8 +59,8 @@ READS = chatting(("read_widget", {}, "w-1"))
 REFUSAL = "This widget is not available to the person you are talking to."
 SECRET = 987654
 BOUND = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
-SURFACE_KEYS = {"id", "title", "scope", "mode", "catalogId", "operations", "actions"}
-DATA_KEYS = {"id", "title", "scope", "mode", "data", "paths", "minRefreshSeconds"}
+SURFACE_KEYS = {"id", "title", "scope", "mode", "version", "catalogId", "operations", "actions"}
+DATA_KEYS = {"id", "title", "scope", "mode", "version", "data", "paths", "minRefreshSeconds"}
 
 
 @pytest.fixture(autouse=True)
@@ -108,7 +108,7 @@ async def test_the_agent_reads_the_widget_with_the_viewers_own_values() -> None:
     body = json.loads(answered(await chat(serve(orders, model=READS), ana, **about(widget))))
 
     assert body.keys() == SURFACE_KEYS | DATA_KEYS
-    assert (body["id"], body["title"]) == (str(widget.pk), "Orders")
+    assert (body["id"], body["title"], body["version"]) == (str(widget.pk), "Orders", 1)
     assert body["data"] == [{"path": "/", "value": {"title": "This month", "total": 3}}]
     assert body["paths"] == [
         {"path": "/total", "binding": "bound", "status": "ok"},
@@ -614,7 +614,7 @@ async def test_a_connectors_tool_cannot_take_the_name_where_widgets_are_served(
     claims: list[bool] = []
 
     def offered(policy: Any, request: Any, store: Any, *, claimed: Any) -> list[Any]:
-        claims.append("read_widget" in claimed)
+        claims.append({"read_widget", "update_widget"} <= set(claimed))
         return []
 
     monkeypatch.setattr("django_ag_ui.connectors.run_connectors.connector_toolsets", offered)

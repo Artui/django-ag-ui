@@ -28,6 +28,10 @@ detached one is queued when its mount has a queue too: see
 - **A busy thread is refused at the call**, with
   [`ThreadBusyError`][django_ag_ui.agent.thread_busy_error.ThreadBusyError], and nothing
   is enqueued.
+- **A spent limit is refused at the call.** With
+  [`headless_throttle=`](configuration.md#headless_throttle) on the mount, a start over it raises
+  `HeadlessThrottledError` before it claims, and nothing is enqueued. The worker that takes a run up
+  does not count it again.
 - **A failed enqueue gives the thread back.** The claim is finished as an error, so the
   thread is free for the next start. A start that answers a parked thread (`answers=`)
   gives its claim back instead, on a store that can (a django-spec-agents
@@ -65,8 +69,8 @@ the lease lapses and the thread reads `failed` with reason `interrupted`.
 Give the mount the same queue, `AGUIServer(firing_queue=queue)`, and a browser run that asks
 to detach (`forwardedProps.detach`) is queued rather than run in the serving process:
 
-1. The POST is checked as before (authentication, throttle, identifiers, and a resume's
-   `404` or `409`), then claims the thread. A busy thread or a reused run id answers `409`,
+1. The POST is checked as before (authentication, throttle, identifiers, a resume's
+   `404` or `409`, and [`before_run=`](configuration.md#before_run)), then claims the thread. A busy thread or a reused run id answers `409`,
    and nothing is enqueued. A resume of a parked run claims the thread only while it is
    still parked on that run, so of two resumes of one park (a double click, two tabs) one
    is enqueued; the other answers `409` naming the run that holds the thread, or `404`
@@ -97,6 +101,9 @@ On the worker every per-request hook (`model_for_request`, `instructions_for_req
 `deps_factory`, the MCP bridge, the attachment store, `step_store`) is handed
 `headless_request(principal)`, not the browser's request: the worker never sees its
 headers, session or middleware state. Override `headless_request` when a hook reads them.
+`before_run=` is the exception: it was asked at the POST, with the browser's request, and the worker
+does not ask it again. Nor does the run count against `headless_throttle=`: a browser posted it.
+[Tell runs apart](recipes.md#tell-runs-apart) has an example.
 
 That request has no posted input: `request.body` and `request.read()` give `b""`, and
 `request.POST` and `request.FILES` are empty. An empty body is not JSON, so a

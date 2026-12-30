@@ -6,12 +6,18 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from asgiref.sync import sync_to_async
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
+from django_spec_agents.widgets.save_widget import save_widget
+from django_spec_agents.widgets.types.widget_draft import WidgetDraft
+from django_spec_agents.widgets.types.widget_mode import WidgetMode
+from django_spec_agents.widgets.types.widget_scope import WidgetScope
 
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.widgets import widget_refresher
+from tests.widgetapp.models import Widget
 from tests.widgetapp.people import (
     DATA,
     TOTAL,
@@ -60,7 +66,8 @@ async def test_a_refresh_reads_each_bound_path_as_the_viewer() -> None:
     response = await _refresh(server, ana, widget)
 
     assert response.status_code == 200
-    assert read(response, "refresh") == {"paths": [{"path": "/total", "status": "ok", "value": 3}]}
+    total = {"path": "/total", "status": "ok", "value": 3}
+    assert read(response, "refresh") == {"paths": [total], "version": 1}
     assert shown(await _fetch(server, ana, widget)) == {"title": "This month", "total": 3}
 
 
@@ -99,7 +106,7 @@ async def test_a_failed_refresh_never_falls_back_to_the_savers_values(
 
     body = read(await _refresh(server, bob, widget), "refresh")
 
-    assert body == {"paths": [{"path": "/total", "status": status}]}
+    assert body == {"paths": [{"path": "/total", "status": status}], "version": 1}
     assert shown(await _fetch(server, bob, widget)) == {}
 
 
@@ -145,6 +152,7 @@ async def test_the_browsers_calls_are_asked_for_and_their_results_finish_the_ref
             {"path": "/total", "status": "ok", "value": 30},
         ],
         "clientCalls": [{"id": "c2", "tool": "read_page", "args": {}}],
+        "version": 1,
     }
     assert (second.status_code, read(second, "refresh")) == (
         200,
@@ -153,7 +161,8 @@ async def test_the_browsers_calls_are_asked_for_and_their_results_finish_the_ref
                 {"path": "/both", "status": "ok", "value": 34},
                 {"path": "/page", "status": "ok", "value": "Mine"},
                 {"path": "/total", "status": "ok", "value": 30},
-            ]
+            ],
+            "version": 1,
         },
     )
     assert again.status_code == 409
@@ -185,7 +194,7 @@ async def test_a_path_the_browser_cannot_finish_is_not_left_waiting_for_it() -> 
 
     body = read(await _refresh(server, ana, widget), "refresh")
 
-    assert body == {"paths": [{"path": "/both", "status": "failed"}]}
+    assert body == {"paths": [{"path": "/both", "status": "failed"}], "version": 1}
 
 
 async def test_a_browser_tool_the_host_no_longer_names_is_refused() -> None:
@@ -259,7 +268,7 @@ async def test_a_recipe_this_release_cannot_read_empties_the_widget_for_others(
     second = await _refresh(server, bob, widget, {"clientResults": {}})
 
     assert (shown(detail), detail["paths"]) == ({}, [{"path": "", "binding": "bound"}])
-    assert body == {"paths": [{"path": "", "status": "unavailable"}]}
+    assert body == {"paths": [{"path": "", "status": "unavailable"}], "version": 1}
     assert "save it again" in caplog.text
     assert second.status_code == 409
 
@@ -321,7 +330,7 @@ async def test_a_refresh_never_calls_a_tool_the_mounts_guard_would_ask_about() -
 
     body = read(await _refresh(serve(orders, config=config), ana, widget), "refresh")
 
-    assert body == {"paths": [{"path": "/total", "status": "refused"}]}
+    assert body == {"paths": [{"path": "/total", "status": "refused"}], "version": 1}
     assert orders.called == []
 
 
@@ -358,6 +367,42 @@ async def test_the_floor_outlives_a_new_version_so_saving_again_buys_no_refresh(
     again = await _refresh(server, ana, widget)
 
     assert (first.status_code, again.status_code) == (200, 429)
+
+
+async def test_the_fetch_and_both_legs_name_the_version_they_read_and_no_list_row_does() -> None:
+    ana = await person("ana")
+    server = serve(mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT, version=7)
+
+    fetched = await _fetch(server, ana, widget)
+    first = read(await _refresh(server, ana, widget), "refresh")
+    second = await _refresh(server, ana, widget, {"clientResults": {"c2": {"title": "T"}}})
+    listed = read(await send(server, ana, "get", "widgets/"), "list")
+
+    assert [body["version"] for body in (fetched, first, read(second, "refresh"))] == [7, 7, 7]
+    assert "version" not in listed["widgets"][0]
+
+
+async def test_the_next_refresh_names_the_version_a_save_made_and_a_share_makes_none() -> None:
+    ana, server = await person("ana"), serve()
+    bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
+    widget = await saved(ana, {"total": 1}, recipe=bound)
+    draft = WidgetDraft(
+        title="Orders",
+        scope=WidgetScope.SHARED,
+        mode=WidgetMode.LIVE,
+        operations=widget.operations,
+        recipe=widget.get_recipe(),
+    )
+
+    share = {"data": '{"scope": "shared"}', "content_type": "application/json"}
+    await send(server, ana, "patch", f"widgets/{widget.pk}/", **share)
+    moved = await _fetch(server, ana, widget)
+    policy, request = Widget.widget_policy(), SimpleNamespace(user=ana)
+    await sync_to_async(save_widget)(policy, request, draft, widget)
+    refreshed = read(await _refresh(server, ana, widget), "refresh")
+
+    assert (moved["scope"], moved["version"], refreshed["version"]) == ("shared", 1, 2)
 
 
 async def test_a_second_leg_is_refused_when_the_recipe_became_unreadable_after_the_first() -> None:
