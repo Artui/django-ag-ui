@@ -214,7 +214,7 @@ its own words or language:
 | Key | What it holds |
 | --- | --- |
 | `error` | the message, always there |
-| `field` | the key of the write at fault, such as `preapprovedTools`, or `agentId`, which no write sends, when the mount's own agent id is too long; absent where no one field is, as for the routine cap |
+| `field` | the key of the write at fault, such as `preapprovedTools`, or `agentId`, which no write sends, when the mount's own agent id is blank or too long; absent where no one field is, as for the routine cap |
 | `code` | the rule: one of django-spec-agents' [refusal codes](https://artui.github.io/django-spec-agents/routines/#wording-a-refusal-yourself), or one of the editor's own below |
 | `params` | the values a message of your own needs, such as `limit`; absent when there are none |
 

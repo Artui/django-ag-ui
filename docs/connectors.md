@@ -299,12 +299,14 @@ with the server listed again. `newAlwaysAllow` is a boolean, and `true` on a too
 older does not send it, so there the tool goes on asking until it is saved from the tools screen,
 whose `PUT` carries `viewUri`. **Any save of that screen renews**: a tool sent with both `viewUri`
 and `alwaysAllowed` gets the hint listed now, also where the person came to change another tool.
+The answer does not say so, and that includes a tool the server stopped calling read-only between
+the Test and the save: it goes on running without asking.
 
 When the server cannot be listed, the save fails as the test does (`409` `needs_sign_in`, `422`
 `refused`, `502` `unreachable`), within the connector's call deadline. Nothing is saved when
 any check fails, so no always-allow is stored on a hint nobody read. A `PUT` is also a `409` on
-`tools` when another save changed the connector's tools after it began: a slow save never undoes a
-revoke made meanwhile.
+`tools` when the connector's stored tools are not the ones it read when it began, so a slow save
+never undoes a revoke made meanwhile: read the connector again and send the review anew.
 
 The editor's writes are CSRF-checked unless the mount passes `csrf_exempt=True`, and must
 be `application/json` (else `415`).
