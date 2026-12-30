@@ -94,6 +94,7 @@ async def _run(
     policy: _Policy,
     *steps: tuple[str, Callable[[], object]],
     store: MemoryStore | None = None,
+    offered: list[list[str]] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Runs the kernel's own toolsets; gives each call's result and the servers sent a call."""
     sent: list[str] = []
@@ -109,6 +110,8 @@ async def _run(
     left = iter(enumerate(steps))
 
     async def stream(messages: list[Any], info: AgentInfo) -> Any:
+        if offered is not None:
+            offered.append(sorted(tool.name for tool in info.function_tools))
         step = next(left, None)
         if step is None:
             yield "Done."

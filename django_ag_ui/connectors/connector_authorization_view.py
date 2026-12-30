@@ -18,7 +18,12 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 
 from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
-from django_ag_ui.connectors.utils import ConnectorRequestError, credential_is_shared, find
+from django_ag_ui.connectors.utils import (
+    ConnectorRequestError,
+    credential_is_shared,
+    find,
+    refuse_if_unavailable,
+)
 
 _logger = logging.getLogger("django_ag_ui.connectors")
 
@@ -85,6 +90,10 @@ class ConnectorAuthorizationView:
             return HttpResponseNotAllowed(allowed)
         try:
             connector = await self._visible(request, connector_id)
+            # Signing out stays open, and the callback ends a sign-in already begun.
+            if not self._callback and request.method != "DELETE":
+                refuse = sync_to_async(refuse_if_unavailable, thread_sensitive=True)
+                await refuse(self._mount.policy, request, connector)
         except ConnectorRequestError as error:
             return JsonResponse(error.body(), status=error.status)
         if self._callback:
