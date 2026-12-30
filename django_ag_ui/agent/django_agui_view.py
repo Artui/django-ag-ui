@@ -121,6 +121,7 @@ from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_held_arguments import with_held_arguments
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
+from django_ag_ui.agent.without_lone_answers import without_lone_answers
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
@@ -484,7 +485,8 @@ class DjangoAGUIView:
         stored_messages = None
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
-            stored_messages = None if stored is None else await self._left_in(request, stored)
+            row = [] if stored is None else await self._left_in(request, stored)
+            stored_messages = without_lone_answers(row, run_input.messages)
         elif source_messages:
             message_history = without_cleaned_files(message_history, source_messages)
             lent = lend_sent_by_tool(run_input.messages, source_messages)

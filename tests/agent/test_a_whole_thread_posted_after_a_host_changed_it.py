@@ -49,3 +49,15 @@ async def test_the_pictures_of_the_runs_before_stay(change: Any, killed: str) ->
     roles = [message["role"] for message in played.thread]
     turn = ["user", "activity", "assistant"]
     assert roles == [*turn, *turn, "user", "assistant"]
+
+
+@pytest.mark.parametrize("killed", ["", " KILLED"], ids=["saved", "killed"])
+async def test_the_notes_stay_when_the_client_edits_a_prompt_the_host_deleted(killed: str) -> None:
+    played = _Played()
+    await played.run("r0", None, "u1", "A0")
+    await played.host(_without_prompt)
+    await played.run("r1", "r0", "u1*", f"send A1{killed}")
+
+    await played.run("r2", "r1", "ALL u3", "A2")
+
+    assert played.told() == "u1* r1-c1 =r1-c1 +r1-c1 A1 u3 A2"
