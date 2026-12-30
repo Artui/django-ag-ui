@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The answer of `update_widget` lists more of what is not live after an update.** `noLongerBound` has the paths the old
+  widget refreshed and the new one does not, such as a value moved to a path that was already frozen or written as text.
+  `newlyUnbound` has the new actions that no tool is bound to, such as that of a button redrawn under a new component id.
+  Each is there only when it has something to list.
+
+### Fixed
+
+- **`update_widget` refuses to rename the action of a button that worked where no tool could be bound to the new name.**
+  The widget was replaced, the button did nothing, and the agent was not told. A component that keeps its id counts as the
+  same button. Where the model failed, the answer says to try again.
+
 ## [0.142.0] — 2026-12-30
 
 ### Changed
