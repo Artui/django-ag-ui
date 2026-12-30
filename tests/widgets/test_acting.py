@@ -387,7 +387,7 @@ async def test_a_widget_whose_buttons_alone_are_bound_is_saved_live() -> None:
     assert (body["mode"], {path["binding"] for path in body["paths"]}) == ("live", {"frozen"})
     widget = await Widget.objects.aget()
     refreshed = await send(server, ana, "post", f"widgets/{widget.pk}/refresh/")
-    assert read(refreshed, "refresh") == {"paths": []}
+    assert read(refreshed, "refresh") == {"paths": [], "version": 1}
     assert await _agreed(server, ana, widget) == {"status": "ok"}
 
 

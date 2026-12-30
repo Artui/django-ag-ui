@@ -194,11 +194,13 @@ class WidgetsView:
             self._policy, request, widget
         )
         if "clientResults" not in body:
-            return await self._refresher.first_leg(request, widget, seconds)
+            answer = await self._refresher.first_leg(request, widget, seconds)
+            return answer | {"version": widget.version}
         results = body["clientResults"]
         if not isinstance(results, dict):
             raise WidgetRequestError(400, "clientResults must be an object", field="clientResults")
-        return await self._refresher.second_leg(request, widget, seconds, results)
+        answer = await self._refresher.second_leg(request, widget, seconds, results)
+        return answer | {"version": widget.version}
 
     async def _act(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, Any]:
         """Only the name, the context and the consent are read: the binding says what to call."""
@@ -291,6 +293,7 @@ class WidgetsView:
             "paths": widget_paths(widget),
             "actions": widget_actions(widget),
             "minRefreshSeconds": refresh_seconds(self._policy, request, widget),
+            "version": widget.version,
         }
 
     def _delete(self, request: HttpRequest, widget: AbstractWidget) -> None:

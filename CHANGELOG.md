@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A saved widget's `version` is in its fetch, in each refresh and in what `read_widget` tells the agent**, so an open
+  page or an agent can notice that the widget's content was replaced after it was read. Sharing a widget leaves it as it
+  is. A list row and the answer to a save do not have it. See [Which version an answer is
+  of](https://artui.github.io/django-ag-ui/widgets/#which-version-an-answer-is-of).
+
 ## [0.139.0] — 2026-12-30
 
 ### Added

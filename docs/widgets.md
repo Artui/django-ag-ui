@@ -470,6 +470,14 @@ One viewer refreshes one widget once an interval: 60 seconds, or longer where th
 `refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, one
 refresh passes early, so the viewer sees what they changed.
 
+### Which version an answer is of
+
+A widget's `version` starts at 1 and goes up by one each time `save_widget` replaces its content.
+Sharing a widget, taking it back and pinning it leave it alone. The fetch has it, and so has every
+refresh, both the first answer and the one after the browser's calls: there it is the version whose
+recipe was read. So a page that holds one version and is told another fetches the widget again.
+Compare them for equality only. A list row and the answer to a save have no `version`.
+
 ## Asking the chat about a widget
 
 A person can ask the chat about a saved widget. The web component, from 0.44.0, puts a button on the
@@ -516,8 +524,8 @@ only in what the saver gets. The person chooses the part:
 | `both` | All of it |
 | Anything else | The same as `widget` |
 
-Every answer also has the widget's `id`, `title`, `scope` and `mode`, and a snapshot's `savedAt` and
-`savedBy`. Text inside a component is part of the surface, so `widget` includes it.
+Every answer also has the widget's `id`, `title`, `scope`, `mode` and [`version`](#which-version-an-answer-is-of),
+and a snapshot's `savedAt` and `savedBy`. Text inside a component is part of the surface, so `widget` includes it.
 
 For `data` and `both`, the tool refreshes a live widget first, as this person and with the same
 checks as the [refresh route](#which-tools-a-refresh-may-call). Each bound path then says what became

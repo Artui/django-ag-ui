@@ -93,6 +93,14 @@
           "type": "array",
           "items": { "$ref": "#/$defs/scope" },
           "uniqueItems": true
+        },
+        "deletable": {
+          "description": "Whether this caller may delete the widget with DELETE <url><id>/. Absent, an element offers the delete.",
+          "type": "boolean"
+        },
+        "shareRefused": {
+          "description": "The one thing that keeps this caller from sharing the widget: frozen_path, some of its data was fixed when it was saved. Absent where nothing does, and where the caller could not share it anyway. An element says nothing for a word it does not know.",
+          "type": "string"
         }
       },
       "additionalProperties": true
@@ -134,7 +142,8 @@
         "operations": { "type": "array", "items": { "type": "object" } },
         "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
-        "minRefreshSeconds": { "type": "integer", "minimum": 0 }
+        "minRefreshSeconds": { "type": "integer", "minimum": 0 },
+        "version": { "type": "integer", "minimum": 1 }
       },
       "additionalProperties": true
     },
@@ -177,7 +186,8 @@
       "required": ["paths"],
       "properties": {
         "paths": { "type": "array", "items": { "$ref": "#/$defs/refreshPath" } },
-        "clientCalls": { "type": "array", "items": { "$ref": "#/$defs/clientCall" } }
+        "clientCalls": { "type": "array", "items": { "$ref": "#/$defs/clientCall" } },
+        "version": { "type": "integer", "minimum": 1 }
       },
       "additionalProperties": true
     },
@@ -230,7 +240,7 @@
         "error": { "type": "string" },
         "field": { "type": "string" },
         "reason": {
-          "description": "On a 409 to a save under a saveKey: still_saving, the first save has not ended, or body_changed, it was made from another body.",
+          "description": "On a 409 to a save under a saveKey: still_saving, the first save has not ended, or body_changed, it was made from another body. On a 400 whose field is scope, to a save or a PATCH: frozen_path, a live widget with a frozen path is not shared, unavailable_button, a button would stop working once shared, or no_viewer, nobody would see it once taken back. An element shows the error for a word it does not know.",
           "type": "string"
         }
       },

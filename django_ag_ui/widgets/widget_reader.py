@@ -23,7 +23,7 @@ from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
 _logger = logging.getLogger(__name__)
 _WIDGET_CONTEXT = "widget"
-_WIDGET_KEYS = ("id", "title", "scope", "mode", "savedAt", "savedBy")
+_WIDGET_KEYS = ("id", "title", "scope", "mode", "savedAt", "savedBy", "version")
 _SURFACE_KEYS = ("catalogId", "operations", "actions")
 _DATA_KEYS = ("data", "paths", "minRefreshSeconds")
 # What the person chose to ask about; a value this release does not know shares the least.
@@ -34,6 +34,7 @@ Read the saved widget this person is asking about.
 
 Call this when they ask about "this widget", or about a saved widget the application says the
 conversation is about. It takes no arguments and reads that one widget, as this person may see it.
+`version` and `scope` name the widget as it was when you read it: either may change afterwards.
 
 `operations` is what draws the widget and `data` the values it shows. Either is absent when the
 person did not ask about it. Each bound entry of `paths` has a `status`:
