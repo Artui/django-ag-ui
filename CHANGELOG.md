@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.142.0] — 2026-12-30
+
+### Changed
+
+- **A prompt that a compaction dropped can be edited or asked again on a resumed run.** It ended in `RUN_ERROR`. The
+  model now reads the turns before it from the stored thread, in full, and the run may compact them again. A run
+  recorded before 0.134.0, or in a thread where two prompts share an id, is still refused, and the error says "was
+  compacted out of" only where there was a compaction.
+- **A run that is sent the thread's first prompt again and fails before any reply leaves nothing to resume** also where
+  the prompt was one of several, or is edited and sent with others. A resume of that run is a `404`. It already was where
+  the thread's first turn held that prompt alone and it was sent alone.
+- **An approval posted with the first of several prompts that led to its call is a `400`**, as it already was with the
+  last of them: a prompt sent again takes back the call.
+
+### Fixed
+
+- **The model no longer reads what an edit or a resend cut.** Where the prompt was one of several sent in one turn, its run
+  had failed before any reply, or it was posted ahead of a new one, the model still read the old text and what followed
+  it, ahead of the new text, on that run and on every resume after it. A summary could tell it of them too. Without a
+  conversation store, it can still read them after a compaction, and keeps the summary of the turns before the prompt.
+- **A run that fails after a tool call and a compaction still records the thread's prompts**, so that they can be sent
+  again. A resume of it was refused.
+- **A file sent with an edited prompt stays** in more threads whose run was killed and whose start was not saved: a
+  compaction could remove the prompt before the run took a snapshot.
+
 ## [0.141.0] — 2026-12-30
 
 ### Added
@@ -7658,7 +7683,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...HEAD
+[0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0
 [0.141.0]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...v0.141.0
 [0.140.0]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...v0.140.0
 [0.139.0]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...v0.139.0

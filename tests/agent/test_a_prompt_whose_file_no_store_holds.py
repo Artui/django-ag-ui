@@ -23,7 +23,7 @@ _STEPS = "r1-c1 =r1-c1 r1-c2 =r1-c2 A1"
 @pytest.mark.parametrize(
     ("first", "edited", "whole", "left"),
     [
-        pytest.param("u1 u2", "u1#", "u1# ", "", id="edited"),
+        pytest.param("u1 u2", "u1#", "u1# ", "u1# ", id="edited"),
         pytest.param(
             "u1 u2@",
             "u2# r0-c1?",
@@ -80,8 +80,7 @@ async def test_an_edited_prompt_keeps_its_new_text_and_a_stored_file_in_every_la
     await played.run("r3", "r2", "u5", "A3 KILLED")
     await played.run("r4", "r3", "u6", "Done")
 
-    left = whole if started else whole.replace("!", "")
-    assert played.told() == f"{left} {_STEPS} u4 A2 u5 A3 u6 Done"
+    assert played.told() == f"{whole} {_STEPS} u4 A2 u5 A3 u6 Done"
 
 
 @_STARTED

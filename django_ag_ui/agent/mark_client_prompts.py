@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Any
 
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRequestNode, RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelMessage, ModelRequest
 
@@ -33,6 +33,12 @@ class MarkClientPrompts(AbstractCapability[Any]):
 
     async def before_node_run(self, ctx: RunContext[Any], *, node: Any) -> Any:
         self._mark(ctx.messages)
+        # A request not sent yet is in no history, and a compaction may keep nothing before it.
+        if isinstance(node, ModelRequestNode) and self._thread is not None:
+            node.request.metadata = {
+                **(node.request.metadata or {}),
+                ThreadPrompt.KEY: self._thread,
+            }
         return node
 
     def _mark(self, messages: Sequence[ModelMessage]) -> None:

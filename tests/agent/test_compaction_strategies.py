@@ -32,6 +32,7 @@ from django_ag_ui import COMPACTION_ACTIVITY_TYPE, CompactionObserver
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import DETACH_PROP
+from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import (
     _activity_snapshots,
@@ -319,6 +320,7 @@ async def test_an_edit_of_a_compacted_away_turn_is_refused_before_the_run(
     await _drain(await view(_post(_body(_long_thread(), run_id="r1"))))
     before = _row(store)
     seen.clear()
+    await saved_by_an_older_release()
     edited = [_user("u5", "question 5, edited")]
     forked = _post(_body(edited, run_id="r2", thread_id="t2"))
     body = await _drain(await view(forked, resume_from="r1"))
@@ -394,6 +396,7 @@ async def test_a_refused_edit_leaves_the_threads_status_and_the_next_turn_runs(
     request = AsyncRequestFactory().get("/")
     request.user = user
     before = (await runs.get_many(["t1"], request=request))["t1"], _row(store)
+    await saved_by_an_older_release()
     edited = json.loads(_body([_user("u5", "edited")], run_id="r2"))
     edited["forwardedProps"] = {DETACH_PROP: detach}
     refused = await _drain(await view(_post(json.dumps(edited).encode()), resume_from="r1"))

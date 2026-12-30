@@ -8,6 +8,11 @@ This page is for whoever changes how a run is saved or resumed. What a host sees
 **The stored row is the thread.** The thread a run leaves is the row it began on, then its new turn, then its own
 steps. The model's history decides only what the model reads, so a compaction changes nothing in the thread.
 
+The other way round, the thread can decide what the model reads. A prompt that is sent again cuts the history where its
+request records it. Where a compaction removed that request, or left a summary ahead of it, which may tell of what is
+cut, the model reads the row up to the prompt instead. With no row, or where a call ahead of the prompt still waits, the
+history is cut at that request, if it still holds it, and the summary stays.
+
 The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
 with the steps. `OnceResumable` finds that first step. It is not sooner, because a run killed before it cannot be
 resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later

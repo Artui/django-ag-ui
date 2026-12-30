@@ -287,8 +287,8 @@ async def test_a_prompt_posted_again_by_the_resume_is_stored_once_as_its_new_tur
     await thread.turn("m3", source="m2", notes=[], posted=[_user("m2", "m2")])
 
     assert _ids(thread) == ["m1", "m2"]
-    # The model was sent the call the killed run had made; the thread drops it with its answer.
-    assert "c1" in str(thread.seen[-1])
+    # The call the killed run had made goes from the thread and from what the model is sent.
+    assert "c1" not in str(thread.seen[-1])
     assert [message["role"] for message in thread.row] == ["user", "assistant"] * 2
 
 
