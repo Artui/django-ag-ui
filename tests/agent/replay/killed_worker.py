@@ -10,6 +10,8 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredThreadRun
 
+from tests.agent.is_start_save import is_start_save
+
 
 class KilledWorker:
     """The three stores of a mount whose worker can die: what they are told after that is lost.
@@ -33,7 +35,9 @@ class _Conversations(DefaultConversationStore):
         self._worker = worker
 
     async def save(self, conversation: Any, **options: Any) -> Any:
-        if not self._worker.killed:
+        if self._worker.gone:
+            return None
+        if not self._worker.killed or is_start_save(conversation):
             return await super().save(conversation, **options)
 
 

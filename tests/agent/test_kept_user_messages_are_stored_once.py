@@ -183,7 +183,7 @@ async def test_a_resume_of_a_run_that_was_never_saved_stores_its_prompt_from_the
     thread = await _two_turns(private=private)
     before = thread.row
     await thread.turn("third", source="second", calls=calls, killed=True)
-    assert thread.row == before
+    assert thread.row == [*before, _user("third", "third")]
 
     await thread.turn("fourth", source="third")
 
@@ -209,7 +209,7 @@ async def test_a_prompt_typed_twice_is_stored_twice(calls: int, killed: bool) ->
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_an_unsaved_prompt_that_reads_like_a_later_stored_one_is_added() -> None:
+async def test_an_unsaved_prompt_that_reads_like_a_later_stored_one_takes_its_place() -> None:
     thread = await _two_turns()
     await thread.turn("m3", "go on", source="second", calls=1, killed=True)
     await thread.turn("m4", "go on", source="second")
@@ -217,7 +217,8 @@ async def test_an_unsaved_prompt_that_reads_like_a_later_stored_one_is_added() -
     await thread.turn("m5", "go on", source="m3")
 
     prompts = [m["id"] for m in thread.row if m["role"] == "user"]
-    assert prompts == ["first", "second", "m4", "m3", "m5"]
+    assert prompts == ["first", "second", "m3", "m5"]
+    assert _said(thread.row)[-4:] == ["go on", "answer 3", "go on", "answer 5"]
 
 
 @pytest.mark.parametrize("keeps", [True, False])
@@ -382,8 +383,9 @@ def _showing(name: str, text: str, *, inline: bool = False) -> list[dict[str, An
 async def _after_an_unsaved_prompt(
     stored: Any, unsaved: Any, *, unnamed: bool = False
 ) -> _KeepingThread:
-    """A resume beside a saved ``stored`` prompt; an ``unnamed`` one shares the next's request."""
+    """A branch without ``stored`` is resumed; an ``unnamed`` prompt shares the next's request."""
     thread = await _two_turns()
+    before = thread.row
     await thread.turn("lost", unsaved, source="second", calls=1, killed=True)
     source = "lost"
     if unnamed:
@@ -391,7 +393,7 @@ async def _after_an_unsaved_prompt(
         source = "after"
     await thread.turn("next", "a longer question", source=source, killed=True)
     await thread.turn("stored", stored, source="second")
-    before = thread.row
+    assert _prompt_ids(thread) == ["first", "second", "stored"]
 
     await thread.turn("new", source="next")
 
@@ -404,19 +406,20 @@ def _prompt_ids(thread: _KeepingThread) -> list[str]:
     return [message["id"] for message in thread.row if message["role"] == "user"]
 
 
-_BOTH = ["first", "second", "stored", "lost", "next", "new"]
+_BRANCH = ["first", "second", "lost", "next", "new"]
 
 
 @pytest.mark.parametrize("inline", [False, True], ids=["address", "bytes"])
 @pytest.mark.django_db(transaction=True)
-async def test_two_prompts_with_the_same_text_and_different_files_are_both_stored(
+async def test_a_prompt_with_the_text_of_a_stored_one_is_stored_with_its_own_file(
     inline: bool,
 ) -> None:
     stored, unsaved = (_showing(name, "look", inline=inline) for name in "ab")
 
     thread = await _after_an_unsaved_prompt(stored, unsaved)
 
-    assert _prompt_ids(thread) == _BOTH
+    assert _prompt_ids(thread) == _BRANCH
+    assert _contents(thread.row, "user") == ["first", "second", unsaved, *_AFTER]
 
 
 @pytest.mark.parametrize(
@@ -425,13 +428,13 @@ async def test_two_prompts_with_the_same_text_and_different_files_are_both_store
     ids=["same", "ends-like-a-shortened-one", "same-ending"],
 )
 @pytest.mark.django_db(transaction=True)
-async def test_a_typed_prompt_that_reads_like_a_stored_one_is_stored_too(
+async def test_a_typed_prompt_that_reads_like_a_stored_one_is_told_from_it(
     stored: str, unsaved: str
 ) -> None:
     thread = await _after_an_unsaved_prompt(stored, unsaved)
 
-    assert _prompt_ids(thread) == _BOTH
-    assert _contents(thread.row, "user") == ["first", "second", stored, unsaved, *_AFTER]
+    assert _prompt_ids(thread) == _BRANCH
+    assert _contents(thread.row, "user") == ["first", "second", unsaved, *_AFTER]
 
 
 _AFTER = ["a longer question", "new"]
@@ -444,10 +447,8 @@ async def test_a_file_tells_a_prompt_that_lost_its_id_from_a_stored_one(inline: 
 
     thread = await _after_an_unsaved_prompt(stored, unsaved, unnamed=True)
 
-    said = _contents(thread.row, "user")
-    assert said[2] == stored
-    assert said[3] == unsaved
-    assert said[4:] == ["one more question", *_AFTER]
+    said = ["first", "second", unsaved, "one more question", *_AFTER]
+    assert _contents(thread.row, "user") == said
 
 
 @pytest.mark.django_db(transaction=True)
@@ -455,5 +456,5 @@ async def test_a_typed_ending_is_not_taken_for_a_shortened_prompt() -> None:
     # The copy of the longer prompt beside it is whole, so the compaction shortened neither.
     thread = await _after_an_unsaved_prompt("fix the bug", "fix[...]", unnamed=True)
 
-    said = ["first", "second", "fix the bug", "fix[...]", "one more question", *_AFTER]
+    said = ["first", "second", "fix[...]", "one more question", *_AFTER]
     assert _contents(thread.row, "user") == said

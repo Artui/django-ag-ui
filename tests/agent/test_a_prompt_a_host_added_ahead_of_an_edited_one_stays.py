@@ -47,12 +47,10 @@ async def test_a_prompt_added_ahead_of_one_that_a_second_killed_run_edited_stays
     assert played.told() == "u1 A0 host u2* r3-c1 =r3-c1 A3 u4 Done"
 
 
-@pytest.mark.parametrize(
-    ("kills", "added"), [(False, ""), (True, "host ")], ids=["saved", "killed"]
-)
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
 @pytest.mark.parametrize("sent", ["u2", "u2*"])
-async def test_only_a_killed_run_keeps_a_prompt_added_ahead_of_it_before_it_began(
-    sent: str, kills: bool, added: str
+async def test_a_prompt_added_before_a_run_began_stays_ahead_of_the_one_it_was_sent(
+    sent: str, kills: bool
 ) -> None:
     played = _Played(kills=kills, keep=1)
     await played.run("r0", None, "u1! u2", "send draw A0")
@@ -61,7 +59,7 @@ async def test_only_a_killed_run_keeps_a_prompt_added_ahead_of_it_before_it_bega
 
     await played.run("r2", "r1", "u3", "Done")
 
-    assert played.told() == f"u1! {added}{sent} r1-c1 =r1-c1 A1 u3 Done"
+    assert played.told() == f"u1! host {sent} r1-c1 =r1-c1 A1 u3 Done"
 
 
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
@@ -81,7 +79,7 @@ async def test_a_prompt_added_between_two_killed_runs_ahead_of_one_the_first_edi
 
 
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
-async def test_a_prompt_added_before_a_run_that_was_not_compacted_goes_with_the_edit(
+async def test_a_prompt_added_before_a_run_that_was_not_compacted_stays_ahead_of_the_edit(
     kills: bool,
 ) -> None:
     played = _Played(kills=kills)
@@ -92,19 +90,17 @@ async def test_a_prompt_added_before_a_run_that_was_not_compacted_goes_with_the_
 
     await played.run("r3", "r2", "u3", "Done")
 
-    assert played.told() == "u1 A0 u2* A2 u3 Done"
+    assert played.told() == "u1 A0 host u2* A2 u3 Done"
 
 
 def _with_a_prompt_first(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"id": "host", "role": "user", "content": "host", "metadata": {"m": "host"}}, *held]
 
 
-@pytest.mark.parametrize(
-    ("kills", "added"), [(False, ""), (True, "host ")], ids=["saved", "killed"]
-)
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
 @pytest.mark.parametrize("sent", ["u2", "u2*"])
-async def test_only_a_killed_run_keeps_a_prompt_added_to_a_whole_thread_ahead_of_a_turn_before_it(
-    sent: str, kills: bool, added: str
+async def test_a_prompt_added_to_a_whole_thread_ahead_of_a_turn_before_the_run_stays(
+    sent: str, kills: bool
 ) -> None:
     played = _Played(kills=kills)
     await played.run("r0", None, "u1", "draw A0")
@@ -114,7 +110,7 @@ async def test_only_a_killed_run_keeps_a_prompt_added_to_a_whole_thread_ahead_of
 
     await played.run("r3", "r2", "u3", "Done")
 
-    assert played.told() == f"{added}u1 r0-c1 =r0-c1 A0 {sent} A2 u3 Done"
+    assert played.told() == f"host u1 r0-c1 =r0-c1 A0 {sent} A2 u3 Done"
 
 
 def _reworded(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -123,9 +119,9 @@ def _reworded(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
-@pytest.mark.parametrize(("again", "read"), [("u2", "u2"), ("u2*", "u2 edited")])
-async def test_only_a_killed_run_keeps_the_words_a_host_gave_a_prompt_before_it_began(
-    again: str, read: str, kills: bool
+@pytest.mark.parametrize("again", ["u2", "u2*"])
+async def test_the_words_a_host_gave_a_prompt_before_a_run_began_stay(
+    again: str, kills: bool
 ) -> None:
     played = _Played(kills=kills, keep=3)
     await played.run("r0", None, "u1", "draw A0")
@@ -137,4 +133,4 @@ async def test_only_a_killed_run_keeps_the_words_a_host_gave_a_prompt_before_it_
     await played.run("r4", "r3", "u4", "Done")
 
     said = [m["content"] for m in played.thread if m.get("metadata") == {"m": "u2"}]
-    assert said == (["as the host put it"] if kills else [read])
+    assert said == ["as the host put it"]

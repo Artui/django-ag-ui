@@ -14,7 +14,7 @@ class Step:
     posted: list[dict[str, Any]]
     # Posts the client's whole thread ahead of ``posted``.
     whole: bool
-    # One entry a request: a tool's name, ``think``, ``FAIL`` or the answer.
+    # One entry a request: a tool's name, ``paint``, ``think``, ``FAIL``, ``BREAK`` or the answer.
     script: list[str]
     killed: bool
 

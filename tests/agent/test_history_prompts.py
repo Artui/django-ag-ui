@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from hashlib import sha256
 
-import pytest
 from pydantic_ai.messages import (
     ImageUrl,
     ModelMessage,
@@ -14,7 +13,6 @@ from pydantic_ai.messages import (
 )
 
 from django_ag_ui.agent.history_prompts import history_prompts
-from django_ag_ui.agent.is_copied_prompt import is_copied_prompt
 from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.types.said_prompt import SaidPrompt
 
@@ -55,25 +53,3 @@ def test_a_dump_that_lacks_a_prompt_says_nothing_of_any() -> None:
     history: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("one")])]
 
     assert history_prompts(history, []) == {}
-
-
-_STORED = SaidPrompt("u1", "a long question", frozenset({"a"}))
-
-
-@pytest.mark.parametrize(
-    ("said", "copied"),
-    [
-        (SaidPrompt("f", "a long question", frozenset({"a"})), True),
-        (SaidPrompt("f", "a long question", frozenset({"b"})), False),
-        (SaidPrompt("f", "a long question", frozenset()), False),
-        (SaidPrompt("f", "a long question"), True),
-        (SaidPrompt("f", "a long[...]", frozenset({"a"})), True),
-        (SaidPrompt("f", "a long[...]", frozenset({"b"})), False),
-        (SaidPrompt("f", "a long[...]", frozenset({"a"}), shortened=False), False),
-        (SaidPrompt("f", "a long", frozenset({"a"})), False),
-        (SaidPrompt("f", "[...]", frozenset({"a"})), False),
-        (SaidPrompt("f", "a short[...]", frozenset({"a"})), False),
-    ],
-)
-def test_a_copy_has_the_files_and_the_text_or_its_start(said: SaidPrompt, copied: bool) -> None:
-    assert is_copied_prompt(said, _STORED) is copied

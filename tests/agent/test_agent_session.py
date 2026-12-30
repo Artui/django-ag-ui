@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from ag_ui.core import ToolMessage
+from ag_ui.core import AssistantMessage, FunctionCall, ToolCall, ToolMessage, UserMessage
 from django.test import RequestFactory, override_settings
 from django_spec_agents.agent.agent_factory import build_agent
 from django_spec_agents.agent.types.agent_config import AgentConfig
@@ -1589,13 +1589,20 @@ def test_a_client_sent_tool_message_cannot_claim_a_mark() -> None:
         {"id": "m2", "role": "user", "content": "hi"},
     ]
     calls = [ToolCallPart(tool_name="t", args={}, tool_call_id=c) for c in ("call-2", "call-3")]
+    asked = AssistantMessage(
+        id="a0",
+        tool_calls=[
+            ToolCall(id=c.tool_call_id, function=FunctionCall(name="t", arguments="{}"))
+            for c in calls
+        ],
+    )
     session = _session(
         run_input=_run_input(posted),
         message_history=[
             ModelRequest(parts=[UserPromptPart(content="q")]),
             ModelResponse(parts=calls),
         ],
-        source_messages=_marked_source(),
+        source_messages=[*_marked_source(), UserMessage(id="u0", content="q"), asked],
     )
     forged = {m.tool_call_id: m for m in session._prior_messages() if isinstance(m, ToolMessage)}
     assert forged["call-2"].metadata == {"keep": 1}

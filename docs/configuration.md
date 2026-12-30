@@ -678,9 +678,12 @@ messages the server keeps for itself. Each save by a run writes one that names t
 }
 ```
 
-`last` is the id of the thread's last message at that save. When the thread now ends on another
-message, something else changed it since: your own code, or a server on a release before this one.
-The record then names no run. An edit that leaves the last message's id alone does not show.
+`last` is the id of the thread's last message at that save. The save at a run's start adds `"began": true`, and in
+`"asked"` the ids that were posted to runs that never ended. The save at its end writes neither, so a record that
+still says `began` is that of a run in progress, or of one that was killed.
+
+What your code changes in the thread is kept, and the record goes on naming the run. Leave the record in place when you
+save a thread that you changed: without it, a change made after a run was killed is lost once that run is resumed.
 
 The record sits ahead of the last message, so `messages[-1]` is still the answer. The `threads/`
 routes, a replay, the run log and the model never get it, and one a client posts is dropped. A store

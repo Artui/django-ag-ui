@@ -24,6 +24,7 @@ from pydantic_ai_harness.compaction import (
 )
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from tests.agent.is_start_save import is_start_save
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import (
     _assert_no_id_twice,
@@ -45,7 +46,7 @@ class _KilledStore(_ThreadStore):
     killed = False
 
     async def save(self, conversation: Conversation, *, request: Any) -> None:
-        if not self.killed:
+        if not self.killed or is_start_save(conversation):
             await super().save(conversation, request=request)
 
 
@@ -177,7 +178,7 @@ async def test_a_resume_of_a_compacting_run_that_was_never_saved_keeps_the_store
     thread = await _two_turns(capabilities)
     before = thread.row
     await thread.turn("third", source="second", killed=True)
-    assert thread.row == before
+    assert thread.row == [*before, _user("third", "third")]
     thread.seen.clear()
 
     await thread.turn("new", source="third")
@@ -186,8 +187,8 @@ async def test_a_resume_of_a_compacting_run_that_was_never_saved_keeps_the_store
     after = thread.row
     assert after[: len(before)] == before
     asks = capabilities in (_summarizing, _sliding)
-    unsaved = ["call", "result", "done"] if asks else ["third", "done"]
-    assert _said(after[len(before) :]) == [*unsaved, "new", "done"]
+    steps = ["call", "result", "done"] if asks else ["done"]
+    assert _said(after[len(before) :]) == ["third", *steps, "new", "done"]
     _assert_no_id_twice(after)
     _assert_no_summary(after)
     thread.seen.clear()
@@ -195,8 +196,8 @@ async def test_a_resume_of_a_compacting_run_that_was_never_saved_keeps_the_store
     await thread.turn("next", before=after)
 
     if asks:  # The others compact this turn again first.
-        assert _prompts(thread.seen[0]) == ["first", "second", "new", "next"]
-    assert _contents(thread.row, "user")[:2] == ["first", "second"]
+        assert _prompts(thread.seen[0]) == ["first", "second", "third", "new", "next"]
+    assert _contents(thread.row, "user")[:3] == ["first", "second", "third"]
 
 
 @_BETWEEN_STEPS
@@ -206,13 +207,15 @@ async def test_a_second_resume_keeps_the_stored_turns_too(capabilities: _Capabil
     before = thread.row
     await thread.turn("third", source="second", killed=True)
     await thread.turn("new", source="third", killed=True)
-    assert thread.row == before
+    third = ["third", "call", "result", "done"]
+    assert thread.row[: len(before)] == before
+    assert _said(thread.row[len(before) :]) == [*third, "new"]
 
     await thread.turn("newer", source="new")
 
     after = thread.row
     assert after[: len(before)] == before
-    assert _said(after[len(before) :]) == ["call", "result", "done", "new", "done", "newer", "done"]
+    assert _said(after[len(before) :]) == [*third, "new", "done", "newer", "done"]
     _assert_no_id_twice(after)
     _assert_no_summary(after)
 
@@ -240,13 +243,14 @@ async def test_a_fork_of_a_compacting_run_that_was_never_saved_copies_the_stored
     capabilities: _Capabilities,
 ) -> None:
     thread = await _two_turns(capabilities)
-    before = thread.row
     await thread.turn("third", source="second", killed=True)
+    before = thread.row
 
     await thread.turn("new", source="third", thread_id="t2")
 
     forked = _row(thread.store, "t2")
     assert forked[: len(before)] == before
+    assert _contents(forked, "user") == ["first", "second", "third", "new"]
     assert _said(forked)[-2:] == ["new", "done"]
     _assert_no_id_twice(forked)
     _assert_no_summary(forked)
@@ -285,13 +289,11 @@ async def test_a_saved_run_that_called_a_private_tool_is_not_stored_twice() -> N
     await thread.turn("fourth", source="peek")
     assert thread.row[: len(saved)] == saved
     assert _said(thread.row[len(saved) :])[0] == "fourth"
-    before = thread.row
 
     await thread.turn("new", source="peek")
 
-    # Only what it says is left of the run, which tells no turn for sure.
-    assert thread.row[: len(before)] == before
-    assert _said(thread.row[len(before) :])[0] == "new"
+    assert thread.row[: len(saved)] == saved
+    assert _said(thread.row[len(saved) :]) == ["new", "peeked 6"]
 
 
 @pytest.mark.parametrize("killed", [True, False])
@@ -310,47 +312,55 @@ async def test_a_run_that_failed_with_only_private_calls_left_keeps_the_stored_t
     assert _compacted(thread.seen[-1])
     assert "peek" not in _prompts(thread.seen[-1])
     before = thread.row
-    assert _contents(before, "user") == ["first", "second", *([] if killed else ["peek"])]
+    assert _contents(before, "user") == ["first", "second", "peek"]
 
     await thread.turn("new", source="peek")
 
-    assert thread.row[: len(before)] == before
+    # A saved run that failed loses its thoughts at the next run; a killed one keeps them.
+    kept = before if killed else [turn for turn in before if turn["role"] != "reasoning"]
+    assert thread.row[: len(kept)] == kept
     assert _contents(thread.row, "user")[-1] == "new"
     _assert_no_id_twice(thread.row)
     _assert_no_summary(thread.row)
     thoughts = _contents(thread.row, "reasoning")
     assert len(thoughts) == len(set(thoughts))
-    assert bool(thoughts) is thinks
+    assert bool(thoughts) is (thinks and killed)
 
 
-# --- What cannot be told from a run that was never saved, and keeps its turns too ---
+# --- Another branch's turn, which goes after a compaction too ---
 
 
 @_STRATEGIES
 @pytest.mark.django_db(transaction=True)
-async def test_a_turn_saved_after_the_unsaved_run_is_kept(capabilities: _Capabilities) -> None:
+async def test_a_turn_saved_after_the_unsaved_run_goes_when_that_one_is_resumed(
+    capabilities: _Capabilities,
+) -> None:
     thread = await _two_turns(capabilities)
+    before = thread.row
     await thread.turn("third", source="second", killed=True)
     await thread.turn("fourth", source="second")
-    before = thread.row
+    assert _said(thread.row[len(before) :]) == ["fourth", "done"]
 
     await thread.turn("new", source="third")
 
     assert thread.row[: len(before)] == before
-    assert _contents(thread.row, "user")[-1] == "new"
+    asks = capabilities in (_summarizing, _sliding)
+    steps = ["call", "result", "done"] if asks else ["third", "done"]
+    assert _said(thread.row[len(before) :]) == [*steps, "new", "done"]
     _assert_no_id_twice(thread.row)
 
 
 @_BETWEEN_STEPS
 @pytest.mark.django_db(transaction=True)
-async def test_a_turn_saved_after_an_unsaved_resume_of_a_compacted_run_is_kept(
+async def test_a_turn_saved_after_an_unsaved_resume_of_a_compacted_run_goes_with_its_resume(
     capabilities: _Capabilities,
 ) -> None:
     thread = await _two_turns(capabilities)
     await thread.turn("third", source="second")
+    before = thread.row
     await thread.turn("fourth", source="third", killed=True)
     await thread.turn("fifth", source="third")
-    before = thread.row
+    assert _said(thread.row[len(before) :]) == ["fifth", "done"]
 
     await thread.turn("new", source="fourth")
 
@@ -361,14 +371,14 @@ async def test_a_turn_saved_after_an_unsaved_resume_of_a_compacted_run_is_kept(
 
 @_BETWEEN_STEPS
 @pytest.mark.django_db(transaction=True)
-async def test_a_turn_saved_after_the_compacted_run_was_cut_from_the_row_is_kept(
+async def test_a_turn_that_cut_the_compacted_run_from_the_row_goes_when_that_one_is_resumed(
     capabilities: _Capabilities,
 ) -> None:
     thread = await _two_turns(capabilities)
+    before = thread.row
     await thread.turn("third", source="second")
     await thread.turn("fourth", source="second")
-    before = thread.row
-    assert _contents(before, "user") == ["first", "second", "fourth"]
+    assert _said(thread.row[len(before) :]) == ["fourth", "done"]
 
     await thread.turn("new", source="third")
 
@@ -377,18 +387,19 @@ async def test_a_turn_saved_after_the_compacted_run_was_cut_from_the_row_is_kept
     _assert_no_id_twice(thread.row)
 
 
-@_BETWEEN_STEPS
+@pytest.mark.parametrize(("capabilities", "read"), [(_summarizing, []), (_sliding, ["first"])])
 @pytest.mark.django_db(transaction=True)
-async def test_another_conversations_row_is_kept(capabilities: _Capabilities) -> None:
+async def test_another_conversations_row_is_replaced_by_what_the_resumed_run_read(
+    capabilities: _Capabilities, read: list[str]
+) -> None:
     thread = await _two_turns(capabilities)
     await thread.turn("third", source="second", killed=True)
     await thread.turn("something else")
-    before = thread.row
+    assert _said(thread.row) == ["something else", "done"]
 
     await thread.turn("new", source="third")
 
-    assert thread.row[: len(before)] == before
-    assert _said(thread.row)[-5:] == ["call", "result", "done", "new", "done"]
+    assert _said(thread.row) == [*read, "call", "result", "done", "new", "done"]
     _assert_no_id_twice(thread.row)
 
 
@@ -409,22 +420,25 @@ async def test_without_a_compaction_a_turn_after_the_unsaved_run_is_replaced() -
 
 
 @pytest.mark.parametrize(
-    ("capabilities", "kept"),
-    [(list, False), (_summarizing, True), (_sliding, True)],
+    ("capabilities", "steps"),
+    [
+        (list, ["done"]),
+        (_summarizing, ["call", "result", "done"]),
+        (_sliding, ["call", "result", "done"]),
+    ],
     ids=["uncompacted", "summarized", "slid"],
 )
 @pytest.mark.django_db(transaction=True)
-async def test_resuming_an_unsaved_branch_drops_later_turns_unless_it_compacted(
-    capabilities: _Capabilities, kept: bool
+async def test_an_unsaved_branch_drops_the_later_turns_as_it_begins(
+    capabilities: _Capabilities, steps: list[str]
 ) -> None:
     thread = await _two_turns(capabilities)
     await thread.turn("third", source="first", killed=True)
-    assert "second" in _said(thread.row)
+    assert _said(thread.row) == ["first", "done", "third"]
 
     await thread.turn("new", source="third")
 
-    assert "first" in _said(thread.row)
-    assert ("second" in _said(thread.row)) is kept
+    assert _said(thread.row) == ["first", "done", "third", *steps, "new", "done"]
 
 
 @pytest.mark.django_db(transaction=True)

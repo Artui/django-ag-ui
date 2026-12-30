@@ -81,7 +81,7 @@ async def test_a_prompt_that_comes_back_does_not_come_after_its_answer(keep: int
     assert played.told() in ("u1* r1-c1 =r1-c1 A1 u2 Done", "r1-c1 =r1-c1 A1 u2 Done")
 
 
-async def test_a_prompt_posted_beside_one_sent_again_is_not_taken_for_one_taken_out() -> None:
+async def test_a_prompt_that_an_edit_replaced_stays_out_when_the_edit_is_sent_again() -> None:
     played = _Played(keep=1)
     await played.run("r0", None, "u1", "A0")
     await played.run("r1", "r0", "u2 u3", "A1")
@@ -89,10 +89,10 @@ async def test_a_prompt_posted_beside_one_sent_again_is_not_taken_for_one_taken_
 
     await played.run("r3", "r2", "u2*", "Done")
 
-    assert played.told() == "u1 A0 u3 u2* Done"
+    assert played.told() == "u1 A0 u2* Done"
 
 
-async def test_a_prompt_taken_out_and_then_sent_again_leaves_its_old_answer_behind() -> None:
+async def test_a_prompt_taken_out_and_then_sent_again_follows_the_answer_the_host_left() -> None:
     played = _Played(keep=1)
     await played.run("r0", None, "u1", "draw A0")
     await played.run("r1", "r0", "u1* u2", "A1")
@@ -100,11 +100,11 @@ async def test_a_prompt_taken_out_and_then_sent_again_leaves_its_old_answer_behi
 
     await played.run("r2", "r1", "u2* u3", "Done")
 
-    assert played.told() == "u1* u2* u3 Done"
+    assert played.told() == "u1* A1 u2* u3 Done"
 
 
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
-async def test_an_answer_taken_out_of_a_thread_that_is_read_whole_doubles_no_call(
+async def test_an_answer_taken_out_of_a_thread_that_is_read_whole_stays_out_and_doubles_no_call(
     kills: bool,
 ) -> None:
     played = _Played(kills=kills)
@@ -115,11 +115,11 @@ async def test_an_answer_taken_out_of_a_thread_that_is_read_whole_doubles_no_cal
 
     await played.run("r3", "r2", "u9", "Done")
 
-    assert played.told() == "u1 r0-c1 =r0-c1 A0 u2* A2 u9 Done"
+    assert played.told() == "u1 r0-c1 =r0-c1 u2* A2 u9 Done"
 
 
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
-async def test_a_prompt_taken_out_of_a_thread_that_is_read_whole_doubles_no_reasoning(
+async def test_a_prompt_taken_out_of_a_whole_thread_stays_out_and_doubles_no_reasoning(
     kills: bool,
 ) -> None:
     played = _Played(kills=kills)
@@ -130,7 +130,7 @@ async def test_a_prompt_taken_out_of_a_thread_that_is_read_whole_doubles_no_reas
 
     await played.run("r3", "r2", "u9", "Done")
 
-    assert played.told() == "u1 A0 u2 thought A1 u3 A2 u9 Done"
+    assert played.told() == "u1 A0 thought A1 u3 A2 u9 Done"
 
 
 @pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])

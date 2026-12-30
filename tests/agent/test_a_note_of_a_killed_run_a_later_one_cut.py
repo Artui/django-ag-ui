@@ -104,8 +104,8 @@ async def test_a_run_before_a_new_prompt_sent_again_keeps_its_note() -> None:
     assert _notes(thread.row) == [*await thread.sent("r0"), *await thread.sent("r2")]
 
 
-async def test_what_the_last_run_still_read_of_a_run_without_a_prompt_stays() -> None:
-    # A compaction dropped the prompt sent again, so the last run goes on after what is left.
+async def test_a_prompt_sent_again_drops_what_a_later_run_without_a_prompt_answered() -> None:
+    # A compaction dropped the prompt, so the model still reads that run's answer to it.
     thread = await _killed("promptless", _sliding(3))
     await thread.turn("m1", notes=[])
     await thread.turn("r0", source="m1", posted=[_NEW], **_unanswered())
@@ -114,8 +114,8 @@ async def test_what_the_last_run_still_read_of_a_run_without_a_prompt_stays() ->
 
     await thread.turn("m4", source="r2", notes=[])
 
-    steps = ["call", "result", "note 1", "call", "result", "Answer 6."]
-    assert thread.told()[2:] == [*steps, "new", "Answer 7.", "m4", "Answer 8."]
+    assert "note 1" in str(thread.seen[-2])
+    assert thread.told()[2:] == ["new", "Answer 7.", "m4", "Answer 8."]
 
 
 async def test_a_run_a_later_one_goes_on_after_keeps_its_note() -> None:

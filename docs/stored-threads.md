@@ -1,0 +1,92 @@
+# How a thread is stored
+
+This page is for whoever changes how a run is saved or resumed. What a host sees of it is under
+[Which run a resume continues](concepts.md#which-run-a-resume-continues).
+
+## The rule
+
+**The stored row is the thread.** The thread a run leaves is the row it began on, then its new turn, then its own
+steps. The model's history decides only what the model reads, so a compaction changes nothing in the thread.
+
+The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
+with the steps. `OnceResumable` finds that first step. It is not sooner, because a run killed before it cannot be
+resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
+missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.
+
+A run that resumes nothing begins the thread from its post. Where the post holds neither the first message of the row
+nor an answer of it, that would replace a thread the client never showed it holds, so the first save is left out and
+only the run's end replaces the row. If the run is killed, the row stays, and a resume of it reads its log.
+
+A record in the row, an activity of the type `SAVED_RUN_ACTIVITY_TYPE`, says who saved it. `split_saved_run` takes it
+out before anything reads the row, and no client is sent it.
+
+| Field | What it says |
+| --- | --- |
+| `run` | the run that saved the row |
+| `last` | the id of the message the row ended on then |
+| `began` | the row was saved at the run's first step, and the run has not saved its end |
+| `asked` | with `began`: the ids posted to runs that never ended, which may be posted again |
+
+## Where a resumed run's thread comes from
+
+`_run_thread` in `django_agui_view.py` reads the stores and returns a `RunThread`. `_left_by` in `agent_session.py` turns
+it into messages. The first line that applies is used:
+
+| What is stored | The thread the run left |
+| --- | --- |
+| the row, saved by the run as it ended | the row as it is |
+| the row, saved by the run at its first step | the row, then the steps in its log |
+| a row that another run saved, and a log with a copy of the thread the run began on | the copy, then the steps in the log |
+| the same, and a log without a whole copy | what the run before it left, found by this table again, then what the log says the run was sent, then its steps |
+| no log: no `run_store=`, an anonymous caller, or a log that was pruned | the row matched against the model's history |
+
+Then `with_new_turn` puts the new turn on it. A prompt that is sent again cuts the thread there, a result has to answer
+a call that the thread holds, and an id that is taken gets a new one. Every route ends in that function.
+
+The last line of the table is the weak one. Nothing stored says what the run began on, so `with_history` has to guess it
+from messages that a compaction may have removed. A fault found there is better fixed by storing what was missing than by
+a finer guess.
+
+`steps_of` reads the steps. The log has them as they were streamed, and the step snapshot adds what is never streamed.
+
+## What was decided
+
+Each of these is a case in `tests/agent/replay/decided.py`, played with the run killed and with it saved. Both have to
+leave the same thread.
+
+| Decision | Case |
+| --- | --- |
+| A turn that only another branch holds leaves the thread, also after a compaction | `another_branch_goes_after_a_compaction`, `another_branch_goes_when_a_killed_run_is_resumed` |
+| The old answer to an edited prompt goes | `an_edited_prompt_loses_its_old_answer` |
+| A prompt posted alone, naming no run, begins the thread anew | `a_prompt_posted_alone_begins_the_thread_anew` |
+| A prompt replaced by a picture does not fall back to its old text | `a_picture_in_place_of_a_prompt_drops_its_old_text` |
+| A killed run that answered a question keeps the call and its result | `a_killed_run_that_answered_a_question_keeps_both` |
+| An answer that broke off stays, as far as it had streamed | `a_half_answer_of_a_killed_run_stays` |
+| A prompt the host added, reworded or deleted stays that way | the four cases named `a_prompt_the_host_...` |
+| So does an answer the host reworded or deleted | the two cases named `an_answer_the_host_...` |
+
+## What is still lost
+
+- **Without a log, a killed run keeps only what its step snapshots hold.** An answer that broke off is not among it.
+- **A file sent as bytes goes where another branch was stored over the thread** and a compaction removed the prompt before
+  the run took a snapshot, whether the run was killed or saved. The log's copy names the file and does not hold it. A prompt that was only
+  that file is left out.
+- **An edit that is posted twice around killed runs can lose the prompt after it**, where the start was not saved, there
+  is no log and the history was compacted. The answer to the edit can then stand under the old text.
+- **The model can still read a prompt the host took out**, until a compaction removes it from the history.
+
+## Checking a change
+
+```console
+$ uv run python -m tests.agent.replay --short
+$ uv run python -m tests.agent.replay plain:213
+$ uv run python -m tests.agent.replay an_edited_prompt_loses_its_old_answer
+$ uv run python -m tests.agent.replay
+```
+
+The first plays 40 generated sequences of each kind in about two minutes. The next two print one sequence, by its number
+or as a decided case: every run, and the thread it left on the last release and on this tree, killed and saved. The last
+plays them all, and is the one to run before a pull request.
+
+A killed run has to be stored as its saved twin is. "Right on the last release, wrong now" and "Changes of a host that a
+later run loses now" have to say `none`. A sequence that can no longer be compared is not a fix.

@@ -204,19 +204,20 @@ async def test_an_answer_the_first_turn_gave_is_not_the_one_of_a_later_run() -> 
 
 @_LOSING
 @pytest.mark.django_db(transaction=True)
-async def test_an_older_run_that_answered_like_a_later_one_keeps_the_turns_after_it(
+async def test_an_older_run_that_answered_like_a_later_one_drops_the_turns_after_it(
     strategy: Any,
 ) -> None:
     thread = await _thread(strategy(1))
     await thread.turn("m1", answer="Hello.")
     await thread.turn("m2", source="m1", calls=2)
+    saved = thread.row
     await thread.turn("m3", source="m2")
-    before = thread.row
 
     await thread.turn("m4", source="m2")
 
-    assert thread.row[: len(before)] == before
-    assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
+    assert thread.row[: len(saved)] == saved
+    assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+    assert _contents(thread.row, "assistant") == ["Hello.", "Done.", "Done."]
 
 
 @_LOGS
@@ -241,18 +242,18 @@ async def test_an_unsaved_run_that_answered_like_one_turn_keeps_the_turns_after_
 
 @_LOSING
 @pytest.mark.django_db(transaction=True)
-async def test_an_older_run_only_its_words_tell_keeps_the_turns_after_it(strategy: Any) -> None:
+async def test_an_older_run_only_its_words_tell_drops_the_turns_after_it(strategy: Any) -> None:
     thread = await _thread(strategy(1))
     await thread.turn("m1", answer="Hello.")
     await thread.turn("m2", source="m1", calls=2, answer="It is blue.")
+    saved = thread.row
     await thread.turn("m3", source="m2")
-    before = thread.row
 
     await thread.turn("m4", source="m2")
 
-    assert thread.row[: len(before)] == before
-    assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
-    assert _contents(thread.row, "assistant") == ["Hello.", "It is blue.", "Done.", "Done."]
+    assert thread.row[: len(saved)] == saved
+    assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+    assert _contents(thread.row, "assistant") == ["Hello.", "It is blue.", "Done."]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -304,18 +305,13 @@ async def test_a_run_asked_again_that_answered_like_an_earlier_turn_is_told_from
     await thread.turn("m1")
     await thread.turn("m2", source="m1", answer="It is blue.")
     await thread.turn("m3", source="m2", answer="It is red.")
-    before = thread.row
     again = {"before": [], "source": "m1", "calls": 2, "killed": True}
     await thread.turn("m2", run_id="again", **again)
 
     await thread.turn("m4", source="again")
 
-    if copied:
-        assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
-        assert "It is blue." not in str(thread.row)
-        return
-    assert thread.row[: len(before)] == before
-    assert _prompt_ids(thread.row) == ["m1", "m2", "m3", "m4"]
+    assert _prompt_ids(thread.row) == ["m1", "m2", "m4"]
+    assert "It is blue." not in str(thread.row)
 
 
 @_KEEPS

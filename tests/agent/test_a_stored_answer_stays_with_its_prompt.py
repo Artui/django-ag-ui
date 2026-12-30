@@ -69,7 +69,8 @@ async def test_a_prompt_whose_edit_a_compaction_lost_is_stored_as_edited_with_it
 
     await story.turn("r4", "r3", "u6", "A5")
 
-    turn = "u3* A3" if copied else "u3 A2"
+    # An older log tells no edit, so its answer comes after the old one if the model read it.
+    turn = "u3* A3" if copied else "u3 A2" if keep == 1 else "u3 A2 A3"
     assert story.told() == f"u1 A1 {turn} u5 {steps} u6 A5"
 
 
@@ -123,9 +124,9 @@ async def test_an_edit_posted_again_ahead_of_a_new_prompt_keeps_its_own_answer(
 
     await story.turn("r4", "r3", "u3* u6", "A5")
 
-    # After a compaction an older log leaves the old answer out, and the edit's own with it.
+    # An older log never recorded the edit, so after a compaction the prompt after it goes too.
     whole = copied or keep is None
-    assert story.told() == ("u1 A1 u3* A3 u5 note u6 A5" if whole else "u1 A1 u3* u5 u6 A5")
+    assert story.told() == ("u1 A1 u3* A3 u5 note u6 A5" if whole else "u1 A1 u3* u6 A5")
 
 
 @pytest.mark.parametrize("keep", [None, 1, 2, 4])

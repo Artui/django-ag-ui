@@ -357,12 +357,11 @@ async def test_a_note_is_stored_after_each_run_since_was_killed(
 
     await thread.turn("m4", source="m3")
 
-    copies = capabilities is _copying
-    assert _contents(thread.row, "user") == [*(() if copies else ("m1",)), "a note", "m3", "m4"]
+    assert _contents(thread.row, "user") == ["m1", "a note", "m3", "m4"]
     ((enqueue_id, entries),) = _notes(thread.row)
     ((streamed_id, streamed),) = thread.streamed
     assert enqueue_id == streamed_id
-    assert entries == [entry for entry in streamed if entry["role"] == "user" or not copies]
+    assert entries == streamed
 
 
 @pytest.mark.parametrize("note", ["a note", _TWO], ids=["text", "two-prompts"])

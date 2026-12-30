@@ -122,8 +122,7 @@ async def test_an_unanswered_prompt_of_another_branch_goes_from_a_killed_runs_th
     await thread.turn("m4", source="m1", posted=posted, killed=True)
     await thread.turn("m5", source="m4", notes=[])
 
-    # An older log does not show that the killed run went on from m1.
-    assert _ids(thread) == ["m1", *([] if copied else ["m2"]), "m3", "m4", "m5"]
+    assert _ids(thread) == ["m1", "m3", "m4", "m5"]
 
 
 async def test_a_prompt_two_killed_runs_were_sent_stays_ahead_of_what_followed_it() -> None:
@@ -151,8 +150,9 @@ async def test_an_answered_prompt_posted_between_new_ones_to_an_older_killed_run
 
 async def test_the_turn_of_a_killed_run_stays_ahead_of_a_prompt_it_never_read() -> None:
     thread = await _failed("poster", _sliding(50))
+    shown = thread.row
     await thread.turn("k", source="m1", killed=True)
-    await thread.turn("m3", source="k", posted=[*thread.row, _user("m3", "m3")], notes=[])
+    await thread.turn("m3", source="k", posted=[*shown, _user("m3", "m3")], notes=[])
 
     assert _prompts(thread.seen[-1]) == ["m1", "k", "m2", "m3"]
     assert _ids(thread) == ["m1", "k", "m2", "m3"]
@@ -202,13 +202,30 @@ async def test_a_prompt_answered_after_the_run_is_asked_again(said: str | None) 
 
 @_STRATEGIES
 async def test_a_compacted_run_the_thread_does_not_hold_still_refuses_the_prompt(
-    strategy: Any,
+    strategy: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    without_thread_copies(monkeypatch)
     thread = await _failed("poster", strategy())
     await thread.turn("k", source="m1", killed=True)
+    assert _ids(thread) == ["m1", "m2"]
 
     posted = [*thread.row, _user("m3", "m3")]
     assert _refusal("m2") in await _error(thread, "k", posted)
+
+
+@_STRATEGIES
+async def test_a_prompt_that_a_killed_run_replaced_is_a_new_one_when_posted_to_it(
+    strategy: Any,
+) -> None:
+    thread = await _failed("poster", strategy())
+    shown = thread.row
+    await thread.turn("k", source="m1", killed=True)
+    assert _ids(thread) == ["m1", "k"]
+
+    await thread.turn("m3", source="k", posted=[*shown, _user("m3", "m3")], notes=[])
+
+    assert _prompts(thread.seen[-1])[-2:] == ["m2", "m3"]
+    assert _ids(thread) == ["m1", "k", "m2", "m3"]
 
 
 async def test_a_dropped_prompt_is_refused_once_the_summary_is_gone_too() -> None:

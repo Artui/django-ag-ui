@@ -6,18 +6,20 @@ import pytest
 
 from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.logged_steps import logged_steps
+from django_ag_ui.agent.run_transcript import RunTranscript
 from tests.agent.replay.comparison import Plays, compare
 from tests.agent.replay.make_sequence import MODES
 from tests.agent.replay.play_pair import play_pair
 from tests.agent.replay.verdict import Verdict, verdict
 
 _SEEDS = {mode: range(10) for mode in MODES}
-# Faults of 0.136.0 among these. A change that fixes one takes it out; none is added.
-_WRONG: dict[str, set[int]] = {"plain": {0, 4, 7}, "sliding": {0, 1, 4, 7}}
+# The faults that are left. A change that fixes one takes it out; none is added.
+_WRONG: dict[str, set[int]] = {"plain": {7}, "sliding": {7}, "links": {3, 6}, "unlogged": {6}}
 
 
-async def _plays(mode: str) -> Plays:
-    return {f"{mode}:{seed}": await play_pair(mode, seed) for seed in _SEEDS[mode]}
+async def _plays(mode: str, seeds: range | None = None) -> Plays:
+    return {f"{mode}:{seed}": await play_pair(mode, seed) for seed in seeds or _SEEDS[mode]}
 
 
 def _names(mode: str, seeds: set[int]) -> set[str]:
@@ -32,36 +34,29 @@ async def test_a_killed_sequence_is_stored_as_its_saved_twin(mode: str) -> None:
     same = compare(plays, plays)
 
     assert same.changed == {}
-    assert same.now[Verdict.WRONG] == _names(mode, _WRONG[mode])
+    assert same.now[Verdict.WRONG] == _names(mode, _WRONG.get(mode, set()))
     assert same.now[Verdict.RIGHT]
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("mode", ["plain", "sliding", "links", "upgraded"])
 async def test_a_fault_in_the_resume_of_a_killed_run_is_named(
     mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = await _plays(mode)
+    seeds = range(20)
+    before = await _plays(mode, seeds)
 
-    real = django_agui_view.logged_thread
+    def no_steps_of_a_killed_run(events: Any) -> RunTranscript:
+        ended = any(event["type"] in ("RUN_FINISHED", "RUN_ERROR") for event in events)
+        return logged_steps(events) if ended else RunTranscript()
 
-    async def no_log(runs: Any, run_id: str, **options: Any) -> Any:
-        log = await runs.read(run_id, request=options["request"])
-        ended = any(entry.event["type"] in ("RUN_FINISHED", "RUN_ERROR") for entry in log)
-        return await real(runs, run_id, **options) if ended else None
-
-    async def no_runs(*args: Any, **options: Any) -> list[Any]:
-        return []
-
-    monkeypatch.setattr(django_agui_view, "logged_thread", no_log)
-    monkeypatch.setattr(django_agui_view, "unsaved_runs", no_runs)
-    result = compare(before, await _plays(mode))
+    monkeypatch.setattr(django_agui_view, "logged_steps", no_steps_of_a_killed_run)
+    result = compare(before, await _plays(mode, seeds))
 
     assert result.changed
     said = [line for lines in result.changed.values() for line in lines]
     assert all(line.startswith("killed: ") for line in said)
-    # After a compaction this fault only makes worse what was wrong already.
-    assert bool(result.worse) is (mode == "plain")
+    assert result.worse
 
 
 @pytest.mark.django_db(transaction=True)

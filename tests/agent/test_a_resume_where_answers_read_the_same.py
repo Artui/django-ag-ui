@@ -93,7 +93,9 @@ async def test_a_resume_of_an_older_answer_drops_the_other_branch(alike: bool) -
 
 
 @_ANSWERS
-async def test_a_resume_of_a_run_the_model_never_answered_keeps_every_turn(alike: bool) -> None:
+async def test_a_resume_of_an_unanswered_run_drops_a_branch_until_it_is_continued(
+    alike: bool,
+) -> None:
     thread = _Answering(await _user_named("keeper"))
     answers = ["ok"] * 3 if alike else ["one", "two", "three"]
     await thread.run("r0", "p1", answers[0])
@@ -102,7 +104,11 @@ async def test_a_resume_of_a_run_the_model_never_answered_keeps_every_turn(alike
 
     await thread.run("r3", "p4", answers[2], source="r2")
 
-    assert thread.stored == ["p1", answers[0], "p2", answers[1], "p3", "p4", answers[2]]
+    assert thread.stored == ["p1", answers[0], "p3", "p4", answers[2]]
+
+    await thread.run("r4", "p5", "last", source="r1")
+
+    assert thread.stored == ["p1", answers[0], "p2", answers[1], "p5", "last"]
 
 
 @_ANSWERS
