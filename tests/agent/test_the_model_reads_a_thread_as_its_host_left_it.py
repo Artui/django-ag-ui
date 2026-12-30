@@ -356,3 +356,25 @@ async def test_an_answer_stays_where_the_host_took_out_one_that_said_the_same(ki
 
     assert story.told() == "u0 Yes u9 A9"
     assert _read(story) == ["u0", "Yes", "u9"]
+
+
+@_ends
+@_logs
+@pytest.mark.parametrize("keep", [None, 1, 3])
+@pytest.mark.parametrize("script", ["note FAIL", "note note FAIL"])
+async def test_no_later_turn_goes_where_a_host_took_out_the_first_prompt(
+    script: str, keep: int | None, logged: bool, killed: bool
+) -> None:
+    turns = [("r0", None, "u0", script), ("r1", "r0", "u1", "note FAIL")]
+    story = await _story(turns, keep=keep, logged=logged, killed=killed)
+    _host(story, _without("u0"))
+    for run, source, posted in [("r2", "r1", "u2"), ("r3", "r2", "u3"), ("r4", "r3", "u4")]:
+        story.store.killed = False
+        await story.turn(run, source, posted, "note note FAIL")
+
+    assert "RUN_FINISHED" in await story.ask("u9", "r4")
+
+    left = story.told().split()
+    assert [said for said in left if said.startswith("u")] == ["u1", "u2", "u3", "u4", "u9"]
+    made, answered = _calls(story)
+    assert made == answered

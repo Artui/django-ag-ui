@@ -138,6 +138,17 @@ DECIDED: dict[str, tuple[int | None, list[Step | HostChange], list[str]]] = {
         _host(HostChange("delete", "A0"), killed_first=False),
         ["u1", "u2", "A1", "u3", "A2", "u4", "A3"],
     ),
+    "the_turns_after_a_first_prompt_the_host_deleted_stay_after_a_compaction": (
+        1,
+        [
+            _step("r0", _prompt("u1"), "ask"),
+            HostChange("delete", "u1"),
+            _step("r1 r0", [*_result("r0-c1"), *_prompt("u2")], "note", "FAIL"),
+            _step("r2 r1", _prompt("u3"), "note", "FAIL", killed=True),
+            _step("r3 r2", _prompt("u4"), "A3"),
+        ],
+        ["call", "result", "u2", "call", "result", "u3", "call", "result", "u4", "A3"],
+    ),
 }
 
 

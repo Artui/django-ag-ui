@@ -21,6 +21,10 @@ on the next run. A call and its result stay in the history together, since a mod
 and go together where the row is read and no prompt is left ahead of them. A deleted answer that led to no call
 takes its reasoning with it. A prompt or an answer that the host added is not sent.
 
+With the first prompt gone, a call can open the history, and a sliding window then keeps its result, which was sent beside
+the next prompt, and drops the call. No run is resumed from such a history, and one resumed from before it would lose
+the turns between. So `drop_lone_results` takes the result out ahead of the run's next step.
+
 The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
 with the steps. `OnceResumable` finds that first step. It is not sooner, because a run killed before it cannot be
 resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later

@@ -9,6 +9,7 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelMessage, ModelRequest
 
 from django_ag_ui.agent.client_prompts_of import client_prompts_of
+from django_ag_ui.agent.drop_lone_results import drop_lone_results
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 from django_ag_ui.persistence.types.host_change import HostChange
@@ -42,6 +43,7 @@ class MarkClientPrompts(AbstractCapability[Any]):
                     self._held[id(part)] = part, prompt
 
     async def before_node_run(self, ctx: RunContext[Any], *, node: Any) -> Any:
+        drop_lone_results(ctx.messages)
         self._mark(ctx.messages)
         # A request not sent yet is in no history, and a compaction may keep nothing before it.
         if isinstance(node, ModelRequestNode) and self._lists:
