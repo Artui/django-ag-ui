@@ -23,7 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused them. It now answers the `404` of a thread with no run for a thread id with the whole form of an answer's:
   `ans-` and 40 characters from `0-9a-f`. Any other thread of yours whose name begins with `ans-` is served as before.
   **This breaks a client that follows an answer through the chat mount**: use
-  `answers/<skill>/events/?subject=<id>` on the answers mount.
+  `answers/<skill>/events/?subject=<id>` on the answers mount. **One case stays open**: a chat mount whose
+  `conversation_store=` is the answers mount's store with no scope of its own still lists and opens the person's own
+  answers in `threads/`, whatever `subject` says. Give it a scope too, which hides the threads it stored without one;
+  see [Answers](https://artui.github.io/django-ag-ui/answers/).
 
 ### Changed
 

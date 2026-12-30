@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -11,6 +12,7 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.registry.tool_registry import ToolRegistry
+from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from django_ag_ui import AGUIServer, AnswerSkill, AnswersServer, AnswerSubject
@@ -40,9 +42,7 @@ class _Site:
             ToolRegistry(),
             skills=[AnswerSkill("explain", "Explain {label}.", self._subject)],
             conversation_store=ScopedConversationStore(DefaultConversationStore(), scope="answers"),
-            model=TestModel(custom_output_text=_SAID, call_tools=[]),
-            **shared,
-            **answers,
+            **{"model": TestModel(custom_output_text=_SAID, call_tools=[]), **shared, **answers},
         )
         self.chat = AGUIServer(
             ToolRegistry(),
@@ -163,3 +163,34 @@ async def test_no_other_chat_route_gives_an_answer_by_its_thread_or_run() -> Non
     assert {name for name, _ in said} >= {"resume", "fork", "runs", "threads", "thread_tasks"}
     told = {name: body for name, (_, body) in said.items() if name[0] != "endpoint"}
     assert not [name for name, body in told.items() if _SAID in body or "Explain" in body]
+
+
+async def test_no_chat_route_gives_an_answer_that_is_still_being_written() -> None:
+    spoke, release = asyncio.Event(), asyncio.Event()
+
+    async def held(messages: list[Any], info: Any) -> Any:
+        yield _SAID
+        spoke.set()
+        await release.wait()
+
+    site = _Site(model=FunctionModel(stream_function=held))
+    writing = asyncio.create_task(_sent(site.answers, "answer", {"subject": "42"}, skill="explain"))
+    await asyncio.wait_for(spoke.wait(), 10)
+    running = json.loads((await _sent(site.answers, "answer", skill="explain"))[1])
+    assert running["status"] == "running"
+    site.visible = False
+    ids = {"thread_id": running["thread_id"], "run_id": running["run_id"]}
+    routes = [p for p in site.chat.urls[0] if p.name != "thread_cancel"]
+    cancel = [p for p in site.chat.urls[0] if p.name == "thread_cancel"]
+    posted, said = _chat(running["thread_id"], "r1"), {}
+
+    for pattern in [*routes, *cancel]:
+        kwargs = {name: ids.get(name, "x") for name in pattern.pattern.converters}
+        for body in (None, posted):
+            said[pattern.name, body is None] = await _sent(site.chat, pattern.name, body, **kwargs)
+    release.set()
+    await asyncio.wait_for(writing, 10)
+
+    assert said["thread_events", True][0] == 404
+    assert said["endpoint", False][0] == 409
+    assert not [n for n, (_, body) in said.items() if _SAID in body or "Explain" in body]
