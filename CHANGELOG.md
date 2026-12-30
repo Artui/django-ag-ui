@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A thread parked on a connector's call now names the connector in the thread list.** Its interrupt
+  carries `metadata.connector` with the keys and values the live stream's had when the run stopped, so
+  an approval card drawn after a reload, or on a routine's thread, says whose server is asking and can
+  offer "Always allow". `canAlwaysAllow` is left out where unknown, and no other call has the key. A
+  thread parked by an earlier release lists none. **Deploy order:** every process that reads the run
+  store runs django-spec-agents 0.71.0 or newer before any of them runs this release, and a rollback
+  below 0.71.0 fails while a thread is parked with a connector.
+
 ### Changed
 
 - **Requires django-spec-agents 0.74.0 or newer** (was 0.70.0). Read its
