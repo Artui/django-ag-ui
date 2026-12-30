@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offer "Always allow". `canAlwaysAllow` is left out where unknown, and no other call has the key. A
   thread parked by an earlier release lists none. **Deploy order:** every process that reads the run
   store runs django-spec-agents 0.71.0 or newer before any of them runs this release, and a rollback
-  below 0.71.0 fails while a thread is parked with a connector.
+  below 0.71.0 fails while a thread is parked with a connector. **A `RunStore` of your own** has
+  to load `connector` back as django-spec-agents' `WaitingConnector`: with a plain dict the thread list fails.
 - **The audit records this package writes name their user.** `user_id` is now set on the `agent.run` record of a
   run that was cut off or failed, on `answers.shared_run`, and on the `mcp_apps.*` record of a view's request, which
   also has `clearance="approved"` for a `tools/call`. A connector's tool called from a view names the person on its

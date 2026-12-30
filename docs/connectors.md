@@ -94,7 +94,8 @@ interrupt carry the connector under the `connector` metadata key
 ```
 
 The interrupt in `RUN_FINISHED`'s outcome carries the same object in its `metadata`, so
-an approval card can say whose server is asking without a second lookup. `editable` is
+an approval card can say whose server is asking without a second lookup. A parked thread's
+row in the thread list carries it too ([Detached runs](detached-runs.md)). `editable` is
 the caller's `can_write` for that connector: "your connector" only when it is true, a
 shared connector otherwise, whose card offers no "Always allow". `sharedCredential` says
 the call connects with the connector's one credential rather than the caller's.
