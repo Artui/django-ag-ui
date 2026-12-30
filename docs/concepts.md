@@ -110,18 +110,37 @@ needs constructor arguments just works.
 
 ### Whom a record names
 
-A run may act as more than its user. Two fields of the event say so, on each tool call and on
-the [`agent.run` record](#cancelling-a-run) of a run that was cut off or failed:
+`user_id` names the user: the primary key as text, and `None` for no user or an anonymous one. On a
+run it is the user of the run's `deps`. A run may also act as more than that user. Two more fields
+say so, on each tool call and on the [`agent.run` record](#cancelling-a-run) of a run that was cut
+off or failed:
 
 | Field | Set for | Value |
 | --- | --- | --- |
-| `impersonated` | a run whose deps have an `Impersonating` principal, from your `deps_factory=` | the person whose access was used, such as `("user", "42")` |
+| `impersonated` | a run whose deps have an `Impersonating` principal, from your `deps_factory=` | the person whose access was used, such as `("user", "42")`; `user_id` stays the actor |
 | `chain` | a run of a [named agent](detached-runs.md#work-a-named-agent-does) | the agent, then whom it works for, such as `(("agent", "triage"), ("user", "7"))` |
 
-Both are `None` for a run that acts as its user alone. Neither names the run's own user, which is
-for your sink to add. A named agent's run that ends before its chain was looked up, as when the
-agent has been disabled, has no `chain`: nothing had acted as the agent yet. django-spec-agents
-documents [impersonated runs](https://artui.github.io/django-spec-agents/impersonation/).
+Both are `None` for a run that acts as its user alone. A named agent's run that ends before its chain
+was looked up, as when the agent has been disabled, has no `chain`: nothing had acted as the agent
+yet. django-spec-agents documents
+[impersonated runs](https://artui.github.io/django-spec-agents/impersonation/).
+
+### Records that are not a run's tool call
+
+`clearance` says what let a tool call run, and is `None` on a record that is no tool call. These are
+the records django-ag-ui writes itself:
+
+| `tool_name` | `user_id` | `clearance` |
+| --- | --- | --- |
+| `agent.run` | the user of the run's `deps` | `None` |
+| [`answers.shared_run`](answers.md#accounting) | the identity the shared run acts as: the `shared_user=` account, or `None` without one. Who asked is `reader` in `arguments_repr` | `None` |
+| [`mcp_apps.tools/call`](mcp-apps.md#authorisation) | `request.user` | `"approved"` |
+| `mcp_apps.resources/read` and `mcp_apps` | `request.user` | `None` |
+
+A view's tool call is `"approved"` because the person answers the view's consent card before the
+browser posts it, refused calls included. The route cannot see the card: a client of your own that
+posts to it has to ask the person itself. A connector's tool called from a view has a second record,
+under the tool's own name, with the same `user_id` and `clearance`.
 
 ## Streaming: `DjangoAGUIView` and the AGUIAdapter
 

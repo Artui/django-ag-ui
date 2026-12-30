@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The audit records this package writes name their user.** `user_id` is now set on the `agent.run` record of a
+  run that was cut off or failed, on `answers.shared_run`, and on the `mcp_apps.*` record of a view's request, which
+  also has `clearance="approved"` for a `tools/call`. A connector's tool called from a view names the person on its
+  own record too. `None` stands for an anonymous user. A shared answer's run acts as the shared identity, so its
+  `user_id` is the `shared_user=` account or `None`, and who asked stays in `reader`. Nothing to set. See
+  [Whom a record names](https://artui.github.io/django-ag-ui/concepts/#whom-a-record-names).
+
 ### Changed
 
 - **Requires django-spec-agents 0.74.0 or newer** (was 0.70.0). Read its

@@ -14,6 +14,8 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
+from django_spec_agents.policy.audit.types.call_clearance import CallClearance
+from django_spec_agents.policy.audit.utils import user_id
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize
 
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
@@ -235,6 +237,9 @@ class MCPAppsView:
                 success=error is None,
                 error=error,
                 ip_address=request.META.get("REMOTE_ADDR"),
+                user_id=user_id(getattr(request, "user", None)),
+                # The person answers a view's consent card before the browser posts the call.
+                clearance=CallClearance.APPROVED if method == "tools/call" else None,
             )
         )
 
@@ -293,7 +298,11 @@ async def _call_view_tool(
         await toolset.__aenter__()
     try:
         return await toolset.call_tool_for_view(
-            name, arguments, audit_logger=audit, ip_address=request.META.get("REMOTE_ADDR")
+            name,
+            arguments,
+            audit_logger=audit,
+            ip_address=request.META.get("REMOTE_ADDR"),
+            user=request.user,
         )
     finally:
         try:
