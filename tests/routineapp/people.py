@@ -8,6 +8,7 @@ from django.contrib.auth.models import User
 from django.test import RequestFactory
 from django.utils import timezone
 from django_spec_agents.headless.types.firing_state import FiringState
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 
 from tests.routineapp.models import TeamRoutine
 
@@ -31,6 +32,18 @@ class FakeQueue:
     def state(self, run_id: str | None) -> FiringState | None:
         assert run_id is not None, "a guard must not ask for a firing that never happened"
         return self.states.get(run_id)
+
+
+class FakeOutcomeQueue(FakeQueue):
+    """An ``OutcomeFiringQueue`` that fails if it is asked about a run that has not finished."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.outcomes: dict[str, RunOutcome] = {}
+
+    def outcome(self, run_id: str) -> RunOutcome | None:
+        assert self.states.get(run_id) is FiringState.FINISHED
+        return self.outcomes.get(run_id)
 
 
 def person(username: str, team: str = "ops") -> User:

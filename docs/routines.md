@@ -132,7 +132,7 @@ The chain is kept on the thread, so a run of a deleted one would act as the pers
   that edits a duty leaves it without a requester. Set them in your own code or admin.
 - **`canOpenThread` is whether the firings' threads are the caller's.** A duty's threads are its
   agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
-  its `state`, but the thread is a `404` to them, its times are `null`, and its approvals go to
+  its `state` and `outcome`, but the thread is a `404` to them, its times are `null`, and its approvals go to
   the sponsor. A page should not link `lastThreadId`, or a run's `threadId`, for them.
 
 ### Run now and recent runs
@@ -147,13 +147,30 @@ queue raises is a `403`. Two clicks at once cannot fire it twice: the checks run
 on the row, locked for the write. `run/` does not look at `enabled`: **run now fires a
 paused routine once; it stays paused.**
 
-`runs/` lists `{"runId", "threadId", "state", "startedAt", "finishedAt"}` for each firing,
+`runs/` lists `{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}` for each firing,
 newest first. The routine records only its last firing, so that one leads with its run id
 and its `state`, the queue's `pending`, `lapsed` or `finished`, even before its thread
 exists; `state` is left out when the queue cannot say. The earlier ones come from the
 conversation store: each thread among the caller's newest `thread_list_limit` whose
-conversation names the routine, without `runId` or `state`, since the queue's id is not
+conversation names the routine, without `runId`, `state` or `outcome`, since the queue's id is not
 kept past the next firing.
+
+The newest firing has an `outcome` too, once its `state` is `finished` and your queue can say how
+it ended. **Opt in by adding an `outcome` method to your queue**: copy it from
+[Queuing a headless run](https://artui.github.io/django-spec-agents/spec-tools/background-runs/#queuing-a-headless-run).
+A firing that failed otherwise reads the same as one that worked.
+
+| `outcome` | The firing |
+| --- | --- |
+| `completed` | ended with an answer |
+| `error` | failed, also before it had a thread |
+| `cancelled` | was cancelled |
+| `timed_out` | ran out of time |
+| `waiting` | stopped for a person, and its thread still waits |
+
+The key is absent when the queue has no such method or answers `None`, and once a firing that waited
+has been answered: what the thread does after that is not the firing's outcome. `waiting` relies on
+your model's `thread_waits`, so a model that keeps the default, which is always false, never sends it.
 
 The times are ISO 8601, read from the mount's [`step_store`](step-persistence.md), which
 every mount that fires routines has. `startedAt` is when the first run recorded in the

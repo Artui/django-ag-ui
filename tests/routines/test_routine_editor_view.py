@@ -18,8 +18,11 @@ from django_spec_agents import ToolGuard, ToolGuardConfig
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.headless.types.firing_queue import FiringQueue
 from django_spec_agents.headless.types.firing_state import FiringState
+from django_spec_agents.headless.types.outcome_firing_queue import OutcomeFiringQueue
 from django_spec_agents.persistence.types.conversation import Conversation
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.routines import MAX_ROUTINES_PER_USER, RoutineSweep, due_routines
@@ -34,7 +37,15 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.routines.routine_editor_view import RoutineEditorView
 from tests.agentapp.team import named_agent
 from tests.routineapp.models import TeamRoutine, TeamRoutinePolicy
-from tests.routineapp.people import WEEKDAYS_AT_8, FakeQueue, duty, person, request_as, routine
+from tests.routineapp.people import (
+    WEEKDAYS_AT_8,
+    FakeOutcomeQueue,
+    FakeQueue,
+    duty,
+    person,
+    request_as,
+    routine,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -858,6 +869,114 @@ def test_the_newest_run_says_when_its_own_run_ended(kind: str) -> None:
     assert ended["startedAt"] == "2026-11-23T08:00:00+00:00"
     assert ended["finishedAt"] == "2026-11-23T08:03:00+00:00"
     assert (earlier["threadId"], earlier["finishedAt"]) == ("t0", None)
+
+
+@pytest.fixture
+def telling(monkeypatch: pytest.MonkeyPatch) -> FakeOutcomeQueue:
+    """The model's queue, which can say how a firing ended."""
+    fake = FakeOutcomeQueue()
+    monkeypatch.setattr(TeamRoutine, "sweep", RoutineSweep(queue=fake, spec_name="fire"))
+    return fake
+
+
+def test_the_fake_queues_have_the_shapes_of_the_real_protocols() -> None:
+    assert isinstance(FakeOutcomeQueue(), OutcomeFiringQueue)
+    assert not isinstance(FakeQueue(), OutcomeFiringQueue)
+    assert isinstance(FakeQueue(), FiringQueue)
+
+
+@pytest.mark.parametrize("outcome", [o for o in RunOutcome if o is not RunOutcome.WAITING])
+def test_the_newest_run_says_how_it_ended_and_no_earlier_one_does(
+    telling: FakeOutcomeQueue, outcome: RunOutcome
+) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    _fired(ann, ("t0", str(mine.pk)))
+    telling.states["job-1"] = FiringState.FINISHED
+    telling.outcomes["job-1"] = outcome
+    assert _shown(_timed(), ann, mine) == [
+        {
+            "runId": "job-1",
+            "threadId": "t1",
+            "state": "finished",
+            "outcome": str(outcome),
+            **_UNTIMED,
+        },
+        {"threadId": "t0", **_UNTIMED},
+    ]
+
+
+def test_a_firing_that_failed_before_it_had_a_thread_says_so(telling: FakeOutcomeQueue) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1")
+    telling.states["job-1"] = FiringState.FINISHED
+    telling.outcomes["job-1"] = RunOutcome.ERROR
+    [run] = _shown(_timed(), ann, mine)
+    assert (run["threadId"], run["outcome"], run["startedAt"]) == (None, "error", None)
+
+
+def test_a_firing_waits_only_until_its_thread_is_answered(
+    telling: FakeOutcomeQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    telling.states["job-1"] = FiringState.FINISHED
+    telling.outcomes["job-1"] = RunOutcome.WAITING
+    monkeypatch.setattr(TeamRoutine, "waiting", frozenset({"t1"}))
+    [waits] = _shown(_timed(), ann, mine)
+    monkeypatch.setattr(TeamRoutine, "waiting", frozenset())
+    [answered] = _shown(_timed(), ann, mine)
+    finished = {"runId": "job-1", "threadId": "t1", "state": "finished", **_UNTIMED}
+    assert waits == {**finished, "outcome": "waiting"}
+    assert answered == finished
+
+
+def test_a_person_who_may_run_a_duty_but_not_open_its_thread_sees_how_it_ended(
+    telling: FakeOutcomeQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(TeamRoutinePolicy, "decides_standing_duties", True, raising=False)
+    monkeypatch.setattr(TeamRoutine, "waiting", frozenset({"t1"}))
+    named_agent("triage", person("ann"), charter_tools=["look"])
+    row = duty("triage", last_run_id="job-1", last_thread_id="t1")
+    telling.states["job-1"] = FiringState.FINISHED
+    telling.outcomes["job-1"] = RunOutcome.WAITING
+    [run] = _shown(_timed(), person("bob"), row)
+    assert (run["state"], run["outcome"], run["startedAt"]) == ("finished", "waiting", None)
+
+
+def test_only_a_firing_that_waits_asks_whether_its_thread_does(
+    telling: FakeOutcomeQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    telling.states["job-1"] = FiringState.FINISHED
+    telling.outcomes["job-1"] = RunOutcome.COMPLETED
+    monkeypatch.setattr(TeamRoutine, "thread_waits", None)
+    [run] = _shown(_timed(), ann, mine)
+    assert run["outcome"] == "completed"
+
+
+@pytest.mark.parametrize("state", [None, *FiringState])
+def test_a_queue_that_does_not_say_how_a_firing_ended_adds_nothing(
+    telling: FakeOutcomeQueue, state: FiringState | None
+) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    if state is not None:
+        telling.states["job-1"] = state
+    known = {} if state is None else {"state": str(state)}
+    expected = [{"runId": "job-1", "threadId": "t1", **known, **_UNTIMED}]
+    assert _shown(_timed(), ann, mine) == expected
+
+
+def test_a_queue_without_the_method_adds_nothing(queue: FakeQueue) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    queue.states["job-1"] = FiringState.FINISHED
+    expected = {"runId": "job-1", "threadId": "t1", "state": "finished", **_UNTIMED}
+    assert _shown(_timed(), ann, mine) == [expected]
+    queue.outcome = None  # ty: ignore[unresolved-attribute]
+    assert _shown(_timed(), ann, mine) == [expected]
 
 
 def test_a_firing_without_a_thread_takes_no_time_from_a_run_without_one() -> None:

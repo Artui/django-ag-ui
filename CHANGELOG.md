@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`routines/<id>/runs/` says how the newest firing ended. Opt in: add an `outcome` method to your firing queue.**
+  Its entry then has `outcome` beside `state`: `completed`, `error`, `cancelled`, `timed_out`, or `waiting` while its
+  thread still waits on a person. Until now a firing that failed read `finished`, like one that worked. Copy the
+  method from [Queuing a headless
+  run](https://artui.github.io/django-spec-agents/spec-tools/background-runs/#queuing-a-headless-run). A queue without
+  it gets the answer it got before, and a model that keeps the default `thread_waits` never sends `waiting`. See
+  [Run now and recent runs](https://artui.github.io/django-ag-ui/routines/#run-now-and-recent-runs).
+
 ### Changed
 
 - **Requires django-spec-agents 0.74.0 or newer** (was 0.70.0). Read its

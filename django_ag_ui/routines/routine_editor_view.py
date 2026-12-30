@@ -16,6 +16,7 @@ from django_spec_agents import ToolGuard
 from django_spec_agents.headless.types.firing_state import FiringState
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.routines import (
     AbstractRoutine,
     InvalidRoutineError,
@@ -84,11 +85,12 @@ class RoutineEditorView:
     a ``400``, a refused write a ``403``, and a firing that cannot start now, or a delete while
     the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``.
 
-    ``runs/`` lists ``{"runId", "threadId", "state", "startedAt", "finishedAt"}`` for each
-    firing, newest first: the one the routine records, with its id and its queue's ``state``
-    (left out when the queue cannot say), then each earlier thread among the caller's newest
+    ``runs/`` lists ``{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}``
+    for each firing, newest first: the one the routine records, with its id, its queue's
+    ``state`` (left out when the queue cannot say) and, once finished, the ``outcome`` of a queue
+    that has an ``outcome`` method, then each earlier thread among the caller's newest
     ``thread_list_limit`` in ``conversation_store`` whose ``routine_id`` names this routine,
-    without either. ``startedAt`` is when the first run ``step_store`` holds in the thread
+    without any of these. ``startedAt`` is when the first run ``step_store`` holds in the thread
     started, and ``finishedAt`` when that run ended, for the newest firing only; a time the
     store does not hold, and every time without a ``step_store``, is ``null``.
 
@@ -305,13 +307,27 @@ class RoutineEditorView:
         return JsonResponse({"runs": runs})
 
     def _last_firing(self, routine: AbstractRoutine) -> list[dict[str, Any]]:
-        """The firing the routine records, with its queue state; it may have no thread yet."""
+        """The firing the routine records, with what its queue says; it may have no thread yet."""
         if routine.last_run_id is None:
             return []
         run = {"runId": routine.last_run_id, "threadId": routine.last_thread_id}
         sweep = self._model.routine_sweep()
         state = None if sweep is None else sweep.queue.state(routine.last_run_id)
-        return [run if state is None else {**run, "state": str(state)}]
+        if sweep is None or state is None:
+            return [run]
+        return [{**run, "state": str(state), **self._outcome(sweep, state, routine)}]
+
+    def _outcome(
+        self, sweep: RoutineSweep, state: FiringState, routine: AbstractRoutine
+    ) -> dict[str, str]:
+        """How the last firing ended, where its queue can tell; an answered one waits no more."""
+        ask = getattr(sweep.queue, "outcome", None)
+        if state != FiringState.FINISHED or not callable(ask):
+            return {}
+        outcome = ask(routine.last_run_id)
+        if outcome is None or (outcome == RunOutcome.WAITING and not self._waits(routine)):
+            return {}
+        return {"outcome": str(outcome)}
 
     async def _run_times(
         self, request: HttpRequest, latest: str | None
