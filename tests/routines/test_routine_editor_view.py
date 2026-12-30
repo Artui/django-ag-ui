@@ -25,7 +25,13 @@ from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
-from django_spec_agents.routines import MAX_ROUTINES_PER_USER, RoutineSweep, due_routines
+from django_spec_agents.routines import (
+    MAX_ROUTINE_NAME_LENGTH,
+    MAX_ROUTINES_PER_USER,
+    InvalidRoutineError,
+    RoutineSweep,
+    due_routines,
+)
 from jsonschema import Draft202012Validator
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -508,6 +514,73 @@ def test_a_broken_create_is_a_400(body: Any, status: int) -> None:
     assert "error" in _json(response)
 
 
+_LONG = "n" * (MAX_ROUTINE_NAME_LENGTH + 1)
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (
+            {"name": _LONG},
+            {
+                "field": "name",
+                "code": "name_too_long",
+                "params": {"limit": MAX_ROUTINE_NAME_LENGTH},
+            },
+        ),
+        (
+            {"preapprovedTools": ["nope"]},
+            {"field": "preapprovedTools", "code": "tool_unknown", "params": {"tools": ["nope"]}},
+        ),
+        ({"schedule": {"kind": "cron"}}, {"field": "schedule", "code": "schedule_malformed"}),
+        ({"name": 3}, {"field": "name", "code": "name_malformed"}),
+        ({"prompt": None}, {"field": "prompt", "code": "prompt_malformed"}),
+        ({"timezone": 1}, {"field": "timezone", "code": "timezone_malformed"}),
+        ({"enabled": "yes"}, {"field": "enabled", "code": "enabled_malformed"}),
+        (
+            {"preapprovedTools": "look"},
+            {"field": "preapprovedTools", "code": "tool_names_malformed"},
+        ),
+        (
+            {"confirmDestructive": 1},
+            {"field": "confirmDestructive", "code": "tool_names_malformed"},
+        ),
+    ],
+)
+def test_a_refusal_says_which_field_broke_which_rule(
+    change: dict[str, Any], said: dict[str, Any]
+) -> None:
+    refused = _valid("error", _call("routines", person("ann"), "post", {**_DRAFT, **change}))
+    assert refused.pop("error")
+    assert refused == said
+
+
+def test_a_draft_field_is_named_by_its_key_on_the_wire() -> None:
+    view, defaults = _routes(id="a" * 256)["routines"]
+    refused = _json(view(request_as(person("ann"), "post", _DRAFT), **defaults))
+    assert (refused["field"], refused["code"]) == ("agentId", "agent_too_long")
+
+
+@pytest.mark.parametrize(
+    ("raised", "body"),
+    [
+        (InvalidRoutineError("Not on a Sunday."), {"error": "Not on a Sunday."}),
+        (InvalidRoutineError("No.", field="name"), {"error": "No.", "field": "name"}),
+        (InvalidRoutineError("No.", code="sunday"), {"error": "No.", "code": "sunday"}),
+        (InvalidRoutineError("No.", params={"day": 6}), {"error": "No.", "params": {"day": 6}}),
+    ],
+)
+def test_a_policys_own_refusal_sends_what_it_was_given(
+    monkeypatch: pytest.MonkeyPatch, raised: InvalidRoutineError, body: dict[str, Any]
+) -> None:
+    def refuse(self: Any, request: Any, routine: Any) -> bool:
+        raise raised
+
+    monkeypatch.setattr(TeamRoutinePolicy, "can_write", refuse)
+    response = _call("routines", person("ann"), "post", _DRAFT)
+    assert (response.status_code, _json(response)) == (400, body)
+
+
 @pytest.mark.parametrize("value", [5, "look"])
 def test_a_grant_that_is_not_a_list_is_a_400_naming_the_field(value: Any) -> None:
     response = _call("routines", person("ann"), "post", {**_DRAFT, "preapprovedTools": value})
@@ -519,7 +592,12 @@ def test_a_body_that_is_not_json_is_a_400() -> None:
     view, _ = _routes()["routines"]
     request = RequestFactory().post("/r/", data="{", content_type="application/json")
     request.user = person("ann")
-    assert view(request).status_code == 400
+    response = view(request)
+    assert response.status_code == 400
+    assert _json(response) == {
+        "error": "The request body must be a JSON object.",
+        "code": "body_malformed",
+    }
 
 
 def test_a_patch_without_a_boolean_is_a_400() -> None:
@@ -527,6 +605,8 @@ def test_a_patch_without_a_boolean_is_a_400() -> None:
     mine = routine(ann)
     response = _call("routine", ann, "patch", {"enabled": "no"}, routine_id=str(mine.pk))
     assert response.status_code == 400
+    refused = _json(response)
+    assert (refused["field"], refused["code"]) == ("enabled", "enabled_malformed")
 
 
 def test_a_create_the_policy_refuses_is_a_403() -> None:
@@ -609,6 +689,12 @@ def test_a_create_past_the_routine_cap_is_a_400() -> None:
         routine(ann, f"r{index}")
     response = _call("routines", ann, "post", _DRAFT)
     assert response.status_code == 400
+    refused = _valid("error", response)
+    assert "field" not in refused
+    assert (refused["code"], refused["params"]) == (
+        "too_many_routines",
+        {"limit": MAX_ROUTINES_PER_USER},
+    )
     assert TeamRoutine.objects.count() == MAX_ROUTINES_PER_USER
 
 

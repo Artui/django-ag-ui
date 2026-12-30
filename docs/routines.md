@@ -204,6 +204,26 @@ each `{"error": "..."}`. A write with a body must be `application/json` (else `4
 follows the mount's policy, and like the skill editor the routines editor is
 CSRF-checked unless `csrf_exempt=True` is passed explicitly.
 
+A `400` also says which field broke which rule, so a page can put the message beside the field, in
+its own words or language:
+
+```json
+{"error": "...", "field": "name", "code": "name_too_long", "params": {"limit": 120}}
+```
+
+| Key | What it holds |
+| --- | --- |
+| `error` | the message, always there |
+| `field` | the key of the write at fault, such as `preapprovedTools`; absent where no one field is, as for the routine cap |
+| `code` | the rule: one of django-spec-agents' [refusal codes](https://artui.github.io/django-spec-agents/routines/#wording-a-refusal-yourself), or one of the editor's own below |
+| `params` | the values a message of your own needs, such as `limit`; absent when there are none |
+
+The editor's own codes are for a value of the wrong JSON type: `name_malformed`,
+`prompt_malformed`, `timezone_malformed`, `enabled_malformed`, `tool_names_malformed` (for
+`preapprovedTools` or `confirmDestructive`) and `body_malformed`, which names no field. A later
+release may add a code, so show `error` for one you do not know. An `InvalidRoutineError` your own
+policy raises sends `field`, `code` and `params` as you gave them, and `error` alone without them.
+
 ### What can be granted
 
 The editor has no run, so it lists the tools the mount's own sources declare: the

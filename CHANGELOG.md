@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run](https://artui.github.io/django-spec-agents/spec-tools/background-runs/#queuing-a-headless-run). A queue without
   it gets the answer it got before, and a model that keeps the default `thread_waits` never sends `waiting`. See
   [Run now and recent runs](https://artui.github.io/django-ag-ui/routines/#run-now-and-recent-runs).
+- **The routines editor's `400` says which field broke which rule.** Beside `error` it has `field`, the key of the
+  write at fault, `code`, such as `name_too_long`, and `params`, such as `{"limit": 120}`, so a page can word the
+  refusal itself. A key is absent where the refusal has no such part, and an `InvalidRoutineError` your own policy
+  raises without them answers `error` alone, as before. See
+  [Errors](https://artui.github.io/django-ag-ui/routines/#errors).
 
 ### Changed
 
