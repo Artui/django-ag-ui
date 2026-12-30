@@ -1305,6 +1305,8 @@ a call that the thread holds, and an id that is taken gets a new one. Every rout
 <p>The last line of the table is the weak one. Nothing stored says what the run began on, so <code>with_history</code> has to guess it
 from messages that a compaction may have removed. A fault found there is better fixed by storing what was missing than by
 a finer guess.</p>
+<p>A summary in the history says that it was compacted. A prompt sent again can cut that summary off, so a prompt that the
+snapshot lists and the history lacks says it too.</p>
 <p><code>steps_of</code> reads the steps. The log has them as they were streamed, and the step snapshot adds what is never streamed.</p>
 <h2 id="what-was-decided">What was decided<a class="headerlink" href="#what-was-decided" title="Permanent link">&para;</a></h2>
 <p>Each of these is a case in <code>tests/agent/replay/decided.py</code>, played with the run killed and with it saved. Both have to

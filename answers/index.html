@@ -1461,6 +1461,15 @@ django-ag-ui adds and how to configure it.</p>
 </span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>
 </span><span id="__span-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span><span class="n">path</span><span class="p">(</span><span class="s2">"answers/"</span><span class="p">,</span> <span class="n">answers</span><span class="o">.</span><span class="n">urls</span><span class="p">)]</span>
 </span></code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">Scope the chat mount's store too</p>
+<p>Where an <code>AGUIServer</code> keeps its threads in the same <code>store</code>, give it a scope of its own:
+<code>conversation_store=ScopedConversationStore(store, scope="chat")</code>. On the bare <code>store</code>, its
+<code>threads/</code> lists the person's own answers with their title and preview, opens them, and never
+asks <code>subject</code>, whatever scope the answers mount has.</p>
+<p>A scope hides the threads the chat mount already stored without one: they stay in the store,
+and the mount no longer lists or opens them.</p>
+</div>
 <h2 id="the-skill-and-its-subject">The skill and its subject<a class="headerlink" href="#the-skill-and-its-subject" title="Permanent link">&para;</a></h2>
 <p><code>AnswerSkill(name, prompt, subject)</code> serves <code>answers/&lt;name&gt;/</code>. <code>subject(request,
 subject_id)</code> runs off the event loop and returns an <code>AnswerSubject(label, version,
@@ -1498,14 +1507,28 @@ log; <code>run_id</code> and <code>generated_at</code> are <code>null</code> onl
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
   AG-UI events. While the answer runs, a POST answers 409 with its <code>thread_id</code>.
 - <strong><code>GET answers/&lt;skill&gt;/events/?subject=&lt;id&gt;&amp;after=&lt;n&gt;</code></strong> follows the subject's current
-  run, replayed then tailed, as <code>threads/&lt;id&gt;/events/</code> does. It runs the same <code>subject</code>
-  check and key derivation as the GET, and answers 404 when there is no run. It serves
-  per-principal and shared answers alike.
-- <strong><code>GET threads/&lt;thread_id&gt;/events/</code></strong> follows a running per-principal answer, as on an
-  <code>AGUIServer</code> (see <a href="../detached-runs/">Detached and headless runs</a>). It never serves a
-  shared answer.</p>
+  run, replayed then tailed, as an <code>AGUIServer</code>'s
+  <a href="../detached-runs/"><code>threads/&lt;id&gt;/events/</code></a> does. It runs the same <code>subject</code> check and key
+  derivation as the GET, and answers 404 when there is no run. It serves per-principal and
+  shared answers alike.
+- <strong><code>GET threads/&lt;thread_id&gt;/events/</code></strong> is mounted only with <code>thread_events=True</code>. It
+  follows a per-principal answer's run by its thread id, and never serves a shared answer.</p>
+<div class="admonition warning">
+<p class="admonition-title">It checks the owner only</p>
+<p>This route does not run the skill's <code>subject</code>. A person who may no longer see the
+subject can still replay the answer they were given about it, with its prompt and
+the results of its tool calls, for as long as the run's log is kept. Leave it off
+and follow the run through <code>answers/&lt;skill&gt;/events/?subject=&lt;id&gt;</code>, which asks
+<code>subject</code> on every request.</p>
+</div>
 </li>
 </ul>
+<div class="admonition note">
+<p class="admonition-title">A chat mount serves no answer</p>
+<p>An <code>AGUIServer</code> may share its <code>run_store=</code> with this mount. Its own <code>threads/&lt;id&gt;/events/</code>
+answers <code>404</code> for a thread id of <a href="#the-key">an answer's form</a>, whoever asks, so do not name a
+chat thread that way. Follow an answer here, through <code>answers/&lt;skill&gt;/events/?subject=&lt;id&gt;</code>.</p>
+</div>
 <p><code>regenerate: true</code> runs the answer again under the same key. The stored answer stays
 until the new run completes, and only a completed run replaces it: a regenerate that
 fails, times out, is cancelled or loses its client leaves the previous answer, which

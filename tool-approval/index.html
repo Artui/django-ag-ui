@@ -1623,6 +1623,10 @@ and <code>1</code> count as different values. Expect these answers:</p>
 <td>An answer in <code>resume[]</code> is not valid, or one <code>interruptId</code> has two different answers. A <code>resolved</code> answer needs a <code>payload</code> whose <code>approved</code> is <code>true</code> or <code>false</code>; <code>editedArgs</code>, if sent, is an object, and <code>reason</code> is text. <code>interrupt_ids</code> lists each such id once, and <code>error</code> does not repeat what was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held, so the correct answer still works. A resume and a post of the whole thread both get it, on every mount. The same answer sent twice is taken once.</td>
 </tr>
 <tr>
+<td><code>400</code> with <code>error</code>, <code>calls</code> and <code>thread_id</code></td>
+<td>A resume answers a call and sends the prompt that led to it again, edited or not, without the call. A prompt that is sent again <a href="../concepts/#which-run-a-resume-continues">cuts the thread there</a>, so the call would be gone. <code>calls</code> names each such call. Nothing runs, the edit is not stored, and a call that is held stays held. Send the answer alone, or <a href="#an-edited-prompt-and-an-answer">post the whole thread</a> with both.</td>
+</tr>
+<tr>
 <td><code>404</code> with <code>error</code>, <code>calls</code> and <code>thread_id</code></td>
 <td>The record holds no call for the answers named in <code>calls</code>: the call is another one, has already been answered, is being answered by another request, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held.</td>
 </tr>
@@ -1632,12 +1636,17 @@ and <code>1</code> count as different values. Expect these answers:</p>
 </tr>
 <tr>
 <td><code>409</code> with <code>error</code> "that run id was used before" and <code>run_id</code></td>
-<td>The request's own <code>runId</code> is one the store already holds. No approval is taken: send the answer again under a new <code>runId</code>. With only a <code>step_store=</code>, this needs one that <a href="#one-approval-runs-a-call-once">hands an approval to one run</a>, and an answer to a held call.</td>
+<td>The request's own <code>runId</code> is one a store already holds. No approval is taken: send the answer again under a new <code>runId</code>. With only a <code>step_store=</code>, this needs one that <a href="#one-approval-runs-a-call-once">hands an approval to one run</a>, and an answer to a held call.</td>
 </tr>
 </tbody>
 </table>
 <p>To change the arguments, leave the posted call as it was and put the new ones in the answer's
 <code>payload.editedArgs</code>.</p>
+<p><a id="an-edited-prompt-and-an-answer"></a>
+<strong>To edit the prompt and answer its call in one request, post the whole thread</strong>: the edited prompt,
+the call as it was streamed, and the answer in <code>resume[]</code>. The call runs, and the thread and the model have the new
+text. A resume that sends the edited prompt with the call after it runs the call and leaves the prompt as it was, since
+a resume reads only what follows the last answer of the model.</p>
 <p><strong>A denial, or a <code>cancelled</code> answer, is refused only where the record shows that the call is not open</strong>:</p>
 <ul>
 <li>While the thread waits on a call, with a <code>run_store=</code> and for a signed-in user, that is any call the
@@ -1656,7 +1665,8 @@ and <code>1</code> count as different values. Expect these answers:</p>
 <p>Any other denial is taken. A denial's arguments are not compared, since it runs nothing.</p>
 <p>A post of the whole thread whose denial is refused is refused as a whole, as one with a refused
 approval is: a new prompt in it is neither read nor stored, and has to be sent again.</p>
-<p>On a mount with only a <code>step_store=</code>, new arguments are taken this way and not by a resume: one that
+<p>While a thread waits on a <code>run_store=</code>, a resume takes new arguments too. On a mount with only a
+<code>step_store=</code>, and for a call that a stopped run gave back, only a post of the whole thread does: a resume that
 carries <code>editedArgs</code> <a href="../concepts/#conversation-persistence">runs nothing</a>, for a first approval and for
 one of a call that asked again.</p>
 <p>An approval counts once: after the call has run, the same approval gets the <code>404</code>, also when it
@@ -1768,11 +1778,12 @@ run is never owned through it.</p>
 </li>
 </ul>
 <h3 id="one-approval-runs-a-call-once">One approval runs a call once<a class="headerlink" href="#one-approval-runs-a-call-once" title="Permanent link">&para;</a></h3>
-<p>With a <code>run_store=</code> and a signed-in user, the thread is handed to one answer. For any other request, on
-a mount with a <code>step_store=</code> that records the caller, the step store hands the approval to one: the
-request claims it before its run starts, so of two sent at the same moment, posted or resumed, one runs
+<p>On a mount with a <code>step_store=</code> that records the caller, the step store hands the approval to one request, which
+claims it before its run starts. So of two sent at the same moment, posted or resumed, one runs
 the call and the other gets the <code>404</code>. django-spec-agents' <code>DefaultStepStore</code> does this, and so does a
-<a class="autorefs autorefs-internal" title="ScopedStepStore" href="../api/#django_ag_ui.ScopedStepStore"><code>ScopedStepStore</code></a> around it.</p>
+<a class="autorefs autorefs-internal" title="ScopedStepStore" href="../api/#django_ag_ui.ScopedStepStore"><code>ScopedStepStore</code></a> around it. With a <code>run_store=</code> and a signed-in user, the thread is
+handed to one answer first, and the other can get the <code>409</code> that names its run instead. What follows is so with and
+without a <code>run_store=</code>, and for a <a href="../detached-runs/">queued</a> run, whose worker claims the approval as it starts.</p>
 <ul>
 <li><strong>An answer is used up when the approved call starts</strong>, whether the call then succeeds or fails. A
   denial is used up when the model begins to reply to it, or the run completes. A later approval of that
@@ -1784,20 +1795,28 @@ the call and the other gets the <code>404</code>. django-spec-agents' <code>Defa
   is used up.</li>
 <li><strong>A worker that is killed gives nothing back</strong>, so its claim lapses once the longest a run may take
   (<code>RUN_TIMEOUT_SECONDS</code>) has passed since the answer, or after 30 seconds on a mount with no such limit.
-  Until then the approval gets the <code>404</code>. If a run is still on its way to the call when its claim lapses
+  Until then the approval gets the <code>404</code>. With a <code>run_store=</code> it first gets the <code>409</code> that names the dead run,
+  while that run's hold on the thread lasts (up to 30 seconds), and only then the <code>404</code>. If a run is still on its way to the call when its claim lapses
   and another request takes the approval, the first run ends in <code>RUN_ERROR</code> without running the call.</li>
 <li><strong>Several answers in one request are taken together.</strong> If one of them cannot be, none is, and <code>calls</code>
-  names it. On a mount with no <code>run_store=</code>, if a run is stopped during the first of two approved calls
+  names it. If a run is stopped during the first of two approved calls
   of a <code>sequential=True</code> tool, a resume with only the second approval ends in <code>RUN_ERROR</code> and one with
   both gets the <code>404</code> for the first, so post the whole thread with only the second approval.</li>
+<li><strong>A call that was given back is answered by a post of the whole thread, or by a resume of the run that asked for it</strong>,
+  not of the run that was stopped. The thread reads as idle or failed meanwhile, not as waiting. Once the thread went on
+  with a run that did not answer the call and that the model replied in, the call is no longer held.</li>
 <li><strong>A call whose tool asks again</strong> is held by the run in which it asked, so that is another approval.</li>
 </ul>
-<p>Two kinds of mount do not have this:</p>
+<p>Three kinds of mount do not have all of this:</p>
 <ul>
+<li><strong>A <code>run_store=</code> without a <code>step_store=</code></strong> hands the thread to one answer, so an approval runs its call once. Nothing
+  there records whether a call started, so a run that is stopped or fails gives no approval back: each one it was sent
+  gets the <code>404</code>, and the person has to ask again.</li>
 <li><strong>A step store of your own without <code>claim_approval</code>, <code>release_approval</code> and <code>settle_approval</code></strong>, the
   methods of django-spec-agents' <code>ApprovalClaiming</code>. Two approvals sent at the same moment both run the
   call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
-  failed, still gets the <code>404</code>, as the step store's record of the call shows it. A store with those three
+  failed, still gets the <code>404</code>, as the step store's record of the call shows it. Beside a <code>run_store=</code>, two approvals
+  still run the call once, and a run that ends gives none back. A store with those three
   but without <code>reopen_approval</code> has the rules above, except that an approval whose run is stopped while it
   is being settled is used up.</li>
 <li><strong>An anonymous caller whose step store records nothing.</strong> The approval is taken as it was sent, each
@@ -1814,6 +1833,8 @@ call does not name the run before it: the call can only be denied, or asked for 
 approved</strong>, nor can one held for an anonymous caller whose step store records them: the older
 version did not record what the run was waiting on. The approval gets a <code>404</code>, and the
 person has to ask again. A run parked in a run store is not affected.</p>
+<p>After an upgrade from 0.137.0, a denial it was still answering can be approved, where a hard kill
+stopped its process during the model's reply to it, on a mount with a run store.</p>
 
 
 

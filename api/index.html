@@ -2869,6 +2869,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.constants.NAMED_BY_SERVER_FIELD" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NAMED_BY_SERVER_FIELD
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#django_ag_ui.constants.SENT_BY_TOOL_FIELD" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6715,6 +6726,17 @@
     <span class="md-ellipsis">
       
         ENQUEUED_MESSAGES_ACTIVITY_TYPE
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.constants.NAMED_BY_SERVER_FIELD" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NAMED_BY_SERVER_FIELD
       
     </span>
   </a>
@@ -11572,7 +11594,7 @@ names a source; it is what <code>data-mentions-url</code> points at.</p>
 
 
         <p>A mount that serves one-click answers about a subject, and no free-form endpoint.</p>
-<p>Mount it with <code>path("answers/", answers.urls)</code>. It serves only three routes:</p>
+<p>Mount it with <code>path("answers/", answers.urls)</code>. It serves only these routes:</p>
 <ul>
 <li><code>answers/&lt;skill&gt;/</code>: <code>GET ?subject=&lt;id&gt;</code> answers <code>200 {thread_id, status, text,
   run_id, message_id, generated_at, degraded, can_regenerate}</code> for the current answer,
@@ -11582,8 +11604,10 @@ names a source; it is what <code>data-mentions-url</code> points at.</p>
   follow.</li>
 <li><code>answers/&lt;skill&gt;/events/?subject=&lt;id&gt;&amp;after=&lt;n&gt;</code>: follows the subject's current
   run, gated like <code>GET</code>, for per-principal and shared skills alike.</li>
-<li><code>threads/&lt;id&gt;/events/</code>: follows a running per-principal answer, as on an
-  <a class="autorefs autorefs-internal" title="AGUIServer" href="#django_ag_ui.AGUIServer"><code>AGUIServer</code></a>. It never serves a shared answer.</li>
+<li><code>threads/&lt;id&gt;/events/</code>, only with <code>thread_events=True</code>: follows a per-principal
+  answer's run by its thread id, as on an <a class="autorefs autorefs-internal" title="AGUIServer" href="#django_ag_ui.AGUIServer"><code>AGUIServer</code></a>. It
+  checks the owner and never the skill's <code>subject</code>, so it still replays an answer to a
+  person who can no longer see its subject. It never serves a shared answer.</li>
 </ul>
 <p>There is no <code>""</code> POST, <code>resume/</code> or <code>fork/</code>: the client never sends a
 <code>RunAgentInput</code>. The server builds each run from the skill's prompt, with no
@@ -14143,6 +14167,32 @@ names the thread, and nothing was claimed or saved.</p>
     <div class="doc doc-contents first">
 
         <p><code>activity_type</code> pydantic-ai streams a <code>RunContext.enqueue</code> delivery under.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="django_ag_ui.constants.NAMED_BY_SERVER_FIELD" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">NAMED_BY_SERVER_FIELD</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.constants.NAMED_BY_SERVER_FIELD" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">NAMED_BY_SERVER_FIELD</span> <span class="o">=</span> <span class="s1">'named_by_server'</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The <code>metadata</code> key set to <code>true</code> on a message a host stored with no id and the server named.</p>
+<p>A client that did not read the stored thread does not know such a message, so a post without it
+leaves it in the thread. The model reads it only where the client posts it.</p>
 
     </div>
 

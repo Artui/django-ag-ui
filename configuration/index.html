@@ -3066,6 +3066,12 @@ save a thread that you changed: without it, a change made after a run was killed
 routes, a replay, the run log and the model never get it, and one a client posts is dropped. A store
 of your own keeps it like any other message. Code of yours that reads a thread from the store and
 shows it should skip an <code>activity</code> it does not know, as a client does.</p>
+<p>Give each message your code adds an <code>id</code>. One without is named after the thread and its place, such as <code>t1-2</code>, by the
+next run, which stores that id and <code>"named_by_server": true</code> in the message's <code>metadata</code>. It then stays in the thread
+also where a client that was never sent it posts the whole thread without it, and the model reads it only where the
+client posts it. <code>threads/&lt;id&gt;/</code> shows the message under the same id before that run too. A run started with
+<code>AGUIHeadlessRunner</code> reads the whole stored thread, so its model reads the message. Only the server sets the mark: it
+drops it from a posted message unless the stored thread has it on that id, and keeps it where one is posted without it.</p>
 <h2 id="attachment_store"><code>attachment_store=</code><a class="headerlink" href="#attachment_store" title="Permanent link">&para;</a></h2>
 <p>An <a class="autorefs autorefs-internal" title="AttachmentStore" href="../api/#django_ag_ui.AttachmentStore"><code>AttachmentStore</code></a> instance. Omitted (the
 default) keeps <strong>uploads disabled</strong> using
