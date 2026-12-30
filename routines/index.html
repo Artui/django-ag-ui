@@ -1528,7 +1528,8 @@ mount needs no <code>work_items=</code> for that. One that has both must name th
 <code>named_agent_model()</code>s, or it is refused at construction.</p>
 <p>The chain is kept on the thread, so a run of a deleted one would act as the person alone:</p>
 <ul>
-<li><strong>An answer to a call a deleted thread parked is a <code>409</code></strong>, whichever firing it was, as on
+<li><strong>An answer to a call a deleted thread parked runs nothing</strong>, whichever firing it was. It is a
+  <code>404</code>, or a <code>409</code> where the row went without the store's <code>delete</code>, as on
   <a href="../detached-runs/#child-sessions">any mount with <code>inbound_queue=</code></a>.</li>
 <li>
 <p><strong>A turn on the deleted thread of the routine's last firing is a <code>409</code>.</strong> The thread of an earlier
@@ -1544,7 +1545,7 @@ mount needs no <code>work_items=</code> for that. One that has both must name th
   that edits a duty leaves it without a requester. Set them in your own code or admin.</li>
 <li><strong><code>canOpenThread</code> is whether the firings' threads are the caller's.</strong> A duty's threads are its
   agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
-  its <code>state</code>, but the thread is a <code>404</code> to them, its times are <code>null</code>, and its approvals go to
+  its <code>state</code> and <code>outcome</code>, but the thread is a <code>404</code> to them, its times are <code>null</code>, and its approvals go to
   the sponsor. A page should not link <code>lastThreadId</code>, or a run's <code>threadId</code>, for them.</li>
 </ul>
 <h3 id="run-now-and-recent-runs">Run now and recent runs<a class="headerlink" href="#run-now-and-recent-runs" title="Permanent link">&para;</a></h3>
@@ -1557,13 +1558,50 @@ enqueued as the owner of its thread, whoever pressed the button. A refusal the
 queue raises is a <code>403</code>. Two clicks at once cannot fire it twice: the checks run again
 on the row, locked for the write. <code>run/</code> does not look at <code>enabled</code>: <strong>run now fires a
 paused routine once; it stays paused.</strong></p>
-<p><code>runs/</code> lists <code>{"runId", "threadId", "state", "startedAt", "finishedAt"}</code> for each firing,
+<p><code>runs/</code> lists <code>{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}</code> for each firing,
 newest first. The routine records only its last firing, so that one leads with its run id
 and its <code>state</code>, the queue's <code>pending</code>, <code>lapsed</code> or <code>finished</code>, even before its thread
 exists; <code>state</code> is left out when the queue cannot say. The earlier ones come from the
 conversation store: each thread among the caller's newest <code>thread_list_limit</code> whose
-conversation names the routine, without <code>runId</code> or <code>state</code>, since the queue's id is not
+conversation names the routine, without <code>runId</code>, <code>state</code> or <code>outcome</code>, since the queue's id is not
 kept past the next firing.</p>
+<p>The newest firing has an <code>outcome</code> too, once its <code>state</code> is <code>finished</code> and your queue can say how
+it ended. <strong>Opt in by adding an <code>outcome</code> method to your queue</strong>: copy it from
+<a href="https://artui.github.io/django-spec-agents/spec-tools/background-runs/#queuing-a-headless-run">Queuing a headless run</a>.
+A firing that failed otherwise reads the same as one that worked.</p>
+<table>
+<thead>
+<tr>
+<th><code>outcome</code></th>
+<th>The firing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>completed</code></td>
+<td>ended with an answer</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td>failed, also before it had a thread</td>
+</tr>
+<tr>
+<td><code>cancelled</code></td>
+<td>was cancelled</td>
+</tr>
+<tr>
+<td><code>timed_out</code></td>
+<td>ran out of time</td>
+</tr>
+<tr>
+<td><code>waiting</code></td>
+<td>stopped for a person, and its thread still waits</td>
+</tr>
+</tbody>
+</table>
+<p>The key is absent when the queue has no such method or answers <code>None</code>, and once a firing that waited
+has been answered: what the thread does after that is not the firing's outcome. <code>waiting</code> relies on
+your model's <code>thread_waits</code>, so a model that keeps the default, which is always false, never sends it.</p>
 <p>The times are ISO 8601, read from the mount's <a href="../step-persistence/"><code>step_store</code></a>, which
 every mount that fires routines has. <code>startedAt</code> is when the first run recorded in the
 firing's thread started: the firing itself, whatever a person asked there later.
@@ -1589,6 +1627,41 @@ mount does not offer, the routine cap) is a <code>400</code>; a write <code>can_
 each <code>{"error": "..."}</code>. A write with a body must be <code>application/json</code> (else <code>415</code>). Authentication
 follows the mount's policy, and like the skill editor the routines editor is
 CSRF-checked unless <code>csrf_exempt=True</code> is passed explicitly.</p>
+<p>A <code>400</code> also says which field broke which rule, so a page can put the message beside the field, in
+its own words or language:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"error"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"field"</span><span class="p">:</span><span class="w"> </span><span class="s2">"name"</span><span class="p">,</span><span class="w"> </span><span class="nt">"code"</span><span class="p">:</span><span class="w"> </span><span class="s2">"name_too_long"</span><span class="p">,</span><span class="w"> </span><span class="nt">"params"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">120</span><span class="p">}}</span>
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>error</code></td>
+<td>the message, always there</td>
+</tr>
+<tr>
+<td><code>field</code></td>
+<td>the key of the write at fault, such as <code>preapprovedTools</code>, or <code>agentId</code>, which no write sends, when the mount's own agent id is blank or too long; absent where no one field is, as for the routine cap</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>the rule: one of django-spec-agents' <a href="https://artui.github.io/django-spec-agents/routines/#wording-a-refusal-yourself">refusal codes</a>, or one of the editor's own below</td>
+</tr>
+<tr>
+<td><code>params</code></td>
+<td>the values a message of your own needs, such as <code>limit</code>; absent when there are none</td>
+</tr>
+</tbody>
+</table>
+<p>The editor's own codes are for a value of the wrong JSON type: <code>name_malformed</code>,
+<code>prompt_malformed</code>, <code>timezone_malformed</code>, <code>enabled_malformed</code>, <code>tool_names_malformed</code> (for
+<code>preapprovedTools</code> or <code>confirmDestructive</code>) and <code>body_malformed</code>, which names no field. A later
+release may add a code, so show <code>error</code> for one you do not know. An <code>InvalidRoutineError</code> your own
+policy raises sends <code>field</code>, <code>code</code> and <code>params</code> as you gave them, and <code>error</code> alone without them.</p>
 <h3 id="what-can-be-granted">What can be granted<a class="headerlink" href="#what-can-be-granted" title="Permanent link">&para;</a></h3>
 <p>The editor has no run, so it lists the tools the mount's own sources declare: the
 <code>@tool</code> registry, a bridged <code>mcp_server</code>, and <code>service_specs</code>. It pins each through the
@@ -1601,20 +1674,20 @@ is still named in <code>confirmDestructive</code>.</p>
 <h2 id="let-the-agent-write-routines">Let the agent write routines<a class="headerlink" href="#let-the-agent-write-routines" title="Permanent link">&para;</a></h2>
 <p><code>routine_authoring=True</code> offers the agent django-spec-agents' routine tools, so a person can
 ask for "every weekday at 8, tell me what is overdue" in the chat. It is off by default:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultConversationStore</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_run_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultRunStore</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_step_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultStepStore</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
-</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_conversation_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultConversationStore</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_run_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultRunStore</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.contrib.store.default_step_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultStepStore</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">DefaultConversationStore</span><span class="p">(),</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>    <span class="n">run_store</span><span class="o">=</span><span class="n">DefaultRunStore</span><span class="p">(),</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>The run gets <code>list_routines</code>, <code>create_routine</code>, <code>update_routine</code> and <code>pause_routine</code>. They
 are built for each run, for its own user, with the mount's <code>id</code> and the guard the editor
@@ -1690,37 +1763,37 @@ that have them.</p>
 <p><code>routine_card_text=</code> takes a function that words the card of a create, an update and a pause, in
 the person's language or in your own terms. It gets a django-spec-agents <code>RoutineCard</code> and returns
 the text, which the interrupt carries as its <code>x-confirm</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.routines</span><span class="w"> </span><span class="kn">import</span> <span class="n">RoutineCard</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">word_card</span><span class="p">(</span><span class="n">card</span><span class="p">:</span> <span class="n">RoutineCard</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">routine</span><span class="p">,</span> <span class="n">draft</span> <span class="o">=</span> <span class="n">card</span><span class="o">.</span><span class="n">routine</span><span class="p">,</span> <span class="n">card</span><span class="o">.</span><span class="n">draft</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">whom</span> <span class="o">=</span> <span class="s2">" for "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">who</span><span class="p">)</span> <span class="k">for</span> <span class="n">who</span> <span class="ow">in</span> <span class="p">(</span><span class="n">routine</span><span class="o">.</span><span class="n">actor</span><span class="p">,</span> <span class="n">routine</span><span class="o">.</span><span class="n">requester</span><span class="p">)</span> <span class="k">if</span> <span class="n">who</span><span class="p">)</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="k">if</span> <span class="n">draft</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>        <span class="k">return</span> <span class="sa">f</span><span class="s2">"Stop </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">, which runs as </span><span class="si">{</span><span class="n">whom</span><span class="si">}</span><span class="s2">, until you turn it on again?"</span>
-</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="n">what</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Create </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
-</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="k">if</span> <span class="n">card</span><span class="o">.</span><span class="n">operation</span> <span class="o">==</span> <span class="s2">"update"</span><span class="p">:</span>
-</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>        <span class="n">what</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Replace </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> (id </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">) with </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
-</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>    <span class="n">tools</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> (DESTRUCTIVE)"</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">destructive</span> <span class="k">else</span> <span class="n">t</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">card</span><span class="o">.</span><span class="n">grant</span> <span class="ow">or</span> <span class="p">()]</span>
-</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
-</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>        <span class="p">[</span>
-</span><span id="__span-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">what</span><span class="si">}</span><span class="s2">, running as </span><span class="si">{</span><span class="n">whom</span><span class="si">}</span><span class="s2">?"</span><span class="p">,</span>
-</span><span id="__span-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>            <span class="sa">f</span><span class="s2">"It will be told: </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">prompt</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-</span><span id="__span-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a>            <span class="sa">f</span><span class="s2">"When: </span><span class="si">{</span><span class="n">describe_schedule</span><span class="p">(</span><span class="n">draft</span><span class="o">.</span><span class="n">schedule</span><span class="p">)</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">timezone</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-</span><span id="__span-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>            <span class="sa">f</span><span class="s2">"Without asking you, it may call: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tools</span><span class="p">)</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">'nothing'</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-</span><span id="__span-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>            <span class="sa">f</span><span class="s2">"Turned on: </span><span class="si">{</span><span class="s1">'yes'</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">draft</span><span class="o">.</span><span class="n">enabled</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">'no'</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-</span><span id="__span-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>        <span class="p">]</span>
-</span><span id="__span-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>    <span class="p">)</span>
-</span><span id="__span-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>
-</span><span id="__span-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a>
-</span><span id="__span-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
-</span><span id="__span-4-28"><a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
-</span><span id="__span-4-29"><a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-4-30"><a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a>    <span class="n">routine_card_text</span><span class="o">=</span><span class="n">word_card</span><span class="p">,</span>
-</span><span id="__span-4-31"><a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">AGUIServer</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.routines</span><span class="w"> </span><span class="kn">import</span> <span class="n">RoutineCard</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">word_card</span><span class="p">(</span><span class="n">card</span><span class="p">:</span> <span class="n">RoutineCard</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="n">routine</span><span class="p">,</span> <span class="n">draft</span> <span class="o">=</span> <span class="n">card</span><span class="o">.</span><span class="n">routine</span><span class="p">,</span> <span class="n">card</span><span class="o">.</span><span class="n">draft</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="n">whom</span> <span class="o">=</span> <span class="s2">" for "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">who</span><span class="p">)</span> <span class="k">for</span> <span class="n">who</span> <span class="ow">in</span> <span class="p">(</span><span class="n">routine</span><span class="o">.</span><span class="n">actor</span><span class="p">,</span> <span class="n">routine</span><span class="o">.</span><span class="n">requester</span><span class="p">)</span> <span class="k">if</span> <span class="n">who</span><span class="p">)</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="k">if</span> <span class="n">draft</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>        <span class="k">return</span> <span class="sa">f</span><span class="s2">"Stop </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">, which runs as </span><span class="si">{</span><span class="n">whom</span><span class="si">}</span><span class="s2">, until you turn it on again?"</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">what</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Create </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="k">if</span> <span class="n">card</span><span class="o">.</span><span class="n">operation</span> <span class="o">==</span> <span class="s2">"update"</span><span class="p">:</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>        <span class="n">what</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Replace </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> (id </span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">) with </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
+</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>    <span class="n">tools</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> (DESTRUCTIVE)"</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">destructive</span> <span class="k">else</span> <span class="n">t</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">card</span><span class="o">.</span><span class="n">grant</span> <span class="ow">or</span> <span class="p">()]</span>
+</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>        <span class="p">[</span>
+</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">what</span><span class="si">}</span><span class="s2">, running as </span><span class="si">{</span><span class="n">whom</span><span class="si">}</span><span class="s2">?"</span><span class="p">,</span>
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a>            <span class="sa">f</span><span class="s2">"It will be told: </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">prompt</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a>            <span class="sa">f</span><span class="s2">"When: </span><span class="si">{</span><span class="n">describe_schedule</span><span class="p">(</span><span class="n">draft</span><span class="o">.</span><span class="n">schedule</span><span class="p">)</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">draft</span><span class="o">.</span><span class="n">timezone</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a>            <span class="sa">f</span><span class="s2">"Without asking you, it may call: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tools</span><span class="p">)</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">'nothing'</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a>            <span class="sa">f</span><span class="s2">"Turned on: </span><span class="si">{</span><span class="s1">'yes'</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">draft</span><span class="o">.</span><span class="n">enabled</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">'no'</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+</span><span id="__span-5-21"><a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a>        <span class="p">]</span>
+</span><span id="__span-5-22"><a id="__codelineno-5-22" name="__codelineno-5-22" href="#__codelineno-5-22"></a>    <span class="p">)</span>
+</span><span id="__span-5-23"><a id="__codelineno-5-23" name="__codelineno-5-23" href="#__codelineno-5-23"></a>
+</span><span id="__span-5-24"><a id="__codelineno-5-24" name="__codelineno-5-24" href="#__codelineno-5-24"></a>
+</span><span id="__span-5-25"><a id="__codelineno-5-25" name="__codelineno-5-25" href="#__codelineno-5-25"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-5-26"><a id="__codelineno-5-26" name="__codelineno-5-26" href="#__codelineno-5-26"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-5-27"><a id="__codelineno-5-27" name="__codelineno-5-27" href="#__codelineno-5-27"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"helper"</span><span class="p">,</span>
+</span><span id="__span-5-28"><a id="__codelineno-5-28" name="__codelineno-5-28" href="#__codelineno-5-28"></a>    <span class="n">routine_model</span><span class="o">=</span><span class="n">Routine</span><span class="p">,</span>
+</span><span id="__span-5-29"><a id="__codelineno-5-29" name="__codelineno-5-29" href="#__codelineno-5-29"></a>    <span class="n">routine_authoring</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-5-30"><a id="__codelineno-5-30" name="__codelineno-5-30" href="#__codelineno-5-30"></a>    <span class="n">routine_card_text</span><span class="o">=</span><span class="n">word_card</span><span class="p">,</span>
+</span><span id="__span-5-31"><a id="__codelineno-5-31" name="__codelineno-5-31" href="#__codelineno-5-31"></a><span class="p">)</span>
 </span></code></pre></div>
 <p><code>describe_schedule</code> is yours: the schedule is a <code>WeeklySchedule</code> or an <code>IntervalSchedule</code>.</p>
 <table>
@@ -1786,18 +1859,18 @@ sends nothing: the panel that made it already has the answer.</p>
 <p>The event comes from those tools, not from the save. A tool of yours that saves a routine
 row itself sends nothing unless it publishes the same event, from the thread that writes,
 once the write commits:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
-</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
-</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>        <span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">publish_invalidation</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_routine</span><span class="p">(</span><span class="n">routine</span><span class="p">:</span> <span class="n">MyRoutine</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>        <span class="n">routine</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROUTINES_KEY</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">routine</span><span class="o">.</span><span class="n">pk</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>        <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span>
+</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>            <span class="k">lambda</span><span class="p">:</span> <span class="n">publish_invalidation</span><span class="p">(</span><span class="n">ROUTINES_KEY</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="s2">"routine_saved"</span><span class="p">)</span>
+</span><span id="__span-6-12"><a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>        <span class="p">)</span>
 </span></code></pre></div>
 <h2 id="reference">Reference<a class="headerlink" href="#reference" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal" title="RoutineEditorView" href="../api/#django_ag_ui.routines.routine_editor_view.RoutineEditorView"><code>RoutineEditorView</code></a> is on the

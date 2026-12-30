@@ -3740,6 +3740,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.user_id" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        user_id
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.clearance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        clearance
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4067,6 +4089,28 @@
     <span class="md-ellipsis">
       
         check_identifiers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_deleted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        conversation_deleted
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_unlinked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        conversation_unlinked
       
     </span>
   </a>
@@ -7604,6 +7648,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.user_id" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        user_id
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_ag_ui.AuditEvent.clearance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        clearance
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7931,6 +7997,28 @@
     <span class="md-ellipsis">
       
         check_identifiers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_deleted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        conversation_deleted
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_unlinked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        conversation_unlinked
       
     </span>
   </a>
@@ -10121,12 +10209,14 @@ write changes neither the actor nor the requester.</p>
 <p>An <code>&lt;id&gt;</code> outside that set is a <code>404</code>, whichever rule left it out, except that a
 <code>DELETE</code> of a routine the caller sees and may not write is a <code>403</code>. A broken rule is
 a <code>400</code>, a refused write a <code>403</code>, and a firing that cannot start now, or a delete while
-the last firing is pending or waits on a person, a <code>409</code>, each <code>{"error": "..."}</code>.</p>
-<p><code>runs/</code> lists <code>{"runId", "threadId", "state", "startedAt", "finishedAt"}</code> for each
-firing, newest first: the one the routine records, with its id and its queue's <code>state</code>
-(left out when the queue cannot say), then each earlier thread among the caller's newest
+the last firing is pending or waits on a person, a <code>409</code>, each <code>{"error": "..."}</code>. A
+<code>400</code> adds <code>field</code>, <code>code</code> and <code>params</code> where the <code>InvalidRoutineError</code> has them.</p>
+<p><code>runs/</code> lists <code>{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}</code>
+for each firing, newest first: the one the routine records, with its id, its queue's
+<code>state</code> (left out when the queue cannot say) and, once finished, the <code>outcome</code> of a queue
+that has an <code>outcome</code> method, then each earlier thread among the caller's newest
 <code>thread_list_limit</code> in <code>conversation_store</code> whose <code>routine_id</code> names this routine,
-without either. <code>startedAt</code> is when the first run <code>step_store</code> holds in the thread
+without any of these. <code>startedAt</code> is when the first run <code>step_store</code> holds in the thread
 started, and <code>finishedAt</code> when that run ended, for the newest firing only; a time the
 store does not hold, and every time without a <code>step_store</code>, is <code>null</code>.</p>
 <p>CSRF and authentication are the skill editor's: an unstated <code>csrf_exempt</code> is <code>False</code>,
@@ -10528,12 +10618,13 @@ clear (else <code>403</code>). See the <a href="../connectors/">Connectors</a> p
 
     <div class="doc doc-contents first">
 
-        <p>The <code>metadata</code> key a connector tool's <code>TOOL_CALL_START</code> and approval interrupt carry.</p>
+        <p>The <code>metadata</code> key of a connector tool's <code>TOOL_CALL_START</code> and of its approval interrupt.</p>
 <p>Its value is <code>{"id", "name", "host", "editable", "sharedCredential"}</code>: the connector's primary
 key, name and URL host, whether the caller's <code>can_write</code> admits it, and whether it connects with
 one shared credential. <code>canAlwaysAllow</code> beside them says whether the caller may always allow
-the call's own tool, and is left out when the policy raised. No other place that names a connector
-has it.</p>
+the call's own tool, and is left out when the policy raised. The thread list's interrupt for a
+parked call carries the same value, as the run stopped. No other place that names a connector has
+<code>canAlwaysAllow</code>.</p>
 
     </div>
 
@@ -13533,7 +13624,8 @@ provider's streaming request, and to the sub-agent stage racing it.</p>
 
 
         <p>Keeps one run's tool definitions, to say what the run waits on if it ends deferred.</p>
-<p><code>client_tools</code> are the browser's own, whose calls a connected client answers itself.</p>
+<p><code>client_tools</code> are the browser's own, whose calls a connected client answers itself.
+<code>connector_calls</code> is the run's connector stamp for each tool name, filled as it goes.</p>
 
 
 
@@ -16564,7 +16656,7 @@ widening the <a class="autorefs autorefs-internal" title="AuditLogger" href="#dj
 
         <p>Multi-tenant scope of the acting user. <code>None</code> at this layer; a custom
 <a class="autorefs autorefs-internal" title="AuditLogger" href="#django_ag_ui.AuditLogger"><code>AuditLogger</code></a> fills it from its own
-tenancy model.</p>
+tenancy model, by <code>user_id</code>.</p>
 
     </div>
 
@@ -16799,9 +16891,63 @@ run with no named agent.</p>
     <div class="doc doc-contents ">
 
         <p>The person an impersonated run is logged in as, as a <code>(kind, identifier)</code> pair such as
-<code>("user", "42")</code>: the <code>subject</code> of the run's <code>deps.principal</code>. The run's user is the
+<code>("user", "42")</code>: the <code>subject</code> of the run's <code>deps.principal</code>. <code>user_id</code> is the
 actor. Set on every tool's call, though only a spec tool answers as the subject. <code>None</code>
 for any other run. Never a link of <code>chain</code>, which means delegation.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="django_ag_ui.AuditEvent.user_id" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">user_id</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.AuditEvent.user_id" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">user_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The primary key of the run's <code>deps.user</code> as text, read before the tool runs. <code>None</code>
+for no user, an anonymous one or one with no key, and <code>&lt;unprintable&gt;</code> for one that raised
+when it was read. A view's call has the user its route passed.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="django_ag_ui.AuditEvent.clearance" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">clearance</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.AuditEvent.clearance" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">clearance</span><span class="p">:</span> <span class="n">CallClearance</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>What let the call run: an approval, an always-allow or no need for either. An approval is
+a person's only when <code>answered_by</code> is <code>None</code>. <code>None</code> for a record that is no tool call,
+and for a widget's call that was refused before anything cleared it.</p>
 
     </div>
 
@@ -18076,6 +18222,12 @@ those instead.</p>
 <code>unlink_parent</code> writes NULL to the thread's parent columns and its lineage,
 and leaves its place in the list alone, as a rename does. A thread that acts through a
 chain keeps its lineage, or its next run would act as the person alone.</p>
+<p>Override <code>conversation_deleted</code> and <code>conversation_unlinked</code> to change rows of your
+own in the same transaction. A deleted thread's attachments go when the outermost
+transaction commits, so a delete that is rolled back keeps them.</p>
+<p>Deleting the owner's last thread with an id, in any scope, also ends the wait a
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.contrib.store.default_run_store.DefaultRunStore"><code>DefaultRunStore</code></a>
+holds for that id: its run can no longer be resumed, and its logs are pruned by age.</p>
 <p>It is a <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.SearchableConversationStore"><code>SearchableConversationStore</code></a>
 too: <code>list_by_ids</code> and <code>list_by_title</code> are one query each, however many threads the
 owner has. A title is matched ignoring case as the database folds it, which on SQLite
@@ -18125,6 +18277,56 @@ opens each thread to its owner alone.</p>
         <p>Raise <code>IdentifierTooLongError</code> for a <code>thread_id</code> its column cannot hold.</p>
 <p>It reads the column width and writes nothing, so a transport can refuse the
 id before it starts a run; <code>preflight_identifiers</code> calls it.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_deleted" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">conversation_deleted</span>
+
+
+<a href="#django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_deleted" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">conversation_deleted</span><span class="p">(</span><span class="n">thread_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">owner_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Override to change your own rows with a deleted thread; does nothing by default.</p>
+<p>Called once for each thread this store deletes, in the transaction of the delete and
+after the thread's row is gone, and never for a thread that does not exist. If it
+raises, the thread and its attachments stay. <code>owner_id</code> is the user's id as a
+string, or <code>anon:&lt;session key&gt;</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_unlinked" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">conversation_unlinked</span>
+
+
+<a href="#django_spec_agents.contrib.store.default_conversation_store.DefaultConversationStore.conversation_unlinked" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">conversation_unlinked</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">thread_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">owner_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">parent</span><span class="p">:</span> <span class="n">ThreadRef</span> <span class="o">|</span> <span class="kc">None</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Override to change your own rows with an unlinked thread; does nothing by default.</p>
+<p>Called once for each thread <code>unlink_parent</code> changes, in its transaction and after
+the link is cleared, and never for a missing thread or one with nothing to clear. If
+it raises, the link stays. <code>parent</code> is the thread it was linked to, which the row no
+longer names, or <code>None</code> when it had only a lineage.</p>
 
 
     </div>
@@ -20331,6 +20533,8 @@ registry binding's <code>input_schema</code>, the <code>inputSchema</code> an MC
 for its tool, or the kernel's <code>spec_caller_input_schema</code> for a service spec
 under the stamp the agent lists it with, so a FilterSet's <code>filters_for_call</code>
 keeps here what each route's listing keeps.
+A union of objects is read as one object holding the fields of each: a field its
+branches describe differently is left out, and one that a single branch has is kept.
 A <code>$ref</code> and a nullable union are read through, and neither they nor
 <code>$defs</code>, <code>type</code> or <code>required</code> are ever sent. A field's title is its own,
 never the one of the model it refers to. A title that only
@@ -20364,7 +20568,8 @@ falls back to a prettified name — a degraded label, not a broken call.
 Enumerating those is not possible here: pydantic-ai exposes tool names only
 through <code>AbstractToolset.get_tools</code>, which is async and needs a
 <code>RunContext</code>, while this runs in a view with no run in sight.
-Route spec tools through a transport's <code>service_specs=</code> to keep labels.</p>
+Route spec tools through a transport's <code>service_specs=</code> to keep labels.
+<code>build_toolset_catalog</code> gives the entries of a <code>FunctionToolset</code> you hold.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>

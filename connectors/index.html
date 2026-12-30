@@ -1304,7 +1304,8 @@ django-ag-ui adds and how to configure it.</p>
 <ul>
 <li><strong>A model</strong>: a subclass of <code>AbstractConnector</code> with your tenant relation, whose
   <code>connector_policy()</code> returns your <code>ConnectorPolicy</code> (<code>visible</code>, <code>can_write</code>,
-  <code>new_connector</code>, <code>can_always_allow</code>). Personal and team connectors are a policy answer.</li>
+  <code>new_connector</code>, <code>can_always_allow</code>). Personal and team connectors are a policy answer.
+  It may also define <code>recheck_call</code>, asked <a href="#in-a-run">before each call</a>.</li>
 <li><strong>A <code>CredentialStore</code></strong>: <code>get</code>, <code>save</code> and <code>revoke</code> a user's credential for a
   connector, and <code>revoke_all</code> of a removed connector's. <code>user</code> is <code>None</code> for a connector's
   shared credential. Nothing ships, not even a development one.</li>
@@ -1339,6 +1340,18 @@ tool is always allowed and both the policy's <code>can_write</code> and <code>ca
 caller for that connector. A member who may use but not edit a team connector is asked on
 every call, whatever an editor always-allowed. Only the person approves: an approval
 reviewer's or a routine's answer is refused.</p>
+<p><strong>Asked again before each call.</strong> Building a run reads your policy's <code>visible</code> once. Just
+before each connector call the row is read again, and the policy and the store are asked
+again. A connector turned off, removed, hidden from the caller or signed out of since the
+run began refuses the call, and its server is sent nothing; an always-allow taken back
+asks for approval. For the policy that is one <code>visible</code> a call, then <code>can_write</code> and
+<code>can_always_allow</code> where the tool is always allowed, so a <code>visible</code> that queries makes
+those queries on every call. A method that raises here refuses the call.</p>
+<p>A policy may answer this in one method, <code>recheck_call(request, connector, tool_name)</code>,
+returning a <code>django_spec_agents.connectors.ConnectorCallAnswer</code>: <code>GO</code> (a stored
+always-allow stands), <code>ASK</code> (a person approves this call) or <code>REFUSE</code>. The run asks it in
+place of those three, with the server's own tool name. It is sync, off the event loop, and
+may query.</p>
 <p><strong>Where a call came from.</strong> A connector tool's <code>TOOL_CALL_START</code> and its approval
 interrupt carry the connector under the <code>connector</code> metadata key
 (<code>django_ag_ui.connectors.CONNECTOR_FIELD</code>):</p>
@@ -1348,7 +1361,8 @@ interrupt carry the connector under the <code>connector</code> metadata key
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">                            </span><span class="nt">"canAlwaysAllow"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}}</span>
 </span></code></pre></div>
 <p>The interrupt in <code>RUN_FINISHED</code>'s outcome carries the same object in its <code>metadata</code>, so
-an approval card can say whose server is asking without a second lookup. <code>editable</code> is
+an approval card can say whose server is asking without a second lookup. A parked thread's
+row in the thread list carries it too (<a href="../detached-runs/">Detached runs</a>). <code>editable</code> is
 the caller's <code>can_write</code> for that connector: "your connector" only when it is true, a
 shared connector otherwise, whose card offers no "Always allow". <code>sharedCredential</code> says
 the call connects with the connector's one credential rather than the caller's.</p>
@@ -1491,7 +1505,10 @@ nothing on:</p>
 hash) or <code>new</code>; <code>removed</code> names approved tools the server no longer lists. <code>viewUri</code> is the
 <code>ui://</code> view the server declares for the tool, or <code>null</code>; <code>viewChanged</code> is <code>true</code> when the
 tool is <code>approved</code> but the server now names another view than the one approved, so a
-review can show it before the view is served. <code>appTools</code> are the tools whose
+review can show it before the view is served. <code>alwaysAllowed</code> is <code>false</code> once a tool's
+always-allow has ended: the server said the tool only reads when it was approved
+(<code>readOnlyHint</code>), and no longer says so. A run then asks before each call. An approval that
+recorded no such hint, or a tool that never only read, has nothing to end. <code>appTools</code> are the tools whose
 <code>_meta.ui.visibility</code> names the app and not the model ("Used by this connector's view"):
 the same row, never offered to a model, <code>canAlwaysAllow</code> always <code>false</code>, and off until
 allowed, as every new tool is. A URL the policy refuses at connect time is
@@ -1512,23 +1529,44 @@ row's <code>"viewUri"</code> (a string or <code>null</code>): <code>allowed</cod
 An <code>appTools</code> row is sent back with <code>"appOnly": true</code> and its <code>viewUri</code>; <code>appOnly</code> is a
 boolean, and an <code>appOnly</code> tool with <code>alwaysAllowed</code> is a <code>400</code> on <code>tools</code>.</p>
 <p>The snapshot is the server's, not the browser's, and a view is approved only when the editor
-sends it back. A <code>PUT</code> with no <code>viewUri</code> on any tool lists nothing: each tool is recorded
-with the <code>schemaHash</code> sent, and keeps the view already held only when it is held under the
-same name and <code>schemaHash</code>, else it has none. That is the shape of the panel's "always
-allow" save, so it approves no view. A <code>PUT</code> where any tool carries <code>viewUri</code> lists the
-server again, as the test does, and a tool that carries it is approved as listed now, its
-view included, only when its <code>schemaHash</code> and <code>viewUri</code> both equal the listing's. It is a
-<code>409</code> on <code>tools</code> when the tool is no longer listed (test again), or when it is listed under
-another <code>schemaHash</code> or another view than the one reviewed (test again and review what
-changed). A tool marked <code>appOnly</code> is approved the same way: the listing is read again,
-and the entry stored is the server's snapshot, never the client's <code>schemaHash</code> or
-<code>viewUri</code>; it is a <code>409</code> unless the tool is still app-only with the hash and view
-reviewed, and a tool echoed without <code>appOnly</code> that is now app-only is a <code>409</code> too. A tool
-in that <code>PUT</code> without <code>viewUri</code> or <code>appOnly</code> is recorded as above, keeping the view and
-audience held under the same <code>schemaHash</code>, so an "always allow" save never demotes an
-approved app-only tool. The listing fails
-as the test's does (<code>409</code> <code>needs_sign_in</code>, <code>422</code> <code>refused</code>, <code>502</code> <code>unreachable</code>), and
-nothing is saved when any check fails.</p>
+sends it back. A tool sent with neither <code>viewUri</code> nor <code>appOnly</code> is recorded with the
+<code>schemaHash</code> sent. When it is held under the same name and <code>schemaHash</code> it keeps the view, the
+audience and the read-only hint held; else it has none. That is the shape of the panel's
+"Always allow" save, so it approves no view and never demotes an approved app-only tool.</p>
+<p>A <code>PUT</code> where any tool carries <code>viewUri</code> lists the server again, as the test does, and a tool
+that carries it is approved as listed now, its view and its read-only hint included, only when
+its <code>schemaHash</code> and <code>viewUri</code> both equal the listing's. It is a <code>409</code> on <code>tools</code> when the tool
+is no longer listed (test again), or when it is listed under another <code>schemaHash</code> or another
+view than the one reviewed (test again and review what changed). A tool marked <code>appOnly</code> is
+approved the same way: the listing is read again, and the entry stored is the server's
+snapshot, never the client's <code>schemaHash</code> or <code>viewUri</code>; it is a <code>409</code> unless the tool is still
+app-only with the hash and view reviewed, and a tool echoed without <code>appOnly</code> that is now
+app-only is a <code>409</code> too.</p>
+<p><strong>A new always-allow records what the server says now.</strong> A <code>PUT</code> that always allows a tool the
+connector does not always allow yet under that <code>schemaHash</code> lists the server again too, with or
+without a <code>viewUri</code>, and stores the tool's read-only hint as listed: that hint is what can end
+the always-allow later. It is a <code>409</code> on <code>tools</code> when the server no longer lists the tool, or
+lists it under another <code>schemaHash</code> or audience. Of the tools sent without <code>viewUri</code>, only the
+newly allowed one gets a new hint: another whose always-allow has ended still asks. A <code>PUT</code> with
+no <code>viewUri</code>, no <code>appOnly</code> and no new always-allow does not call the server.</p>
+<p>The server is listed as the person saving. Where <code>credential_holder()</code> answers <code>AGENT</code>, a run can
+be signed in as the agent while that person is not, and their <em>Always allow</em> is then a <code>409</code> with
+<code>needs_sign_in</code> until they sign in too.</p>
+<p><strong>An always-allow that ended is still stored</strong>, so sending the tool back with <code>alwaysAllowed</code>
+alone looks like any other save and does not renew it. A client marks the tool the person just
+ticked with <code>"newAlwaysAllow": true</code>: that tool, and no other, is recorded as a new always-allow,
+with the server listed again. <code>newAlwaysAllow</code> is a boolean, and <code>true</code> on a tool without
+<code>alwaysAllowed</code> is a <code>400</code> on <code>tools</code>. The approval card of agents-web-components 0.82.0 and
+older does not send it, so there the tool goes on asking until it is saved from the tools screen,
+whose <code>PUT</code> carries <code>viewUri</code>. <strong>Any save of that screen renews</strong>: a tool sent with both <code>viewUri</code>
+and <code>alwaysAllowed</code> gets the hint listed now, also where the person came to change another tool.
+The answer does not say so, and that includes a tool the server stopped calling read-only between
+the Test and the save: it goes on running without asking.</p>
+<p>When the server cannot be listed, the save fails as the test does (<code>409</code> <code>needs_sign_in</code>, <code>422</code>
+<code>refused</code>, <code>502</code> <code>unreachable</code>), within the connector's call deadline. Nothing is saved when
+any check fails, so no always-allow is stored on a hint nobody read. A <code>PUT</code> is also a <code>409</code> on
+<code>tools</code> when the connector's stored tools are not the ones it read when it began, so a slow save
+never undoes a revoke made meanwhile: read the connector again and send the review anew.</p>
 <p>The editor's writes are CSRF-checked unless the mount passes <code>csrf_exempt=True</code>, and must
 be <code>application/json</code> (else <code>415</code>).</p>
 <h2 id="authorizing">Authorizing<a class="headerlink" href="#authorizing" title="Permanent link">&para;</a></h2>

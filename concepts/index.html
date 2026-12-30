@@ -1065,6 +1065,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#records-that-are-not-a-runs-tool-call" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Records that are not a run's tool call
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1458,6 +1469,17 @@
     <span class="md-ellipsis">
       
         Whom a record names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#records-that-are-not-a-runs-tool-call" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Records that are not a run's tool call
       
     </span>
   </a>
@@ -1876,8 +1898,10 @@ audit records, never a broken agent run.</p>
 <a href="../configuration/#audit_logger"><code>audit_logger=</code></a> an instance — so a logger that
 needs constructor arguments just works.</p>
 <h3 id="whom-a-record-names">Whom a record names<a class="headerlink" href="#whom-a-record-names" title="Permanent link">&para;</a></h3>
-<p>A run may act as more than its user. Two fields of the event say so, on each tool call and on
-the <a href="#cancelling-a-run"><code>agent.run</code> record</a> of a run that was cut off or failed:</p>
+<p><code>user_id</code> names the user: the primary key as text, and <code>None</code> for no user or an anonymous one. On a
+run it is the user of the run's <code>deps</code>. A run may also act as more than that user. Two more fields
+say so, on each tool call and on the <a href="#cancelling-a-run"><code>agent.run</code> record</a> of a run that was cut
+off or failed:</p>
 <table>
 <thead>
 <tr>
@@ -1890,7 +1914,7 @@ the <a href="#cancelling-a-run"><code>agent.run</code> record</a> of a run that 
 <tr>
 <td><code>impersonated</code></td>
 <td>a run whose deps have an <code>Impersonating</code> principal, from your <code>deps_factory=</code></td>
-<td>the person whose access was used, such as <code>("user", "42")</code></td>
+<td>the person whose access was used, such as <code>("user", "42")</code>; <code>user_id</code> stays the actor</td>
 </tr>
 <tr>
 <td><code>chain</code></td>
@@ -1899,10 +1923,48 @@ the <a href="#cancelling-a-run"><code>agent.run</code> record</a> of a run that 
 </tr>
 </tbody>
 </table>
-<p>Both are <code>None</code> for a run that acts as its user alone. Neither names the run's own user, which is
-for your sink to add. A named agent's run that ends before its chain was looked up, as when the
-agent has been disabled, has no <code>chain</code>: nothing had acted as the agent yet. django-spec-agents
-documents <a href="https://artui.github.io/django-spec-agents/impersonation/">impersonated runs</a>.</p>
+<p>Both are <code>None</code> for a run that acts as its user alone. A named agent's run that ends before its chain
+was looked up, as when the agent has been disabled, has no <code>chain</code>: nothing had acted as the agent
+yet. django-spec-agents documents
+<a href="https://artui.github.io/django-spec-agents/impersonation/">impersonated runs</a>.</p>
+<h3 id="records-that-are-not-a-runs-tool-call">Records that are not a run's tool call<a class="headerlink" href="#records-that-are-not-a-runs-tool-call" title="Permanent link">&para;</a></h3>
+<p><code>clearance</code> says what let a tool call run, and is <code>None</code> on a record that is no tool call. These are
+the records django-ag-ui writes itself:</p>
+<table>
+<thead>
+<tr>
+<th><code>tool_name</code></th>
+<th><code>user_id</code></th>
+<th><code>clearance</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.run</code></td>
+<td>the user of the run's <code>deps</code></td>
+<td><code>None</code></td>
+</tr>
+<tr>
+<td><a href="../answers/#accounting"><code>answers.shared_run</code></a></td>
+<td>the identity the shared run acts as: the <code>shared_user=</code> account, or <code>None</code> without one. Who asked is <code>reader</code> in <code>arguments_repr</code></td>
+<td><code>None</code></td>
+</tr>
+<tr>
+<td><a href="../mcp-apps/#authorisation"><code>mcp_apps.tools/call</code></a></td>
+<td><code>request.user</code></td>
+<td><code>"approved"</code></td>
+</tr>
+<tr>
+<td><code>mcp_apps.resources/read</code> and <code>mcp_apps</code></td>
+<td><code>request.user</code></td>
+<td><code>None</code></td>
+</tr>
+</tbody>
+</table>
+<p>A view's tool call is <code>"approved"</code> because the person answers the view's consent card before the
+browser posts it, refused calls included. The route cannot see the card: a client of your own that
+posts to it has to ask the person itself. A connector's tool called from a view has a second record,
+under the tool's own name, with the same <code>user_id</code> and <code>clearance</code>.</p>
 <h2 id="streaming-djangoaguiview-and-the-aguiadapter">Streaming: <code>DjangoAGUIView</code> and the AGUIAdapter<a class="headerlink" href="#streaming-djangoaguiview-and-the-aguiadapter" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
