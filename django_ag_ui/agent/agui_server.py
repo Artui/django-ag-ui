@@ -378,6 +378,7 @@ class AGUIServer:
     ``routine_authoring=True`` offers the runs a person starts django-spec-agents' tools
     that list, create, change and pause the caller's routines, each write waiting for the
     person's approval. A headless run and a child session's thread are never offered them.
+    The ``tools/`` catalog lists them.
     ``routine_card_text(card)`` words that approval: it gets a django-spec-agents
     ``RoutineCard`` and returns the text the person reads. It needs ``routine_authoring=True``.
     See [Routines](routines.md).
@@ -1291,6 +1292,7 @@ class AGUIServer:
                     mcp_server=self._mcp_server,
                     service_specs=self._service_specs,
                     spec_capability=self._spec_capability,
+                    routine_toolset=self._view._routine_toolset,
                     **self._policy,
                 ),
                 name="tools",

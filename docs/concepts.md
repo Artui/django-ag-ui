@@ -583,6 +583,10 @@ caller is left out, and one they may see is kept, so the catalog never names a t
 the caller cannot use. A server with no gate lists the same tools for everyone. The
 registry's tools are the same for every caller.
 
+**With [`routine_authoring=True`](routines.md#let-the-agent-write-routines) the catalog ends with
+the four routine tools.** The `arguments` of `create_routine` and `update_routine` name each
+weekday, in the language of the request. A name the catalog already has keeps its entry.
+
 `ToolsView` (`django_ag_ui.ToolsView`) — a GET-only callable view holding the
 same [`ToolRegistry`][django_ag_ui.ToolRegistry] the agent uses — serves the
 catalog for the caller who asks. [`AGUIServer`][django_ag_ui.AGUIServer] builds it from the registry you
