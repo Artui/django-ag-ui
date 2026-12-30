@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What your code changed in a stored thread stays**, a prompt or an answer that it added, reworded or took out. A
   later run stored a prompt again that had been taken out, dropped one that was added, or put the old wording back.
   The model still reads such a message as it was until a compaction removes it from the history.
+- **Pictures and notes stay when a client posts its whole thread after your code added or deleted a prompt.** They
+  were placed only up to the first message that differed, and every later one was dropped.
 - **A run that fails or is cancelled keeps the message its tool enqueued.** The run was saved without it, and
   a later compaction could lose it for good. It is now stored with the run, once, as the activity it streamed as and where it
   streamed. A file enqueued as bytes is left out, as when a run completes. This is so on every mount and needs nothing from a

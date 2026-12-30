@@ -47,7 +47,7 @@ def with_history(
         since = first
         last = next((p for p, ask in enumerate(asks) if ask and p >= (first or 0)), len(history))
         steps = [m for m, _ in history[first or 0 : last]] if first is not None else []
-        if not steps:
+        if not steps or (compacted and all(isinstance(m, ActivityMessage) for m in steps)):
             following = row[place] if place < len(row) else None
             if isinstance(following, UserMessage) and following.id in asked:
                 continue

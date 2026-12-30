@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import takewhile
 
 from ag_ui.core import ActivityMessage, Message, ReasoningMessage, UserMessage
 from django_spec_agents.contrib.store.types.stripped_file_activity_type import (
@@ -13,40 +14,44 @@ _FILES = (FILE_ACTIVITY_TYPE, UPLOADED_FILE_ACTIVITY_TYPE, STRIPPED_FILE_ACTIVIT
 
 
 def with_stored_activities(posted: Sequence[Message], stored: Sequence[Message]) -> list[Message]:
-    """``posted`` with the stored activities it lacks, where its turns agree, thoughts aside."""
+    """``posted`` with the stored activities it lacks, where its answers agree with them."""
     files = {message.id for message in posted if _is_file(message)}
     if not stored or any(isinstance(m, ActivityMessage) and not _is_file(m) for m in posted):
         return list(posted)
     posted = [message for message in posted if not isinstance(message, ActivityMessage)]
     ids = {message.id for message in posted}
     stored = [m for m in stored if not (isinstance(m, ReasoningMessage) and m.id not in ids)]
-    turns = [message for message in stored if not isinstance(message, ActivityMessage)]
-    known = {message.id for message in stored}
-    places = [
-        at
-        for at, message in enumerate(posted)
-        if message.id in known or not isinstance(message, ReasoningMessage)
-    ]
-    agreed = 0
-    while agreed < min(len(turns), len(places)) and turns[agreed].id == posted[places[agreed]].id:
-        agreed += 1
-    out: list[Message] = []
-    seen = taken = 0
+    agreed = _agreed(posted, [m for m in stored if not isinstance(m, ActivityMessage)])
+    first: list[Message] = []
+    ahead: dict[str, list[Message]] = {message.id: [] for message in posted}
+    behind: dict[str, list[Message]] = {message.id: [] for message in posted}
+    before: Message | None = None
     for index, message in enumerate(stored):
         if not isinstance(message, ActivityMessage):
-            if seen == agreed:
-                break
-            out += posted[taken : places[seen] + 1]
-            taken = places[seen] + 1
-            seen += 1
-            continue
-        if _is_file(message):
-            out += [message] if message.id in files else []
+            before = message
             continue
         after = next((m for m in stored[index + 1 :] if not isinstance(m, ActivityMessage)), None)
-        if after is None or seen < agreed or isinstance(after, UserMessage):
-            out.append(message)
-    return [*out, *posted[taken:]]
+        stays = after is None or after.id in agreed or isinstance(after, UserMessage)
+        if not (message.id in files if _is_file(message) else stays):
+            continue
+        if before is None:
+            first.append(message)
+        elif before.id in agreed:
+            behind[before.id].append(message)
+        elif after is not None and after.id in agreed:
+            ahead[after.id].append(message)
+    placed = [one for m in posted for one in (*ahead[m.id], m, *behind[m.id])]
+    return [*first, *placed]
+
+
+def _agreed(posted: Sequence[Message], stored: Sequence[Message]) -> set[str]:
+    """The ids both open with, past the prompts and thoughts that only one of them has."""
+    skipped = (ReasoningMessage, UserMessage)
+    one, other = {message.id for message in posted}, {message.id for message in stored}
+    ours = [m.id for m in posted if m.id in other or not isinstance(m, skipped)]
+    theirs = [m.id for m in stored if m.id in one or not isinstance(m, UserMessage)]
+    same = takewhile(lambda pair: pair[0] == pair[1], zip(ours, theirs, strict=False))
+    return {name for name, _ in same}
 
 
 def _is_file(message: Message) -> bool:
