@@ -37,6 +37,7 @@ from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
 from django_ag_ui.persistence.types.thread_activity import ThreadActivity
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -46,6 +47,8 @@ _logger = logging.getLogger("django_ag_ui.agent")
 
 _Opened = Callable[[list[RunLogEntry]], Awaitable[tuple[list[dict[str, Any]], ClientFold]]]
 
+# What the server keeps in a stored thread for itself; an older release logs the second too.
+_RECORDS = (GUIDES_OFFERED_EVENT_NAME, SAVED_RUN_ACTIVITY_TYPE)
 _TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 _PAGE_LIMIT = 100
 _MAX_PAGE_LIMIT = 500
@@ -157,6 +160,7 @@ class EventsView:
             log, thread = _kept(read), ThreadBeforeRun.read(read, messages, ended=ended)
             if thread is None:
                 thread = messages_before_run(log, messages or [])
+            thread = [m for m in thread if not _is_record(m)]
             # As on the thread's own route, one that is not stored, or was deleted, has none.
             pushed = [] if messages is None else await self._pushed(request, thread_id, thread)
             return replay_head(log, thread, pushed, ended=ended)
@@ -362,7 +366,7 @@ def _named(messages: list[dict[str, Any]], thread_id: str) -> list[dict[str, Any
 
 
 def _is_record(message: Any) -> bool:
-    return isinstance(message, dict) and message.get("activityType") == GUIDES_OFFERED_EVENT_NAME
+    return isinstance(message, dict) and message.get("activityType") in _RECORDS
 
 
 __all__ = ["EventsView"]

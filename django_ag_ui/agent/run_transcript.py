@@ -4,6 +4,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeGuard, TypeVar
+from uuid import uuid4
 
 from ag_ui.core import (
     ActivityDeltaEvent,
@@ -33,6 +34,7 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.merge_streamed import merge_streamed
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
+from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.view_stamp import view_stamp
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, MCP_APPS_ACTIVITY_TYPE
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -42,8 +44,8 @@ _STARTS = (TextMessageStartEvent, ReasoningMessageStartEvent)
 _CONTENTS = (TextMessageContentEvent, ReasoningMessageContentEvent)
 _ENDS = (TextMessageEndEvent, ReasoningMessageEndEvent)
 
-# The activities a run that does not complete still stores: what the model showed the user.
-_SHOWN = (MCP_APPS_ACTIVITY_TYPE, FILE_ACTIVITY_TYPE)
+# The activities a run stores however it ends.
+_STORED = (MCP_APPS_ACTIVITY_TYPE, FILE_ACTIVITY_TYPE, ENQUEUED_MESSAGES_ACTIVITY_TYPE)
 
 _T = TypeVar("_T")
 _S = TypeVar("_S")
@@ -100,7 +102,6 @@ class RunTranscript:
         self._call_parents: list[tuple[str, str | None]] = []
         self._reasoning: dict[str, list[str]] = {}
         self._activities: dict[str, _Activity] = {}
-        self._view_slots: dict[str, int] = {}
         self._order: list[tuple[str, str]] = []
 
     async def observe(self, stream: AsyncIterator[BaseEvent]) -> AsyncIterator[BaseEvent]:
@@ -176,26 +177,14 @@ class RunTranscript:
         sent = self._sent[event.message_id] = _Sent(opened)
         if event.subagent_run_id is None:
             self._items.append(sent)
+            self._order.append(("sent", event.message_id))
 
     def messages(self) -> list[Message]:
-        """The reconstructed messages, in stream order, with the views and files the run showed."""
-        views: dict[int, list[Message]] = {}
-        for message_id, slot in self._view_slots.items():
-            if (content := self._activities[message_id].content) is not None:
-                views.setdefault(slot, []).append(
-                    ActivityMessage(
-                        id=message_id,
-                        role="activity",
-                        activity_type=self._activities[message_id].activity_type,
-                        content=content,
-                    )
-                )
-        out: list[Message] = []
-        for slot in range(len(self._items) + 1):
-            out.extend(views.get(slot, []))
-            if slot < len(self._items) and (message := _message(self._items[slot])) is not None:
-                out.append(message)
-        return out
+        """What a run that does not complete stores: all it streamed so far but its reasoning."""
+        return [
+            message if message.id else message.model_copy(update={"id": str(uuid4())})
+            for message in self._in_order(without="reasoning")
+        ]
 
     def with_streamed_ids(self, messages: Sequence[Message]) -> list[Message]:
         """``messages``, each under the id the stream announced for it."""
@@ -293,9 +282,12 @@ class RunTranscript:
 
     def _without_deliveries(self, messages: Sequence[Message]) -> list[Message]:
         """``messages`` without each enqueued delivery the stream showed, whole or in part."""
-        out = list(messages)
+        shown = self._deliveries()
+        marks = [(message.metadata or {}).get(Delivery.KEY) for message in messages]
+        told = [isinstance(mark, Delivery) and mark.enqueue_id in shown for mark in marks]
+        out = [message for message, one in zip(messages, told, strict=True) if not one]
         texts = []
-        for delivery in self._deliveries().values():
+        for delivery in shown.values():
             wanted = [_without_id(message) for message in delivery]
             while (at := _run_at(out, wanted, 0)) is not None:
                 del out[at : at + len(wanted)]
@@ -314,10 +306,16 @@ class RunTranscript:
 
     def streamed(self) -> list[Message]:
         """What the run streamed and stores, in stream order, a tool's own messages aside."""
+        return self._in_order(without="sent")
+
+    def _in_order(self, *, without: str) -> list[Message]:
         parted = self._parted_by_a_delivery()
         drafts = {item.message_id: item for item in self._items if isinstance(item, _Draft)}
+        results = (item for item in self._items if isinstance(item, ToolMessage))
         out: list[Message | None] = []
         for kind, key in self._order:
+            if kind == without:
+                continue
             if kind == "text":
                 draft = drafts[key]
                 out.append(_message(replace(draft, tool_calls=[]) if key in parted else draft))
@@ -329,7 +327,9 @@ class RunTranscript:
             elif kind == "activity":
                 out.append(self._stored_activity(key))
             elif kind == "result":
-                out += [m for m in self._items if isinstance(m, ToolMessage) and m.id == key]
+                out.append(next(results))
+            elif kind == "sent":
+                out.append(self._sent[key].message())
         return [message for message in out if message is not None]
 
     def _parted_by_a_delivery(self) -> set[str]:
@@ -349,8 +349,7 @@ class RunTranscript:
     def _stored_activity(self, message_id: str) -> ActivityMessage | None:
         """The activity as last streamed, if a run stores its type and its content is known."""
         activity = self._activities[message_id]
-        kinds = (*_SHOWN, ENQUEUED_MESSAGES_ACTIVITY_TYPE)
-        if activity.activity_type not in kinds or not activity.content:
+        if activity.activity_type not in _STORED or not activity.content:
             return None
         return ActivityMessage(
             id=message_id,
@@ -368,8 +367,6 @@ class RunTranscript:
     def _snapshot(self, event: ActivitySnapshotEvent) -> None:
         """Record an ``ACTIVITY_SNAPSHOT``, the way the client applies one."""
         known = self._activities.get(event.message_id)
-        if known is None and event.activity_type in _SHOWN:
-            self._view_slots[event.message_id] = len(self._items)
         if known is None:
             self._order.append(("activity", event.message_id))
             self._activities[event.message_id] = _Activity(event.activity_type, event.content)
@@ -432,18 +429,14 @@ def _held_id(draft: _Draft, callers: dict[str, str]) -> str | None:
     return callers.get(draft.tool_calls[0].id) if draft.tool_calls else draft.message_id
 
 
-def _message(item: _Draft | _Sent | ToolMessage) -> Message | None:
-    """The message ``item`` has streamed so far, or ``None`` while it holds nothing."""
-    if isinstance(item, ToolMessage):
-        return item
-    if isinstance(item, _Sent):
-        return item.message()
-    content = "".join(item.text) or None
-    tool_calls = list(item.tool_calls) or None
+def _message(draft: _Draft) -> Message | None:
+    """The message ``draft`` has streamed so far, or ``None`` while it holds nothing."""
+    content = "".join(draft.text) or None
+    tool_calls = list(draft.tool_calls) or None
     if content is None and tool_calls is None:
         return None
     return AssistantMessage(
-        id=item.message_id, role="assistant", content=content, tool_calls=tool_calls
+        id=draft.message_id, role="assistant", content=content, tool_calls=tool_calls
     )
 
 

@@ -15,6 +15,7 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
 )
 from tests.agent.test_a_resume_shows_only_what_its_run_read import _AddsAPrompt
 from tests.agent.test_resumed_history_through_the_view import _user_named
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -138,10 +139,13 @@ async def test_a_prompt_of_a_killed_first_run_is_stored_when_the_one_after_it_is
     assert _prompts(thread) == [("a", "a"), ("b", text)]
 
 
+@LOGS
 @_STORES
 async def test_an_edit_after_a_compaction_keeps_the_prompt_of_a_killed_run_before_it(
-    stores: dict[str, Any],
+    stores: dict[str, Any], copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     capabilities = [_copying(1), CompactionThreshold(tokens=15)]
     thread = await _thread("compacted", _sliding(), capabilities=capabilities, **stores)
     await thread.turn("m1", notes=[])
@@ -153,8 +157,8 @@ async def test_an_edit_after_a_compaction_keeps_the_prompt_of_a_killed_run_befor
 
     await thread.turn("m4", source="k", notes=[])
 
-    prompts = [("m1", "m1"), ("m2", "m2"), ("n", "n"), ("m3", "edited"), ("m4", "m4")]
-    assert _prompts(thread) == prompts
+    # Only another branch holds m2.
+    assert _prompts(thread) == [("m1", "m1"), ("n", "n"), ("m3", "edited"), ("m4", "m4")]
 
 
 @_STORES

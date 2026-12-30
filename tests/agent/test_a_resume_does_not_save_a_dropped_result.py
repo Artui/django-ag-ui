@@ -149,7 +149,8 @@ async def _holding_one(mount: str, *, at: int = -2) -> _Purges:
     thread = await _thread(mount)
     await thread.post("second", _PICKED, _AND, source="first")
     assert _said(thread.row[-2:]) == ["and", "done"]
-    thread.store.rows["t1"].messages[at:at] = [_GONE]
+    stored = thread.store.rows["t1"].messages
+    stored.insert(stored.index(thread.row[at]), _GONE)
     return thread
 
 

@@ -5,11 +5,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
-from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai_harness import step_persistence
 
-from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import (
     _DyingStepStore,
     _Frontier,
@@ -29,6 +26,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -84,10 +82,13 @@ def _unanswered(notes: Any = (("a note",),)) -> dict[str, Any]:
     return {"killed": True, "fails": True, "notes": notes}
 
 
+@LOGS
 @_STRATEGIES
 async def test_a_note_a_compaction_removed_is_stored_as_the_activity_it_streamed_as(
-    strategy: Any,
+    strategy: Any, copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _killed("compacted", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True, notes=[["a note"], []])
@@ -97,8 +98,8 @@ async def test_a_note_a_compaction_removed_is_stored_as_the_activity_it_streamed
     sent = await thread.sent("m2")
     assert len(sent) == 1
     assert _notes(thread.row) == sent
-    # The compaction took the call before the note as well.
-    assert thread.told()[2:] == ["m2", "a note", "call", "result", "Answer 4.", "m3", "Answer 5."]
+    steps = ["call", "result", "a note", "call", "result", "Answer 4."]
+    assert thread.told()[2:] == ["m2", *steps, "m3", "Answer 5."]
 
 
 @pytest.mark.parametrize("compacts", [True, False])
@@ -210,25 +211,6 @@ async def test_a_note_follows_its_result_where_the_next_run_was_killed_too(
 
     steps = ["m2", "call", "result", "a note", "m3", "call", "result", "a second"]
     assert thread.told()[2:-1] == [*steps, "m4"]
-
-
-async def test_the_log_of_a_thread_never_saved_nor_compacted_gives_every_killed_run() -> None:
-    thread = await _killed("unstored", _sliding(), capabilities=[])
-    await thread.turn("m1", killed=True, notes=[])
-    await thread.turn("m2", source="m1", **_unanswered())
-    owner: Any = SimpleNamespace(user=thread.user)
-
-    found = await unsaved_runs(
-        thread.runs,
-        DefaultStepStore(owner),
-        "m2",
-        history=[ModelResponse(parts=[TextPart("Answer 1.")], run_id="m1")],
-        row=None,
-        thread_id="t1",
-        request=owner,
-    )
-
-    assert [run.run_id for run in found] == ["m1", "m2"]
 
 
 async def test_an_unanswered_note_a_frontier_snapshot_holds_is_stored_as_the_activity(

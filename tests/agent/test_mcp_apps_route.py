@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import warnings
 from typing import Any
 
@@ -182,12 +183,17 @@ async def test_a_failure_with_half_a_code_is_an_internal_error(attributes: Any) 
     assert (await _answer(route, _call("remote")))[1]["error"]["code"] == -32603
 
 
-async def test_an_uncoded_failure_is_an_internal_error_with_its_detail_audited() -> None:
+async def test_an_uncoded_failure_is_an_internal_error_audited_without_its_message() -> None:
     audit = _Audit()
-    route = _route(toolsets=[_RemoteToolset("remote", fail=OSError("down"))], audit_logger=audit)
+    url = "https://mcp.example/mcp?key=s3cret"
+    failure = OSError(f"cannot reach {url}")
+    failure.__cause__ = ValueError(f"bad URL {url}")
+    route = _route(toolsets=[_RemoteToolset("remote", fail=failure)], audit_logger=audit)
     _, body = await _answer(route, _call("remote"))
     assert body["error"] == {"code": -32603, "message": "The server failed the call"}
-    assert "OSError('down')" in audit.events[-1].error
+    assert "s3cret" not in audit.events[-1].error
+    raised = re.escape(f"(raised at {__file__}:")
+    assert re.fullmatch(rf"-32603: OSError, ValueError {raised}\d+\)", audit.events[-1].error)
 
 
 @pytest.mark.parametrize(

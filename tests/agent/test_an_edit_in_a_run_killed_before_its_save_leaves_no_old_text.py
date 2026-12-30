@@ -7,9 +7,6 @@ import pytest
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import UserPromptPart
 
-from django_ag_ui.agent.types.noted_run import NotedRun
-from django_ag_ui.agent.types.unsaved_run import UnsavedRun
-from django_ag_ui.agent.unsaved_runs import _placed
 from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _asked,
     _sliding,
@@ -303,12 +300,6 @@ async def test_an_edit_beside_a_new_prompt_drops_the_unanswered_one_sent_after_i
     await thread.turn("e", source="m4", posted=posted, notes=[[]] if compacts else [])
 
     assert _stored(thread)[:4] == [("m1", "m1"), "Answer 1.", *_texts(posted)]
-
-
-def test_a_killed_run_put_after_a_note_still_answers_its_call() -> None:
-    assert _placed(UnsavedRun("r1", (_F,), answers=True)) == NotedRun(
-        "r1", (_F,), steps=(), answers=True
-    )
 
 
 @pytest.mark.parametrize("retries", [1, 2])

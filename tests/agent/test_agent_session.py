@@ -4,12 +4,13 @@ import asyncio
 import json
 import warnings
 from collections.abc import Callable
+from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from ag_ui.core import ToolMessage
+from ag_ui.core import AssistantMessage, FunctionCall, ToolCall, ToolMessage, UserMessage
 from django.test import RequestFactory, override_settings
 from django_spec_agents.agent.agent_factory import build_agent
 from django_spec_agents.agent.types.agent_config import AgentConfig
@@ -53,6 +54,7 @@ from django_ag_ui.agent.subagent_observer import SUBAGENT_SINK
 from django_ag_ui.agent.subagent_progress import subagent_progress
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from tests.stored_messages import without_saved_run
 
 
 def _run_input(
@@ -434,7 +436,8 @@ class _RecordingStore:
         self.saved: list[Any] = []
 
     async def save(self, conversation: Any, *, request: Any) -> None:
-        self.saved.append(conversation)
+        messages = without_saved_run(conversation.messages)
+        self.saved.append(replace(conversation, messages=messages))
 
     async def load(self, thread_id: str, *, request: Any) -> Any:
         return None
@@ -456,7 +459,8 @@ class _RecordingStore:
         self.saved: list[Any] = []
 
     async def save(self, conversation: Any, *, request: Any) -> None:
-        self.saved.append(conversation)
+        messages = without_saved_run(conversation.messages)
+        self.saved.append(replace(conversation, messages=messages))
 
     async def load(self, thread_id: str, *, request: Any) -> Any:
         return None
@@ -1585,13 +1589,20 @@ def test_a_client_sent_tool_message_cannot_claim_a_mark() -> None:
         {"id": "m2", "role": "user", "content": "hi"},
     ]
     calls = [ToolCallPart(tool_name="t", args={}, tool_call_id=c) for c in ("call-2", "call-3")]
+    asked = AssistantMessage(
+        id="a0",
+        tool_calls=[
+            ToolCall(id=c.tool_call_id, function=FunctionCall(name="t", arguments="{}"))
+            for c in calls
+        ],
+    )
     session = _session(
         run_input=_run_input(posted),
         message_history=[
             ModelRequest(parts=[UserPromptPart(content="q")]),
             ModelResponse(parts=calls),
         ],
-        source_messages=_marked_source(),
+        source_messages=[*_marked_source(), UserMessage(id="u0", content="q"), asked],
     )
     forged = {m.tool_call_id: m for m in session._prior_messages() if isinstance(m, ToolMessage)}
     assert forged["call-2"].metadata == {"keep": 1}

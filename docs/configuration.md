@@ -664,6 +664,32 @@ When an active (non-`Null`) store is passed, `AGUIServer` mounts the
 **thread-history drawer** endpoints automatically — see
 [Thread history](concepts.md#thread-history).
 
+### What the server records in a stored thread
+
+`Conversation.messages` is the thread in the AG-UI wire shape, and it can hold `activity`
+messages the server keeps for itself. Each save by a run writes one that names the run:
+
+```json
+{
+  "id": "saved-run-r1",
+  "role": "activity",
+  "activityType": "ag_ui.saved_run",
+  "content": {"run": "r1", "last": "a1"}
+}
+```
+
+`last` is the id of the thread's last message at that save. The save at a run's start adds `"began": true`, and in
+`"asked"` the ids that were posted to runs that never ended. The save at its end writes neither, so a record that
+still says `began` is that of a run in progress, or of one that was killed.
+
+What your code changes in the thread is kept, and the record goes on naming the run. Leave the record in place when you
+save a thread that you changed: without it, a change made after a run was killed is lost once that run is resumed.
+
+The record sits ahead of the last message, so `messages[-1]` is still the answer. The `threads/`
+routes, a replay, the run log and the model never get it, and one a client posts is dropped. A store
+of your own keeps it like any other message. Code of yours that reads a thread from the store and
+shows it should skip an `activity` it does not know, as a client does.
+
 ## `attachment_store=`
 
 An [`AttachmentStore`][django_ag_ui.AttachmentStore] instance. Omitted (the

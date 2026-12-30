@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
-from ag_ui.core import AssistantMessage, UserMessage
+import pytest
+from ag_ui.core import AssistantMessage
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.messages import (
     FilePart,
-    ModelRequest,
     ModelResponse,
     TextPart,
     ThinkingPart,
@@ -15,12 +16,19 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
-from django_ag_ui.agent.continued_history import continued_history
-from django_ag_ui.agent.lend_stored_ids import lend_stored_ids
 from django_ag_ui.agent.message_model_id import MODEL_ID_FIELD
-from django_ag_ui.agent.outcome_agui_adapter import OutcomeAGUIAdapter
 from django_ag_ui.agent.split_joined_texts import split_joined_texts
+from tests.agent.test_agui_view import _drain, _post, _ThreadStore
 from tests.agent.test_citations_are_carried import _whole_parts  # noqa: F401
+from tests.agent.test_resumed_history_through_the_view import (
+    _assert_no_id_twice,
+    _body,
+    _contents,
+    _row,
+    _user,
+    _user_named,
+    _view,
+)
 from tests.agent.test_stored_ids_match_the_stream import (
     _after_a_tool_return,
     _assert_unique,
@@ -32,6 +40,7 @@ from tests.agent.test_stored_ids_match_the_stream import (
 )
 
 FILE = FilePart(content=BinaryContent(data=b"png", media_type="image/png"))
+_ASKED, _MORE = _user("u1", "draw"), _user("u2", "more?")
 
 
 def _agent(*first: Any) -> Agent[None, Any]:
@@ -64,10 +73,11 @@ async def test_each_piece_of_a_file_split_answer_is_stored_under_its_streamed_id
 
     frames = await _run(_session(_agent(TextPart(content="B"), FILE, TextPart(content="C")), store))
 
-    stored = _new(store.saved[0], after=1)
+    (finished,) = store.saved
+    stored = _new(finished, after=1)
     assert _texts(stored) == list(zip(_ids(frames, "TEXT_MESSAGE_START"), ["B", "C"], strict=True))
     assert all(MODEL_ID_FIELD in m["metadata"] for m in stored)
-    _assert_unique(store.saved[0])
+    _assert_unique(finished)
 
 
 async def test_a_call_after_a_file_split_rides_on_the_piece_it_streamed_under() -> None:
@@ -80,7 +90,8 @@ async def test_a_call_after_a_file_split_rides_on_the_piece_it_streamed_under() 
 
     b_id, c_id, done_id = _ids(frames, "TEXT_MESSAGE_START")
     (parent,) = {f["parentMessageId"] for f in frames if f["type"] == "TOOL_CALL_START"}
-    first, calling, result, done = _new(store.saved[0], after=1)
+    (finished,) = store.saved
+    first, calling, result, done = _new(finished, after=1)
     assert (first["id"], first["content"]) == (b_id, "B")
     assert (calling["id"], calling["content"], parent) == (c_id, "C", c_id)
     assert [c["id"] for c in calling["toolCalls"]] == ["c1"]
@@ -90,32 +101,43 @@ async def test_a_call_after_a_file_split_rides_on_the_piece_it_streamed_under() 
 async def test_a_posted_back_split_answer_keeps_both_pieces_in_the_next_save() -> None:
     store = _Store()
     await _run(_session(_agent(TextPart(content="B"), FILE, TextPart(content="C")), store))
-    first = store.saved[0].messages
+    (first,) = store.saved
 
     await _run(
         _session(
             _agent(TextPart(content="again")),
             store,
-            messages=[*first, {"id": "u2", "role": "user", "content": "more?"}],
+            messages=[*first.messages, {"id": "u2", "role": "user", "content": "more?"}],
         )
     )
 
-    assert store.saved[1].messages[: len(first)] == first
+    *_, second = store.saved
+    assert second.messages[: len(first.messages)] == first.messages
 
 
-def test_server_held_history_dumps_the_pieces_under_the_ids_stored() -> None:
-    response = ModelResponse(parts=[TextPart(content="B"), FILE, TextPart(content="C")])
-    history = [ModelRequest.user_text_prompt("hi"), response]
-    stored = [
-        UserMessage(id="u1", role="user", content="hi"),
-        _assistant("m0", "B"),
-        _assistant("m1", "C"),
-    ]
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("joined", [False, True], ids=["in-pieces", "joined-by-an-older-release"])
+async def test_a_resumed_run_keeps_a_file_split_answer_as_the_row_holds_it(joined: bool) -> None:
+    store, user = _ThreadStore(), await _user_named("splitter")
+    first = _agent(TextPart(content="B"), FILE, TextPart(content="C"))
+    await _drain(await _view(user, store, first.model)(_post(_body([_ASKED], run_id="r1"))))
+    again = _view(user, store, _agent(TextPart(content="again")).model)
+    await _drain(await again(_post(_body([_MORE], run_id="r2")), resume_from="r1"))
+    if joined:
+        # An older release stored the two pieces as one message.
+        answer = {"id": "X", "role": "assistant", "content": "B\nC"}
+        asked, _, _, *rest = _row(store)
+        store.rows["t1"] = replace(store.rows["t1"], messages=[asked, answer, *rest])
+    held = _row(store)
 
-    kept, _ = continued_history(history, [*stored, UserMessage(id="u2", role="user", content="?")])
-    lent = lend_stored_ids(OutcomeAGUIAdapter.dump_messages(kept), stored)
+    third = _body([_user("u3", "and now?")], run_id="r3")
+    await _drain(await again(_post(third), resume_from="r2"))
 
-    assert [(m.id, m.content) for m in lent[1:]] == [("m0", "B"), ("m1", "C")]
+    row = _row(store)
+    assert row[: len(held)] == held
+    assert _contents(held, "assistant") == [*(["B\nC"] if joined else ["B", "C"]), "again"]
+    assert _contents(row, "assistant") == [*_contents(held, "assistant"), "again"]
+    _assert_no_id_twice(row)
 
 
 def test_adjacent_texts_and_a_newline_inside_one_stay_one_message() -> None:

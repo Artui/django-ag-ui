@@ -19,6 +19,7 @@ from tests.agent.test_agui_view import _drain
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore, connector
 from tests.connectors.test_connector_runs import _frames
+from tests.raise_quoting_a_key import KEY, RAISED, raise_quoting_a_key
 from tests.skillapp.models import Member, Tenant
 from tests.skillapp.people import member
 
@@ -49,7 +50,7 @@ class _Policy(TenantConnectorPolicy):
 
 class _Broken(TenantConnectorPolicy):
     def can_always_allow(self, request: Any, connector: Any, tool_name: str) -> bool:
-        raise RuntimeError("policy broke")
+        raise_quoting_a_key()
 
 
 def _resolver(always: frozenset[str]) -> Any:
@@ -173,7 +174,12 @@ async def test_a_policy_that_raises_leaves_the_key_out_and_the_run_going(
     stamps = _stamps(await _run(monkeypatch, _Broken(), "linear___search"))
     assert len(stamps) == 2
     assert all("canAlwaysAllow" not in stamp for stamp in stamps)
-    assert "Whether _search of connector Linear may be always allowed" in caplog.text
+    assert KEY not in caplog.text
+    failed = f"could not be read: RuntimeError, ValueError {RAISED}."
+    assert {r.getMessage() for r in caplog.records if r.levelname == "ERROR"} == {
+        f"Whether {name} of connector Linear may be always allowed {failed}"
+        for name in ("_search", "linear__close")
+    }
 
 
 async def test_a_view_names_its_connector_without_the_answer_about_one_tool() -> None:

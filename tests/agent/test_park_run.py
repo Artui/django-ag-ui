@@ -41,6 +41,7 @@ from django_ag_ui.constants import RUN_LEASE
 from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.stored_messages import without_saved_run
 
 _DELETE_ARGS = '{"target": "widget-1"}'
 
@@ -456,7 +457,7 @@ async def test_an_answered_question_resumes_a_parked_child_through_wake_thread()
     state = await _settled("t-child", request)
     assert (state.status, state.last_run_id) == (ThreadRunStatus.IDLE, started.run_id)
     stored = await DefaultConversationStore().load("t-child", request=request)
-    assert [m.get("content") for m in stored.messages][-2:] == ["blue", "done"]
+    assert [m.get("content") for m in without_saved_run(stored.messages)][-2:] == ["blue", "done"]
     log = await DefaultRunStore().read(started.run_id, request=request)
     resumed = next(e.event for e in log if e.event.get("type") == "RUN_STARTED")
     assert resumed["parentRunId"] == parked.run_id
@@ -838,7 +839,7 @@ async def test_a_refused_queued_answer_leaves_the_question_parked_for_a_later_on
     )
     assert later.outcome is RunOutcome.COMPLETED
     stored = await DefaultConversationStore().load(stop.thread_id, request=request)
-    assert [m.get("content") for m in stored.messages][-2:] == ["blue", "done"]
+    assert [m.get("content") for m in without_saved_run(stored.messages)][-2:] == ["blue", "done"]
 
 
 @pytest.mark.django_db(transaction=True)

@@ -182,7 +182,7 @@ async def test_a_resume_with_its_row_adds_the_new_turn_to_the_whole_transcript(m
 async def test_a_row_that_already_holds_a_summary_keeps_it_on_a_resume() -> None:
     view, store, seen = await _compacted_thread("server")
     earlier = ModelRequest(parts=[CompactionPart(content="saved before")])
-    _row(store)[:0] = messages_to_jsonable(AGUIAdapter.dump_messages([earlier]))
+    store.rows["t1"].messages[:0] = messages_to_jsonable(AGUIAdapter.dump_messages([earlier]))
     before = list(_row(store))
 
     await _resume(view, "r1", run_id="r2", prompt="and now?")
@@ -194,7 +194,7 @@ async def test_a_row_that_already_holds_a_summary_keeps_it_on_a_resume() -> None
 @pytest.mark.django_db(transaction=True)
 async def test_a_resume_whose_row_shares_no_message_with_it_stores_no_summary() -> None:
     view, store, seen = await _compacted_thread("server")
-    _row(store)[:] = [_user("other", "something else")]
+    store.rows["t1"].messages[:] = [_user("other", "something else")]
 
     await _resume(view, "r1", run_id="r2", prompt="and now?")
 

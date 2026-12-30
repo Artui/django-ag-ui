@@ -9,6 +9,7 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import credential_user
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
+from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import available_entry
 
@@ -56,8 +57,9 @@ class ConnectorListView:
             user = credential_user(connector, request.user)
             try:
                 authorized = await self._mount.store.get(connector, user) is not None
-            except Exception:
-                _logger.exception("The credential of connector %s could not be read.", connector.pk)
+            except Exception as error:
+                message = "The credential of connector %s could not be read: %s."
+                _logger.error(message, connector.pk, describe_error(error))
                 authorized = False
             listed.append(available_entry(connector, editable=editable, authorized=authorized))
         return JsonResponse({"connectors": listed})

@@ -45,9 +45,9 @@ async def test_the_note_stays_in_its_turn_where_the_next_run_was_killed(
 ) -> None:
     thread = await _thread("noted", strategy(keep))
     await thread.turn("m1", notes=[])
-    # The run is saved without its note, which goes to the model with the next prompt.
+    # The run is saved with its note, which goes to the model with the next prompt.
     await thread.turn("m2", source="m1", notes=[["a note"]], fails=True)
-    noted = ["m1: m1", "Answer 1.", "m2: m2", "call c1", "result c1"]
+    noted = ["m1: m1", "Answer 1.", "m2: m2", "call c1", "result c1", _NOTE]
     assert _stored(thread) == noted
     source, turns = "m2", []
     for answer, name in enumerate(killed, 4):
@@ -56,7 +56,7 @@ async def test_the_note_stays_in_its_turn_where_the_next_run_was_killed(
 
     await thread.turn("z", source=source, notes=[])
 
-    assert _stored(thread) == [*noted, _NOTE, *turns, "z: z", f"Answer {4 + len(killed)}."]
+    assert _stored(thread) == [*noted, *turns, "z: z", f"Answer {4 + len(killed)}."]
 
 
 async def test_the_note_is_not_taken_for_an_earlier_one_of_the_same_words() -> None:
@@ -82,7 +82,7 @@ async def test_the_note_is_stored_where_a_compaction_in_the_killed_run_removed_i
     await thread.turn("z", source="m3", notes=[])
 
     turns = ["m3: m3", "call c2", "result c2", "Answer 5.", "z: z", "Answer 6."]
-    assert _stored(thread) == [*noted, _NOTE, *turns]
+    assert _stored(thread) == [*noted, *turns]
 
 
 async def test_the_note_goes_with_its_turn_where_the_killed_run_edited_that_prompt() -> None:

@@ -20,6 +20,8 @@ from django_spec_agents.connectors import (
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 from pydantic_ai.tools import ToolDefinition
 
+from django_ag_ui.agent.describe_error import describe_error
+from django_ag_ui.agent.type_names import type_names
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
 from django_ag_ui.connectors.utils import (
     ConnectorRequestError,
@@ -124,8 +126,8 @@ class ConnectorEditorView:
     async def _server_tools(self, request: HttpRequest, connector: Any) -> list[ToolDefinition]:
         try:
             credential = await connector_credential(connector, self._mount.store, request.user)
-        except Exception:
-            _logger.exception("The credential of connector %s could not be read.", connector.pk)
+        except Exception as error:
+            _log_unread_credential(connector, error)
             message = "Sign in to this connector again."
             raise ConnectorRequestError(message, status=409, kind="needs_sign_in") from None
         # The rule `connector_view_toolset` refuses by: a run and a view send this member nowhere.
@@ -143,7 +145,7 @@ class ConnectorEditorView:
         except ConnectorUrlRefusedError as error:
             raise ConnectorRequestError(str(error), status=422, kind="refused") from None
         except Exception as error:
-            failed = _type_names(error) + (f" (HTTP {status})" if status is not None else "")
+            failed = type_names(error) + (f" (HTTP {status})" if status is not None else "")
             _logger.error("Listing the tools of connector %s failed: %s.", connector.pk, failed)
             message = "The server did not list its tools."
             raise ConnectorRequestError(message, status=502, kind="unreachable") from None
@@ -155,8 +157,8 @@ class ConnectorEditorView:
     async def _entry(self, request: HttpRequest, connector: Any) -> dict[str, Any]:
         try:
             held = await self._mount.store.get(connector, credential_user(connector, request.user))
-        except Exception:
-            _logger.exception("The credential of connector %s could not be read.", connector.pk)
+        except Exception as error:
+            _log_unread_credential(connector, error)
             held = None
         return editor_entry(connector, authorized=held is not None)
 
@@ -268,21 +270,9 @@ class ConnectorEditorView:
         return {"tools": listed, "appTools": app_tools, "removed": removed}
 
 
-def _type_names(error: BaseException) -> str:
-    """Class names only, of `error` and all behind it: a message or traceback can quote a key."""
-    names: dict[str, None] = {}
-    seen: set[int] = set()
-    waiting: list[BaseException | None] = [error]
-    while waiting:
-        current = waiting.pop(0)
-        if current is None or id(current) in seen:
-            continue
-        seen.add(id(current))
-        names[type(current).__name__] = None
-        if isinstance(current, BaseExceptionGroup):
-            waiting += current.exceptions
-        waiting += [current.__cause__, current.__context__]
-    return ", ".join(names)
+def _log_unread_credential(connector: Any, error: Exception) -> None:
+    message = "The credential of connector %s could not be read: %s."
+    _logger.error(message, connector.pk, describe_error(error))
 
 
 def _view_changed(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:

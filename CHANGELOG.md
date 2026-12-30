@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.137.0] — 2026-12-30
+
+### Added
+
+- **A stored thread names the run that last saved it.** Each save adds one `activity` message of the
+  type `ag_ui.saved_run` to the stored messages, `{"run": <run id>, "last": <id of the last message>}`,
+  in the same store call. The save at a run's start adds `began` and `asked` to it. A resume reads it to tell
+  whether the thread already holds the steps of the resumed run. The `threads/` routes, a replay, the run log and
+  the model never get it, and one a client posts is dropped. Code of yours that reads `Conversation.messages` from
+  the store sees one more message, ahead of the last one, and should leave it there when it saves the thread; see
+  [`conversation_store=`](docs/configuration.md#what-the-server-records-in-a-stored-thread). After a
+  rollback, an older release sends it to clients, and the web component draws nothing for it.
+
+### Changed
+
+- **With a `step_store=`, the thread is saved at a run's first step, with its new turn, and again as it ends.** A
+  `ConversationStore` gets one more `save` for each run, so code of yours that counts saves or acts on each one sees
+  two. The turns that an edit or another branch replaces leave the stored thread at that step, also where the run is
+  then killed. A run that is killed before it leaves the thread as it was. A run that resumes nothing, and whose
+  post holds neither the first message of the stored thread nor an answer of it, is saved only as it ends.
+- **After a compaction, a resume drops the turns that only another branch holds**, a prompt that got no answer
+  included, as it does without one. This reverses the exception 0.134.0 documented for a compacted history, and
+  it is so for runs that were saved as well as for killed ones. Resuming a run of the other branch brings its
+  turns back.
+- **After a compaction, the old answer of an edited prompt goes**, for saved runs too. Where the client had
+  posted the whole thread to the run after the edit, a resume could store the old text and its answer. A replaced
+  picture counts as an edit.
+- **A killed run that was posted only a prompt, and resumed nothing, begins the thread anew.** Where a client
+  posts an edited or a new prompt alone, without the turns before it and without naming the run it resumes,
+  those turns leave the thread, as they do when that run is saved. They stayed where a compaction had removed the
+  prompt from the run's history. To keep them, a client resumes the run before, or posts the whole thread.
+- **A prompt edited to only a picture that no store holds leaves the thread**, with its old text and answer. The
+  answer to the picture stays. That is so where the picture was sent as bytes, another branch was saved over the
+  thread, and a compaction had removed the prompt before the run took a snapshot.
+
+  See [Which run a resume
+  continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+- **The thoughts of a failed run leave the stored thread with the next run** where that run was saved and a
+  compaction had removed its turn from the history. They stayed before. The thoughts of a killed run still stay.
+- **An MCP Apps view's failed call is audited without the exception's text.** `error` on the
+  `mcp_apps.tools/call` and `mcp_apps.resources/read` records held `repr()` of the exception for
+  a failure with no code of its own and for a connector's credential that could not be read,
+  whether the server was a connector or one of your own toolsets. It now holds the class names of
+  the exception, its causes and a group's members, and the file and line it was raised at:
+  `-32603: RuntimeError, ValueError (raised at /srv/app/tools.py:41)`. An audit logger that
+  matched on the message needs the class name instead. What the browser is sent is unchanged.
+
+### Fixed
+
+- **A resume goes on from the stored thread**, and no longer works it out from the history the model reads. A
+  compaction shortens that history, so a resume after one could lose turns, repeat them or bring old ones back. This
+  needs nothing from a host, and it lifts the limits that 0.134.0 listed for the stored thread. A thread already
+  stored without something is not changed.
+- **A run killed before its save is stored as if it had saved itself** once it is resumed, with its steps read from its
+  log. That takes a `run_store=` and a signed-in user. It keeps what it lost: calls and results that a compaction
+  removed, the turns and steps of killed runs before it, the result of a question it was sent, the new text of an
+  edited prompt, a message a tool enqueued, an answer that was cut off partway, and the ids its messages streamed under.
+- **What your code changed in a stored thread stays**, a prompt or an answer that it added, reworded or took out. A
+  later run stored a prompt again that had been taken out, dropped one that was added, or put the old wording back.
+  The model still reads such a message as it was until a compaction removes it from the history.
+- **Pictures and notes stay when a client posts its whole thread after your code added or deleted a prompt.** They
+  were placed only up to the first message that differed, and every later one was dropped.
+- **A run that fails or is cancelled keeps the message its tool enqueued.** The run was saved without it, and
+  a later compaction could lose it for good. It is now stored with the run, once, as the activity it streamed as and where it
+  streamed. A file enqueued as bytes is left out, as when a run completes. This is so on every mount and needs nothing from a
+  host. A thread saved without such a message is not changed.
+- **A prompt keeps its `metadata` where a compaction removed it** from the history of a run that the thread does
+  not hold. That is so for a run logged by an earlier release too.
+- **A connector failure no longer logs a URL that holds a key.** A failed `callback/`, a
+  credential that could not be read or refreshed for the list, the editor or its test, and
+  a `view_connect_domains` or `can_always_allow` that raises in a run each logged the whole
+  exception with its traceback. Each `ERROR` on `django_ag_ui.connectors` now names the
+  connector, the class names and where the exception was raised, with no message and no
+  traceback. `docs/connectors.md` lists the lines. The second record a view's tool call gets,
+  and the warning for a connector that leaves a run, come from `django-spec-agents` and can
+  still hold the message.
+
 ## [0.136.0] — 2026-12-29
 
 ### Added
@@ -7372,7 +7449,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...HEAD
+[0.137.0]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...v0.137.0
 [0.136.0]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...v0.136.0
 [0.135.0]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...v0.135.0
 [0.134.0]: https://github.com/Artui/django-ag-ui/compare/v0.133.0...v0.134.0

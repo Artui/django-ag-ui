@@ -29,6 +29,7 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
+from tests.stored_messages import without_saved_run
 
 
 def _body(
@@ -87,7 +88,7 @@ def _recording_model(seen: list[list[ModelMessage]], answer: str = "done") -> Fu
 
 
 def _row(store: _ThreadStore, thread_id: str = "t1") -> list[dict[str, Any]]:
-    return store.rows[thread_id].messages
+    return without_saved_run(store.rows[thread_id].messages)
 
 
 def _contents(row: list[dict[str, Any]], role: str) -> list[Any]:

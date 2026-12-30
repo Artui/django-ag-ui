@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, cast
 
-from ag_ui.core import Message
+from ag_ui.core import AssistantMessage, Message, RunAgentInput, ToolMessage, UserMessage
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
@@ -83,6 +83,7 @@ from django_ag_ui.agent.lend_answered_by import lend_answered_by
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.logged_start import logged_start
+from django_ag_ui.agent.logged_steps import logged_steps
 from django_ag_ui.agent.open_calls import open_calls
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.parked_approvals import parked_approvals
@@ -90,16 +91,17 @@ from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.ran_since import ran_since
 from django_ag_ui.agent.run_owner import RunOwner
+from django_ag_ui.agent.run_thread import RunThread
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
+from django_ag_ui.agent.steps_of import steps_of
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.types.throttle import Throttle
-from django_ag_ui.agent.types.unsaved_run import UnsavedRun
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.agent.uncalled_results import uncalled_results
 from django_ag_ui.agent.unheld_approvals import unheld_approvals
-from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
     a2ui_validator,
@@ -107,6 +109,7 @@ from django_ag_ui.agent.utils import (
     claim_headless,
     give_back,
     is_permission_refusal,
+    is_queued_input,
     left_open,
     parked_run,
     posted_a2ui_catalog,
@@ -118,12 +121,15 @@ from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_held_arguments import with_held_arguments
 from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
+from django_ag_ui.agent.without_lone_answers import without_lone_answers
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
+from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
@@ -468,7 +474,7 @@ class DjangoAGUIView:
         prepared = await self._prepare_run(request, run_input, resume_from, parked=parked)
         if isinstance(prepared, HttpResponseBase):
             return prepared
-        message_history, source_messages, unsaved = prepared
+        message_history, source_messages, goes_on_from = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
         if await self._lost_its_chain(stored, run_input.thread_id) or (
             stored is None and await self._answers_a_lost_thread(request, run_input, parked)
@@ -479,13 +485,16 @@ class DjangoAGUIView:
         stored_messages = None
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
-            stored_messages = None if stored is None else messages_from_jsonable(stored.messages)
+            stored_messages = [] if stored is None else await self._left_in(request, stored)
+            own = without_lone_answers(stored_messages, run_input.messages)
         elif source_messages:
             message_history = without_cleaned_files(message_history, source_messages)
             lent = lend_sent_by_tool(run_input.messages, source_messages)
             run_input = run_input.model_copy(update={"messages": lent})
-        own = stored_messages if message_history is None else source_messages
-        messages = with_server_files(run_input.messages, own or [])
+        if message_history is not None:
+            own = source_messages or []
+            own = [] if _lacks_answers(run_input.messages, own) else own
+        messages = with_server_files(run_input.messages, own)
         if message_history is not None:
             messages = _after_cleaned_file(messages)
         run_input = run_input.model_copy(update={"messages": messages})
@@ -494,7 +503,7 @@ class DjangoAGUIView:
             "a2ui": a2ui,
             "message_history": message_history,
             "source_messages": source_messages,
-            "unsaved": unsaved,
+            "goes_on_from": goes_on_from,
             "stored_messages": stored_messages,
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
@@ -607,7 +616,7 @@ class DjangoAGUIView:
         a2ui: Sequence[Any] = (),
         message_history: list[Any] | None = None,
         source_messages: list[Message] | None = None,
-        unsaved: Sequence[UnsavedRun] = (),
+        goes_on_from: RunThread | None = None,
         stored_messages: list[Message] | None = None,
         timeout: float | None = None,
         capabilities: Sequence[Any] = (),
@@ -650,7 +659,7 @@ class DjangoAGUIView:
             conversation_store=self._conversation_store,
             message_history=message_history,
             source_messages=source_messages,
-            unsaved_runs=unsaved,
+            goes_on_from=goes_on_from,
             stored_messages=stored_messages,
             timeout=timeout,
             deferred_tool_results=deferred_tool_results,
@@ -848,11 +857,11 @@ class DjangoAGUIView:
         resume_from: str | None,
         *,
         parked: bool,
-    ) -> tuple[list[Any] | None, list[Message] | None, list[UnsavedRun]] | HttpResponseBase:
+    ) -> tuple[list[Any] | None, list[Message] | None, RunThread | None] | HttpResponseBase:
         """Refuse ids the stores cannot hold, then load what a resume seeds the run with."""
         self._preflight_identifiers(request, run_input, resume_from)
         if resume_from is None:
-            return None, None, []
+            return None, None, None
         loaded = await self._load_resume_history(request, run_input, resume_from, parked=parked)
         if loaded is None:
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
@@ -868,20 +877,58 @@ class DjangoAGUIView:
                 },
                 status=409,
             )
-        row = await self._source_messages(request, source_thread_id)
-        runs, unsaved = self._owning_store(request), []
-        if runs is not None and source_thread_id is not None:
-            assert self._step_store is not None
-            unsaved = await unsaved_runs(
-                runs,
-                self._step_store(request),
-                resume_from,
-                history=message_history,
-                row=row,
-                thread_id=source_thread_id,
-                request=request,
-            )
-        return message_history, row, unsaved
+        row, mark = await self._source_messages(request, source_thread_id)
+        left = await self._run_thread(request, resume_from, source_thread_id, row, mark)
+        return message_history, row, left
+
+    async def _run_thread(
+        self,
+        request: HttpRequest,
+        run_id: str,
+        thread_id: str | None,
+        row: list[Message] | None,
+        mark: SavedRunMark | None,
+        later: tuple[str, ...] = (),
+    ) -> RunThread:
+        """What the stores say of the thread ``run_id`` left, and of the one it began on."""
+        marked = row is not None and mark is not None and mark.run_id == run_id
+        if row is not None and mark is not None and marked and not mark.began:
+            return RunThread(run_id, tuple(row), saved=True)
+        runs = self._owning_store(request)
+        events = []
+        if runs is not None and not isinstance(self._conversation_store, NullConversationStore):
+            events = [e.event for e in await runs.read(run_id, request=request)]
+        steps = logged_steps(events) if events else None
+        if row is not None and mark is not None and marked:
+            return RunThread(run_id, tuple(row), True, steps, asked=mark.asked)
+        started = logged_start(events)
+        copy = next((e["value"] for e in events if ThreadBeforeRun.is_entry(e)), None)
+        ended = any(e["type"] in ("RUN_FINISHED", "RUN_ERROR") for e in events)
+        if row is None and ended or started and started.thread_id != thread_id:
+            copy = None
+        queued = next((e["value"]["input"] for e in events if is_queued_input(e)), None)
+        given = started if queued is None else RunAgentInput.model_validate(queued)
+        sent = tuple(given.messages) if given and not (row is None and ended) else ()
+        asked = () if ended else tuple(m.id for m in sent)
+        held = tuple(row) if row is not None and (mark is None or not mark.is_last) else None
+        parent = next((e.get("parentRunId") for e in events if e["type"] == "RUN_STARTED"), None)
+        before = None
+        walked = (*later, run_id)
+        lacks = copy is None or not copy["cut"].keys() <= {m.id for m in row or ()}
+        saved = ended and {m.id for m in sent} <= {m.id for m in row or ()}
+        if parent is not None and parent not in walked and lacks and not saved:
+            before = await self._run_thread(request, parent, thread_id, row, mark, walked)
+            asked = (*asked, *before.asked)
+        return RunThread(run_id, held, False, steps, copy, asked, sent=sent, before=before)
+
+    async def _left_in(self, request: HttpRequest, stored: Conversation) -> list[Message]:
+        """``stored``'s row, with the logged steps of the run that began it and never ended."""
+        row, mark = split_saved_run(messages_from_jsonable(stored.messages))
+        runs = self._owning_store(request)
+        if mark is None or not mark.began or runs is None:
+            return row
+        events = [e.event for e in await runs.read(mark.run_id, request=request)]
+        return [*row, *steps_of(logged_steps(events), [], waiting=frozenset(), told=[])]
 
     def _preflight_identifiers(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
@@ -1345,20 +1392,20 @@ class DjangoAGUIView:
 
     async def _source_messages(
         self, request: HttpRequest, source_thread_id: str | None
-    ) -> list[Message] | None:
-        """The source thread's stored conversation, or ``None`` when there is none to read."""
+    ) -> tuple[list[Message] | None, SavedRunMark | None]:
+        """The source thread's stored messages, if any, and the run known to have saved them."""
         if source_thread_id is None:
-            return None
+            return None, None
         try:
             conversation = await self._conversation_store.load(source_thread_id, request=request)
         except AnonymousOperationError:
-            return None
+            return None, None
         if conversation is None:
-            return None
+            return None, None
         try:
-            return messages_from_jsonable(conversation.messages)
+            return split_saved_run(messages_from_jsonable(conversation.messages))
         except ValidationError:
-            return None
+            return None, None
 
     async def _would_overwrite_another_thread(
         self, request: HttpRequest, source_thread_id: str | None, thread_id: str
@@ -1453,8 +1500,10 @@ class _Ready:
     def refusal(self) -> str | None:
         options = self.options
         history, source = options["message_history"], options["source_messages"]
+        run = options["goes_on_from"]
+        posted = with_server_files(self.run_input.messages, source or [])
+        source = source and [m for m in source if run is None or m.id not in run.asked]
         files = self.preserve_file_data
-        posted = self.run_input.messages
         return compacted_away_turn(history, source, posted, preserve_file_data=files)
 
 
@@ -1497,12 +1546,29 @@ def _beside_client_tools(
     return [routines.filtered(lambda ctx, tool_def: tool_def.name not in client_tools)]
 
 
+def _lacks_answers(posted: Sequence[Message], stored: Sequence[Message]) -> bool:
+    """Whether ``posted`` is only a new turn, as it leaves out what ``stored`` answers in it."""
+    if not all(isinstance(m, UserMessage | ToolMessage) for m in posted):
+        return False
+    prompts, asked = {m.id for m in posted}, None
+    for message in stored:
+        asked = message.id if isinstance(message, UserMessage) else asked
+        if isinstance(message, AssistantMessage) and asked in prompts:
+            return True
+    return False
+
+
 def _after_cleaned_file(posted: list[Message]) -> list[Message]:
     """What ``posted`` adds after its last cleaned file, an answer the adapter cannot see."""
     kinds = [getattr(message, "activity_type", None) for message in reversed(posted)]
     if STRIPPED_FILE_ACTIVITY_TYPE not in kinds:
         return posted
     return posted[len(posted) - kinds.index(STRIPPED_FILE_ACTIVITY_TYPE) :]
+
+
+def _row(stored: Conversation) -> list[Message]:
+    """The messages of the ``stored`` thread, without the record of the run that saved them."""
+    return split_saved_run(messages_from_jsonable(stored.messages))[0]
 
 
 def _stored_offered(stored: Conversation | None) -> list[str]:
@@ -1625,7 +1691,7 @@ def _marked_by_server(run_input: Any, stored: Conversation | None) -> Any:
     """``run_input`` with a client's claims of who answered dropped, and the stored marks lent."""
     messages = [without_answered_by(message) for message in run_input.messages]
     if stored is not None:
-        row = messages_from_jsonable(stored.messages)
+        row = _row(stored)
         messages = lend_sent_by_tool(lend_answered_by(messages, row), row)
     return run_input.model_copy(update={"messages": messages})
 

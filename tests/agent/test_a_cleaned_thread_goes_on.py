@@ -27,7 +27,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 
 from django_ag_ui.agent.agui_server import AGUIServer
-from django_ag_ui.agent.full_transcript import full_transcript
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.run_owner import _echo
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
@@ -54,16 +53,17 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
 )
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.stored_messages import without_saved_run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def _clean(store: _ThreadStore, thread: str = "t1") -> list[dict[str, Any]]:
     """What ``agent_store_strip_inline_bytes --include-preserved`` leaves of the thread."""
-    row = _row(store, thread)
+    row = store.rows[thread].messages
     row[:], changed = strip_inline_binary_parts(list(row), include_preserved=True)
     assert changed
-    return list(row)
+    return _row(store, thread)
 
 
 @pytest.mark.parametrize("says", ["drawn", ""])
@@ -145,7 +145,7 @@ async def test_a_headless_run_of_a_cleaned_thread_keeps_its_record() -> None:
     request = AuthedAsyncRequestFactory().get("/")
     request.user = user
     row = (await DefaultConversationStore().load(first.thread_id, request=request)).messages
-    kinds = [m["activityType"] for m in row if m["role"] == "activity"]
+    kinds = [m["activityType"] for m in without_saved_run(row) if m["role"] == "activity"]
     assert kinds == [STRIPPED_FILE_ACTIVITY_TYPE, FILE_ACTIVITY_TYPE]
     assert _made(model.seen[-1]) == []
 
@@ -210,10 +210,3 @@ def test_the_log_of_a_run_starts_after_a_cleaned_file(files: bool) -> None:
     run_input = run_input.model_copy(update={"messages": [messages[0], _record(), messages[1]]})
 
     assert [message.id for message in _echo(run_input, files).messages] == ["u2"]
-
-
-def test_only_a_cleaned_record_goes_along_with_the_answer_before_it() -> None:
-    (asked,) = messages_from_jsonable([_user("u1", "draw")])
-    chart = _activity("chart", title="Sales")
-
-    assert full_transcript([asked], [asked, _record(), chart]) == [asked, _record()]

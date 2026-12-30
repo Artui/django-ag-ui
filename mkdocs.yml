@@ -120,4 +120,5 @@ nav:
   - Saved widgets: widgets.md
   - MCP Apps views: mcp-apps.md
   - Key concepts: concepts.md
+  - How a thread is stored: stored-threads.md
   - API reference: api.md

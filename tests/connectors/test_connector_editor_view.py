@@ -24,6 +24,7 @@ from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
 from django_ag_ui.connectors.utils import list_server_tools
 from tests.connectorapp.models import TenantConnector, TenantConnectorPolicy
 from tests.connectorapp.people import BrokenStore, FakeFlow, MemoryStore, connector
+from tests.raise_quoting_a_key import KEY, RAISED
 from tests.skillapp.models import Tenant
 from tests.skillapp.people import member, request_as
 
@@ -712,7 +713,11 @@ def test_a_store_that_raises_for_one_connector_lists_it_signed_out(caplog: Any) 
         (str(bad.pk), False),
         (str(good.pk), True),
     ]
-    assert _errors(caplog) == [f"The credential of connector {bad.pk} could not be read."]
+    assert KEY not in caplog.text
+    assert _errors(caplog) == [
+        f"The credential of connector {bad.pk} could not be read: "
+        f"RuntimeError, ValueError {RAISED}."
+    ]
 
 
 @pytest.mark.parametrize("method", ["post", "put"])
@@ -733,7 +738,11 @@ def test_a_store_that_raises_makes_the_test_and_an_approval_ask_for_sign_in(
         "error": "Sign in to this connector again.",
         "status": "needs_sign_in",
     }
-    assert _errors(caplog) == [f"The credential of connector {mine.pk} could not be read."]
+    assert KEY not in caplog.text
+    assert _errors(caplog) == [
+        f"The credential of connector {mine.pk} could not be read: "
+        f"RuntimeError, ValueError {RAISED}."
+    ]
 
 
 def test_a_token_pair_whose_refresh_fails_makes_an_approval_ask_for_sign_in(
@@ -752,7 +761,9 @@ def test_a_token_pair_whose_refresh_fails_makes_an_approval_ask_for_sign_in(
     response = _call(ann, "put", body, str(mine.pk), store=store)
     assert response.status_code == 409
     assert _listing(response)["status"] == "needs_sign_in"
-    assert _errors(caplog) == [f"The credential of connector {mine.pk} could not be read."]
+    [message] = _errors(caplog)
+    assert message.startswith(f"The credential of connector {mine.pk} could not be read: ")
+    assert "NotImplementedError (raised at " in message
 
 
 _APP = ToolDefinition(

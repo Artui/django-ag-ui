@@ -10,9 +10,7 @@ from pydantic_ai import FunctionToolset, RunContext
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred
 from pydantic_ai.models.function import DeltaToolCall
 
-from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agui_view import DjangoAGUIView
-from django_ag_ui.agent.unsaved_runs import unsaved_runs
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_note_of_a_run_killed_before_its_save import _DyingStepStore, _shape
 from tests.agent.test_a_prompt_edited_in_a_run_killed_before_its_save import (
@@ -38,6 +36,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user,
     _user_named,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -350,22 +349,19 @@ async def test_a_prompt_is_stored_once_where_the_failed_run_before_the_killed_on
     assert rows == [stored, stored]
 
 
+@LOGS
 async def test_a_saved_run_whose_prompts_were_joined_to_the_next_is_not_taken_for_a_cut_one(
-    monkeypatch: pytest.MonkeyPatch,
+    copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    found: list[Any] = []
-
-    async def spy(*args: Any, **options: Any) -> Any:
-        found.append(await unsaved_runs(*args, **options))
-        return found[-1]
-
-    monkeypatch.setattr(django_agui_view, "unsaved_runs", spy)
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _two_turns("poster", keep=None)
     await thread.turn("m0", source="m2", notes=[], fails=True)
     await thread.turn("m3", source="m0", notes=[], killed=True)
     await thread.turn("m4", source="m3", notes=[])
 
-    assert [run.run_id for run in found[-1]] == ["m3"]
+    said = ["m1", "Answer 1.", "m2", "Answer 2.", "m0", "m3", "Answer 4.", "m4", "Answer 5."]
+    assert [message["content"] for message in thread.row] == said
 
 
 _RESULT = {"id": "blue-1", "role": "tool", "toolCallId": "c-ask", "content": "blue"}
@@ -457,7 +453,7 @@ async def test_the_answered_call_stays_after_a_compaction_dropped_its_result(pos
     await asker.answered(posted, notes=[()], killed=True)
 
     assert "blue" not in str(asker.seen[-1])
-    assert _said(asker.row)[:4] == ["m1 edited", "Answer 1.", "m2", "call"]
+    assert _said(asker.row)[:5] == ["m1 edited", "Answer 1.", "m2", "call", "result"]
 
 
 async def test_an_edit_after_an_answer_cuts_the_call_in_a_compacted_killed_run_too() -> None:

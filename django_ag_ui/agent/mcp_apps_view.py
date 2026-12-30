@@ -17,6 +17,7 @@ from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize
 
 from django_ag_ui.agent.build_mcp_bridge import build_mcp_bridge
+from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.agent.types.throttle import Throttle
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
@@ -183,7 +184,7 @@ class MCPAppsView:
             if refused is not None:
                 raise _AppCallError(_INVALID_PARAMS, str(refused)) from exc
             message = f"{visible.name} failed to {'load the view' if reading else 'run ' + target}"
-            raise _AppCallError(_INTERNAL_ERROR, message, repr(exc)) from exc
+            raise _AppCallError(_INTERNAL_ERROR, message, describe_error(exc)) from exc
 
     async def _find_toolset(self, request: HttpRequest, server_id: str) -> Any:
         """The one leaf toolset whose ``id`` is ``server_id``, unwrapping wrapper toolsets."""
@@ -268,7 +269,7 @@ async def _read_view(connector: Any, store: Any, user: Any, uri: str) -> dict[st
         raise _AppCallError(_UNAUTHORIZED, f"Connect {connector.name} to see this view") from None
     except Exception as exc:
         message = f"Sign in to {connector.name} again to see this view"
-        raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
+        raise _AppCallError(_UNAUTHORIZED, message, describe_error(exc)) from exc
     async with toolset:
         return await toolset.read_view(uri)
 
@@ -288,7 +289,7 @@ async def _call_view_tool(
             raise _AppCallError(_UNAUTHORIZED, message) from None
         except Exception as exc:
             message = f"Sign in to {connector.name} again to use this view"
-            raise _AppCallError(_UNAUTHORIZED, message, repr(exc)) from exc
+            raise _AppCallError(_UNAUTHORIZED, message, describe_error(exc)) from exc
         await toolset.__aenter__()
     try:
         return await toolset.call_tool_for_view(
@@ -320,7 +321,9 @@ async def _answer(pending: Any) -> Any:
     except Exception as exc:
         coded = _coded(exc)
         if coded is None:
-            raise _AppCallError(_INTERNAL_ERROR, "The server failed the call", repr(exc)) from exc
+            raise _AppCallError(
+                _INTERNAL_ERROR, "The server failed the call", describe_error(exc)
+            ) from exc
         raise coded from exc
     coded = _coded(result)
     if coded is not None:

@@ -140,7 +140,7 @@ async def test_an_activity_the_client_left_out_survives_reasoning_that_was_not_f
     view = await _view(model, store, preserve_file_data=True, forward_reasoning=False)
     streamed = await _turn(view, "r0", _user("u1", "one"))
     chart = {"id": "x1", "role": "activity", "activityType": "chart", "content": {}}
-    row = _row(store)
+    row = store.rows["t1"].messages
     row.insert(next(i for i, m in enumerate(row) if m["role"] == "assistant"), chart)
     posted = [*_client_got([_user("u1", "one")], streamed), _user("u2", "go")]
 

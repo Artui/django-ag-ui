@@ -12,14 +12,20 @@ from tests.agent.test_a_prompt_of_a_run_killed_before_its_save import (
     _thread,
     _user,
 )
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 _STRATEGIES = [_sliding, _summarizing, _copying]
 
 
+@LOGS
 @pytest.mark.parametrize("note", ["a note", "m1", "m2"])
-async def test_a_run_that_resumed_nothing_leaves_the_stored_turns(note: str) -> None:
+async def test_a_run_that_resumed_nothing_and_was_sent_only_an_edit_begins_the_thread_anew(
+    note: str, copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     thread = await _thread("nothing-resumed", _summarizing())
     await thread.turn("m0", notes=[])
     pair = [_user("m1", "m1"), _user("m2", "m2")]
@@ -30,7 +36,9 @@ async def test_a_run_that_resumed_nothing_leaves_the_stored_turns(note: str) -> 
     await thread.turn("m3", source="again", notes=[])
 
     asked = [prompt for prompt in _asked(thread) if prompt[0].startswith("m")]
-    assert asked == [("m0", "m0"), ("m1", "m1"), ("m2", "m2 edited"), ("m3", "m3")]
+    # The older log does not say that the client posted none of the turns ahead of the edit.
+    ahead = [] if copied else [("m0", "m0"), ("m1", "m1")]
+    assert asked == [*ahead, ("m2", "m2 edited"), ("m3", "m3")]
 
 
 @pytest.mark.parametrize("strategy", _STRATEGIES)

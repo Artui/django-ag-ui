@@ -7,6 +7,7 @@ import pytest
 from tests.agent.test_a_resumed_thread_keeps_what_it_held import _KILLED, _LOGS, _Story, _story
 from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import _captioned, _run
 from tests.agent.test_resumed_history_through_the_view import _row
+from tests.agent.without_thread_copies import LOGS, without_thread_copies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -56,16 +57,21 @@ async def test_an_edited_prompt_shows_its_own_answer_where_the_failed_prompt_is_
     assert story.told() == "u1 A1 u3* A3 u5 A5"
 
 
+@LOGS
 @pytest.mark.parametrize("keep", [1, 2])
 @pytest.mark.parametrize(("script", "steps"), [("note FAIL", "note"), ("A4", "A4")])
-async def test_a_prompt_whose_edit_a_compaction_lost_keeps_its_text_and_answer(
-    script: str, steps: str, keep: int
+async def test_a_prompt_whose_edit_a_compaction_lost_is_stored_as_edited_with_its_answer(
+    script: str, steps: str, keep: int, copied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     story = await _edited(script, keep)
 
     await story.turn("r4", "r3", "u6", "A5")
 
-    assert story.told() == f"u1 A1 u3 A2 u5 {steps} u6 A5"
+    # An older log tells no edit, so its answer comes after the old one if the model read it.
+    turn = "u3* A3" if copied else "u3 A2" if keep == 1 else "u3 A2 A3"
+    assert story.told() == f"u1 A1 {turn} u5 {steps} u6 A5"
 
 
 @pytest.mark.parametrize("keep", [1, 2])
@@ -107,13 +113,20 @@ async def test_a_prompt_sent_with_a_failed_tools_result_is_not_an_answered_run(
     assert story.told() == "u1 A1 u3 A2 u4 note u5 A4 u6 A5"
 
 
-@pytest.mark.parametrize("keep", [1, 2])
-async def test_an_edit_posted_again_ahead_of_a_new_prompt_drops_the_old_answer(keep: int) -> None:
+@LOGS
+@pytest.mark.parametrize("keep", [None, 1, 2])
+async def test_an_edit_posted_again_ahead_of_a_new_prompt_keeps_its_own_answer(
+    keep: int | None, copied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not copied:
+        without_thread_copies(monkeypatch)
     story = await _edited("note FAIL", keep)
 
     await story.turn("r4", "r3", "u3* u6", "A5")
 
-    assert story.told().startswith("u1 A1 u3* u5")
+    # An older log never recorded the edit, so after a compaction the prompt after it goes too.
+    whole = copied or keep is None
+    assert story.told() == ("u1 A1 u3* A3 u5 note u6 A5" if whole else "u1 A1 u3* u6 A5")
 
 
 @pytest.mark.parametrize("keep", [None, 1, 2, 4])

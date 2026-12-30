@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -27,6 +28,7 @@ from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.persistence.utils import messages_from_jsonable
+from tests.stored_messages import without_saved_run
 
 
 def _wire(*messages: dict[str, Any]) -> list[Message]:
@@ -287,7 +289,8 @@ class _Store:
         self.saved: list[Any] = []
 
     async def save(self, conversation: Any, *, request: Any) -> None:
-        self.saved.append(conversation)
+        messages = without_saved_run(conversation.messages)
+        self.saved.append(replace(conversation, messages=messages))
 
     async def load(self, thread_id: str, *, request: Any) -> Any:
         return None

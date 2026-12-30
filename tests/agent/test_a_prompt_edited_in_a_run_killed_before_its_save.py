@@ -217,7 +217,7 @@ async def test_an_edit_a_worker_ran_is_stored_too(strategy: Any) -> None:
 
 @_KEEPS
 @pytest.mark.parametrize("mount", ["steps-alone", "anonymous", "pruned"])
-async def test_a_mount_with_no_log_of_the_run_stores_the_edit_its_steps_still_hold(
+async def test_a_mount_with_no_log_of_the_run_stores_the_edit_and_drops_the_old_answer(
     mount: str, keep: int | None
 ) -> None:
     options: dict[str, Any] = {} if mount == "pruned" else {"run_store": None}
@@ -238,10 +238,8 @@ async def test_a_mount_with_no_log_of_the_run_stores_the_edit_its_steps_still_ho
 
     await thread.turn("m4", source="m3", notes=[])
 
-    # Where a compaction dropped the edited prompt, no copy of it is left anywhere.
-    held = "m2" if keep == 1 else "m2 edited"
-    assert _asked(thread) == [("m1", "m1"), ("m2", held), ("m4", "m4")]
-    assert ("Answer 2." in _said(thread.row)) is (keep == 1)
+    assert _asked(thread) == [("m1", "m1"), ("m2", "m2 edited"), ("m4", "m4")]
+    assert "Answer 2." not in _said(thread.row)
 
 
 @pytest.mark.parametrize("then", ["nothing", "a-prompt", "no-prompt"])
