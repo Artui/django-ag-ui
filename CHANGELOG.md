@@ -15,10 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Unset, a reader who leaves still cancels the run. See [Detached
   answers](https://artui.github.io/django-ag-ui/answers/#detached-answers).
 - **`POST answers/<skill>/cancel/` cancels an answer's run, on a mount with `detach=True`**, since closing the request
-  no longer does. A run that completes before it sees the cancel, within about ten seconds, still stores its answer. The body is `{"subject": "<id>"}`, the `subject` check is the GET's, and it answers `202`, or `404`
-  with no run in progress. A person may always cancel their own answer. A shared answer's run is cancelled only by a
-  reader whom the skill's `can_regenerate` admits: a shared skill without one answers `403` to everyone, the reader who
-  started the run included.
+  no longer does. A run that completes before it sees the cancel, within about ten seconds, still stores its answer. The
+  body is `{"subject": "<id>"}`, the `subject` check is the GET's, and it answers `202`, or `404` with no run in
+  progress. A person may always cancel their own answer. A shared answer's run is cancelled only by a reader whom the
+  skill's `can_regenerate` admits: a shared skill without one answers `403` to everyone, the reader who started the run
+  included.
 
 ### Fixed
 

@@ -164,7 +164,7 @@ class AnswersServer(AGUIServer):
         if detach and isinstance(conversation_store, unkept):
             raise ImproperlyConfigured(
                 "AnswersServer(detach=True) needs a conversation store that keeps an answer "
-                "after its request, not the session"
+                "after its request, not the session or none"
             )
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
