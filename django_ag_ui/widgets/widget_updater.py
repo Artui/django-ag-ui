@@ -169,7 +169,7 @@ class WidgetUpdater:
         """The same checks before the card and after it: either may be days after the read."""
         in_thread = sync_to_async(self._as_read, thread_sensitive=True)
         widget = await in_thread(request, asked)
-        surface = await self._drawn(ctx, request, thread_id)
+        surface = await self._drawn(ctx, request, thread_id, asked["widget_id"])
         refuse_unless_1_0(surface.operations)
         if not ctx.tool_call_approved:
             card = sync_to_async(self._card, thread_sensitive=True)
@@ -220,10 +220,10 @@ class WidgetUpdater:
         return widget
 
     async def _drawn(
-        self, ctx: RunContext[Any], request: HttpRequest, thread_id: str
+        self, ctx: RunContext[Any], request: HttpRequest, thread_id: str, widget_id: str
     ) -> DrawnSurface:
         """The newest drawing between the last reading of the widget and this call."""
-        calls = _returned_after_reading(ctx.messages, ctx.tool_call_id)
+        calls = _returned_after_reading(ctx.messages, ctx.tool_call_id, widget_id)
         drawn = await find_drawn_surfaces(self._step_store(request), thread_id, calls)
         surface = next((drawn[call] for call in calls if call in drawn), None)
         if surface is None:
@@ -289,21 +289,35 @@ def _call_at(messages: Sequence[ModelMessage], call_id: str | None) -> int:
     )
 
 
-def _returned_after_reading(messages: Sequence[ModelMessage], call_id: str | None) -> list[str]:
-    """The calls answered after the last ``read_widget`` and before this response, newest first."""
+def _returned_after_reading(
+    messages: Sequence[ModelMessage], call_id: str | None, widget_id: str
+) -> list[str]:
+    """The calls answered since the last reading, newest first; none if it was of another widget."""
     earlier = messages[: _call_at(messages, call_id)]
     returned = [
         [part for part in message.parts if isinstance(part, ToolReturnPart)] for message in earlier
     ]
     readings = [
-        at
+        (at, _read_id(part))
         for at, parts in enumerate(returned)
-        if any(part.tool_name == READ_WIDGET_TOOL_NAME for part in parts)
+        for part in parts
+        if part.tool_name == READ_WIDGET_TOOL_NAME
     ]
-    if not readings:
+    if not readings or readings[-1][1] not in (None, widget_id):
         return []
-    after = [part.tool_call_id for parts in returned[readings[-1] + 1 :] for part in parts]
+    after = [part.tool_call_id for parts in returned[readings[-1][0] + 1 :] for part in parts]
     return after[::-1]
+
+
+def _read_id(reading: ToolReturnPart) -> str | None:
+    """The widget it answered, which a posted history has as text; ``None`` once compacted away."""
+    answer = reading.content
+    if isinstance(answer, str):
+        try:
+            answer = json.loads(answer)
+        except ValueError:
+            return None
+    return answer.get("id") if isinstance(answer, dict) else None
 
 
 def _edited(ctx: RunContext[Any], arguments: _Arguments) -> bool:

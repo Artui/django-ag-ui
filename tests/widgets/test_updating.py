@@ -507,6 +507,38 @@ async def test_a_drawing_older_than_the_reading_or_none_is_refused_before_any_ca
         assert "There is no drawing" in results(asked)["u-1"]
 
 
+async def test_a_drawing_made_after_reading_another_widget_does_not_count() -> None:
+    ana = await person("ana")
+    widget, other = await saved(ana), await saved(ana)
+    before = await stored(widget)
+    talk = Chat(ana, other, READING, LISTING, DRAWING)
+    drew = await talk.ask()
+
+    messages = [*talk._history(), {"id": "u-r2", "role": "user", "content": "And this one?"}]
+    talk.widget, talk.calls = widget, (updating(widget),)
+    asked = await talk.ask(run="r2", messages=messages)
+
+    assert json.loads(results(drew)["w-1"])["id"] == str(other.pk)
+    assert cards(asked) == []
+    assert "There is no drawing" in results(asked)["u-1"]
+    assert await stored(widget) == before
+
+
+@pytest.mark.parametrize("left", ["[cleared]", "[]"])
+async def test_a_reading_compacted_away_still_lets_the_approved_update_through(left: str) -> None:
+    ana = await person("ana")
+    widget = await saved(ana)
+    talk = Chat(ana, widget, *steps(widget))
+    await talk.ask()
+    history = talk._history()
+    next(m for m in history if m.get("toolCallId") == "w-1")["content"] = left
+    talk._history = lambda: history  # ty: ignore[invalid-assignment]
+
+    answered = await talk.answer(way="posted")
+
+    assert json.loads(results(answered)["u-1"])["version"] == 2
+
+
 async def test_of_two_drawings_the_newest_is_the_one_saved() -> None:
     ana = await person("ana")
     widget = await saved(ana)
