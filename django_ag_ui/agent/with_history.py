@@ -28,6 +28,7 @@ def with_history(
     asked |= {one.id: one for one in listed}
     names = {one.id for one in listed} or {*asked}
     told = {message.id for message, _ in history}
+    compacted = compacted or not names <= told
     order = [*names] if not listed else [one.id for one in listed]
     lost = {one for one in told & names if one not in {m.id for m in row}}
     at, since = 0, None

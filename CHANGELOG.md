@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as `SummarizingCompaction(keep_user_messages=True)`. Where the prompt after the message's turn was sent again, and a
   resume then went on from the run that had answered it first, 0.137.0 stored the message a second time under the same id, or
   dropped the call, the result and the answer of its turn. A thread already stored so is not changed.
+- **Without a run's log, a thread keeps its earlier turns after a prompt was sent again twice.** On the same mounts, once a
+  compaction had shortened the history, the second of those runs could start without the compaction's summary. In 0.137.0 a
+  resume from it, made after another branch was stored, then dropped whole turns before that prompt. A thread already stored
+  without them is not changed.
 
 ## [0.137.0] — 2026-12-30
 

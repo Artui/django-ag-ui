@@ -295,6 +295,29 @@ async def test_without_a_log_the_answer_of_another_branch_goes_where_a_compactio
     ]
 
 
+@pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+@pytest.mark.parametrize("mount", ["steps-alone", "anonymous", "pruned"])
+@pytest.mark.parametrize(("strategy", "keep"), [(_summarizing, 5), (_copying, 2), (_copying, 5)])
+async def test_without_a_log_a_prompt_sent_again_twice_after_a_compaction_keeps_the_turns_before_it(
+    mount: str, strategy: Any, keep: int, killed: bool
+) -> None:
+    thread = await _logless(mount, lambda _keep: strategy(keep), alike=False)
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    asked = [_user("m3", "m3")]
+    await thread.turn("m3", source="m2", killed=killed, notes=[["a note"], []])
+    await thread.turn("again", source="m3", posted=asked, killed=killed, notes=[])
+    await thread.turn("third", source="again", posted=asked, killed=killed, notes=[])
+    await thread.turn("m4", source="third", notes=[])
+    if mount == "pruned":
+        await StoredRunEvent.objects.all().adelete()
+
+    await thread.turn("m5", source="third", notes=[])
+
+    turns = [["m1", "answer"], ["m2", "answer"], ["m3", "answer"], ["m5", "answer"]]
+    assert thread.short() == [said for turn in turns for said in turn]
+
+
 @pytest.mark.parametrize(
     ("strategy", "notes"),
     [pytest.param(None, [], id="whole"), pytest.param(_sliding, [[]], id="its-call-kept")],
