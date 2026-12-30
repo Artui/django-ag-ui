@@ -26,6 +26,7 @@ The libraries hold the shape and the safety; the secrets and the rules are yours
 - **A model**: a subclass of `AbstractConnector` with your tenant relation, whose
   `connector_policy()` returns your `ConnectorPolicy` (`visible`, `can_write`,
   `new_connector`, `can_always_allow`). Personal and team connectors are a policy answer.
+  It may also define `recheck_call`, asked [before each call](#in-a-run).
 - **A `CredentialStore`**: `get`, `save` and `revoke` a user's credential for a
   connector, and `revoke_all` of a removed connector's. `user` is `None` for a connector's
   shared credential. Nothing ships, not even a development one.
@@ -66,6 +67,20 @@ tool is always allowed and both the policy's `can_write` and `can_always_allow` 
 caller for that connector. A member who may use but not edit a team connector is asked on
 every call, whatever an editor always-allowed. Only the person approves: an approval
 reviewer's or a routine's answer is refused.
+
+**Asked again before each call.** Building a run reads your policy's `visible` once. Just
+before each connector call the row is read again, and the policy and the store are asked
+again. A connector turned off, removed, hidden from the caller or signed out of since the
+run began refuses the call, and its server is sent nothing; an always-allow taken back
+asks for approval. For the policy that is one `visible` a call, then `can_write` and
+`can_always_allow` where the tool is always allowed, so a `visible` that queries makes
+those queries on every call. A method that raises here refuses the call.
+
+A policy may answer this in one method, `recheck_call(request, connector, tool_name)`,
+returning a `django_spec_agents.connectors.ConnectorCallAnswer`: `GO` (a stored
+always-allow stands), `ASK` (a person approves this call) or `REFUSE`. The run asks it in
+place of those three, with the server's own tool name. It is sync, off the event loop, and
+may query.
 
 **Where a call came from.** A connector tool's `TOOL_CALL_START` and its approval
 interrupt carry the connector under the `connector` metadata key
