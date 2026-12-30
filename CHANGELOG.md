@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.140.0] — 2026-12-30
+
 ### Added
 
 - **A saved widget's `version` is in its fetch, in each refresh and in what `read_widget` tells the agent**, so an open
@@ -7631,7 +7633,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...HEAD
+[0.140.0]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...v0.140.0
 [0.139.0]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...v0.139.0
 [0.138.0]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...v0.137.0
