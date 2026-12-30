@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A connector policy can say why a connector cannot be used. Opt in: add `unavailable_reason(request, connector)`
+  to your `ConnectorPolicy`.** Both connector lists carry the text as `unavailableReason`, and Test, Connect and
+  turning the connector on answer `409` with it; removing it and signing out still work. A run leaves the connector
+  out, a reason given during a run refuses the next call, and its views answer
+  `This connector cannot be used right now.` without the text. A policy without the method behaves as before. See
+  [A connector that may not be used](https://artui.github.io/django-ag-ui/connectors/#a-connector-that-may-not-be-used).
+
 ## [0.139.0] — 2026-12-30
 
 ### Added

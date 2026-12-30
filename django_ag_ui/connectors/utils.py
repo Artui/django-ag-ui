@@ -13,6 +13,7 @@ from django_spec_agents.connectors import (
     CredentialHolder,
     connector_http_client,
     connector_server_toolset,
+    connector_unavailable_reason,
     list_connector_tools,
 )
 from pydantic_ai.tools import ToolDefinition
@@ -62,9 +63,18 @@ def credential_is_shared(connector: Any) -> bool:
     return connector.credential_holder() is CredentialHolder.SHARED
 
 
-def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
+def refuse_if_unavailable(policy: Any, request: HttpRequest, connector: Any) -> None:
+    """A `409` with the policy's reason; ask only about a row the caller was already admitted to."""
+    reason = connector_unavailable_reason(policy, request, connector)
+    if reason is not None:
+        raise ConnectorRequestError(reason, status=409)
+
+
+def editor_entry(
+    connector: Any, *, authorized: bool, unavailable_reason: str | None
+) -> dict[str, Any]:
     """A connector as the editor serves it; the credential itself never leaves the store."""
-    return {
+    entry = {
         "id": str(connector.pk),
         "name": connector.name,
         "url": connector.url,
@@ -79,15 +89,21 @@ def editor_entry(connector: Any, *, authorized: bool) -> dict[str, Any]:
         ],
         "alwaysAllowedTools": sorted(connector.get_always_allowed_tools()),
     }
+    return _with_reason(entry, unavailable_reason)
 
 
-def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict[str, Any]:
+def available_entry(
+    connector: Any, *, editable: bool, authorized: bool, unavailable_reason: str | None
+) -> dict[str, Any]:
     """A row of ``connectors/available/``: a read-only one carries no URL, which can hold a key."""
     if editable:
-        return {**editor_entry(connector, authorized=authorized), "editable": True}
+        entry = editor_entry(
+            connector, authorized=authorized, unavailable_reason=unavailable_reason
+        )
+        return {**entry, "editable": True}
     allowed = set(connector.get_allowed_tools())
     held = [tool for tool in connector.get_approved_tools() if tool.name in allowed]
-    return {
+    entry = {
         "id": str(connector.pk),
         "name": connector.name,
         "host": urlsplit(connector.url).hostname or "",
@@ -98,6 +114,12 @@ def available_entry(connector: Any, *, editable: bool, authorized: bool) -> dict
         "tools": sorted(tool.name for tool in held if not tool.app_only),
         "appTools": sorted(tool.name for tool in held if tool.app_only),
     }
+    return _with_reason(entry, unavailable_reason)
+
+
+def _with_reason(entry: dict[str, Any], reason: str | None) -> dict[str, Any]:
+    """An empty reason is still one, so only `None` leaves the key out."""
+    return entry if reason is None else {**entry, "unavailableReason": reason}
 
 
 async def list_server_tools(

@@ -6,7 +6,7 @@ from typing import Any, cast
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
-from django_spec_agents.connectors import credential_user
+from django_spec_agents.connectors import connector_unavailable_reason, credential_user
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
 from django_ag_ui.agent.describe_error import describe_error
@@ -53,7 +53,7 @@ class ConnectorListView:
             return HttpResponseNotAllowed(["GET"])
         rows = await sync_to_async(self._rows, thread_sensitive=True)(request)
         listed = []
-        for connector, editable in rows:
+        for connector, editable, reason in rows:
             user = credential_user(connector, request.user)
             try:
                 authorized = await self._mount.store.get(connector, user) is not None
@@ -61,12 +61,22 @@ class ConnectorListView:
                 message = "The credential of connector %s could not be read: %s."
                 _logger.error(message, connector.pk, describe_error(error))
                 authorized = False
-            listed.append(available_entry(connector, editable=editable, authorized=authorized))
+            entry = available_entry(
+                connector, editable=editable, authorized=authorized, unavailable_reason=reason
+            )
+            listed.append(entry)
         return JsonResponse({"connectors": listed})
 
-    def _rows(self, request: HttpRequest) -> list[tuple[Any, bool]]:
+    def _rows(self, request: HttpRequest) -> list[tuple[Any, bool, str | None]]:
         policy = self._mount.policy
-        return [(row, policy.can_write(request, row)) for row in policy.visible(request)]
+        return [
+            (
+                row,
+                policy.can_write(request, row),
+                connector_unavailable_reason(policy, request, row),
+            )
+            for row in policy.visible(request)
+        ]
 
 
 __all__ = ["ConnectorListView"]
