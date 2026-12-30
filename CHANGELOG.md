@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       window can still be answered. A thread nobody answers keeps its logs until its conversation is deleted.
     - **`LoggingAuditLogger` lines have `user=` and `clearance=` before `answered_by=`.** Check any code that parses
       them.
+- **A connector your policy hides from the caller now stops the next call of a run already going.** A run asks
+  the policy's `visible` again before each connector call, where it read it once, so a `visible` that queries
+  makes those queries per call. Building a run still reads it once. A policy with a `recheck_call` method is asked
+  that before each call, in place of `visible`, `can_write` and `can_always_allow`. See
+  [In a run](https://artui.github.io/django-ag-ui/connectors/#in-a-run).
 
 ## [0.138.0] — 2026-12-30
 
