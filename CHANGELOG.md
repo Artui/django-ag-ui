@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Without a run's log, a message a tool enqueued is stored once after a later prompt was sent again.** That is with only a
+  `step_store=`, for an anonymous caller, or once the log is pruned, and with a compaction that keeps user messages, such
+  as `SummarizingCompaction(keep_user_messages=True)`. Where the prompt after the message's turn was sent again, and a
+  resume then went on from the run that had answered it first, 0.137.0 stored the message a second time under the same id, or
+  dropped the call, the result and the answer of its turn. A thread already stored so is not changed.
+
 ## [0.137.0] — 2026-12-30
 
 ### Added
