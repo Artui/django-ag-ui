@@ -81,6 +81,7 @@ from django_ag_ui.agent.keep_edited_arguments import KeepEditedArguments
 from django_ag_ui.agent.keeps_runs import keeps_runs
 from django_ag_ui.agent.kept_guides import kept_guides
 from django_ag_ui.agent.lend_answered_by import lend_answered_by
+from django_ag_ui.agent.lend_named_by_server import lend_named_by_server
 from django_ag_ui.agent.lend_sent_by_tool import lend_sent_by_tool
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.logged_start import logged_start
@@ -514,9 +515,11 @@ class DjangoAGUIView:
             unshown = unshown_ids(stored_messages, run_input.messages)
             own = without_lone_answers(stored_messages, run_input.messages)
             own = [message for message in own if message.id not in unshown]
-        elif source_messages:
-            message_history = without_cleaned_files(message_history, source_messages)
-            lent = lend_sent_by_tool(run_input.messages, source_messages)
+        else:
+            if source_messages:
+                message_history = without_cleaned_files(message_history, source_messages)
+            row = source_messages or []
+            lent = lend_sent_by_tool(lend_named_by_server(run_input.messages, row), row)
             run_input = run_input.model_copy(update={"messages": lent})
         if message_history is not None:
             own = source_messages or []
@@ -991,6 +994,7 @@ class DjangoAGUIView:
         queued = next((e["value"]["input"] for e in events if is_queued_input(e)), None)
         given = started if queued is None else RunAgentInput.model_validate(queued)
         sent = tuple(given.messages) if given and not (row is None and ended) else ()
+        sent = tuple(lend_named_by_server(sent, row or []))
         asked = () if ended else tuple(m.id for m in sent)
         held = tuple(row) if row is not None and (mark is None or not mark.is_last) else None
         parent = next((e.get("parentRunId") for e in events if e["type"] == "RUN_STARTED"), None)
@@ -1393,7 +1397,7 @@ class DjangoAGUIView:
     async def _approved_run(
         self, request: HttpRequest, run_input: Any, history: list[Any] | None
     ) -> tuple[str | None, Any, _Asked | None] | HttpResponseBase:
-        """The parked run approved, its input and what a step store holds of it, or a refusal."""
+        """The run approved, its input and what a step store holds of it, or a refusal."""
         approved, runs = approved_calls(run_input), self._owning_store(request)
         denied = _resumed_calls(run_input) - approved
         steps = None if self._step_store is None else self._step_store(request)
@@ -1432,8 +1436,7 @@ class DjangoAGUIView:
         meant = as_last_held(posted, held)
         unheld = sorted({*unheld_approvals(approved, meant, held), *closed})
         if not unheld:
-            named = parked if runs is None else parked or asked_by
-            return named, with_held_arguments(run_input, posted, meant), asked
+            return parked or asked_by, with_held_arguments(run_input, posted, meant), asked
         if owner_id_for(request) is None and not await keeps_runs(
             steps, run_id=run_input.run_id, thread_id=thread_id
         ):
@@ -1794,11 +1797,11 @@ def _not_parked(thread_id: str, error: RunNotParkedError) -> HttpResponseBase:
 
 
 def _marked_by_server(run_input: Any, stored: Conversation | None) -> Any:
-    """``run_input`` with a client's claims of who answered dropped, and the stored marks lent."""
+    """``run_input`` with a client's claims of the server's marks dropped, the stored ones lent."""
+    row = [] if stored is None else _row(stored)
     messages = [without_answered_by(message) for message in run_input.messages]
-    if stored is not None:
-        row = _row(stored)
-        messages = lend_sent_by_tool(lend_answered_by(messages, row), row)
+    messages = lend_named_by_server(lend_answered_by(messages, row), row)
+    messages = lend_sent_by_tool(messages, row)
     return run_input.model_copy(update={"messages": messages})
 
 

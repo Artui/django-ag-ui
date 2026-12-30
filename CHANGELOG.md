@@ -31,9 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **With a `run_store=` and a `step_store=`, an answer to a held call is claimed in the step store too**, as it is on a
-  mount with only a `step_store=`. Each such answer writes a claim there. After a worker is killed, the approval gets
-  the `404` until that claim lapses, `RUN_TIMEOUT_SECONDS` after the answer or 30 seconds with no such limit.
-- **With a `run_store=`, resuming a run with the approval of a call that already ran answers `404`** and names the call
+  mount with only a `step_store=`. Each such answer writes a claim there. After a worker is killed, the approval first
+  gets the `409` that names the dead run, while that run's hold on the thread lasts (up to 30 seconds), and then the
+  `404` until the claim lapses, `RUN_TIMEOUT_SECONDS` after the answer or 30 seconds with no such limit. After the
+  upgrade, a denial that 0.137.0 was still answering can be approved, where a hard kill stopped its process during the
+  model's reply to it, on a mount with a run store.
+- **With a `run_store=`, resuming a run with an answer to a call that already ran answers `404`** and names the call
   in `calls`, as on a mount without one. It ended in `RUN_ERROR` and left the thread failed.
 
 ### Fixed

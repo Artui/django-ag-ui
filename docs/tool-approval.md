@@ -397,7 +397,8 @@ without a `run_store=`, and for a [queued](detached-runs.md) run, whose worker c
   is used up.
 - **A worker that is killed gives nothing back**, so its claim lapses once the longest a run may take
   (`RUN_TIMEOUT_SECONDS`) has passed since the answer, or after 30 seconds on a mount with no such limit.
-  Until then the approval gets the `404`. If a run is still on its way to the call when its claim lapses
+  Until then the approval gets the `404`. With a `run_store=` it first gets the `409` that names the dead run,
+  while that run's hold on the thread lasts (up to 30 seconds), and only then the `404`. If a run is still on its way to the call when its claim lapses
   and another request takes the approval, the first run ends in `RUN_ERROR` without running the call.
 - **Several answers in one request are taken together.** If one of them cannot be, none is, and `calls`
   names it. If a run is stopped during the first of two approved calls
@@ -436,3 +437,6 @@ call does not name the run before it: the call can only be denied, or asked for 
 approved**, nor can one held for an anonymous caller whose step store records them: the older
 version did not record what the run was waiting on. The approval gets a `404`, and the
 person has to ask again. A run parked in a run store is not affected.
+
+After an upgrade from 0.137.0, a denial it was still answering can be approved, where a hard kill
+stopped its process during the model's reply to it, on a mount with a run store.
