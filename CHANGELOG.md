@@ -46,6 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing retries it by itself.** See [When the limit is
   spent](https://artui.github.io/django-ag-ui/detached-runs/#when-the-limit-is-spent). Without either argument
   nothing changes.
+- **An approval card for a routine can name the day: Monday, where it showed `0`.** With `routine_authoring=True`,
+  `tools/` now lists `list_routines`, `create_routine`, `update_routine` and `pause_routine`, with the weekdays' names in
+  the language of the request. agents-web-components reads them from there, and View raw still shows the numbers.
+  There is nothing to switch on, and without `routine_authoring` the route answers as before. A `ToolsView` you build
+  yourself lists them when you pass it the new, optional `routine_toolset=`. See [Let the agent write
+  routines](https://artui.github.io/django-ag-ui/routines/#let-the-agent-write-routines).
 
 ## [0.139.0] — 2026-12-30
 
