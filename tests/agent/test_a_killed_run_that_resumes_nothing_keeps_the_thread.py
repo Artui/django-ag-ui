@@ -54,3 +54,14 @@ async def test_an_edit_of_the_first_prompt_leaves_the_stored_turns_as_it_starts(
     await played.run("r2", None, "u1*", "send A2 KILLED")
 
     assert await _stored(played) == "u1"
+
+
+async def test_a_thread_posted_without_the_prompt_a_host_put_ahead_is_saved_as_it_starts() -> None:
+    played = _Played(logs=False)
+    await played.run("r0", None, "u1", "A0")
+    asked = {"id": "host", "role": "user", "content": "host"}
+    await played.host(lambda messages: [asked, *messages])
+
+    await played.run("r1", "r0", "ALL u2", "send A1 KILLED")
+
+    assert await _stored(played) == "u1 u2"

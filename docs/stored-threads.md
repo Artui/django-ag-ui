@@ -84,6 +84,8 @@ leave the same thread.
 - **Without a log, in a thread stored by 0.136.0 or where the start was not saved**, a picture the model made can be stored
   twice once a question asked beside it is answered. After a compaction, a killed run that was posted an edit with
   the answer to a question can cost the thread that question and its answer.
+- **A prompt a host put ahead of the thread goes** where the client posts its thread without it, that run is killed,
+  and the next run resumes the one before. 0.136.0 lost it only when the posted run was saved.
 - **The model reads an earlier prompt again** where a resume posts it without its answer. 0.136.0 did so only on a turn
   without a picture. The stored thread does not change.
 

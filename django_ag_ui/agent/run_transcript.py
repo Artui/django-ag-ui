@@ -34,6 +34,7 @@ from pydantic_ai.ui.ag_ui._utils import FILE_ACTIVITY_TYPE
 from django_ag_ui.agent.is_sent_by_tool import is_sent_by_tool
 from django_ag_ui.agent.merge_streamed import merge_streamed
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD, stamp_outcome
+from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.view_stamp import view_stamp
 from django_ag_ui.constants import ENQUEUED_MESSAGES_ACTIVITY_TYPE, MCP_APPS_ACTIVITY_TYPE
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -281,9 +282,12 @@ class RunTranscript:
 
     def _without_deliveries(self, messages: Sequence[Message]) -> list[Message]:
         """``messages`` without each enqueued delivery the stream showed, whole or in part."""
-        out = list(messages)
+        shown = self._deliveries()
+        marks = [(message.metadata or {}).get(Delivery.KEY) for message in messages]
+        told = [isinstance(mark, Delivery) and mark.enqueue_id in shown for mark in marks]
+        out = [message for message, one in zip(messages, told, strict=True) if not one]
         texts = []
-        for delivery in self._deliveries().values():
+        for delivery in shown.values():
             wanted = [_without_id(message) for message in delivery]
             while (at := _run_at(out, wanted, 0)) is not None:
                 del out[at : at + len(wanted)]
