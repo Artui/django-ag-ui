@@ -693,7 +693,7 @@ class DjangoAGUIView:
             stored_messages=stored_messages,
             timeout=timeout,
             deferred_tool_results=deferred_tool_results,
-            park=self._park_run(run_input, detached),
+            park=self._park_run(run_input, detached, connectors),
             parent_run_id=resume_from if parent_run_id is None else parent_run_id,
             connector_calls=None if connectors is None else connectors.calls,
             connector_views=None if connectors is None else connectors.views,
@@ -784,12 +784,13 @@ class DjangoAGUIView:
         """Whether a run that does not complete saves its partial exchange."""
         return True
 
-    def _park_run(self, run_input: Any, detached: bool) -> ParkRun:
+    def _park_run(self, run_input: Any, detached: bool, connectors: Any) -> ParkRun:
         """What parks this run; a connected client answers its own tools' calls."""
         return ParkRun(
             guard=ToolGuard(self._registry, config=self._config.tool_guard),
             prompts=self._config.approval_prompts,
             client_tools=() if detached else [t.name for t in run_input.tools],
+            connector_calls=None if connectors is None else connectors.calls,
         )
 
     def child_capabilities(

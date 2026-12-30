@@ -451,6 +451,20 @@ how a client tells them apart: a resume entry answers an approval only. No
 deadline is stored, so there is no `expiresAt`. A run parked on several calls lists one
 interrupt for each, approvals first.
 
+A parked call of a [connector](connectors.md)'s tool also lists `metadata.connector`, under the
+keys the live stream's interrupt has, so a card drawn after a reload, or on a routine's thread,
+names the server and can offer "Always allow":
+
+```json
+{"destructive": false, "kind": "approval",
+ "connector": {"id": "7", "name": "Linear", "host": "mcp.linear.app", "editable": true,
+               "sharedCredential": false, "canAlwaysAllow": true}}
+```
+
+It is recorded when the run parks, so a connector renamed or re-shared since is listed as it was
+then, and the save of an "Always allow" still decides. `canAlwaysAllow` is left out where the
+policy could not say. No other call has the key, nor does a thread an earlier version parked.
+
 `AGUIServer(name=, description=)` says who the mount is: when it or `id=` is set, the
 list body carries `"agent": {"id", "name", "description"}` beside `threads`.
 

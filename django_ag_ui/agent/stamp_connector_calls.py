@@ -16,13 +16,14 @@ from django_ag_ui.agent.connectors_need_connect import connectors_need_connect
 from django_ag_ui.constants import CONNECT_DOMAINS_FIELD, MCP_APPS_ACTIVITY_TYPE
 
 CONNECTOR_FIELD = "connector"
-"""The ``metadata`` key a connector tool's ``TOOL_CALL_START`` and approval interrupt carry.
+"""The ``metadata`` key of a connector tool's ``TOOL_CALL_START`` and of its approval interrupt.
 
 Its value is ``{"id", "name", "host", "editable", "sharedCredential"}``: the connector's primary
 key, name and URL host, whether the caller's ``can_write`` admits it, and whether it connects with
 one shared credential. ``canAlwaysAllow`` beside them says whether the caller may always allow
-the call's own tool, and is left out when the policy raised. No other place that names a connector
-has it.
+the call's own tool, and is left out when the policy raised. The thread list's interrupt for a
+parked call carries the same value, as the run stopped. No other place that names a connector has
+``canAlwaysAllow``.
 """
 
 
