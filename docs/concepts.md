@@ -856,10 +856,11 @@ what followed it. That holds for any of several prompts sent in one turn, for on
 and for an edited prompt posted ahead of a new one. An unedited stored prompt posted ahead of a new one cuts nothing, so
 the model reads it in its place and again in the new turn.
 
-There are two exceptions. Where the result of the browser tool call that the run waits on is posted after the prompt,
+There are three exceptions. Where the result of the browser tool call that the run waits on is posted after the prompt,
 nothing is cut: the model reads the old text, the call and its result, then the new turn. And without a conversation
 store there is no stored thread to go back to, so after a compaction the model keeps the summary of the turns before the
-prompt, and can still read what followed it.
+prompt, and can still read what followed it. The summary stays too where a call from before the prompt still waits for
+an approval, since the call can only be run from the history.
 
 After a [compaction](compaction.md) the history may no longer hold that prompt, or hold a summary, which can tell of
 what is cut. The model then reads the turns before the prompt from the stored thread, in full, as if the client had

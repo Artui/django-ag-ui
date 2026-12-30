@@ -9,7 +9,9 @@ from typing import Any
 import pytest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models import StoredSnapshot
+from pydantic_ai import FunctionToolset, Tool
 from pydantic_ai.capabilities import CompactionThreshold
+from pydantic_ai.exceptions import ApprovalRequired
 from pydantic_ai.messages import (
     CapabilityLoadDeltaPart,
     CompactionPart,
@@ -23,21 +25,22 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.ui import _adapter
 from pydantic_ai_harness.compaction import RelevanceCompaction, SummarizingCompaction
 
 from django_ag_ui import NullConversationStore
+from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_resume_that_answers_an_open_call import _APPROVED, _PURGE, _Purges
 from tests.agent.test_a_resumed_thread_keeps_what_it_held import _posted, _Story
-from tests.agent.test_agui_view import _post
+from tests.agent.test_agui_view import _drain, _post, _registry
 from tests.agent.test_an_answer_posted_with_its_earlier_prompt import _ASKED, _BLUE, _asked
 from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import _run
-from tests.agent.test_resumed_history_through_the_view import _body, _user, _user_named
+from tests.agent.test_resumed_history_through_the_view import _body, _frames, _user, _user_named
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -352,6 +355,77 @@ async def test_without_a_stored_thread_the_summary_of_the_turns_ahead_stays(kept
 
     assert "Summary: A0 A1" in str(story.sent)
     assert story.read()[-1] == "u5 edited"
+
+
+@pytest.mark.parametrize("posted", ["u5", "u5 v5"], ids=["alone", "first-of-two"])
+async def test_without_a_stored_thread_a_summary_in_the_prompts_own_request_stays(
+    posted: str,
+) -> None:
+    summarizer = SummarizingCompaction(model=FunctionModel(_sum_up), keep_messages=1)
+    folds = [summarizer, CompactionThreshold(tokens=30)]
+    story = _Told(await _user_named("teller"), logged=True, keep=None, adds=folds)
+    story._view._conversation_store = NullConversationStore()
+    for turn in range(6):
+        source = f"r{turn - 1}" if turn else None
+        asked = posted if turn == 5 else f"u{turn}"
+        await story.turn(f"r{turn}", source, asked, f"A{turn}" + "-pad" * 30)
+    # A run that compacts nothing merges the summary into the request after it.
+    story._view._capabilities, story._view._built_agent = [], None
+    await story.turn("r6", "r5", "u6", "A6")
+
+    assert "RUN_FINISHED" in await story.ask("u5*", "r6")
+
+    assert "Summary: A0 A1" in str(story.sent)
+    assert story.read() == ["u5 edited"]
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "not-stored"])
+@pytest.mark.parametrize("text", ["more", "more, edited"], ids=["unchanged", "edited"])
+async def test_a_call_that_waits_from_before_the_prompt_sent_again_can_still_be_approved(
+    text: str, stored: bool
+) -> None:
+    ran: list[str] = []
+
+    def purge(target: str) -> str:
+        ran.append(target)
+        if len(ran) == 1:
+            raise ApprovalRequired
+        return "purged"
+
+    steps = iter([None, None, None, _PURGE])
+
+    async def stream(_messages: Any, _info: Any) -> Any:
+        if (step := next(steps, None)) is None:
+            yield "answer " * 40
+            return
+        name, args, call = step
+        yield {0: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call)}
+
+    options = {} if stored else {"conversation_store": NullConversationStore()}
+    thread = _Purges(await _user_named("approver"), **options)
+    summarizer = SummarizingCompaction(model=FunctionModel(_sum_up), keep_messages=2)
+    thread.view = DjangoAGUIView(
+        _registry(),
+        **{
+            **thread.options,
+            "model": FunctionModel(stream_function=stream),
+            "toolsets": [FunctionToolset([Tool(purge, requires_approval=True)])],
+            "capabilities": [summarizer, CompactionThreshold(tokens=30)],
+        },
+    )
+    for turn in range(3):
+        source = {"source": f"r{turn - 1}"} if turn else {}
+        await thread.post(f"r{turn}", _user(f"u{turn}", f"u{turn} " * 20), **source)
+    await thread.post("first", _user("u3", "purge it"), source="r2")
+    await thread.post("second", _user("u4", "more"), answers=[_APPROVED], source="first")
+
+    response = await thread.answered(
+        "third", _user("u4", text), answers=[_APPROVED], source="second"
+    )
+
+    assert response.status_code == 200
+    assert "RUN_FINISHED" in str(_frames(await _drain(response)))
+    assert len(ran) == 2
 
 
 def _name(message: Any) -> str:
