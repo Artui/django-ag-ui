@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.142.0] — 2026-12-30
-
 ### Changed
 
 - **A prompt that a compaction dropped can be edited or asked again on a resumed run.** It ended in `RUN_ERROR`. The
@@ -7683,8 +7681,7 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...HEAD
-[0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...HEAD
 [0.141.0]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...v0.141.0
 [0.140.0]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...v0.140.0
 [0.139.0]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...v0.139.0
