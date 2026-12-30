@@ -753,6 +753,11 @@ messages the server keeps for itself. Each save by a run writes one that names t
 `"asked"` the ids that were posted to runs that never ended. The save at its end writes neither, so a record that
 still says `began` is that of a run in progress, or of one that was killed.
 
+Three more keys are there only where they have something to say. `"said"` has a short digest of each message, which is how
+the next run sees what your code deleted or reworded, `"changed"` lists those changes, and `"starts"` has the first message
+of each post that was added after turns it did not hold. Keep the record as it is when you save a thread: without it, the
+next run cannot tell what you changed, nor where such a post began.
+
 What your code changes in the thread is kept, and the record goes on naming the run. Leave the record in place when you
 save a thread that you changed: without it, a change made after a run was killed is lost once that run is resumed.
 
