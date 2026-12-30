@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **An answer can finish and be stored after its reader leaves. Opt in with `AnswersServer(detach=True)`.** It holds for
   a first run and a regenerate, per-principal and shared. The mount then needs `RUN_TIMEOUT_SECONDS` and is refused at
-  construction without it. Unset, a reader who leaves still cancels the run. See [Detached
+  construction without it, or with a conversation store that keeps no answer past its request, such as the session one.
+  Unset, a reader who leaves still cancels the run. See [Detached
   answers](https://artui.github.io/django-ag-ui/answers/#detached-answers).
 - **`POST answers/<skill>/cancel/` cancels an answer's run, on a mount with `detach=True`**, since closing the request
-  no longer does. The body is `{"subject": "<id>"}`, the `subject` check is the GET's, and it answers `202`, or `404`
+  no longer does. A run that completes before it sees the cancel, within about ten seconds, still stores its answer. The body is `{"subject": "<id>"}`, the `subject` check is the GET's, and it answers `202`, or `404`
   with no run in progress. A person may always cancel their own answer. A shared answer's run is cancelled only by a
   reader whom the skill's `can_regenerate` admits: a shared skill without one answers `403` to everyone, the reader who
   started the run included.

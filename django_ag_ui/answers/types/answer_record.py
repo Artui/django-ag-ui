@@ -7,7 +7,7 @@ from dataclasses import dataclass
 class AnswerRecord:
     """What a stored answer says about itself; ``None`` fields predate the record carrying them.
 
-    ``completed`` is false for one stored while a partial could still be saved as an answer."""
+    ``completed`` is false for one stored before the record carried it."""
 
     failed_tools: tuple[str, ...]
     generated_at: str | None

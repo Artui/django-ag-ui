@@ -138,6 +138,9 @@ answers = AnswersServer(
 
 It needs [`RUN_TIMEOUT_SECONDS`](configuration.md#run_timeout_seconds), since a run nobody returns to needs an
 end of its own; without it the mount is refused at construction (`ImproperlyConfigured`).
+So is one whose `conversation_store=` is a `DjangoSessionConversationStore` or a
+`NullConversationStore`: Django saves the session before the run ends, and the other keeps
+nothing, so the answer would be paid for and lost. A store you wrap is not inspected.
 It also needs ASGI, as [any detached run](detached-runs.md#detach-a-run) does. A reader who
 comes back finds the answer `"running"`, follows it through `events/`, or finds it `"done"`.
 
@@ -148,7 +151,7 @@ is. `throttle` does not apply to it. It answers:
 
 | Status | When |
 | --- | --- |
-| `202 {"thread_id", "cancel_requested": true}` | The cancel is recorded. The run acts on it the next time it renews its lease, about every ten seconds, and stores nothing, so a previous answer stays. |
+| `202 {"thread_id", "cancel_requested": true}` | The cancel is recorded. The run acts on it the next time it renews its lease, about every ten seconds, and then stores nothing, so a previous answer stays. A run that completes before that still stores its answer, so ask the GET how it ended. |
 | `400` | The body names no `subject`. |
 | `403` | The answer is shared and this reader may not cancel it. |
 | `404` | The skill is unknown, `subject` refuses the reader, or the answer has no run in progress. A run that has stored its answer is no longer in progress. |

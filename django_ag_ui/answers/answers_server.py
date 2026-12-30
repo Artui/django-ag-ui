@@ -13,6 +13,7 @@ from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.persistence.django_session_conversation_store import (
     DjangoSessionConversationStore,
 )
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
@@ -88,7 +89,8 @@ class AnswersServer(AGUIServer):
 
     ``detach=True`` lets a run finish and store its answer after its reader disconnects;
     without it the run is cancelled and stores nothing. It needs ``RUN_TIMEOUT_SECONDS`` and
-    is refused at construction without. See [Detached answers](answers.md#detached-answers).
+    a conversation store that outlives the request, or is refused at construction. See
+    [Detached answers](answers.md#detached-answers).
 
     ``instructions_for_request`` and ``deps_factory`` are as on an ``AGUIServer``, with two
     differences. The request ``deps_factory`` receives has the built ``RunAgentInput`` as its
@@ -158,6 +160,12 @@ class AnswersServer(AGUIServer):
                 raise ImproperlyConfigured(
                     "a shared skill needs a conversation store scoped by owner, not the session"
                 )
+        unkept = (DjangoSessionConversationStore, NullConversationStore)
+        if detach and isinstance(conversation_store, unkept):
+            raise ImproperlyConfigured(
+                "AnswersServer(detach=True) needs a conversation store that keeps an answer "
+                "after its request, not the session"
+            )
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
         self._shared_user = shared_user

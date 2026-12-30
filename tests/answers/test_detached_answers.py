@@ -9,6 +9,10 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.persistence.django_session_conversation_store import (
+    DjangoSessionConversationStore,
+)
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 
@@ -150,6 +154,28 @@ async def test_a_cancel_ends_a_detached_run_and_keeps_the_previous_answer(
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_run_that_completes_before_it_sees_a_cancel_stores_its_answer() -> None:
+    model = _Model()
+    server = _server(model, detach=True)
+    await _regenerated(server, model)
+    stream = await _started(await _post(server, regenerate=True))
+    await stream.aclose()
+
+    answered = await _cancel(server)
+    model.release.set()
+
+    assert answered[0] == 202
+    assert (await _settled(server))["text"] == "answer 2"
+
+
+@pytest.mark.parametrize("store", [DjangoSessionConversationStore, NullConversationStore])
+def test_detach_needs_a_store_that_keeps_the_answer(store: Any) -> None:
+    with pytest.raises(ImproperlyConfigured, match="keeps an answer after its request"):
+        _server(_Model(), detach=True, conversation_store=store())
+    _server(_Model(), conversation_store=store())
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_cancel_asks_the_subject_and_only_its_own_owner() -> None:
     model, subjects = _Model(hold=True), own._Subjects()
     server = own._server(model, subjects, detach=True)
@@ -235,7 +261,12 @@ async def test_an_answer_is_done_once_stored_while_its_run_is_still_ending(
     kind: str, regenerate: bool
 ) -> None:
     model, runs = _Model(), _HeldFinish()
-    server = _server(model, kind, run_store=runs)
+    starts: list[str] = []
+
+    def before_run(request: HttpRequest, skill: Any, key: str, run_id: str) -> None:
+        starts.append(run_id)
+
+    server = _server(model, kind, run_store=runs, before_run=before_run)
     if regenerate:
         runs.release.set()
         await _regenerated(server, model)
@@ -243,6 +274,7 @@ async def test_an_answer_is_done_once_stored_while_its_run_is_still_ending(
         runs.release.clear()
         model.release.set()
     started = await _post(server, regenerate=regenerate)
+    asked = len(starts)
     draining = asyncio.ensure_future(_drain(started))
     await asyncio.wait_for(runs.finishing.wait(), timeout=10)
 
@@ -256,6 +288,8 @@ async def test_an_answer_is_done_once_stored_while_its_run_is_still_ending(
     assert body["generated_at"] is not None
     assert (plain.status_code, json.loads(plain.content)) == (200, body)
     assert again.status_code == 409
+    assert json.loads(again.content)["error"] == "the answer is being generated"
+    assert len(starts) == asked
     assert await _settled(server) == body
 
 
