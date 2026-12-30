@@ -37,12 +37,16 @@ def with_stored_activities(posted: Sequence[Message], stored: Sequence[Message])
             continue
         if before is not None and before.id in agreed:
             behind[before.id].append(message)
-        elif after is not None and after.id in agreed:
+        elif after is not None and after.id in agreed and not (before and _asks(after)):
             ahead[after.id].append(message)
         elif before is None:
             first.append(message)
     placed = [one for m in posted for one in (*ahead[m.id], m, *behind[m.id])]
     return [*first, *placed]
+
+
+def _asks(message: Message) -> bool:
+    return isinstance(message, UserMessage)
 
 
 def _is_file(message: Message) -> bool:

@@ -38,7 +38,8 @@ def with_server_files(posted: Sequence[Message], stored: Sequence[Message]) -> l
             elif message.id in ids and not skipped:
                 after = message.id
         elif message.id in agreed:
-            files.setdefault(after, []).extend(waiting)
+            if not isinstance(message, UserMessage):
+                files.setdefault(after, []).extend(waiting)
             after, skipped, waiting = message.id, False, []
         elif isinstance(message, UserMessage):
             skipped = True

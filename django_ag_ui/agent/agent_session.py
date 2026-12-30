@@ -127,6 +127,7 @@ from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
+from django_ag_ui.agent.without_lone_answers import without_lone_answers
 from django_ag_ui.agent.without_server_files import without_server_files as _without_server_files
 from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.without_tool_messages import without_tool_messages
@@ -543,8 +544,7 @@ class AgentSession:
         """Whether the post replaces a stored thread it shows neither the start nor an answer of."""
         held = [m for m in self._stored_messages if not isinstance(m, ActivityMessage)]
         known = {m.id for at, m in enumerate(held) if not at or isinstance(m, AssistantMessage)}
-        resumes = self._message_history is not None
-        return bool(known) and not resumes and known.isdisjoint(m.id for m in self._posted)
+        return bool(known) and known.isdisjoint(m.id for m in self._posted)
 
     def _resumed_thread(self) -> list[Message]:
         """The stored thread this run goes on from; the model's history where none was given."""
@@ -692,7 +692,8 @@ class AgentSession:
         """Everything before this run's own output, in the client's own shape."""
         if self._prior is None:
             if self._message_history is None:
-                self._prior = with_stored_activities(self._posted, self._stored_messages)
+                stored = without_lone_answers(self._stored_messages, self._posted)
+                self._prior = with_stored_activities(self._posted, stored)
             else:
                 _, turn = continued_history([], self._run_input.messages)
                 turn = [message for message in turn if not _is_picture(message)]

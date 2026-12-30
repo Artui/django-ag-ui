@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, cast
 
-from ag_ui.core import Message, RunAgentInput
+from ag_ui.core import AssistantMessage, Message, RunAgentInput, ToolMessage, UserMessage
 from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
@@ -485,14 +485,16 @@ class DjangoAGUIView:
         stored_messages = None
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
-            row = [] if stored is None else await self._left_in(request, stored)
-            stored_messages = without_lone_answers(row, run_input.messages)
+            stored_messages = [] if stored is None else await self._left_in(request, stored)
+            own = without_lone_answers(stored_messages, run_input.messages)
         elif source_messages:
             message_history = without_cleaned_files(message_history, source_messages)
             lent = lend_sent_by_tool(run_input.messages, source_messages)
             run_input = run_input.model_copy(update={"messages": lent})
-        own = stored_messages if message_history is None else source_messages
-        messages = with_server_files(run_input.messages, own or [])
+        if message_history is not None:
+            own = source_messages or []
+            own = [] if _lacks_answers(run_input.messages, own) else own
+        messages = with_server_files(run_input.messages, own)
         if message_history is not None:
             messages = _after_cleaned_file(messages)
         run_input = run_input.model_copy(update={"messages": messages})
@@ -1542,6 +1544,18 @@ def _beside_client_tools(
     if routines is None:
         return []
     return [routines.filtered(lambda ctx, tool_def: tool_def.name not in client_tools)]
+
+
+def _lacks_answers(posted: Sequence[Message], stored: Sequence[Message]) -> bool:
+    """Whether ``posted`` is only a new turn, as it leaves out what ``stored`` answers in it."""
+    if not all(isinstance(m, UserMessage | ToolMessage) for m in posted):
+        return False
+    prompts, asked = {m.id for m in posted}, None
+    for message in stored:
+        asked = message.id if isinstance(message, UserMessage) else asked
+        if isinstance(message, AssistantMessage) and asked in prompts:
+            return True
+    return False
 
 
 def _after_cleaned_file(posted: list[Message]) -> list[Message]:

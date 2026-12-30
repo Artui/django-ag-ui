@@ -81,6 +81,9 @@ leave the same thread.
 - **A prompt the host added goes** where a run answers a call the server never kept, fails, and is resumed.
 - **Without a log, two branches that were sent the same prompt and answered alike can lose one turn**, in a thread
   stored by 0.136.0. So can a turn with a call, after a compaction, two killed runs and an edit.
+- **Without a log, in a thread stored by 0.136.0 or where the start was not saved**, a picture the model made can be stored
+  twice once a question asked beside it is answered. After a compaction, a killed run that was posted an edit with
+  the answer to a question can cost the thread that question and its answer.
 
 ## Checking a change
 
