@@ -394,6 +394,7 @@ async def test_another_conversations_row_is_replaced_by_what_the_resumed_run_rea
 ) -> None:
     thread = await _two_turns(capabilities)
     await thread.turn("third", source="second", killed=True)
+    thread.store.rows.clear()
     await thread.turn("something else")
     assert _said(thread.row) == ["something else", "done"]
 

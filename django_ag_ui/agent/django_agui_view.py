@@ -97,7 +97,9 @@ from django_ag_ui.agent.ran_since import ran_since
 from django_ag_ui.agent.read_row import read_row
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_thread import RunThread
+from django_ag_ui.agent.shown_from import shown_from
 from django_ag_ui.agent.stamp_outcome import OUTCOME_FIELD
+from django_ag_ui.agent.start_in_log import start_in_log
 from django_ag_ui.agent.steps_of import steps_of
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
@@ -529,12 +531,19 @@ class DjangoAGUIView:
             body = {"error": "that thread cannot be run", "thread_id": run_input.thread_id}
             return JsonResponse(body, status=409)
         lineage = self.child_capabilities(stored, user_joined=True)
-        stored_messages = None
+        stored_messages, stored_by = None, None
         if message_history is None:
             run_input = _marked_by_server(run_input, stored)
-            stored_messages = [] if stored is None else await self._left_in(request, stored)
-            unshown = unshown_ids(stored_messages, run_input.messages)
-            own = without_lone_answers(stored_messages, run_input.messages)
+            stored_messages = []
+            if stored is not None:
+                stored_messages, stored_by = await self._left_in(request, stored)
+            starts = () if stored_by is None else stored_by.starts
+            shown = stored_messages[shown_from(stored_messages, run_input.messages, starts) :]
+            if not shown and stored_by is not None and stored_by.began:
+                read = await self._read_by(request, stored_by.run_id, interrupted=True)
+                stored_by = replace(stored_by, history=tuple(read or ()))
+            unshown = unshown_ids(shown, run_input.messages)
+            own = without_lone_answers(shown, run_input.messages)
             own = [message for message in own if message.id not in unshown]
         else:
             if source_messages:
@@ -556,6 +565,7 @@ class DjangoAGUIView:
             "source_messages": source_messages,
             "goes_on_from": goes_on_from,
             "stored_messages": stored_messages,
+            "stored_by": stored_by,
             "capabilities": lineage,
             "offered_before": _stored_offered(stored),
             "writes_routines": not _in_a_child(stored),
@@ -633,6 +643,7 @@ class DjangoAGUIView:
             capabilities = [*prepared, *capabilities]
             hidden = await self._hidden_guides(request)
             stored = await self._stored_conversation(request, thread_id)
+            mark = None if stored is None else split_saved_run(read_row(stored))[1]
             deferred = None if answers is None else DeferredToolResults(calls=dict(answers))
             session = self._session(
                 request,
@@ -644,6 +655,7 @@ class DjangoAGUIView:
                 parent_run_id=parent_run_id,
                 hidden_guides=hidden,
                 offered_before=_stored_offered(stored),
+                stored_by=RunThread.recorded(mark),
                 conversation=stored,
             )
             owner = session.own(store, live_runs=self._live_runs)
@@ -670,6 +682,7 @@ class DjangoAGUIView:
         source_messages: list[Message] | None = None,
         goes_on_from: RunThread | None = None,
         stored_messages: list[Message] | None = None,
+        stored_by: RunThread | None = None,
         timeout: float | None = None,
         capabilities: Sequence[Any] = (),
         deferred_tool_results: DeferredToolResults | None = None,
@@ -713,6 +726,7 @@ class DjangoAGUIView:
             source_messages=source_messages,
             goes_on_from=goes_on_from,
             stored_messages=stored_messages,
+            stored_by=stored_by,
             timeout=timeout,
             deferred_tool_results=deferred_tool_results,
             park=self._park_run(run_input, detached, connectors),
@@ -988,7 +1002,8 @@ class DjangoAGUIView:
         row, mark = await self._source_messages(request, source_thread_id)
         left = await self._run_thread(request, resume_from, source_thread_id, row, mark)
         if mark is not None:
-            left = replace(left, changed=mark.changed)
+            starts = (*left.starts, *mark.starts)
+            left = replace(left, changed=mark.changed, starts=starts)
         return message_history, row, left
 
     async def _run_thread(
@@ -1030,16 +1045,26 @@ class DjangoAGUIView:
         if parent is not None and parent not in walked and lacks and not saved:
             before = await self._run_thread(request, parent, thread_id, row, mark, walked)
             asked = (*asked, *before.asked)
-        return RunThread(run_id, held, False, steps, copy, asked, sent=sent, before=before)
+        starts = start_in_log(copy, sent) if parent is None and copy is not None else ()
+        return RunThread(
+            run_id, held, False, steps, copy, asked, sent=sent, before=before, starts=starts
+        )
 
-    async def _left_in(self, request: HttpRequest, stored: Conversation) -> list[Message]:
-        """``stored``'s row, with the logged steps of the run that began it and never ended."""
+    async def _left_in(
+        self, request: HttpRequest, stored: Conversation
+    ) -> tuple[list[Message], RunThread | None]:
+        """``stored``'s row, with the logged steps of a run that never ended, and that run."""
         row, mark = split_saved_run(read_row(stored))
         runs = self._owning_store(request)
-        if mark is None or not mark.began or runs is None:
-            return row
-        events = [e.event for e in await runs.read(mark.run_id, request=request)]
-        return [*row, *steps_of(logged_steps(events), [], waiting=frozenset(), told=[])]
+        run = RunThread.recorded(mark)
+        if run is None or not run.began:
+            return row, run
+        run = replace(run, messages=tuple(row))
+        if runs is None:
+            return row, run
+        logged = logged_steps([e.event for e in await runs.read(run.run_id, request=request)])
+        steps = steps_of(logged, [], waiting=frozenset(), told=[])
+        return [*row, *steps], replace(run, transcript=logged)
 
     def _preflight_identifiers(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
@@ -1349,18 +1374,27 @@ class DjangoAGUIView:
         """Load a prior run's snapshot and thread; its open end if ``parked`` or answered here."""
         if self._step_store is None:
             return None
+        store = self._step_store(request)
+        history = None if parked else await self._answered(request, store, run_input, resume_from)
+        if history is None:
+            history = await self._read_by(request, resume_from, interrupted=parked)
+        if history is None:
+            return None
+        return history, await self._source_thread_id(store, resume_from)
+
+    async def _read_by(
+        self, request: HttpRequest, run_id: str, *, interrupted: bool
+    ) -> list[Any] | None:
+        """The last history a run's model read that can go on, its open end if ``interrupted``."""
+        if self._step_store is None:
+            return None
         from pydantic_ai_harness.step_persistence import continue_run  # noqa: PLC0415 - optional dependency
 
         store = self._step_store(request)
-        history = None if parked else await self._answered(request, store, run_input, resume_from)
         try:
-            if history is None:
-                history = list(
-                    await continue_run(store, run_id=resume_from, include_interrupted=parked)
-                )
+            return list(await continue_run(store, run_id=run_id, include_interrupted=interrupted))
         except LookupError:
             return None
-        return history, await self._source_thread_id(store, resume_from)
 
     async def _answered(
         self, request: HttpRequest, store: Any, run_input: Any, resume_from: str

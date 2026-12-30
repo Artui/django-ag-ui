@@ -22,21 +22,23 @@ async def _stored(played: _Played) -> str:
 
 
 @pytest.mark.parametrize("logs", [True, False], ids=["run-store", "no-run-store"])
-@pytest.mark.parametrize("posted", ["u3", "u2*"], ids=["new", "edit"])
-async def test_the_stored_turns_stay_when_it_is_killed(posted: str, logs: bool) -> None:
+@pytest.mark.parametrize(
+    ("posted", "left"), [("u3", "u1 u2 u3"), ("u2*", "u1 u2")], ids=["new", "edit"]
+)
+async def test_the_stored_turns_stay_when_it_is_killed(posted: str, left: str, logs: bool) -> None:
     played = await _begun(logs=logs)
 
     await played.run("r2", None, posted, "send A2 KILLED")
 
-    assert await _stored(played) == "u1 u2"
+    assert await _stored(played) == left
 
 
-async def test_the_thread_is_replaced_when_it_ends() -> None:
+async def test_the_prompt_is_added_to_the_thread_when_it_ends() -> None:
     played = await _begun()
 
     await played.run("r2", None, "u3", "send A2")
 
-    assert await _stored(played) == "u3"
+    assert await _stored(played) == "u1 u2 u3"
 
 
 async def test_a_resume_of_it_stores_its_turn_and_steps() -> None:
@@ -45,7 +47,7 @@ async def test_a_resume_of_it_stores_its_turn_and_steps() -> None:
 
     await played.run("r3", "r2", "u4", "A3")
 
-    assert played.told() == "u3 r2-c1 =r2-c1 +r2-c1 A2 u4 A3"
+    assert played.told() == "u1 A0 u2 r1-c1 u3 r2-c1 =r2-c1 +r2-c1 A2 u4 A3"
 
 
 async def test_an_edit_of_the_first_prompt_leaves_the_stored_turns_as_it_starts() -> None:

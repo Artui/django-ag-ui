@@ -28,9 +28,17 @@ def split_saved_run(messages: Sequence[Message]) -> tuple[list[Message], SavedRu
         return kept, None
     last = last_message(kept)
     changed = host_changes(mark.said, mark.changed, kept)
-    return kept, replace(
-        mark.on(None if last is None else last.id), said=(), changed=tuple(changed)
-    )
+    left = mark.on(None if last is None else last.id)
+    starts = _starts(mark, {message.id for message in kept})
+    return kept, replace(left, said=(), changed=tuple(changed), starts=starts)
+
+
+def _starts(mark: SavedRunMark, held: set[str]) -> tuple[str, ...]:
+    """The starts of ``mark``, and for one a host took out what the run stored next that is left."""
+    names = [name for name, _ in mark.said]
+    gone = [names.index(one) for one in mark.starts if one in names and one not in held]
+    after = [next((name for name in names[at:] if name in held), None) for at in gone]
+    return (*mark.starts, *(name for name in after if name is not None))
 
 
 __all__ = ["split_saved_run"]

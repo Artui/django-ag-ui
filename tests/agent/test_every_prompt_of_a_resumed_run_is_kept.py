@@ -857,7 +857,7 @@ async def test_a_message_enqueued_as_a_run_starts_comes_back_beside_its_prompt(
     one, two, five = _prompt("u1", _captioned("one")), _prompt("u2", "two"), _prompt("u5", "five")
     await _run(view, "r1", one)
     await _run(view, "r2", two, source="r1")
-    await _run(view, "r3", _prompt("u4", "another start"))
+    await _run(view, "r3", _prompt("u1", "another start"))
     await _run(view, "r4", five, source="r2")
 
     row = _row(store)
