@@ -942,6 +942,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/" class="md-nav__link">
         
   
@@ -2494,6 +2521,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#django_ag_ui.DjangoAGUIView.admit_headless" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        admit_headless
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#django_ag_ui.DjangoAGUIView.serve" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2605,6 +2643,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.BeforeChatRun" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BeforeChatRun
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2774,6 +2823,17 @@
     <span class="md-ellipsis">
       
         ThreadBusyError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HeadlessThrottledError
       
     </span>
   </a>
@@ -4757,7 +4817,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why start_from_sync &para; start_from_sync( runner: AGUIHeadlessRunner, agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, ) -&gt; HeadlessStart Start a run from sync code: claimed and enqueued on a queued runner, else run to its end. beside the tagged tool calls
+        Why AGUIHeadlessRunner &para; A HeadlessRunner over this package's mounts. Each mount is keyed by its AGUIServer(id=), and is checked when the runner is built: a headless run needs the mount's run_store=, its step_store=, and a conversation store that persists without a browser session. A run takes timeout= and a principal that is a user; an anonymous one is refused, since its owner scope needs a browser session. The caller authorizes the run: the mount's get_user, authorize, throttle and before_run are not consulted. Its headless_throttle is, by each run but one taken up by its run_id. The prompt is the run's only new message; the thread's stored conversation, loaded once the run holds the thread, is its history, and it carries no client tools. A parent and lineage are saved on the child's conversation before start returns, and every run of the thread, the first included, composes the bounds they describe. answers resumes a thread parked on a question with no new prompt. After a run's end is recorded, mail that arrived during a run that did not fail wakes its thread. parent_run_id is stamped on the run's RUN_STARTED as parentRunId, and a routine_id is saved on the thread's conversation as parent is. With a queue, start claims the thread for queued_lease, then enqueues spec_name for a worker, whose runner takes the claim up by its run_id. With an index, it answers children and delete_thread across its mounts, and every mount's conversation store must be an UnlinkableConversationStore. A child is found in the mount whose id is its scope, or, in an unscoped store, its parent's mount. queued property &para; queued: bool Whether start enqueues the run for a worker rather than start it here. start async &para; start( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; HeadlessStart Start the run and return once it has claimed its thread; it goes on elsewhere. Inside a run_to_first_stop, that call waits for the run. Once its timeout has passed, a run it started gets a RuntimeError here instead, unless there is a queue. run_to_first_stop async &para; run_to_first_stop( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), run_id: str | None = None, answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; RunStop Run until it ends; a run_id takes up the claim a queued start made. It returns once every run started inside it has ended too: a caller's loop may close behind it, which would cancel them. cancel async &para; cancel(thread_id: str, principal: Any) -&gt; bool Record a cancel for the thread's live run; False if no run holds it. children async &para; children(agent_id: str, thread_id: str, principal: Any) -&gt; list[ChildSession] The principal's child sessions the thread on the mount agent_id started. delete_thread async &para; delete_thread(agent_id: str, thread_id: str, principal: Any) -&gt; None Delete the thread on the mount agent_id, keeping its children. Every live descendant gets a cancel recorded in its own mount, and each direct child is unlinked there; an idle one is not cancelled. The tree is resolved before anything changes, so a child in a scope no mount serves raises LookupError and changes nothing. beside the tagged tool calls
       
     </span>
   </a>
@@ -6402,6 +6462,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#django_ag_ui.DjangoAGUIView.admit_headless" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        admit_headless
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#django_ag_ui.DjangoAGUIView.serve" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6513,6 +6584,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.BeforeChatRun" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BeforeChatRun
+      
+    </span>
+  </a>
   
 </li>
       
@@ -6682,6 +6764,17 @@
     <span class="md-ellipsis">
       
         ThreadBusyError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HeadlessThrottledError
       
     </span>
   </a>
@@ -8665,7 +8758,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why start_from_sync &para; start_from_sync( runner: AGUIHeadlessRunner, agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, ) -&gt; HeadlessStart Start a run from sync code: claimed and enqueued on a queued runner, else run to its end. beside the tagged tool calls
+        Why AGUIHeadlessRunner &para; A HeadlessRunner over this package's mounts. Each mount is keyed by its AGUIServer(id=), and is checked when the runner is built: a headless run needs the mount's run_store=, its step_store=, and a conversation store that persists without a browser session. A run takes timeout= and a principal that is a user; an anonymous one is refused, since its owner scope needs a browser session. The caller authorizes the run: the mount's get_user, authorize, throttle and before_run are not consulted. Its headless_throttle is, by each run but one taken up by its run_id. The prompt is the run's only new message; the thread's stored conversation, loaded once the run holds the thread, is its history, and it carries no client tools. A parent and lineage are saved on the child's conversation before start returns, and every run of the thread, the first included, composes the bounds they describe. answers resumes a thread parked on a question with no new prompt. After a run's end is recorded, mail that arrived during a run that did not fail wakes its thread. parent_run_id is stamped on the run's RUN_STARTED as parentRunId, and a routine_id is saved on the thread's conversation as parent is. With a queue, start claims the thread for queued_lease, then enqueues spec_name for a worker, whose runner takes the claim up by its run_id. With an index, it answers children and delete_thread across its mounts, and every mount's conversation store must be an UnlinkableConversationStore. A child is found in the mount whose id is its scope, or, in an unscoped store, its parent's mount. queued property &para; queued: bool Whether start enqueues the run for a worker rather than start it here. start async &para; start( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; HeadlessStart Start the run and return once it has claimed its thread; it goes on elsewhere. Inside a run_to_first_stop, that call waits for the run. Once its timeout has passed, a run it started gets a RuntimeError here instead, unless there is a queue. run_to_first_stop async &para; run_to_first_stop( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), run_id: str | None = None, answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; RunStop Run until it ends; a run_id takes up the claim a queued start made. It returns once every run started inside it has ended too: a caller's loop may close behind it, which would cancel them. cancel async &para; cancel(thread_id: str, principal: Any) -&gt; bool Record a cancel for the thread's live run; False if no run holds it. children async &para; children(agent_id: str, thread_id: str, principal: Any) -&gt; list[ChildSession] The principal's child sessions the thread on the mount agent_id started. delete_thread async &para; delete_thread(agent_id: str, thread_id: str, principal: Any) -&gt; None Delete the thread on the mount agent_id, keeping its children. Every live descendant gets a cancel recorded in its own mount, and each direct child is unlinked there; an idle one is not cancelled. The tree is resolved before anything changes, so a child in a scope no mount serves raises LookupError and changes nothing. beside the tagged tool calls
       
     </span>
   </a>
@@ -12173,6 +12266,11 @@ service for each request a view sends, and <code>mentions_throttle</code> on the
     ),
 )
 </code></pre></div>
+<p><code>headless_throttle</code> counts the runs nobody posted, a wake included, and refuses one with
+<a class="autorefs autorefs-internal" title="HeadlessThrottledError" href="#django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError"><code>HeadlessThrottledError</code></a>.
+<code>before_run(request, thread_id, run_id)</code> may refuse a run a browser posted by returning a
+response, after <code>throttle</code> and the other checks and before the run claims its thread. See
+<a href="../configuration/#before_run"><code>before_run=</code></a>.</p>
 <p><strong>Per-run dependencies.</strong> <code>deps_factory</code> is a <code>request -&gt; AgentDeps</code>
 callable replacing the default, which binds the acting user, their IP, and
 the run's request under <code>call_context["request"]</code>. Use it to carry
@@ -12240,6 +12338,7 @@ A firing of one with an <code>actor</code> runs as that named agent, looked up i
 <code>routine_authoring=True</code> offers the runs a person starts django-spec-agents' tools
 that list, create, change and pause the caller's routines, each write waiting for the
 person's approval. A headless run and a child session's thread are never offered them.
+The <code>tools/</code> catalog lists them.
 <code>routine_card_text(card)</code> words that approval: it gets a django-spec-agents
 <code>RoutineCard</code> and returns the text the person reads. It needs <code>routine_authoring=True</code>.
 See <a href="../routines/">Routines</a>.</p>
@@ -13128,10 +13227,12 @@ settings when not passed explicitly.</p>
 everything else varies by riding the <em>run</em> instead. <code>agent_factory</code> takes
 over construction wholesale — see <a class="autorefs autorefs-internal" title="AGUIServer" href="#django_ag_ui.AGUIServer"><code>AGUIServer</code></a> for what
 that turns off.</p>
-<p><code>widget_toolset</code> takes the request and the run's input and returns the toolset
-that reads the saved widget the run names (<code>read_widget</code>), or <code>None</code> for a run
-that names none. <code>AGUIServer</code> sets it when it serves widgets; leave it unset
-otherwise.</p>
+<p><code>widget_toolset</code> takes the request, the run's input, the history a resume loaded
+(<code>None</code> for a run that posts its own) and whether a person started the run. It
+returns the <code>FunctionToolset</code> that reads the saved widget the run is about
+(<code>read_widget</code>) and, for a person's run, replaces it (<code>update_widget</code>), or
+<code>None</code> for a run about none. <code>AGUIServer</code> sets it when it serves widgets; leave
+it unset otherwise.</p>
 <p><code>routine_toolset</code> takes a run's request and returns the toolset that writes its
 caller's routines. Only a run a person started is offered it: never one started
 through <code>start_headless</code>, nor a turn in a child session's thread. <code>AGUIServer</code>
@@ -13210,6 +13311,30 @@ silences it.</p>
     <div class="doc doc-contents ">
 
         <p>The runs this view owns, for a reattach to follow; <code>None</code> with live reattach off.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="django_ag_ui.DjangoAGUIView.admit_headless" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">admit_headless</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#django_ag_ui.DjangoAGUIView.admit_headless" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">admit_headless</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">HttpRequest</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="kc">None</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Counts a headless start or raises <code>HeadlessThrottledError</code>; <code>None</code> with no limit.</p>
 
     </div>
 
@@ -13466,6 +13591,30 @@ silences it.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="django_ag_ui.BeforeChatRun" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">BeforeChatRun</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.BeforeChatRun" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">BeforeChatRun</span> <span class="o">=</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">HttpRequest</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">HttpResponseBase</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p><code>before_run(request, thread_id, run_id)</code>: a response refuses the run, <code>None</code> starts it.</p>
+
+    </div>
+
+</div>
+
 <div class="doc doc-object doc-class">
 
 
@@ -13697,7 +13846,8 @@ built: a headless run needs the mount's <code>run_store=</code>, its <code>step_
 conversation store that persists without a browser session. A run takes
 <code>timeout=</code> and a principal that is a user; an anonymous one is refused, since
 its owner scope needs a browser session. The caller authorizes the run: the
-mount's <code>get_user</code>, <code>authorize</code> and <code>throttle</code> are not consulted.</p>
+mount's <code>get_user</code>, <code>authorize</code>, <code>throttle</code> and <code>before_run</code> are not consulted. Its
+<code>headless_throttle</code> is, by each run but one taken up by its <code>run_id</code>.</p>
 <p>The prompt is the run's only new message; the thread's stored conversation, loaded
 once the run holds the thread, is its history, and it carries no client tools. A
 <code>parent</code> and <code>lineage</code> are saved on the child's conversation before <code>start</code> returns,
@@ -13969,6 +14119,56 @@ changes, so a child in a scope no mount serves raises <code>LookupError</code> a
 
 
         <p>A run was started on a thread another run still holds; <code>run_id</code> names that run.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">HeadlessThrottledError</span>
+
+
+<a href="#django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic_ai.exceptions.ToolFailed">ToolFailed</span></code></p>
+
+
+
+        <p><code>headless_throttle</code> refused a run that nobody posted; <code>retry_after</code> is in seconds.</p>
+<p>Nothing was started or claimed. It is a <code>ToolFailed</code>, so a tool that starts a run, such as
+<code>start_session</code>, tells the model this message and the calling run goes on.</p>
 
 
 
@@ -14345,6 +14545,11 @@ server-side tools (whose schema never reaches the browser).</p>
 <code>get_user</code> returned, else <code>request.user</code>, else an <code>AnonymousUser</code>. A tool its
 <code>tool_gate</code> (or listing permissions) hides from them is left out, so the catalog
 names no tool the caller cannot see.</p>
+<p><code>routine_toolset</code> is the one <a class="autorefs autorefs-internal" title="DjangoAGUIView" href="#django_ag_ui.DjangoAGUIView"><code>DjangoAGUIView</code></a> offers the
+runs a person starts: it takes the request and returns the tools that write the caller's
+routines. They are listed last, less any whose name is already listed. When it raises, the
+error is logged and the rest is served. <code>AGUIServer</code> sets it with
+<code>routine_authoring=True</code>; without it no routine tool is listed.</p>
 <p>The catalog names every server tool the agent can wield — an inventory worth
 gating — so the view carries the same authentication seam as
 <code>DjangoAGUIView</code> (<code>require_authenticated</code> / <code>get_user</code>, sync or async)
@@ -17058,8 +17263,8 @@ with the error message included.</p>
 
 </div><h2 id="rate-limiting">Rate limiting<a class="headerlink" href="#rate-limiting" title="Permanent link">&para;</a></h2>
 <p>The seam both spending routes take — the agent endpoint via <code>throttle=</code> and
-<code>transcribe/</code> via <code>transcribe_throttle=</code> — and the searches of <code>mentions/</code> via
-<code>mentions_throttle=</code>. See
+<code>transcribe/</code> via <code>transcribe_throttle=</code> — the runs nobody posted via <code>headless_throttle=</code>, and
+the searches of <code>mentions/</code> via <code>mentions_throttle=</code>. See
 <a href="../configuration/#throttle"><code>throttle=</code></a> for the contract and its ordering.</p>
 
 

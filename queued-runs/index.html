@@ -1035,6 +1035,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/" class="md-nav__link">
         
   
@@ -1228,6 +1255,10 @@ detached one is queued when its mount has a queue too: see
 <li><strong>A busy thread is refused at the call</strong>, with
   <a class="autorefs autorefs-internal" title="ThreadBusyError" href="../api/#django_ag_ui.agent.thread_busy_error.ThreadBusyError"><code>ThreadBusyError</code></a>, and nothing
   is enqueued.</li>
+<li><strong>A spent limit is refused at the call.</strong> With
+  <a href="../configuration/#headless_throttle"><code>headless_throttle=</code></a> on the mount, a start over it raises
+  <code>HeadlessThrottledError</code> before it claims, and nothing is enqueued. The worker that takes a run up
+  does not count it again.</li>
 <li><strong>A failed enqueue gives the thread back.</strong> The claim is finished as an error, so the
   thread is free for the next start. A start that answers a parked thread (<code>answers=</code>)
   gives its claim back instead, on a store that can (a django-spec-agents
@@ -1262,8 +1293,8 @@ the lease lapses and the thread reads <code>failed</code> with reason <code>inte
 <p>Give the mount the same queue, <code>AGUIServer(firing_queue=queue)</code>, and a browser run that asks
 to detach (<code>forwardedProps.detach</code>) is queued rather than run in the serving process:</p>
 <ol>
-<li>The POST is checked as before (authentication, throttle, identifiers, and a resume's
-   <code>404</code> or <code>409</code>), then claims the thread. A busy thread or a reused run id answers <code>409</code>,
+<li>The POST is checked as before (authentication, throttle, identifiers, a resume's
+   <code>404</code> or <code>409</code>, and <a href="../configuration/#before_run"><code>before_run=</code></a>), then claims the thread. A busy thread or a reused run id answers <code>409</code>,
    and nothing is enqueued. A resume of a parked run claims the thread only while it is
    still parked on that run, so of two resumes of one park (a double click, two tabs) one
    is enqueued; the other answers <code>409</code> naming the run that holds the thread, or <code>404</code>
@@ -1292,7 +1323,10 @@ otherwise. A connected browser run on that mount still streams in-process.</p>
 <p>On the worker every per-request hook (<code>model_for_request</code>, <code>instructions_for_request</code>,
 <code>deps_factory</code>, the MCP bridge, the attachment store, <code>step_store</code>) is handed
 <code>headless_request(principal)</code>, not the browser's request: the worker never sees its
-headers, session or middleware state. Override <code>headless_request</code> when a hook reads them.</p>
+headers, session or middleware state. Override <code>headless_request</code> when a hook reads them.
+<code>before_run=</code> is the exception: it was asked at the POST, with the browser's request, and the worker
+does not ask it again. Nor does the run count against <code>headless_throttle=</code>: a browser posted it.
+<a href="../recipes/#tell-runs-apart">Tell runs apart</a> has an example.</p>
 <p>That request has no posted input: <code>request.body</code> and <code>request.read()</code> give <code>b""</code>, and
 <code>request.POST</code> and <code>request.FILES</code> are empty. An empty body is not JSON, so a
 <code>deps_factory</code> that parses it with <code>json.loads</code> fails on the worker; check for the empty

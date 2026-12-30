@@ -1136,6 +1136,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What each viewer sees">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-version-an-answer-is-of" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which version an answer is of
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1189,6 +1206,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#updating-from-the-chat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Updating from the chat
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Updating from the chat">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-it-is-offered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When it is offered
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The card
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-is-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is refused
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-an-open-page-sees" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an open page sees
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-django-spec-agents" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1222,6 +1300,33 @@
     
   
     MCP Apps views
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
   
 
     
@@ -1528,6 +1633,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What each viewer sees">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-version-an-answer-is-of" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which version an answer is of
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1569,6 +1691,67 @@
     <span class="md-ellipsis">
       
         What else sees the call
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updating-from-the-chat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Updating from the chat
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Updating from the chat">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-it-is-offered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When it is offered
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The card
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-is-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is refused
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-an-open-page-sees" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an open page sees
       
     </span>
   </a>
@@ -2204,12 +2387,18 @@ binding is read from the saved widget, so a tool sent with a click is ignored.</
 <p>One viewer refreshes one widget once an interval: 60 seconds, or longer where the policy's
 <code>refresh_interval</code> says so. Sooner is a <code>429</code> with <code>Retry-After</code>. After a click that ended <code>ok</code>, one
 refresh passes early, so the viewer sees what they changed.</p>
+<h3 id="which-version-an-answer-is-of">Which version an answer is of<a class="headerlink" href="#which-version-an-answer-is-of" title="Permanent link">&para;</a></h3>
+<p>A widget's <code>version</code> starts at 1 and goes up by one each time <code>save_widget</code> replaces its content.
+Sharing a widget, taking it back and pinning it leave it alone. The fetch has it, and so has every
+refresh, both the first answer and the one after the browser's calls: there it is the version whose
+recipe was read. So a page that holds one version and is told another fetches the widget again.
+Compare them for equality only. A list row and the answer to a save have no <code>version</code>.</p>
 <h2 id="asking-the-chat-about-a-widget">Asking the chat about a widget<a class="headerlink" href="#asking-the-chat-about-a-widget" title="Permanent link">&para;</a></h2>
 <p>A person can ask the chat about a saved widget. The web component, from 0.44.0, puts a button on the
 widget when the page sets <code>chat-about</code>, and then sends one <code>widget</code> entry in the run's context. The
 entry names the widget and what to look at, and holds none of its data. The server reads the widget
 itself: it offers the agent a tool, <code>read_widget</code>, which takes no arguments and reads that one
-widget. You have nothing to switch on here.</p>
+widget. You have nothing to switch on here. A second tool can <a href="#updating-from-the-chat">replace the widget</a>.</p>
 <p>The tool is offered on a run when all of this is true:</p>
 <ul>
 <li>The mount serves widgets.</li>
@@ -2221,10 +2410,11 @@ widget. You have nothing to switch on here.</p>
   toolset you pass in <code>toolsets=</code>, or one the page declares, keeps the name. A connector's tool does
   not.</li>
 </ul>
-<p>A toolset you wrap, with a filter for example, and a toolset a capability brings are not looked
-into. If one holds a <code>read_widget</code>, rename that tool: two tools of one name end the run with an
-error.</p>
-<p>A run with no such entry has no tool. A routine, and any other run that does not come from the chat,
+<p>A toolset you wrap, with a filter for example, a function that returns a toolset, and a toolset a
+capability brings are not looked into. If one holds a <code>read_widget</code> or an <code>update_widget</code>, rename that
+tool: two tools of one name end the run with an error.</p>
+<p>A run with no such entry has no tool, unless it answers an <a href="#updating-from-the-chat"><code>update_widget</code></a> call.
+A routine, and any other run that does not come from the chat,
 is such a run. A detached run that a worker starts for the browser keeps the entry, and gets the tool.</p>
 <h3 id="who-may-read-it">Who may read it<a class="headerlink" href="#who-may-read-it" title="Permanent link">&para;</a></h3>
 <p>The tool asks the policy's <code>visible</code> on every call, as the person who started the run. So an access
@@ -2261,8 +2451,8 @@ only in what the saver gets. The person chooses the part:</p>
 </tr>
 </tbody>
 </table>
-<p>Every answer also has the widget's <code>id</code>, <code>title</code>, <code>scope</code> and <code>mode</code>, and a snapshot's <code>savedAt</code> and
-<code>savedBy</code>. Text inside a component is part of the surface, so <code>widget</code> includes it.</p>
+<p>Every answer also has the widget's <code>id</code>, <code>title</code>, <code>scope</code>, <code>mode</code> and <a href="#which-version-an-answer-is-of"><code>version</code></a>,
+and a snapshot's <code>savedAt</code> and <code>savedBy</code>. Text inside a component is part of the surface, so <code>widget</code> includes it.</p>
 <p>For <code>data</code> and <code>both</code>, the tool refreshes a live widget first, as this person and with the same
 checks as the <a href="#which-tools-a-refresh-may-call">refresh route</a>. Each bound path then says what became
 of its value:</p>
@@ -2318,7 +2508,8 @@ refresh read. The tool cannot ask the browser, so if it spends the refresh of a 
   left out here too.
   The card shows no arguments, so it does not say which widget. After the approval the run reads the
   widget that its own <code>widget</code> entry names, and a resume with no entry has no tool. The policy
-  applies as on any call.</li>
+  applies as on any call. A resume that answers an <a href="#updating-from-the-chat"><code>update_widget</code></a> call is
+  the exception: it reads the widget that call names.</li>
 <li><strong>A refused read</strong> answers as a missing widget does. When the policy refuses the person, the
   server logs one warning with the person and the widget id, never its title or data.</li>
 <li><strong>The audit log</strong> has one line for <code>read_widget</code>, and one for each tool the refresh called, with
@@ -2333,6 +2524,71 @@ refresh read. The tool cannot ask the browser, so if it spends the refresh of a 
 does not clean it, so a shared widget can still carry text that tries to steer the agent. The
 title the browser sends is never put in the tool's description.</p>
 </div>
+<h2 id="updating-from-the-chat">Updating from the chat<a class="headerlink" href="#updating-from-the-chat" title="Permanent link">&para;</a></h2>
+<p>In a chat about a widget, the person can ask for a change to it: another chart, another period, a new
+title. The agent reads the widget, calls the data tools again, draws the new version and calls
+<code>update_widget</code>. The person approves a card, and the widget is replaced in its own row: its id, its pins,
+its scope and what your model adds, such as an owner, stay. Its <code>version</code> goes up by one, and <code>saved_by</code>
+becomes the person who approved. There is no route for this and nothing to switch on.</p>
+<p><code>update_widget(widget_id, version, scope, title=None)</code> takes the <code>id</code>, the <code>version</code> and the <code>scope</code> that
+<code>read_widget</code> answered. The scope only says what the agent read, and never moves the widget. The drawing is
+not an argument: it is the newest one made after the last reading of the widget and before the call, in
+an earlier step than the call and a later one than the reading.</p>
+<h3 id="when-it-is-offered">When it is offered<a class="headerlink" href="#when-it-is-offered" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The run's context names a widget, as for <a href="#asking-the-chat-about-a-widget"><code>read_widget</code></a>, and the
+  person did not choose to share its <code>data</code> alone.</li>
+<li>The policy's <code>visible</code> and <code>can_write</code> admit the person. This is asked again at each step of the run.</li>
+<li>A person started the run. A routine, a headless run and a turn in a child session's thread never have
+  the tool. A detached run that a worker starts for the browser does.</li>
+<li>No tool of yours, and none the page declares, is called <code>update_widget</code>. Such a tool keeps the name, and
+  <code>read_widget</code> is still offered. A connector's tool cannot take either name. A tool in a <a href="#asking-the-chat-about-a-widget">toolset that is not
+  looked into</a> does not keep it: rename that tool, or the run ends with an error.</li>
+</ul>
+<p>A page that was reloaded while the card waited no longer has its <code>widget</code> entry. The run that carries the
+answer finds the widget in the call it answers, and offers both tools for it. <code>read_widget</code> then gives what
+draws the widget and none of its data.</p>
+<h3 id="the-card">The card<a class="headerlink" href="#the-card" title="Permanent link">&para;</a></h3>
+<p>The card names the widget and any new title, says that the latest drawing replaces it, and that <strong>the
+update is final</strong>: the widget as it was is not kept. For a shared widget it says that everyone who sees it
+gets the new one.</p>
+<p><code>saved_by</code> changes because the row then holds the values of the person who approved, which only <code>saved_by</code>
+may see. Where your <code>can_write</code> goes by <code>saved_by</code>, a shared widget that a colleague updates becomes theirs once it
+is taken back as personal, and the card says so. A policy that goes by an owner column shows no such line.</p>
+<p><code>TOOL_GUARD</code> adds no card of its own, and <code>GrantedApprovals</code> and <code>ReviewedApprovals</code> never answer this one.</p>
+<h3 id="what-is-refused">What is refused<a class="headerlink" href="#what-is-refused" title="Permanent link">&para;</a></h3>
+<p>Before the card, and again after the approval, the agent is told why in one sentence and nothing is written
+when:</p>
+<ul>
+<li>the person may not see or change the widget;</li>
+<li>it was updated, shared or taken back after the agent read it. The agent is told to read it and draw again;</li>
+<li>there is no drawing made after the reading, or it is not A2UI 1.0;</li>
+<li>the title is empty or longer than 200 characters, which is what the card shows whole.</li>
+</ul>
+<p>After the approval, a live widget gets a new recipe from the calls of this chat, as
+<a href="#saving">a save</a> does. It may take a minute and spends <code>WidgetMount.throttle</code>. The widget stays as it was when:</p>
+<ul>
+<li>the person edited the arguments on the card. The agent has to call again, so the person sees a card for them;</li>
+<li>a value the widget refreshes is still in the drawing's data and would stop refreshing, because no call of this
+  chat gave it. The answer names it. One the drawing leaves out is dropped;</li>
+<li>a button that worked is still drawn and no tool could be bound to it. The answer names it;</li>
+<li>the model failed or ran out of time, or the throttle is spent;</li>
+<li>the save itself is refused, a frozen path on a shared widget for example;</li>
+<li>the widget changed while the recipe was written. The row is locked and compared before the write.</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">A value that moves is not followed</p>
+<p>A path counts as lost when the new data still holds it and the new recipe freezes that path, one inside
+it or one around it. A value the agent moves to a new path and leaves frozen there, or writes as text
+in a component, is not caught while another stays bound or a button still works. The
+agent's answer lists the paths that are frozen now and were not before, as <code>newlyFrozen</code>.</p>
+</div>
+<h3 id="what-an-open-page-sees">What an open page sees<a class="headerlink" href="#what-an-open-page-sees" title="Permanent link">&para;</a></h3>
+<p>An open page is told the new <code>version</code> at its next refresh, and one with a web component that follows
+updates then fetches the widget again. An older one shows the old drawing until it is reloaded. A
+snapshot is never refreshed, so its new drawing shows on the next load.</p>
+<p>The files the new drawing shows are kept with the widget. Those of the person who approved that it no longer
+shows are released. A file that a first author's drawing showed stays until the widget is deleted.</p>
 <h2 id="upgrading-django-spec-agents">Upgrading django-spec-agents<a class="headerlink" href="#upgrading-django-spec-agents" title="Permanent link">&para;</a></h2>
 <p>django-spec-agents 0.47.0 adds an <code>actions</code> column to <code>AbstractWidget</code>. Your widget model is in your
 own app, so if you made it on 0.46, run <code>makemigrations</code> and <code>migrate</code>. Widgets saved before have

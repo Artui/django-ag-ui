@@ -881,6 +881,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Start a headless run">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-the-limit-is-spent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the limit is spent
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1252,6 +1269,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/" class="md-nav__link">
         
   
@@ -1500,6 +1544,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Start a headless run">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-the-limit-is-spent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the limit is spent
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1698,6 +1759,7 @@ cost off the stream, and was considered and rejected for two reasons:</p>
   background, a run that lost its thread would keep streaming until the next flush.</li>
 </ul>
 <p>Merging deltas is what keeps the number of writes down instead.</p>
+<p>To hear how each run ended, <a href="../recipes/#hear-that-a-run-ended">extend the store's <code>finish</code></a>.</p>
 <h2 id="detach-a-run">Detach a run<a class="headerlink" href="#detach-a-run" title="Permanent link">&para;</a></h2>
 <p>The client opts in for each run, through <code>RunAgentInput.forwardedProps</code>:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span><span class="nt">"forwardedProps"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"detach"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}</span>
@@ -1944,8 +2006,8 @@ mount is keyed by its <code>id</code>:</p>
 <li><strong><code>timeout=</code> is required.</strong> It is passed to the run as pydantic-ai's <code>timeout=</code>. A run
   that passes it ends <code>timed_out</code>, with the partial kept.</li>
 <li><strong>The principal must be a user.</strong> An anonymous principal is refused. The caller
-  authorizes the run: the mount's <code>get_user</code>, <code>authorize</code> and <code>throttle</code> are not
-  consulted.</li>
+  authorizes the run: the mount's <code>get_user</code>, <code>authorize</code>, <code>throttle</code> and <code>before_run</code> are not
+  consulted. Its <a href="../configuration/#headless_throttle"><code>headless_throttle</code></a> is, when it has one.</li>
 <li><strong>History comes from the thread.</strong> The prompt is the run's only new message. The
   thread's stored conversation is its history. It carries no client tools.</li>
 <li><strong>Capabilities are added.</strong> <code>capabilities=</code> are composed into the run beside the
@@ -1956,6 +2018,44 @@ mount is keyed by its <code>id</code>:</p>
 <li><strong>Cancelling.</strong> <code>cancel(thread_id, principal)</code> records a cancel. The run acts on it
   the next time it renews its lease.</li>
 </ul>
+<h3 id="when-the-limit-is-spent">When the limit is spent<a class="headerlink" href="#when-the-limit-is-spent" title="Permanent link">&para;</a></h3>
+<p>A mount's <a href="../configuration/#headless_throttle"><code>headless_throttle=</code></a> refuses a run before it claims its
+thread, with <a class="autorefs autorefs-internal" title="HeadlessThrottledError" href="../api/#django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError"><code>HeadlessThrottledError</code></a>
+and its <code>retry_after</code> in seconds. Nothing starts it later by itself. What is left depends on who asked:</p>
+<table>
+<thead>
+<tr>
+<th>Who asked</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Your code, through <code>start</code>, <code>run_to_first_stop</code> or <code>start_from_sync</code></td>
+<td>The error is raised to it. With a <code>queue=</code>, <code>start</code> raises at the call and enqueues nothing.</td>
+</tr>
+<tr>
+<td><code>start_session</code>, the child-session tool</td>
+<td>The model is told that the run was not started and in how many seconds to try again. Its own run goes on, and no child is listed.</td>
+</tr>
+<tr>
+<td>A wake: a message, a child's report or an answer for an idle or parked thread</td>
+<td>It is logged with the error. The message stays queued and unread, and a thread that waits on a question keeps waiting.</td>
+</tr>
+<tr>
+<td>A routine's firing, "run now" included</td>
+<td>The firing fails on its worker with the error. The routine stays on, and its next firing is tried as usual.</td>
+</tr>
+<tr>
+<td>Work a named agent does</td>
+<td>The item ends <code>failed</code>, with the error's name in its <code>reason</code>. Its parent thread is sent no report.</td>
+</tr>
+</tbody>
+</table>
+<p>The message of a refused wake is read by the thread's next run, whoever starts it, or by the next wake:
+another message, or <code>await waking_queue.wake(thread, request=request)</code> on your <code>WakingInboundQueue</code>. <strong>A
+thread that waits on a question starts no other run meanwhile</strong>, so call that once the limit allows it, or
+a child may wait until its parent writes again.</p>
 <h2 id="a-run-that-parks">A run that parks<a class="headerlink" href="#a-run-that-parks" title="Permanent link">&para;</a></h2>
 <p>A run on a mount with a run store that ends on deferred calls finishes <code>waiting</code>, not
 <code>completed</code>, and its thread reads <code>waiting</code> until a run takes it up. The thread's
@@ -2257,7 +2357,8 @@ runs such an answer.</p>
 <p>Every seam a run reaches takes a request: the stores, <code>deps_factory</code>, the MCP bridge and
 <code>step_store</code>. A headless run gets the mount's <code>headless_request(principal)</code>, an
 <code>HttpRequest</code> whose <code>user</code> is the principal, with no session. Override it in a subclass
-when one of your hooks reads state that your middleware sets.
+when one of your hooks reads state that your middleware sets, or
+<a href="../recipes/#tell-runs-apart">to tell runs apart</a>.
 The request has no posted input: <code>body</code> and <code>read()</code> give <code>b""</code>, and <code>POST</code> and <code>FILES</code> are
 empty. An empty body still fails <code>json.loads</code>, so a hook that parses it checks first.</p>
 <h3 id="work-a-named-agent-does">Work a named agent does<a class="headerlink" href="#work-a-named-agent-does" title="Permanent link">&para;</a></h3>

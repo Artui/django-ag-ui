@@ -648,6 +648,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-connector-that-may-not-be-used" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A connector that may not be used
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-editor" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1074,6 +1085,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/" class="md-nav__link">
         
   
@@ -1197,6 +1235,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-connector-that-may-not-be-used" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A connector that may not be used
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-editor" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1305,7 +1354,8 @@ django-ag-ui adds and how to configure it.</p>
 <li><strong>A model</strong>: a subclass of <code>AbstractConnector</code> with your tenant relation, whose
   <code>connector_policy()</code> returns your <code>ConnectorPolicy</code> (<code>visible</code>, <code>can_write</code>,
   <code>new_connector</code>, <code>can_always_allow</code>). Personal and team connectors are a policy answer.
-  It may also define <code>recheck_call</code>, asked <a href="#in-a-run">before each call</a>.</li>
+  It may also define <code>recheck_call</code>, asked <a href="#in-a-run">before each call</a>, and
+  <code>unavailable_reason</code>, <a href="#a-connector-that-may-not-be-used">why a connector may not be used</a>.</li>
 <li><strong>A <code>CredentialStore</code></strong>: <code>get</code>, <code>save</code> and <code>revoke</code> a user's credential for a
   connector, and <code>revoke_all</code> of a removed connector's. <code>user</code> is <code>None</code> for a connector's
   shared credential. Nothing ships, not even a development one.</li>
@@ -1424,6 +1474,26 @@ snapshot names, for a connector the caller still sees and has enabled, connectin
 caller within the connector's <code>view_timeout</code>. A caller with no credential gets <code>-32001</code>, so
 the frame can say "Connect Linear"; <a href="../mcp-apps/#a-connectors-view">MCP Apps</a> has the rest.
 Views are off by default: a connector tool's view is never read without <code>views=True</code>.</p>
+<h2 id="a-connector-that-may-not-be-used">A connector that may not be used<a class="headerlink" href="#a-connector-that-may-not-be-used" title="Permanent link">&para;</a></h2>
+<p>A policy may say in words why a connector the caller sees cannot be used, a plan that has
+ended for one, by defining <code>unavailable_reason(request, connector)</code>, which returns the text or
+<code>None</code>. An empty string is a reason too. It is sync, off the event loop, and may query, and it
+is never asked about a connector the caller cannot see. It must not raise: a list then answers <code>500</code>, and
+so does a write that is already saved. Catch your own failure, and return a text or <code>None</code>.</p>
+<ul>
+<li>Both lists, and the answer to every editor write, carry the text as <code>unavailableReason</code>. A
+  connector with no reason has no such key. It is served as written, so put nothing in it that
+  a member may not read.</li>
+<li><code>POST connectors/&lt;id&gt;/test/</code>, <code>GET</code> and <code>POST connectors/&lt;id&gt;/authorize/</code>, and a <code>PATCH</code> that
+  turns the connector on answer <code>409</code> <code>{"error": "&lt;the reason&gt;"}</code>.</li>
+<li>Removing it, turning it off, signing out and saving its tool choices are not refused. A save
+  that has to list the server's tools still calls the server. <code>callback/</code> does not ask, so a
+  sign-in already under way completes.</li>
+<li>A run leaves it out, as it does a disabled one, and a reason given during a run refuses the
+  next call to it. Neither tells the model the text.</li>
+<li>Reading a view of it, or a view calling its tool, answers
+  <code>This connector cannot be used right now.</code>, never the reason, and the server is sent nothing.</li>
+</ul>
 <h2 id="the-editor">The editor<a class="headerlink" href="#the-editor" title="Permanent link">&para;</a></h2>
 <p>With <code>connector_editor=True</code> the mount serves the editor at <code>connectors/</code>. It lists and
 touches only the connectors the caller sees <strong>and</strong> <code>can_write</code> admits; any other <code>&lt;id&gt;</code>

@@ -1135,6 +1135,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/" class="md-nav__link">
         
   
@@ -1758,7 +1785,11 @@ one of the names is offered in its place. The run's request is read from
 out fails the run with <code>ImproperlyConfigured</code>. An agent an <code>agent_factory=</code> builds gets the
 tools too. A <a href="../guides/">guide</a> may name them in <code>tools=</code>, and is offered only in the runs
 that have them.</p>
-<p><code>tools/</code> does not list the four, so their cards are labelled from the tool's name.</p>
+<p><a href="../concepts/#tool-metadata-catalog"><code>tools/</code></a> lists the four, with a name for each weekday in the
+language of the request, so an approval card can show Monday where the call sends <code>0</code>. It lists them
+for every caller it answers, since each of them is offered the tools in a chat of their own. It
+cannot tell which thread the caller is in, so it lists them in a child session's thread too. When
+your <code>routine_policy()</code> raises, the error is logged and <code>tools/</code> answers without the four.</p>
 <h3 id="word-the-approval-card">Word the approval card<a class="headerlink" href="#word-the-approval-card" title="Permanent link">&para;</a></h3>
 <p><code>routine_card_text=</code> takes a function that words the card of a create, an update and a pause, in
 the person's language or in your own terms. It gets a django-spec-agents <code>RoutineCard</code> and returns
