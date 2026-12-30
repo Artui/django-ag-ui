@@ -164,12 +164,16 @@ def _echoed(tool: ToolDefinition, **changes: Any) -> Any:
     return {**_reviewed(tool), "viewUri": snapshot_tool(tool).view_uri, **changes}
 
 
-def test_update_records_the_reviewed_tools_and_keeps_the_url() -> None:
+def test_update_records_the_reviewed_tools_and_keeps_the_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     acme = Tenant.objects.create(name="acme")
     ann = member("ann", acme)
     mine = connector(acme, "Linear", ann)
+    _serving(monkeypatch, [_SEARCH, _SEND])
     tools = [_reviewed(_SEARCH, always=True), _reviewed(_SEND, allowed=False)]
-    response = _call(ann, "put", {"name": "Linear 2", "tools": tools}, str(mine.pk))
+    body = {"name": "Linear 2", "tools": tools}
+    response = _call(ann, "put", body, str(mine.pk), store=_SignedIn())
     assert response.status_code == 200
     mine.refresh_from_db()
     assert mine.name == "Linear 2"
@@ -184,7 +188,7 @@ def _views(found: Any) -> list[tuple[str, str | None]]:
 
 def _never_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     async def refuse(connector: Any, credential: Any, **_: Any) -> list[ToolDefinition]:
-        raise AssertionError("a PUT without viewUri must not list the server")
+        raise AssertionError("a PUT without viewUri or a new yes must not list the server")
 
     monkeypatch.setattr("django_ag_ui.connectors.connector_editor_view.list_server_tools", refuse)
 

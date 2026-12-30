@@ -221,7 +221,10 @@ nothing on:
 hash) or `new`; `removed` names approved tools the server no longer lists. `viewUri` is the
 `ui://` view the server declares for the tool, or `null`; `viewChanged` is `true` when the
 tool is `approved` but the server now names another view than the one approved, so a
-review can show it before the view is served. `appTools` are the tools whose
+review can show it before the view is served. `alwaysAllowed` is `false` once a tool's
+always-allow has ended: the server said the tool only reads when it was approved
+(`readOnlyHint`), and no longer says so. A run then asks before each call. An approval that
+recorded no such hint, or a tool that never only read, has nothing to end. `appTools` are the tools whose
 `_meta.ui.visibility` names the app and not the model ("Used by this connector's view"):
 the same row, never offered to a model, `canAlwaysAllow` always `false`, and off until
 allowed, as every new tool is. A URL the policy refuses at connect time is
@@ -245,23 +248,36 @@ An `appTools` row is sent back with `"appOnly": true` and its `viewUri`; `appOnl
 boolean, and an `appOnly` tool with `alwaysAllowed` is a `400` on `tools`.
 
 The snapshot is the server's, not the browser's, and a view is approved only when the editor
-sends it back. A `PUT` with no `viewUri` on any tool lists nothing: each tool is recorded
-with the `schemaHash` sent, and keeps the view already held only when it is held under the
-same name and `schemaHash`, else it has none. That is the shape of the panel's "always
-allow" save, so it approves no view. A `PUT` where any tool carries `viewUri` lists the
-server again, as the test does, and a tool that carries it is approved as listed now, its
-view included, only when its `schemaHash` and `viewUri` both equal the listing's. It is a
-`409` on `tools` when the tool is no longer listed (test again), or when it is listed under
-another `schemaHash` or another view than the one reviewed (test again and review what
-changed). A tool marked `appOnly` is approved the same way: the listing is read again,
-and the entry stored is the server's snapshot, never the client's `schemaHash` or
-`viewUri`; it is a `409` unless the tool is still app-only with the hash and view
-reviewed, and a tool echoed without `appOnly` that is now app-only is a `409` too. A tool
-in that `PUT` without `viewUri` or `appOnly` is recorded as above, keeping the view and
-audience held under the same `schemaHash`, so an "always allow" save never demotes an
-approved app-only tool. The listing fails
-as the test's does (`409` `needs_sign_in`, `422` `refused`, `502` `unreachable`), and
-nothing is saved when any check fails.
+sends it back. A tool sent with neither `viewUri` nor `appOnly` is recorded with the
+`schemaHash` sent. When it is held under the same name and `schemaHash` it keeps the view, the
+audience and the read-only hint held; else it has none. That is the shape of the panel's
+"Always allow" save, so it approves no view and never demotes an approved app-only tool.
+
+A `PUT` where any tool carries `viewUri` lists the server again, as the test does, and a tool
+that carries it is approved as listed now, its view and its read-only hint included, only when
+its `schemaHash` and `viewUri` both equal the listing's. It is a `409` on `tools` when the tool
+is no longer listed (test again), or when it is listed under another `schemaHash` or another
+view than the one reviewed (test again and review what changed). A tool marked `appOnly` is
+approved the same way: the listing is read again, and the entry stored is the server's
+snapshot, never the client's `schemaHash` or `viewUri`; it is a `409` unless the tool is still
+app-only with the hash and view reviewed, and a tool echoed without `appOnly` that is now
+app-only is a `409` too.
+
+**A new always-allow records what the server says now.** A `PUT` that always allows a tool the
+connector does not always allow yet under that `schemaHash` lists the server again too, with or
+without a `viewUri`, and stores the tool's read-only hint as listed: that hint is what can end
+the always-allow later. It is a `409` on `tools` when the server no longer lists the tool, or
+lists it under another `schemaHash` or audience. Only the newly allowed tool gets a new hint:
+another whose always-allow has ended still asks. A `PUT` with no `viewUri`, no `appOnly` and no
+new always-allow does not call the server.
+
+**An always-allow that ended is still stored**, so a `PUT` without `viewUri` that sends it again
+looks like one that only sends back what is there, and does not renew it: the tool goes on
+asking. To renew it, save the tool from the tools screen, whose `PUT` carries `viewUri`.
+
+When the server cannot be listed, the save fails as the test does (`409` `needs_sign_in`, `422`
+`refused`, `502` `unreachable`), within the connector's call deadline. Nothing is saved when
+any check fails, so no always-allow is stored on a hint nobody read.
 
 The editor's writes are CSRF-checked unless the mount passes `csrf_exempt=True`, and must
 be `application/json` (else `415`).

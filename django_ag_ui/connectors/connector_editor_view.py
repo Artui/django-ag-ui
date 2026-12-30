@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any, cast
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -109,8 +110,11 @@ class ConnectorEditorView:
         body = json_object(request)
         tools = await sync_to_async(self._reviewed, thread_sensitive=True)(request, connector, body)
         viewed = any("viewUri" in tool or tool.get("appOnly") for tool in tools)
-        live = await self._server_tools(request, connector) if viewed else []
-        await sync_to_async(self._update, thread_sensitive=True)(connector, body, tools, live)
+        yeses = _new_yeses(connector, tools)
+        live = await self._server_tools(request, connector) if viewed or yeses else []
+        await sync_to_async(self._update, thread_sensitive=True)(
+            connector, body, tools, live, yeses
+        )
         return JsonResponse(await self._entry(request, connector))
 
     async def _test(self, request: HttpRequest, connector_id: str) -> HttpResponseBase:
@@ -219,9 +223,11 @@ class ConnectorEditorView:
         body: dict[str, Any],
         tools: list[dict[str, Any]],
         live: list[ToolDefinition],
+        yeses: set[str],
     ) -> None:
         connector.name = _text(body, "name")
-        connector.set_approved_tools(_approve(connector.get_approved_tools(), tools, live))
+        held = connector.get_approved_tools()
+        connector.set_approved_tools(_approve(held, tools, live, yeses))
         connector.allowed_tools = sorted(t["name"] for t in tools if t["allowed"])
         connector.always_allowed_tools = sorted(t["name"] for t in tools if t["alwaysAllowed"])
         _save(connector, ["name", "approved_tools", "allowed_tools", "always_allowed_tools"])
@@ -260,7 +266,8 @@ class ConnectorEditorView:
                     "schemaHash": snapshot.schema_hash,
                     "status": status,
                     "allowed": tool_def.name in allowed,
-                    "alwaysAllowed": tool_def.name in always,
+                    "alwaysAllowed": tool_def.name in always
+                    and not _always_allow_ended(held, snapshot),
                     "canAlwaysAllow": not snapshot.app_only
                     and self._policy.can_always_allow(request, connector, tool_def.name),
                 }
@@ -285,40 +292,62 @@ def _view_changed(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:
     )
 
 
+def _always_allow_ended(held: ApprovedTool | None, snapshot: ApprovedTool) -> bool:
+    """As a run decides it: the approval recorded a tool that only reads, and it no longer does."""
+    return held is not None and held.read_only is True and not snapshot.read_only
+
+
+def _new_yeses(connector: Any, tools: list[dict[str, Any]]) -> set[str]:
+    """Every PUT sends the standing yeses back, so those, ended or not, are not new."""
+    always = connector.get_always_allowed_tools()
+    standing = {(e.name, e.schema_hash) for e in connector.get_approved_tools() if e.name in always}
+    return {
+        tool["name"]
+        for tool in tools
+        if tool["alwaysAllowed"] and (tool["name"], tool["schemaHash"]) not in standing
+    }
+
+
 def _approve(
-    held: tuple[ApprovedTool, ...], tools: list[dict[str, Any]], live: list[ToolDefinition]
+    held: tuple[ApprovedTool, ...],
+    tools: list[dict[str, Any]],
+    live: list[ToolDefinition],
+    yeses: set[str],
 ) -> list[ApprovedTool]:
-    """A tool echoing `viewUri` or `appOnly` is checked against the listing; the rest keep held."""
+    """An echo of `viewUri` or `appOnly` stores the listing's entry, a new yes its hint alone."""
     offered = {tool_def.name: snapshot_tool(tool_def) for tool_def in live}
-    kept = {entry.name: entry for entry in held}
+    kept = {(entry.name, entry.schema_hash): entry for entry in held}
     approved = []
     for tool in tools:
+        name, schema_hash = tool["name"], tool["schemaHash"]
         if "viewUri" in tool or tool.get("appOnly"):
-            approved.append(_confirmed(tool, offered.get(tool["name"])))
+            sent = ApprovedTool(name, schema_hash, app_only=tool.get("appOnly", False))
+            entry = _listed_as(sent, offered)
+            if entry.view_uri != tool.get("viewUri"):
+                raise _changed(name)
+            approved.append(entry)
             continue
-        old = kept.get(tool["name"])
-        same = old if old is not None and old.schema_hash == tool["schemaHash"] else None
-        view, app_only = (same.view_uri, same.app_only) if same is not None else (None, False)
-        approved.append(ApprovedTool(tool["name"], tool["schemaHash"], view, app_only))
+        entry = kept.get((name, schema_hash), ApprovedTool(name, schema_hash))
+        if name in yeses:
+            entry = replace(entry, read_only=_listed_as(entry, offered).read_only)
+        approved.append(entry)
     return approved
 
 
-def _confirmed(tool: dict[str, Any], snapshot: ApprovedTool | None) -> ApprovedTool:
-    """The live snapshot if hash, view and audience match: the misdescribes and audience tests."""
+def _listed_as(entry: ApprovedTool, offered: dict[str, ApprovedTool]) -> ApprovedTool:
+    """The live snapshot of `entry`, if the server lists it under the same hash and audience."""
+    snapshot = offered.get(entry.name)
     if snapshot is None:
-        message = f"{tool['name']} is no longer listed by the server: test again."
+        message = f"{entry.name} is no longer listed by the server: test again."
         raise ConnectorRequestError(message, status=409, field="tools")
-    if (
-        snapshot.schema_hash != tool["schemaHash"]
-        or snapshot.view_uri != tool.get("viewUri")
-        or snapshot.app_only != tool.get("appOnly", False)
-    ):
-        raise ConnectorRequestError(
-            f"{tool['name']} changed on the server since it was reviewed: test again.",
-            status=409,
-            field="tools",
-        )
+    if snapshot != entry:
+        raise _changed(entry.name)
     return snapshot
+
+
+def _changed(name: str) -> ConnectorRequestError:
+    message = f"{name} changed on the server since it was reviewed: test again."
+    return ConnectorRequestError(message, status=409, field="tools")
 
 
 def _text(body: dict[str, Any], key: str) -> str:
