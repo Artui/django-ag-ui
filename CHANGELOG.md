@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `newlyUnbound` has the new actions that no tool is bound to, such as that of a button redrawn under a new component id.
   Each is there only when it has something to list.
 
+### Changed
+
+- **A new prompt posted alone to a stored thread, by a run that resumes nothing, is now added to the thread.** The earlier
+  turns stay, then come the prompt and its answer. Until now such a run began the thread anew, and every earlier turn was
+  gone once it ended. The client's next posts, which hold only the turns since that prompt, keep the earlier ones too. The
+  model still reads only what was posted. A client that relied on this to start afresh has to use a new thread id. A post of
+  the whole thread replaces it as before, and so does a stored prompt that is sent again alone.
+
 ### Fixed
 
 - **`update_widget` refuses to rename the action of a button that worked where no tool could be bound to the new name.**

@@ -22,6 +22,8 @@ class SavedRunMark:
     """The id and the digest of each prompt and answer the run stored, in order."""
     changed: tuple[HostChange, ...] = ()
     """What a host changed in the thread since a run stored it."""
+    starts: tuple[str, ...] = ()
+    """The first message of each post that was added to turns it did not show."""
 
     @classmethod
     def of(cls, content: Mapping[str, Any]) -> SavedRunMark | None:
@@ -31,6 +33,8 @@ class SavedRunMark:
             return None
         named = asked if isinstance(asked, list) else []
         prompts = tuple(name for name in named if isinstance(name, str))
+        begun = content.get("starts")
+        starts = [one for one in begun if isinstance(one, str)] if isinstance(begun, list) else []
         said, changed = content.get("said"), content.get("changed")
         pairs = [_pair(one) for one in said] if isinstance(said, list) else []
         found = [HostChange.of(one) for one in changed] if isinstance(changed, list) else []
@@ -41,6 +45,7 @@ class SavedRunMark:
             prompts,
             said=tuple(pair for pair in pairs if pair is not None),
             changed=tuple(one for one in found if one is not None),
+            starts=tuple(starts),
         )
 
     def on(self, last: str | None) -> SavedRunMark:
@@ -52,6 +57,8 @@ class SavedRunMark:
             whole["said"] = [[*pair] for pair in self.said]
         if self.changed:
             whole["changed"] = [change.content() for change in self.changed]
+        if self.starts:
+            whole["starts"] = [*self.starts]
         return {**whole, "began": True, "asked": [*self.asked]} if self.began else whole
 
 

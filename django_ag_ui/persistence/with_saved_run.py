@@ -20,7 +20,9 @@ def with_saved_run(messages: Sequence[Message], mark: SavedRunMark) -> list[Mess
         return kept
     said = {m.id: digest for m in kept if (digest := message_digest(m)) is not None}
     changed = tuple(one for one in mark.changed if said.get(one.id) == one.now)
-    whole = replace(mark, last=last.id, said=tuple(said.items()), changed=changed)
+    ids = {message.id for message in kept}
+    starts = tuple(dict.fromkeys(one for one in mark.starts if one in ids))
+    whole = replace(mark, last=last.id, said=tuple(said.items()), changed=changed, starts=starts)
     record = ActivityMessage(
         id=f"saved-run-{mark.run_id}",
         role="activity",

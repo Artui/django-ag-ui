@@ -46,7 +46,7 @@ from tests.agent.test_park_run import (
 from tests.agent.test_resumed_history_through_the_view import _user
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
-from tests.stored_messages import without_saved_run
+from tests.stored_messages import save_messages, without_saved_run
 
 _CLIENT_TOOL = {
     "name": "pick_colour",
@@ -779,6 +779,7 @@ async def test_a_queued_fork_refused_on_the_worker_gives_its_claim_back() -> Non
     late = [_user("u-late", "late")]
     queued = await fork(_post(_turn("r2", "t2", late, detach=True)), resume_from="r1")
     claimed = await _state("t2")
+    await save_messages("t1", [])
     await _drain(await agent(_post(_turn("r3", "t1", late, detach=False))))
     model.prompts.clear()
 

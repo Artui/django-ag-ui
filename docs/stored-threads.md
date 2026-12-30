@@ -26,9 +26,27 @@ with the steps. `OnceResumable` finds that first step. It is not sooner, because
 resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
 missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.
 
-A run that resumes nothing begins the thread from its post. Where the post holds neither the first message of the row
-nor an answer of it, that would replace a thread the client never showed it holds, so the first save is left out and
-only the run's end replaces the row. If the run is killed, the row stays, and a resume of it reads its log.
+A run that resumes nothing says with its post which part of the row it stands for. `shown_from` finds it:
+
+| The post holds | It stands for |
+| --- | --- |
+| nothing of the row, as a new prompt posted alone | no turn: it is added after the row |
+| turns of the row, and a start is at or before the first of them | the turns from the last such start on |
+| turns of the row, and no start is | the whole row |
+
+A start is the first message of a post that was added to a row. The record in the row lists them in `starts`, since the
+client that sent such a post may go on to post only what followed it. The turns ahead of that part stay as they are, with
+what a host changed in them. The post replaces the part, as it replaces the whole row where there is no start. So a post
+without a prompt that a host put ahead is not taken for one since a lone prompt: no start is recorded before what it
+holds. A system or developer message and an activity do not count as held, and a prompt with the id of a stored answer is
+new. Where no id is known, a post that opens with the texts of a stored prompt and its answer holds those.
+
+The model reads the post alone. A resume of that run reads the row, where it has to, from the start on: `_first_read`
+finds it by the first prompt that the run's snapshot lists.
+
+Where a post holds neither the first message of its part nor an answer of it, as an edit of a later prompt posted alone, it
+would replace turns that the client never showed it holds. The first save is then left out, and only the run's end
+replaces them. If the run is killed, the row stays, and a resume of it reads its log.
 
 A record in the row, an activity of the type `SAVED_RUN_ACTIVITY_TYPE`, says who saved it. `split_saved_run` takes it
 out before anything reads the row, and no client is sent it.
@@ -41,6 +59,7 @@ out before anything reads the row, and no client is sent it.
 | `asked` | with `began`: the ids posted to runs that never ended, which may be posted again |
 | `said` | the id of each prompt and answer in the row, with a digest of its text, about 56 bytes a message |
 | `changed` | what a host had changed in the row before that save: the digests of the old texts, and of the one it left |
+| `starts` | the first message of each post that was added after turns it did not hold, while the row has it |
 
 ## Where a resumed run's thread comes from
 
@@ -79,7 +98,8 @@ leave the same thread.
 | --- | --- |
 | A turn that only another branch holds leaves the thread, also after a compaction | `another_branch_goes_after_a_compaction`, `another_branch_goes_when_a_killed_run_is_resumed` |
 | The old answer to an edited prompt goes | `an_edited_prompt_loses_its_old_answer` |
-| A prompt posted alone, naming no run, begins the thread anew | `a_prompt_posted_alone_begins_the_thread_anew` |
+| A new prompt posted alone, naming no run, is added to the thread | `a_prompt_posted_alone_is_added_to_the_thread` |
+| So are the posts of the turns since it: the ones before it stay | `the_turns_posted_since_a_prompt_alone_leave_the_ones_before` |
 | A prompt replaced by a picture does not fall back to its old text | `a_picture_in_place_of_a_prompt_drops_its_old_text` |
 | A killed run that answered a question keeps the call and its result | `a_killed_run_that_answered_a_question_keeps_both` |
 | An answer that broke off stays, as far as it had streamed | `a_half_answer_of_a_killed_run_stays` |
@@ -112,6 +132,14 @@ leave the same thread.
   the answer to a question can cost the thread that question and its answer.
 - **A prompt a host put ahead of the thread goes** where the client posts its thread without it, that run is killed,
   and the next run resumes the one before. 0.136.0 lost it only when the posted run was saved.
+- **The turns before a prompt posted alone go** where the client then posts the turns since it and no start is recorded: the
+  host saved the thread without the record in it, or another branch was saved over the thread and a later run than the
+  prompt's own was then resumed. So they do where a release before 0.143.0 ran the prompt, was killed, and that run is
+  resumed: its log holds the prompt alone.
+- **A later stored prompt that is sent alone, edited or not, and names no run replaces the thread**, or the part of it since
+  a start. That was not decided.
+- **A prompt from before a prompt posted alone cannot be edited on a run that began with that one**: the run is refused, as
+  its history does not name the prompt.
 - **The model reads an earlier prompt again** where a resume posts it without its answer. 0.136.0 did so only on a turn
   without a picture. The stored thread does not change.
 

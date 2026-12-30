@@ -205,7 +205,7 @@ async def test_an_edit_before_the_message_takes_it_out() -> None:
     await _posted(server, [_prompt("u1")], "r1")
     await _add(_ADDED)
 
-    await _posted(server, [_prompt("u1-edited")], "r2")
+    await _posted(server, [{**_prompt("u1"), "content": "u1-edited"}], "r2")
 
     assert await _said() == ["u1-edited", "answer 2"]
 
