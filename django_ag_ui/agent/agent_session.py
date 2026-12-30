@@ -532,12 +532,19 @@ class AgentSession:
     async def _store_start(self) -> None:
         """Store the thread with the new turn, so a resume of this run only adds its steps."""
         save = self._message_saver(began=True)
-        if save is None or not self._persist_partial:
+        if save is None or not self._persist_partial or self._begins_anew():
             return
         try:
             await save(self._with_offered(self._prior_messages(), []))
         except Exception:
             _logger.exception("the start of run %s was not stored", self._run_input.run_id)
+
+    def _begins_anew(self) -> bool:
+        """Whether the post replaces a stored thread it shows neither the start nor an answer of."""
+        held = [m for m in self._stored_messages if not isinstance(m, ActivityMessage)]
+        known = {m.id for at, m in enumerate(held) if not at or isinstance(m, AssistantMessage)}
+        resumes = self._message_history is not None
+        return bool(known) and not resumes and known.isdisjoint(m.id for m in self._posted)
 
     def _resumed_thread(self) -> list[Message]:
         """The stored thread this run goes on from; the model's history where none was given."""

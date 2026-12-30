@@ -13,6 +13,10 @@ with the steps. `OnceResumable` finds that first step. It is not sooner, because
 resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
 missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.
 
+A run that resumes nothing begins the thread from its post. Where the post holds neither the first message of the row
+nor an answer of it, that would replace a thread the client never showed it holds, so the first save is left out and
+only the run's end replaces the row. If the run is killed, the row stays, and a resume of it reads its log.
+
 A record in the row, an activity of the type `SAVED_RUN_ACTIVITY_TYPE`, says who saved it. `split_saved_run` takes it
 out before anything reads the row, and no client is sent it.
 

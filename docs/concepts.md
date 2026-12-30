@@ -793,7 +793,8 @@ or not, and leaves out the turns before it, drops them from the thread.
 
 **With a `step_store=`, the thread is saved at a run's first step, with the new turn, and again as the run ends.** The
 turns that an edit or another branch replaces leave the stored thread at that step, also if the run is then killed. A
-run that is killed before it leaves nothing to resume and the thread as it was. A run whose first save fails goes on,
+run that is killed before it leaves nothing to resume and the thread as it was. So does a killed run that resumed
+nothing and was posted neither the thread's first message nor an answer of it. A run whose first save fails goes on,
 and the failure is logged.
 
 **A run that was killed before it ended is resumed the same way.** Its steps are then read from the [run's

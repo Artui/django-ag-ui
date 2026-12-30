@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **With a `step_store=`, the thread is saved at a run's first step, with its new turn, and again as it ends.** A
   `ConversationStore` gets one more `save` for each run, so code of yours that counts saves or acts on each one sees
   two. The turns that an edit or another branch replaces leave the stored thread at that step, also where the run is
-  then killed. A run that is killed before it leaves the thread as it was.
+  then killed. A run that is killed before it leaves the thread as it was. A run that resumes nothing, and whose
+  post holds neither the first message of the stored thread nor an answer of it, is saved only as it ends.
 - **After a compaction, a resume drops the turns that only another branch holds**, a prompt that got no answer
   included, as it does without one. This reverses the exception 0.134.0 documented for a compacted history, and
   it is so for runs that were saved as well as for killed ones. Resuming a run of the other branch brings its

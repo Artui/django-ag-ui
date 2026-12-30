@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import pytest
+
+from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+
+async def _begun(*, logs: bool = True) -> _Played:
+    played = _Played(logs=logs)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "ask")
+    return played
+
+
+async def _stored(played: _Played) -> str:
+    kept: list[dict[str, object]] = []
+    await played.host(lambda messages: kept.extend(messages) or messages)
+    ids = [m["id"] for m in kept if m["role"] == "user"]
+    return " ".join(str(one) for one in ids)
+
+
+@pytest.mark.parametrize("logs", [True, False], ids=["run-store", "no-run-store"])
+@pytest.mark.parametrize("posted", ["u3", "u2*"], ids=["new", "edit"])
+async def test_the_stored_turns_stay_when_it_is_killed(posted: str, logs: bool) -> None:
+    played = await _begun(logs=logs)
+
+    await played.run("r2", None, posted, "send A2 KILLED")
+
+    assert await _stored(played) == "u1 u2"
+
+
+async def test_the_thread_is_replaced_when_it_ends() -> None:
+    played = await _begun()
+
+    await played.run("r2", None, "u3", "send A2")
+
+    assert await _stored(played) == "u3"
+
+
+async def test_a_resume_of_it_stores_its_turn_and_steps() -> None:
+    played = await _begun()
+    await played.run("r2", None, "u3", "send A2 KILLED")
+
+    await played.run("r3", "r2", "u4", "A3")
+
+    assert played.told() == "u3 r2-c1 =r2-c1 +r2-c1 A2 u4 A3"
+
+
+async def test_an_edit_of_the_first_prompt_leaves_the_stored_turns_as_it_starts() -> None:
+    played = await _begun()
+
+    await played.run("r2", None, "u1*", "send A2 KILLED")
+
+    assert await _stored(played) == "u1"
