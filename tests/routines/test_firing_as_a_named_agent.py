@@ -11,6 +11,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory
 from django_service_specs import NotPermitted, adispatch
 from django_spec_agents import NullConversationStore, ToolGuardConfig
+from django_spec_agents.contrib.store.models import StoredConversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.routines.run_agent_spec import run_agent_spec
 from pydantic_ai import RunContext
@@ -119,6 +120,11 @@ async def _forget(mount: TeamMount, user: Any) -> None:
     await mount.server.delete_conversation("t1", request=request)
 
 
+async def _purge() -> None:
+    """Delete the thread's row as a host's own cleanup does, which ends no wait."""
+    await StoredConversation.objects.filter(thread_id="t1").adelete()
+
+
 @pytest.mark.parametrize(
     "make",
     [duty, lambda handle: routine(person("bob"), actor=handle)],
@@ -196,11 +202,11 @@ async def _approve(
     return response.status_code
 
 
-@pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
+@pytest.mark.parametrize(("thread", "expected"), [("kept", 200), ("deleted", 404), ("purged", 409)])
 @pytest.mark.parametrize("routine_kept", [True, False], ids=["", "routine deleted"])
 @pytest.mark.parametrize("route", ["resume", "endpoint"])
 async def test_an_earlier_firings_parked_call_never_runs_as_the_person(
-    route: str, routine_kept: bool, kept: bool
+    route: str, routine_kept: bool, thread: str, expected: int
 ) -> None:
     did: list[Any] = []
     mount = _wiping_mount(did)
@@ -211,13 +217,15 @@ async def test_an_earlier_firings_parked_call_never_runs_as_the_person(
     await TeamRoutine.objects.filter(pk=row.pk).aupdate(last_thread_id="t2")
     if not routine_kept:
         await TeamRoutine.objects.filter(pk=row.pk).adelete()
-    if not kept:
+    if thread == "deleted":
         await _forget(mount, ann)
+    if thread == "purged":
+        await _purge()
 
     status = await _approve(mount, ann, "t1", parked.run_id, route)
 
-    assert did == ([(("agent", "triage"),)] if kept else [])
-    assert status == (200 if kept else 409)
+    assert did == ([(("agent", "triage"),)] if thread == "kept" else [])
+    assert status == expected
 
 
 @pytest.mark.parametrize(
@@ -317,19 +325,31 @@ async def test_only_an_answer_to_a_call_still_parked_is_refused_on_a_deleted_thr
 
 
 @pytest.mark.parametrize("route", ["resume", "endpoint"])
+@pytest.mark.parametrize("options", [{}, {"inbound_queue": None}], ids=["queue", "no queue"])
+async def test_a_deleted_threads_call_can_no_longer_be_approved(options: Any, route: str) -> None:
+    did: list[Any] = []
+    mount = _wiping_mount(did, routine_model=ShiftRoutine, **options)
+    ann = await sync_to_async(person)("ann")
+    await mount.turn(ann, "t1")
+    await _forget(mount, ann)
+    assert await _approve(mount, ann, "t1", "r1", route) == 404
+    assert did == []
+
+
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
 @pytest.mark.parametrize(
     ("options", "refused"),
     [({}, True), ({"inbound_queue": None}, False)],
     ids=["may be a child session's", "no inbound queue"],
 )
-async def test_a_deleted_threads_call_is_refused_where_it_may_have_had_limits(
+async def test_a_purged_threads_call_is_refused_where_it_may_have_had_limits(
     options: Any, refused: bool, route: str
 ) -> None:
     did: list[Any] = []
     mount = _wiping_mount(did, routine_model=ShiftRoutine, **options)
     ann = await sync_to_async(person)("ann")
     await mount.turn(ann, "t1")
-    await _forget(mount, ann)
+    await _purge()
     assert await _approve(mount, ann, "t1", "r1", route) == (409 if refused else 200)
     assert did == ([] if refused else [()])
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import nullcontext
 from typing import Any
 
@@ -14,6 +15,7 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models import StoredConversation
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
@@ -239,18 +241,28 @@ async def _delete_child(server: AGUIServer) -> None:
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("route", ["resume", "endpoint"])
-async def test_an_answer_to_a_deleted_childs_parked_call_is_refused(route: str) -> None:
+@pytest.mark.parametrize(
+    ("purged", "expected", "error"),
+    [(False, 404, "no resumable run|no call is held"), (True, 409, "that thread cannot be run")],
+    ids=["deleted", "purged"],
+)
+async def test_an_answer_to_a_deleted_childs_parked_call_is_refused(
+    purged: bool, expected: int, error: str, route: str
+) -> None:
     calls: list[str] = []
     offered: list[list[str]] = []
     await _seed_child("t-child")
     server = _server(calls, [], model=_greedy_model(offered), step_store=DefaultStepStore)
     assert '"type":"interrupt"' in await _turn(server, "t-child")
-    await _delete_child(server)
+    if purged:  # a host's own cleanup of the rows ends no wait
+        await StoredConversation.objects.filter(thread_id="t-child").adelete()
+    else:
+        await _delete_child(server)
 
     status, body = await _approve(server, route)
 
-    assert (status, calls, len(offered)) == (409, [], 1)
-    assert "that thread cannot be run" in body
+    assert (status, calls, len(offered)) == (expected, [], 1)
+    assert re.search(error, body)
 
 
 @pytest.mark.django_db(transaction=True)

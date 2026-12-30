@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Requires django-spec-agents 0.74.0 or newer** (was 0.70.0). Read its
+  [changelog](https://github.com/Artui/django-spec-agents/blob/main/CHANGELOG.md) from 0.71.0; what you notice through this
+  package:
+    - **An approval of a call whose conversation was deleted is now a `404`**, and the call does not run. With `DefaultConversationStore` and `DefaultRunStore` it was a `409` on a mount with
+      `inbound_queue=`, and **on a mount without one the call still ran**. The `409` stays where the conversation's
+      row went without the store's `delete`. See
+      [Child sessions](https://artui.github.io/django-ag-ui/detached-runs/#child-sessions).
+    - **A connector call that its server refuses is drawn as failed**, where it was retried, and it no longer counts
+      against the tool's retries. An audit query that matches `ToolRetryError:` has to match `ToolFailedError:`.
+    - **Turning a connector off, signing out of it or taking back an always-allow stops the next call** of a run
+      already going.
+    - **A deleted conversation's files go when the outermost transaction commits.** A test inside Django's `TestCase`
+      sees them go only under `captureOnCommitCallbacks(execute=True)`.
+    - **`agent_store_prune_run_logs` keeps the logs of a waiting thread**, so an approval that waited longer than the
+      window can still be answered. A thread nobody answers keeps its logs until its conversation is deleted.
+    - **`LoggingAuditLogger` lines have `user=` and `clearance=` before `answered_by=`.** Check any code that parses
+      them.
+
 ## [0.138.0] — 2026-12-30
 
 ### Security
