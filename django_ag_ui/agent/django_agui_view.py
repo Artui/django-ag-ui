@@ -1501,9 +1501,9 @@ class _Ready:
         options = self.options
         history, source = options["message_history"], options["source_messages"]
         run = options["goes_on_from"]
+        posted = with_server_files(self.run_input.messages, source or [])
         source = source and [m for m in source if run is None or m.id not in run.asked]
         files = self.preserve_file_data
-        posted = self.run_input.messages
         return compacted_away_turn(history, source, posted, preserve_file_data=files)
 
 

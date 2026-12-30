@@ -124,6 +124,7 @@ from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_history import with_history
 from django_ag_ui.agent.with_new_turn import with_new_turn
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
+from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.with_stored_activities import with_stored_activities
 from django_ag_ui.agent.without_file_activities import without_file_activities
 from django_ag_ui.agent.without_kept_copies import without_kept_copies
@@ -295,7 +296,7 @@ class AgentSession:
             asked_for,
             source_messages
             and [m for m in source_messages if not self._from or m.id not in self._from.asked],
-            run_input.messages,
+            with_server_files(run_input.messages, source_messages or []),
             preserve_file_data=config.preserve_file_data,
         )
         self._timeout = timeout if timeout is not None else config.run_timeout_seconds
