@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.138.0] — 2026-12-30
+
 ### Security
 
 - **An `AnswersServer` no longer replays an answer to a person who lost access to its subject.** Its
@@ -7515,7 +7517,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...HEAD
+[0.138.0]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...v0.137.0
 [0.136.0]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...v0.136.0
 [0.135.0]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...v0.135.0
