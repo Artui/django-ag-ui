@@ -39,7 +39,8 @@ class AGUIHeadlessRunner:
     conversation store that persists without a browser session. A run takes
     ``timeout=`` and a principal that is a user; an anonymous one is refused, since
     its owner scope needs a browser session. The caller authorizes the run: the
-    mount's ``get_user``, ``authorize`` and ``throttle`` are not consulted.
+    mount's ``get_user``, ``authorize``, ``throttle`` and ``before_run`` are not consulted. Its
+    ``headless_throttle`` is, by each run but one taken up by its ``run_id``.
 
     The prompt is the run's only new message; the thread's stored conversation, loaded
     once the run holds the thread, is its history, and it carries no client tools. A

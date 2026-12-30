@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from inspect import iscoroutinefunction
 from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
@@ -29,6 +28,7 @@ from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME as CLIENT_
 from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.types.throttle import Throttle
+from django_ag_ui.agent.utils import is_async_hook
 from django_ag_ui.answers.answer_conversations import AnswerConversations
 from django_ag_ui.answers.answers_view import AnswersView
 from django_ag_ui.answers.failed_tool_calls import FailedToolCalls
@@ -134,7 +134,7 @@ class AnswersServer(AGUIServer):
     ) -> None:
         if refused:
             raise ImproperlyConfigured(f"AnswersServer does not take {', '.join(sorted(refused))}")
-        if before_run is not None and _is_async(before_run):
+        if before_run is not None and is_async_hook(before_run):
             raise ImproperlyConfigured("AnswersServer before_run must be synchronous")
         if run_store is None or conversation_store is None:
             raise ImproperlyConfigured("AnswersServer needs run_store= and conversation_store=")
@@ -248,11 +248,6 @@ class AnswersServer(AGUIServer):
         view = super()._events_view(run_store)
         view.__class__ = _AnswerEventsView
         return view
-
-
-def _is_async(hook: Any) -> bool:
-    """A coroutine function or async ``__call__``: test_an_async_before_run_hook_is_refused."""
-    return iscoroutinefunction(hook) or iscoroutinefunction(type(hook).__call__)
 
 
 class _AnswersAGUIView(DjangoAGUIView):

@@ -107,6 +107,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.DjangoAGUIView
 
+::: django_ag_ui.BeforeChatRun
+
 ::: django_ag_ui.AgentSession
 
 ::: django_ag_ui.ParkRun
@@ -116,6 +118,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 ::: django_ag_ui.agent.queued_start.start_from_sync
 
 ::: django_ag_ui.agent.thread_busy_error.ThreadBusyError
+
+::: django_ag_ui.agent.headless_throttled_error.HeadlessThrottledError
 
 ::: django_ag_ui.agent.partial_answer_error.PartialAnswerError
 
@@ -175,8 +179,8 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 ## Rate limiting
 
 The seam both spending routes take — the agent endpoint via `throttle=` and
-`transcribe/` via `transcribe_throttle=` — and the searches of `mentions/` via
-`mentions_throttle=`. See
+`transcribe/` via `transcribe_throttle=` — the runs nobody posted via `headless_throttle=`, and
+the searches of `mentions/` via `mentions_throttle=`. See
 [`throttle=`](configuration.md#throttle) for the contract and its ordering.
 
 ::: django_ag_ui.Throttle

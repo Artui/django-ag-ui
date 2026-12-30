@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
 from datetime import timedelta
 from typing import Any, cast
@@ -264,6 +264,11 @@ def answered_calls(run_input: Any) -> set[str]:
     return resumed | told
 
 
+def is_async_hook(hook: Any) -> bool:
+    """A coroutine function or async ``__call__``: test_an_async_before_run_hook_is_refused."""
+    return inspect.iscoroutinefunction(hook) or inspect.iscoroutinefunction(type(hook).__call__)
+
+
 async def claim_headless(
     store: RunStore,
     thread_id: str,
@@ -272,13 +277,19 @@ async def claim_headless(
     request: HttpRequest,
     lease: timedelta,
     answers: Collection[str] | None,
+    admit: Callable[[HttpRequest], Awaitable[None]] | None,
 ) -> bool:
-    """Claim for a headless start, ``True`` if it resumed a park, which it does only once."""
+    """Claim for a start ``admit`` lets through; ``True`` if it resumed a park, only once."""
     state = None if answers is None else await store.get(thread_id, request=request)
     unanswered = left_open(state, answers or (), answering=True)
     if unanswered:
         raise PartialAnswerError(thread_id, unanswered)
     resumes = parked_run(state)
+    if admit is not None:
+        now = await store.get(thread_id, request=request)
+        if now is not None and now.active_run_id is not None:
+            raise ThreadBusyError(thread_id, now.active_run_id)
+        await admit(request)
     try:
         claim = await claim_thread(
             store, thread_id, run_id, request=request, lease=lease, resumes=resumes
@@ -331,6 +342,7 @@ __all__ = [
     "left_open",
     "claim_thread",
     "give_back",
+    "is_async_hook",
     "parked_run",
     "is_permission_refusal",
     "is_queued_input",

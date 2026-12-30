@@ -48,6 +48,7 @@ from django_ag_ui.agent.compaction_observer import CompactionObserver
 from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.fixed_window_throttle import FixedWindowThrottle
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME, guides_offered
+from django_ag_ui.agent.headless_throttled_error import HeadlessThrottledError
 from django_ag_ui.agent.inject_compaction_events import COMPACTION_ACTIVITY_TYPE
 from django_ag_ui.agent.park_run import ParkRun
 from django_ag_ui.agent.partial_answer_error import PartialAnswerError
@@ -72,6 +73,7 @@ from django_ag_ui.agent.suggestions_activity import (
 from django_ag_ui.agent.system_prompt import DEFAULT_SYSTEM_PROMPT
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.tools_view import ToolsView
+from django_ag_ui.agent.types.before_chat_run import BeforeChatRun
 from django_ag_ui.agent.types.chart_kind import ChartKind
 from django_ag_ui.agent.types.chart_series import ChartSeries
 from django_ag_ui.agent.types.chart_spec import ChartSpec
@@ -154,6 +156,7 @@ __all__ = [
     "AnswerSkill",
     "AnswerSubject",
     "AnswersServer",
+    "BeforeChatRun",
     "BeforeRun",
     "AgentsDirectory",
     "AGUIHeadlessRunner",
@@ -178,6 +181,7 @@ __all__ = [
     "DjangoSessionConversationStore",
     "DrawnSurfaces",
     "FixedWindowThrottle",
+    "HeadlessThrottledError",
     "LoggingAuditLogger",
     "MentionMatch",
     "MentionRef",
