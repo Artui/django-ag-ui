@@ -4,12 +4,14 @@ import json
 import re
 import warnings
 from typing import Any
+from uuid import UUID
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.test import AsyncRequestFactory, override_settings
 from django.urls import reverse
 from django_service_specs import Parameter, Parameters, ServiceSpec, Unrestricted
+from django_spec_agents.policy.audit.types.call_clearance import CallClearance
 from django_spec_agents.registry.decorator import tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer, UIToolMeta, UIVisibility
@@ -18,7 +20,7 @@ from pydantic_ai.toolsets.abstract import AbstractToolset
 from pydantic_ai.toolsets.function import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
-from tests.authed_request_factory import AuthedAsyncRequestFactory
+from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
 from tests.integrations.spec_mcp_server import server as plain_mcp_server
 
 _VIEW_URI = "ui://counter/view"
@@ -267,6 +269,55 @@ async def test_each_call_is_audit_logged() -> None:
     ]
     assert json.loads(audit.events[0].arguments_repr)["serverId"] == "remote"
     assert audit.events[1].error.startswith("-32602: ")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("body", "clearance"),
+    [
+        (_call("mcp"), CallClearance.APPROVED),
+        (_call("mcp", "model_bump"), CallClearance.APPROVED),
+        (_call("nowhere"), CallClearance.APPROVED),
+        (_read("mcp"), None),
+        ({"serverId": "mcp", "method": "tools/list"}, None),
+        (b"not json", None),
+    ],
+    ids=["call", "refused call", "no such server", "read", "other method", "not json"],
+)
+async def test_only_a_tool_call_is_recorded_as_cleared(
+    body: Any, clearance: CallClearance | None
+) -> None:
+    audit = _Audit()
+
+    await _answer(_route(mcp_server=_apps_server(), audit_logger=audit), body)
+
+    (event,) = audit.events
+    assert (event.user_id, event.clearance) == ("1", clearance)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("attributes", "user_id"),
+    [
+        ({"user": AnonymousUser()}, None),
+        ({}, None),
+        ({"user": authenticated_user(pk=UUID(int=7))}, str(UUID(int=7))),
+    ],
+    ids=["anonymous", "no user attribute", "uuid key"],
+)
+async def test_a_calls_record_names_the_requests_user(
+    attributes: dict[str, Any], user_id: str | None
+) -> None:
+    audit = _Audit()
+    route = _route(mcp_server=_apps_server(), audit_logger=audit, require_authenticated=False)
+    request = _post(_read("mcp"), factory=AsyncRequestFactory())
+    vars(request).update(attributes)
+
+    response = await route(request)
+
+    assert response.status_code == 200
+    (event,) = audit.events
+    assert (event.user_id, event.clearance) == (user_id, None)
 
 
 def test_the_route_shares_the_tools_routes_policy() -> None:

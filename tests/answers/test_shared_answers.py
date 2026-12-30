@@ -713,6 +713,21 @@ async def test_a_shared_runs_record_names_whom_its_deps_act_as(fail: bool, actin
     assert event.impersonated == (("user", "42") if acting == "subject" else None)
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("service", [False, True])
+async def test_a_shared_runs_record_names_its_deps_user_and_clears_no_call(service: bool) -> None:
+    account = _service_user()
+    kwargs: dict[str, Any] = {"shared_user": lambda request: account} if service else {}
+    audit = _Audit()
+    server = _server(_Model(), audit_logger=audit, **kwargs)
+
+    await _events(await _post(server))
+
+    [event] = [e for e in audit.events if e.tool_name == "answers.shared_run"]
+    assert (event.user_id, event.clearance) == (str(account.pk) if service else None, None)
+    assert json.loads(event.arguments_repr)["reader"] == "1"
+
+
 def _partial_then_hang() -> FunctionModel:
     async def stream_fn(messages: list[Any], info: AgentInfo) -> Any:
         yield "partial answer"

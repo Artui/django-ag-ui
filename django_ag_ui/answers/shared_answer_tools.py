@@ -7,7 +7,11 @@ from typing import Any
 
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
-from django_spec_agents.policy.audit.utils import agent_chain, impersonated_subject
+from django_spec_agents.policy.audit.utils import (
+    acting_user_id,
+    agent_chain,
+    impersonated_subject,
+)
 from pydantic_ai.capabilities import (
     AbstractCapability,
     CapabilityOrdering,
@@ -102,6 +106,7 @@ class SharedAnswerTools(AbstractCapability[Any]):
                 error=error,
                 chain=agent_chain(deps),
                 impersonated=impersonated_subject(deps),
+                user_id=acting_user_id(deps),
             )
         )
 

@@ -46,7 +46,11 @@ from django_spec_agents.persistence.types.run_waiting import RunWaiting
 from django_spec_agents.persistence.utils import owner_id_for, resolve_owner_id
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
-from django_spec_agents.policy.audit.utils import agent_chain, impersonated_subject
+from django_spec_agents.policy.audit.utils import (
+    acting_user_id,
+    agent_chain,
+    impersonated_subject,
+)
 from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
 from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.exceptions import RunCancelled, RunTimedOut
@@ -884,6 +888,7 @@ class AgentSession:
                     ip_address=ip_address,
                     chain=agent_chain(self._deps),
                     impersonated=impersonated_subject(self._deps),
+                    user_id=acting_user_id(self._deps),
                 ),
             )
 

@@ -24,6 +24,7 @@ from django_spec_agents.connectors import (
     snapshot_tool,
 )
 from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
+from django_spec_agents.policy.audit.types.call_clearance import CallClearance
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_mcp import MCPServer
 from django_spec_mcp.auth.backends.allow_any_backend import AllowAnyBackend
@@ -164,6 +165,7 @@ def test_an_approved_view_is_read_as_the_caller_and_audited_with_the_connector(
     shown = json.loads(audit.events[0].arguments_repr)
     assert shown["connector"] == {"id": str(row.pk), "host": "mcp.example.com"}
     assert (audit.events[0].tool_name, audit.events[0].success) == ("mcp_apps.resources/read", True)
+    assert (audit.events[0].user_id, audit.events[0].clearance) == (str(ann.pk), None)
 
 
 def test_a_view_load_opens_one_mcp_session_and_closes_its_client(wire: _Wire) -> None:
@@ -223,6 +225,10 @@ def test_an_approved_app_only_tool_is_called_through_the_connector_and_audited(
     called = by_name["remote__move"]
     assert (called.started_by, called.connector_id, called.success) == ("view", str(row.pk), True)
     assert called.connector_host == "mcp.example.com"
+    assert {name: (e.user_id, e.clearance) for name, e in by_name.items()} == {
+        "remote__move": (str(ann.pk), CallClearance.APPROVED),
+        "mcp_apps.tools/call": (str(ann.pk), CallClearance.APPROVED),
+    }
 
 
 def test_a_tool_call_goes_through_call_tool_for_view(
