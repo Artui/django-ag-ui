@@ -74,6 +74,13 @@ leave the same thread.
 - **An edit that is posted twice around killed runs can lose the prompt after it**, where the start was not saved, there
   is no log and the history was compacted. The answer to the edit can then stand under the old text.
 - **The model can still read a prompt the host took out**, until a compaction removes it from the history.
+- **A note or a picture goes where the client posts its whole thread without it**, also where the run it posts to is
+  then killed. That is so for the note of a killed run, and for a picture where a prompt was asked again unchanged.
+- **Where the host deleted a prompt and the client then edits it, the old answer stays** with no prompt above it, until the
+  client posts its whole thread. The row no longer says where the prompt was.
+- **A prompt the host added goes** where a run answers a call the server never kept, fails, and is resumed.
+- **Without a log, two branches that were sent the same prompt and answered alike can lose one turn**, in a thread
+  stored by 0.136.0. So can a turn with a call, after a compaction, two killed runs and an edit.
 
 ## Checking a change
 
