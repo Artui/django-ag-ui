@@ -139,7 +139,8 @@ from pydantic_ai.models.test import TestModel
 agent = AGUIServer(registry, model=TestModel())
 ```
 
-That is for **your** test suite, and it bypasses settings on purpose. To rehearse
+That is for **your** test suite, and it bypasses settings on purpose. To test the server your
+project mounts, see [Test without a model](recipes.md#test-without-a-model). To rehearse
 a **deployment** — the settings read included — set `"MODEL": "test"` instead
 (see [step 1](#1-configure-the-model)).
 

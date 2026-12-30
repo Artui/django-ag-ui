@@ -67,6 +67,8 @@ cost off the stream, and was considered and rejected for two reasons:
 
 Merging deltas is what keeps the number of writes down instead.
 
+To hear how each run ended, [extend the store's `finish`](recipes.md#hear-that-a-run-ended).
+
 ## Detach a run
 
 The client opts in for each run, through `RunAgentInput.forwardedProps`:
@@ -668,7 +670,8 @@ runs such an answer.
 Every seam a run reaches takes a request: the stores, `deps_factory`, the MCP bridge and
 `step_store`. A headless run gets the mount's `headless_request(principal)`, an
 `HttpRequest` whose `user` is the principal, with no session. Override it in a subclass
-when one of your hooks reads state that your middleware sets.
+when one of your hooks reads state that your middleware sets, or
+[to tell runs apart](recipes.md#tell-runs-apart).
 The request has no posted input: `body` and `read()` give `b""`, and `POST` and `FILES` are
 empty. An empty body still fails `json.loads`, so a hook that parses it checks first.
 

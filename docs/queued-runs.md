@@ -97,6 +97,7 @@ On the worker every per-request hook (`model_for_request`, `instructions_for_req
 `deps_factory`, the MCP bridge, the attachment store, `step_store`) is handed
 `headless_request(principal)`, not the browser's request: the worker never sees its
 headers, session or middleware state. Override `headless_request` when a hook reads them.
+[Tell runs apart](recipes.md#tell-runs-apart) has an example.
 
 That request has no posted input: `request.body` and `request.read()` give `b""`, and
 `request.POST` and `request.FILES` are empty. An empty body is not JSON, so a

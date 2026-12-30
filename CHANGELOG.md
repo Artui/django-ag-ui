@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out, a reason given during a run refuses the next call, and its views answer
   `This connector cannot be used right now.` without the text. A policy without the method behaves as before. See
   [A connector that may not be used](https://artui.github.io/django-ag-ui/connectors/#a-connector-that-may-not-be-used).
+- **A [Recipes](https://artui.github.io/django-ag-ui/recipes/) page**: tools for one group of people, telling a
+  browser's run from one the server started, hearing that a run ended, and testing your mounted server without a model.
+  Each recipe says what it does not cover: `tools/` lists nothing that a `toolsets=` function returns, a person's
+  queued run looks headless on the worker, and no hook runs when the process dies. Nothing changes in the package.
 
 ## [0.139.0] — 2026-12-30
 

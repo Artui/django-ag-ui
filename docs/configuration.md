@@ -468,7 +468,8 @@ AGUIServer(registry, toolsets=[weather_toolset])
 
 Two endpoints can now hold different toolsets — the point of the change. With a
 single global toolset setting, a public agent necessarily carried the internal
-one's tools.
+one's tools. An entry may also be a function of the run, which
+[gives each group of people its own tools](recipes.md#give-each-group-its-own-tools).
 
 ## `capabilities=`
 
