@@ -344,3 +344,15 @@ async def test_of_two_answers_that_say_the_same_the_one_of_the_turn_is_taken_out
     assert "RUN_FINISHED" in await story.ask("u9", "r2")
 
     assert _read(story) == ["u0", "Yes", "u1", "u2", "Yes", "u9"]
+
+
+@_ends
+async def test_an_answer_stays_where_the_host_took_out_one_that_said_the_same(killed: bool) -> None:
+    story = await _story([("r0", None, "u0", "Yes"), ("r1", "r0", "u1", "Yes")], killed=killed)
+    first = next(m for m in story.store.rows["t1"].messages if m["role"] == "assistant")
+    _host(story, _without(first["id"], "u1"))
+
+    assert "RUN_FINISHED" in await story.ask("u9", "r1")
+
+    assert story.told() == "u0 Yes u9 A9"
+    assert _read(story) == ["u0", "Yes", "u9"]

@@ -573,6 +573,8 @@ class AgentSession:
         """The stored thread this run goes on from; the model's history where none was given."""
         if self._from is not None:
             left = self._left_by(self._from)
+            if self._from.began:
+                return left
             return with_host_texts(left, self._changed, self._source_messages or ())
         if self._source_messages is not None:
             return [*self._source_messages]

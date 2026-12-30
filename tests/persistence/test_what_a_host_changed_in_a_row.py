@@ -163,3 +163,10 @@ def test_what_a_host_took_out_of_the_row_goes_from_the_thread_of_an_earlier_run(
     gone = [HostChange("u1", (_digest(_U1),), None), HostChange("a1", (_digest(_A1),), None, "u1")]
 
     assert with_host_texts(_ROW, gone, [_U2, _A2]) == [_U2, _A2]
+
+
+def test_an_answer_the_row_still_holds_is_not_taken_for_one_that_said_the_same() -> None:
+    gone = HostChange("a1", (_digest(_told("a1", "Done")),), None, "u1")
+    row = [_U1, _told("a2", "Done")]
+
+    assert with_host_texts(row, [gone], row) == row

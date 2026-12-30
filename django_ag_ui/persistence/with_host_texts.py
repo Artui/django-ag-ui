@@ -23,7 +23,12 @@ def with_host_texts(
             turn = message.id
         said = message_digest(message)
         change = named.get(message.id) or next(
-            (one for one in lost if one.after == turn and said in one.was), None
+            (
+                one
+                for one in lost
+                if one.after == turn and said in one.was and message.id not in held
+            ),
+            None,
         )
         if change is None or said not in change.was:
             out.append(message)
