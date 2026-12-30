@@ -74,9 +74,10 @@ class _Subjects:
     def __init__(self) -> None:
         self.version = "v1"
         self.context: str | None = None
+        self.refused = False
 
     def __call__(self, request: HttpRequest, subject_id: str) -> AnswerSubject | None:
-        if subject_id not in ("42", "43"):
+        if self.refused or subject_id not in ("42", "43"):
             return None
         return AnswerSubject(f"Event {subject_id}", self.version, self.context)
 
@@ -268,17 +269,66 @@ def test_the_mount_serves_no_free_form_endpoint() -> None:
     patterns, _, _ = server.urls
     resolver = URLResolver(RegexPattern(r"^"), patterns)
 
-    for route in ("", "resume/r1/", "fork/r1/", "tools/", "runs/", "threads/"):
+    for route in ("", "resume/r1/", "fork/r1/", "tools/", "runs/", "threads/", "threads/t/events/"):
         with pytest.raises(Resolver404):
             resolver.resolve(route)
+    assert server.routes() == ("answer", "answer_events")
+
+
+def test_the_thread_route_is_mounted_only_when_asked_for() -> None:
+    server = _server(_Model(), thread_events=True)
+
     assert server.routes() == ("answer", "answer_events", "thread_events")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_default_mount_serves_no_run_whose_subject_is_refused() -> None:
+    subjects = _Subjects()
+    server = _server(_Model(), subjects)
+    done = await _answered(server)
+    patterns, _, _ = server.urls
+    values = {"skill": "explain", "thread_id": done["thread_id"]}
+
+    async def statuses() -> dict[str, int]:
+        served = {}
+        for pattern in patterns:
+            kwargs = {name: values[name] for name in pattern.pattern.converters}
+            request = _request("GET", "/answers/x/?subject=42&after=0")
+            response = await pattern.callback(request, **kwargs, **pattern.default_args)
+            served[pattern.name] = response.status_code
+        return served
+
+    before = await statuses()
+    subjects.refused = True
+    after = await statuses()
+
+    assert set(before.values()) == {200}
+    assert set(after.values()) == {404}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_thread_route_checks_the_owner_and_not_the_subject() -> None:
+    subjects = _Subjects()
+    server = _server(_Model(), subjects, thread_events=True)
+    done = await _answered(server)
+    subjects.refused = True
+
+    owner, other = [
+        await _route(server, "thread_events")(
+            _request("GET", "/answers/threads/x/events/?after=0", user=user),
+            thread_id=done["thread_id"],
+        )
+        for user in (1, 2)
+    ]
+
+    assert (owner.status_code, other.status_code) == (200, 404)
 
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_second_post_while_running_is_409_and_events_can_be_followed() -> None:
     model = _Model(hold=True)
     store = _SpyStore(model)
-    server = _server(model, conversation_store=store)
+    server = _server(model, conversation_store=store, thread_events=True)
     stream = await _started(await _post(server))
     deletes_before = list(store.deleted_at)
 
@@ -304,7 +354,7 @@ async def test_a_second_post_while_running_is_409_and_events_can_be_followed() -
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_finished_answer_replays_from_the_run_store_alone() -> None:
-    server = _server(_Model())
+    server = _server(_Model(), thread_events=True)
     done = await _answered(server)
     assert server._step_store is None
 
@@ -346,7 +396,7 @@ async def test_a_subject_callable_returning_none_answers_404() -> None:
 @pytest.mark.django_db(transaction=True)
 async def test_another_users_events_for_a_live_answer_is_404() -> None:
     model = _Model(hold=True)
-    server = _server(model)
+    server = _server(model, thread_events=True)
     stream = await _started(await _post(server, user=1))
     key = json.loads((await _get(server, user=1)).content)["thread_id"]
 
@@ -477,7 +527,7 @@ async def test_a_running_body_names_its_run_and_no_message() -> None:
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("route", ["answer_events", "thread_events"])
 async def test_a_per_principal_record_never_shows_in_a_replay(route: str) -> None:
-    server = _server(_Model())
+    server = _server(_Model(), thread_events=True)
     done = await _answered(server)
     messages = await load_messages(done["thread_id"])
     assert any(m["id"] == "ag-ui-answers-shared-run" for m in messages)
@@ -714,7 +764,7 @@ async def test_a_shared_failed_regenerate_keeps_the_answer_for_every_reader() ->
 @pytest.mark.parametrize("route", ["answer_events", "thread_events"])
 async def test_following_a_regenerate_replays_no_previous_answer(route: str) -> None:
     model = _Model()
-    server = _server(model)
+    server = _server(model, thread_events=True)
     first = await _answered(server)
     messages = await load_messages(first["thread_id"])
     old_turn = next(m["id"] for m in messages if m["role"] == "user")

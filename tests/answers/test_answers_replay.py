@@ -48,6 +48,7 @@ def _server(model: _Model) -> AnswersServer:
         csrf_exempt=True,
         run_store=DefaultRunStore(),
         conversation_store=DefaultConversationStore(),
+        thread_events=True,
         config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
     )
 

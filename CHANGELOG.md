@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **An `AnswersServer` no longer replays an answer to a person who lost access to its subject.** Its
+  `threads/<id>/events/` route checked who owns the answer and never the skill's `subject`, so after
+  `subject` began to return `None` it still sent that person the answer, the prompt and the results of the
+  tool calls. The route is now off by default. Other users never got the answer, and shared answers were
+  never served there. **This breaks a client that calls the route directly, and an
+  `agents-web-components` element older than 0.21.0**: use `answers/<skill>/events/?subject=<id>`, which
+  runs `subject` on every request. `AnswersServer(thread_events=True)` mounts the route again, with the
+  owner as its only check. Without it, the mount's entry in an `AgentsDirectory` declares
+  `transport.resumable` false; see [The routes](https://artui.github.io/django-ag-ui/answers/#the-routes).
+
 ## [0.137.0] — 2026-12-30
 
 ### Added

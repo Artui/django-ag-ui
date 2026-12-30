@@ -50,7 +50,7 @@ _DEPS_REQUEST = "_ag_ui_answer_deps_request"
 class AnswersServer(AGUIServer):
     """A mount that serves one-click answers about a subject, and no free-form endpoint.
 
-    Mount it with ``path("answers/", answers.urls)``. It serves only three routes:
+    Mount it with ``path("answers/", answers.urls)``. It serves only these routes:
 
     - ``answers/<skill>/``: ``GET ?subject=<id>`` answers ``200 {thread_id, status, text,
       run_id, message_id, generated_at, degraded, can_regenerate}`` for the current answer,
@@ -60,8 +60,10 @@ class AnswersServer(AGUIServer):
       follow.
     - ``answers/<skill>/events/?subject=<id>&after=<n>``: follows the subject's current
       run, gated like ``GET``, for per-principal and shared skills alike.
-    - ``threads/<id>/events/``: follows a running per-principal answer, as on an
-      [`AGUIServer`][django_ag_ui.AGUIServer]. It never serves a shared answer.
+    - ``threads/<id>/events/``, only with ``thread_events=True``: follows a per-principal
+      answer's run by its thread id, as on an [`AGUIServer`][django_ag_ui.AGUIServer]. It
+      checks the owner and never the skill's ``subject``, so it still replays an answer to a
+      person who can no longer see its subject. It never serves a shared answer.
 
     There is no ``""`` POST, ``resume/`` or ``fork/``: the client never sends a
     ``RunAgentInput``. The server builds each run from the skill's prompt, with no
@@ -123,6 +125,7 @@ class AnswersServer(AGUIServer):
         service_specs: Any = None,
         provider: Any = None,
         config: AGUIConfig | None = None,
+        thread_events: bool = False,
         namespace: str = DEFAULT_NAMESPACE,
         id: str | None = None,
         name: str | None = None,
@@ -151,6 +154,7 @@ class AnswersServer(AGUIServer):
         self._shared_user = shared_user
         self._answer_instructions_for_request = instructions_for_request
         self._before_run = before_run
+        self._thread_events = thread_events
         conversations = AnswerConversations(conversation_store)
         self._answer_conversations = conversations
         named = list(read_only_tools)
@@ -231,12 +235,14 @@ class AnswersServer(AGUIServer):
             authorize=self._policy["authorize"],
             csrf_exempt=self._policy["csrf_exempt"],
         )
-        events = self._events_view(self._answers_run_store)
-        return [
+        patterns = [
             path("answers/<str:skill>/", answers, name="answer"),
             path("answers/<str:skill>/events/", answers, {"follow": True}, name="answer_events"),
-            path("threads/<str:thread_id>/events/", events, name="thread_events"),
         ]
+        if self._thread_events:
+            events = self._events_view(self._answers_run_store)
+            patterns.append(path("threads/<str:thread_id>/events/", events, name="thread_events"))
+        return patterns
 
     def _events_view(self, run_store: RunStore) -> EventsView:
         view = super()._events_view(run_store)
