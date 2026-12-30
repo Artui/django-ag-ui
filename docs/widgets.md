@@ -638,8 +638,8 @@ After the approval, a live widget gets a new recipe from the calls of this chat,
 
 !!! note "A value that moves is not followed"
     A path counts as lost when the new data still holds it and the new recipe freezes that path, one inside
-    it or one around it. A value the agent moves to a new path and leaves frozen there is not caught while
-    another stays bound. The
+    it or one around it. A value the agent moves to a new path and leaves frozen there, or writes as text
+    in a component, is not caught while another stays bound or a button still works. The
     agent's answer lists the paths that are frozen now and were not before, as `newlyFrozen`.
 
 ### What an open page sees
