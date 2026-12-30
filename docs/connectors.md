@@ -283,9 +283,13 @@ app-only is a `409` too.
 connector does not always allow yet under that `schemaHash` lists the server again too, with or
 without a `viewUri`, and stores the tool's read-only hint as listed: that hint is what can end
 the always-allow later. It is a `409` on `tools` when the server no longer lists the tool, or
-lists it under another `schemaHash` or audience. Only the newly allowed tool gets a new hint:
-another whose always-allow has ended still asks. A `PUT` with no `viewUri`, no `appOnly` and no
-new always-allow does not call the server.
+lists it under another `schemaHash` or audience. Of the tools sent without `viewUri`, only the
+newly allowed one gets a new hint: another whose always-allow has ended still asks. A `PUT` with
+no `viewUri`, no `appOnly` and no new always-allow does not call the server.
+
+The server is listed as the person saving. Where `credential_holder()` answers `AGENT`, a run can
+be signed in as the agent while that person is not, and their *Always allow* is then a `409` with
+`needs_sign_in` until they sign in too.
 
 **An always-allow that ended is still stored**, so sending the tool back with `alwaysAllowed`
 alone looks like any other save and does not renew it. A client marks the tool the person just
@@ -293,11 +297,14 @@ ticked with `"newAlwaysAllow": true`: that tool, and no other, is recorded as a 
 with the server listed again. `newAlwaysAllow` is a boolean, and `true` on a tool without
 `alwaysAllowed` is a `400` on `tools`. The approval card of agents-web-components 0.82.0 and
 older does not send it, so there the tool goes on asking until it is saved from the tools screen,
-whose `PUT` carries `viewUri`.
+whose `PUT` carries `viewUri`. **Any save of that screen renews**: a tool sent with both `viewUri`
+and `alwaysAllowed` gets the hint listed now, also where the person came to change another tool.
 
 When the server cannot be listed, the save fails as the test does (`409` `needs_sign_in`, `422`
 `refused`, `502` `unreachable`), within the connector's call deadline. Nothing is saved when
-any check fails, so no always-allow is stored on a hint nobody read.
+any check fails, so no always-allow is stored on a hint nobody read. A `PUT` is also a `409` on
+`tools` when another save changed the connector's tools after it began: a slow save never undoes a
+revoke made meanwhile.
 
 The editor's writes are CSRF-checked unless the mount passes `csrf_exempt=True`, and must
 be `application/json` (else `415`).

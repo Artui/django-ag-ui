@@ -8,14 +8,14 @@ import httpx2
 import pytest
 from asgiref.sync import sync_to_async
 from django.test import RequestFactory
-from django_spec_agents.connectors import ApprovedTool, snapshot_tool
+from django_spec_agents.connectors import ApprovedTool, CredentialHolder, snapshot_tool
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.agui_view import DjangoAGUIView
-from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount
+from django_ag_ui.connectors import ConnectorEditorView, ConnectorMount, connector_editor_view
 from tests.agent.test_agui_view import _drain
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore, connector
@@ -277,6 +277,49 @@ async def test_a_marked_yes_renews_the_ended_always_allow_of_that_tool_alone(
     assert await page.hints() == {"search": False, "send": True}
     assert (await page.run("search"), await page.run("send")) == ("ran", "asked")
     assert server.called == ["search"]
+
+
+@pytest.mark.parametrize(
+    ("change", "stored"),
+    [
+        ({"alwaysAllowed": False}, (["search", "send"], [], None)),
+        ({"allowed": False}, (["search"], ["send"], None)),
+        ({"viewUri": None}, (["search", "send"], ["send"], True)),
+    ],
+)
+async def test_a_tick_that_waited_on_the_server_does_not_undo_a_review_saved_meanwhile(
+    monkeypatch: pytest.MonkeyPatch, change: dict[str, Any], stored: tuple[Any, ...]
+) -> None:
+    server = _Server(monkeypatch, search=True, send=True)
+    search, send = server.approved("search"), server.approved("send", read_only=None)
+    page = await _page(search, send, always=("send",))
+    meanwhile = {**_sent(send, always=True), **change}
+    listing = connector_editor_view.list_server_tools
+
+    async def held_up(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(connector_editor_view, "list_server_tools", listing)
+        assert (await page.save([_sent(search), meanwhile])).status_code == 200
+        return await listing(*args, **kwargs)
+
+    monkeypatch.setattr(connector_editor_view, "list_server_tools", held_up)
+    response = await page.always_allow("search")
+    assert (response.status_code, json.loads(response.content)["field"]) == (409, "tools")
+    hint = (await page.hints())["send"]
+    assert (page.row.allowed_tools, page.row.always_allowed_tools, hint) == stored
+
+
+async def test_always_allow_on_an_agents_own_sign_in_needs_the_persons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _Server(monkeypatch, search=True)
+    page = await _page(server.approved("search"), signed_in=False)
+    agent = await sync_to_async(member)("agent", page.row.tenant)
+    page.mount.store.held[(page.row.pk, agent.pk)] = "token"
+    monkeypatch.setattr(type(page.row), "credential_holder", lambda row: CredentialHolder.AGENT)
+    response = await page.always_allow("search")
+    assert (response.status_code, json.loads(response.content)["status"]) == (409, "needs_sign_in")
+    assert await page.hints() == {"search": True}
+    assert server.heard == []
 
 
 @pytest.mark.parametrize("marked", [{}, {"newAlwaysAllow": False}])

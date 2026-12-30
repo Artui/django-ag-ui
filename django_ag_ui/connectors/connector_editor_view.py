@@ -35,6 +35,7 @@ from django_ag_ui.connectors.utils import (
 
 _logger = logging.getLogger("django_ag_ui.connectors")
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
+_REVIEWED_FIELDS = ("approved_tools", "allowed_tools", "always_allowed_tools")
 _ENTRY_FIELDS = ["name", "enabled", "approved_tools", "allowed_tools", "always_allowed_tools"]
 
 
@@ -183,7 +184,8 @@ class ConnectorEditorView:
             connector.created_by = user
         if not self._policy.can_write(request, connector):
             raise ConnectorRequestError("You may not add this connector.", status=403)
-        _save(connector)
+        _clean(connector)
+        connector.save()
         return connector
 
     def _reviewed(
@@ -226,11 +228,15 @@ class ConnectorEditorView:
         yeses: set[str],
     ) -> None:
         connector.name = _text(body, "name")
+        read = tuple(getattr(connector, field) for field in _REVIEWED_FIELDS)
         held = connector.get_approved_tools()
         connector.set_approved_tools(_approve(held, tools, live, yeses))
         connector.allowed_tools = sorted(t["name"] for t in tools if t["allowed"])
         connector.always_allowed_tools = sorted(t["name"] for t in tools if t["alwaysAllowed"])
-        _save(connector, ["name", "approved_tools", "allowed_tools", "always_allowed_tools"])
+        _clean(connector, updates=True)
+        with transaction.atomic(using=_write_database(connector)):
+            _refuse_if_reviewed_since(connector, read)
+            _save_fields(connector, ["name", *_REVIEWED_FIELDS])
         _read_again(connector, ["enabled"])
 
     def _toggle(self, request: HttpRequest, connector: Any) -> None:
@@ -392,19 +398,26 @@ def _is_tool(tool: Any) -> bool:
     )
 
 
-def _save(connector: Any, only: list[str] | None = None) -> None:
+def _refuse_if_reviewed_since(connector: Any, read: tuple[Any, ...]) -> None:
+    """Listing the server takes a while, and saving over a revoke made meanwhile would undo it."""
+    rows = type(connector)._base_manager.using(_write_database(connector)).select_for_update()
+    stored = rows.filter(pk=connector.pk).values_list(*_REVIEWED_FIELDS).first()
+    if stored is not None and stored != read:
+        message = (
+            "This connector's tools were changed while this was being saved: review them again."
+        )
+        raise ConnectorRequestError(message, status=409, field="tools")
+
+
+def _clean(connector: Any, *, updates: bool = False) -> None:
     try:
         connector.full_clean()
     except ValidationError as error:
         # A deleted row is checked as a new one, so its URL may be refused: that is a 404.
-        if only is not None and not _is_stored(connector):
+        if updates and not _is_stored(connector):
             raise _gone() from None
         field, messages = next(iter(error.message_dict.items()))
         raise ConnectorRequestError(" ".join(messages), field=field) from None
-    if only is None:
-        connector.save()
-    else:
-        _save_fields(connector, only)
 
 
 def _save_fields(connector: Any, fields: list[str]) -> None:
