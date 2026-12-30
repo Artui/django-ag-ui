@@ -30,7 +30,9 @@ class AnswerSkill:
     context, and the canonical ``id``. ``subject`` stays the gate on every read, and
     nothing else of its result is used. ``can_regenerate(request)`` decides whether the
     reader may regenerate; without it a shared skill refuses regenerate with 403 and a
-    per-principal skill allows it. See [Shared answers](answers.md#shared-answers).
+    per-principal skill allows it. On a mount with ``detach=True`` it also decides who may
+    cancel a shared answer's run, by the same rule; a person may always cancel their own
+    per-principal answer. See [Shared answers](answers.md#shared-answers).
 
     ``tools``, when given, names the only tools this skill's runs are offered: it narrows
     the mount's read-only set and never widens it. ``toolsets`` are this skill's own,

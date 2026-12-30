@@ -75,18 +75,25 @@ messages, state or context.
     - **`"running"`**: `text` is `""`, `message_id` and `generated_at` are `null`, and
       `run_id` is the run in progress.
 
+    An answer is `"done"` from the moment its run stores it, so a GET sent when a followed
+    run's response closes carries the answer, its date and `degraded`.
+
     `degraded` is true for an answer a [failed tool call](#degraded-answers) shaped, per-principal
     or shared, and false otherwise. `can_regenerate` says whether this reader may send
     `regenerate: true`. Each run stores these with its answer, so they outlive the run
     log; `run_id` and `generated_at` are `null` only for an answer stored without them.
 - **`POST answers/<skill>/`** with `{"subject": "<id>", "regenerate": false}` answers the
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
-  AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`.
+  AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`. For a moment
+  after a run stores its answer it still holds the thread: a plain POST then answers the
+  stored answer, and one with `regenerate: true` still answers 409.
 - **`GET answers/<skill>/events/?subject=<id>&after=<n>`** follows the subject's current
   run, replayed then tailed, as an `AGUIServer`'s
   [`threads/<id>/events/`](detached-runs.md) does. It runs the same `subject` check and key
   derivation as the GET, and answers 404 when there is no run. It serves per-principal and
   shared answers alike.
+- **`POST answers/<skill>/cancel/`** is mounted only with `detach=True`, and cancels the
+  answer's run. See [Detached answers](#detached-answers).
 - **`GET threads/<thread_id>/events/`** is mounted only with `thread_events=True`. It
   follows a per-principal answer's run by its thread id, and never serves a shared answer.
 
@@ -104,13 +111,53 @@ messages, state or context.
 
 `regenerate: true` runs the answer again under the same key. The stored answer stays
 until the new run completes, and only a completed run replaces it: a regenerate that
-fails, times out, is cancelled or loses its client leaves the previous answer, which
+fails, times out, is cancelled or, without [`detach=True`](#detached-answers), loses its client leaves the previous answer, which
 every GET and plain POST keep serving with its own `run_id` and `generated_at`. Send
 `regenerate: true` again to retry. An answer's first run that does not complete stores
 nothing, so the answer stays 404; a partial is never served. While a regenerate runs,
 `events/` replays only that run, never the answer it may replace. A skill's
 `can_regenerate(request)` decides who may regenerate: when it returns false, the POST
 answers 403 and the stored answer stays. Without one, a per-principal skill allows it.
+
+## Detached answers
+
+By default an answer's run lives inside its response: when the reader leaves, the run is
+cancelled and nothing is stored, so the next reader pays for it again. With `detach=True`
+the run finishes and its answer is stored, on a first run and on a regenerate, for
+per-principal and [shared](#shared-answers) skills alike:
+
+```python
+answers = AnswersServer(
+    read_only_registry,
+    skills=[AnswerSkill("explain-event", "Explain event {label}.", event_subject)],
+    conversation_store=ScopedConversationStore(store, scope="answers"),
+    run_store=run_store,
+    detach=True,
+)
+```
+
+It needs [`RUN_TIMEOUT_SECONDS`](configuration.md#run_timeout_seconds), since a run nobody returns to needs an
+end of its own; without it the mount is refused at construction (`ImproperlyConfigured`).
+It also needs ASGI, as [any detached run](detached-runs.md#detach-a-run) does. A reader who
+comes back finds the answer `"running"`, follows it through `events/`, or finds it `"done"`.
+
+Closing the request no longer stops the run, so the mount serves a route that does.
+**`POST answers/<skill>/cancel/`** with `{"subject": "<id>"}` runs the same authorization,
+`subject` check and key derivation as the GET, and is checked by CSRF as the answer's POST
+is. `throttle` does not apply to it. It answers:
+
+| Status | When |
+| --- | --- |
+| `202 {"thread_id", "cancel_requested": true}` | The cancel is recorded. The run acts on it the next time it renews its lease, about every ten seconds, and stores nothing, so a previous answer stays. |
+| `400` | The body names no `subject`. |
+| `403` | The answer is shared and this reader may not cancel it. |
+| `404` | The skill is unknown, `subject` refuses the reader, or the answer has no run in progress. A run that has stored its answer is no longer in progress. |
+
+**Who may cancel.** A person may always cancel the run of their own per-principal answer,
+whatever `can_regenerate` says. A shared answer's run may have other readers waiting on it,
+so only a reader whom the skill's `can_regenerate` admits may cancel it. A shared skill
+without one refuses everyone, the reader who started the run included, and the run ends by
+itself or at `RUN_TIMEOUT_SECONDS`.
 
 ## The key
 
@@ -161,8 +208,8 @@ tool is external (its result would come from outside the run), returns the tool 
 goes on to answer without it, so an answer run always completes or fails and never parks.
 Both refusals count as [failed calls](#degraded-answers).
 
-`throttle=` applies to every POST, since each one may be a paid run; a GET is never
-throttled.
+`throttle=` applies to every POST to `answers/<skill>/`, since each one may be a paid run; a
+GET and a [cancel](#detached-answers) are never throttled.
 
 ### Tools per skill
 
@@ -203,8 +250,8 @@ Three hooks take the per-request decisions a chat mount's hooks take, adapted to
 server builds:
 
 - **`instructions_for_request(request)`** returns this run's instructions, in place of
-  `instructions=`. It is called off the event loop on every GET, POST and
-  `answers/<skill>/events/` request, since its text is part of the key, so keep it cheap.
+  `instructions=`. It is called off the event loop on every GET, POST,
+  `answers/<skill>/events/` and `answers/<skill>/cancel/` request, since its text is part of the key, so keep it cheap.
   A changed text is a new answer. The mount's `instructions=` stays in the key too, so
   changing it is also a new answer, though the run reads only the hook's text.
 - **`deps_factory(request)`** returns the run's `ctx.deps`. The request it receives has
@@ -268,7 +315,7 @@ answers = AnswersServer(
 ```
 
 - **`subject(request, subject_id)` is the gate.** It runs under the reader on every GET,
-  POST and `answers/<skill>/events/` request. `None` answers 404, and nothing else of its
+  POST, `answers/<skill>/events/` and `answers/<skill>/cancel/` request. `None` answers 404, and nothing else of its
   result is used.
 - **`shared_subject(subject_id)` is what everyone may be told.** It takes no request, so
   one reader's view of the subject never reaches another. Its `label`, `version` and
@@ -321,7 +368,7 @@ per-principal and shared alike, so a page that cares can show a note.
 There is no automatic retry, since every retry would be another paid run. A degraded
 answer stays until a new version or a changed prompt replaces it, or until a reader whom
 `can_regenerate` admits regenerates it after you fix the cause. Without `can_regenerate`,
-regenerate on a shared skill answers 403.
+regenerate on a shared skill answers 403, and so does a [cancel](#detached-answers).
 
 A degraded answer usually means a tool that fails under the shared identity. The audit
 entry names it: move that data into `shared_subject`'s `context`, or turn on

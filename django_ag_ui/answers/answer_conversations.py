@@ -41,7 +41,10 @@ class AnswerConversations:
             return None
         content = _content(message)
         return AnswerRecord(
-            tuple(content["failed_tools"]), content.get("generated_at"), content.get("run_id")
+            tuple(content["failed_tools"]),
+            content.get("generated_at"),
+            content.get("run_id"),
+            completed=content.get("completed") is True,
         )
 
     async def wrote(self, thread_id: str, run_id: str, *, request: HttpRequest) -> bool:
@@ -58,6 +61,7 @@ class AnswerConversations:
                 "failed_tools": sorted(set(failed)),
                 "generated_at": timezone.now().isoformat(),
                 "run_id": run.run_id,
+                "completed": True,
             }
             message = {
                 "id": RECORD_ID,

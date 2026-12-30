@@ -57,9 +57,13 @@ class AnswersServer(AGUIServer):
       ``status`` being ``"done"`` or ``"running"``, or 404. ``POST {subject, regenerate?}``
       answers the stored answer when it is current, else streams a new run's AG-UI events.
       A POST while the answer runs answers 409 with its ``thread_id``, for ``events/`` to
-      follow.
+      follow. An answer is ``"done"`` from the moment its run stores it.
     - ``answers/<skill>/events/?subject=<id>&after=<n>``: follows the subject's current
       run, gated like ``GET``, for per-principal and shared skills alike.
+    - ``answers/<skill>/cancel/``, only with ``detach=True``: ``POST {subject}``, gated like
+      ``GET``, records a cancel for the answer's run and answers 202, or 404 with no run in
+      progress. A shared answer's run is cancelled only by whom the skill's
+      ``can_regenerate`` admits; anyone else gets 403.
     - ``threads/<id>/events/``, only with ``thread_events=True``: follows a per-principal
       answer's run by its thread id, as on an [`AGUIServer`][django_ag_ui.AGUIServer]. It
       checks the owner and never the skill's ``subject``, so it still replays an answer to a
@@ -77,10 +81,14 @@ class AnswersServer(AGUIServer):
     version, so each user has their own answers and a changed version, prompt or
     instructions is a new answer. ``regenerate`` runs it again; only a run that completes
     replaces the stored answer, and a first run that does not stores none. ``throttle``
-    applies to every POST, since each one may be a paid run, and runs before the subject
+    applies to every POST that may start a paid run, and runs before the subject
     resolves. ``before_run(request, skill, key, run_id)``, when given, runs
     after it, before a POST starts a run, off the event loop; a response it returns refuses
     the run.
+
+    ``detach=True`` lets a run finish and store its answer after its reader disconnects;
+    without it the run is cancelled and stores nothing. It needs ``RUN_TIMEOUT_SECONDS`` and
+    is refused at construction without. See [Detached answers](answers.md#detached-answers).
 
     ``instructions_for_request`` and ``deps_factory`` are as on an ``AGUIServer``, with two
     differences. The request ``deps_factory`` receives has the built ``RunAgentInput`` as its
@@ -126,6 +134,7 @@ class AnswersServer(AGUIServer):
         provider: Any = None,
         config: AGUIConfig | None = None,
         thread_events: bool = False,
+        detach: bool = False,
         namespace: str = DEFAULT_NAMESPACE,
         id: str | None = None,
         name: str | None = None,
@@ -155,6 +164,7 @@ class AnswersServer(AGUIServer):
         self._answer_instructions_for_request = instructions_for_request
         self._before_run = before_run
         self._thread_events = thread_events
+        self._detach = detach
         conversations = AnswerConversations(conversation_store)
         self._answer_conversations = conversations
         named = list(read_only_tools)
@@ -182,6 +192,8 @@ class AnswersServer(AGUIServer):
             name=name,
             description=description,
         )
+        if detach and not self._config.run_timeout_seconds:
+            raise ImproperlyConfigured("AnswersServer(detach=True) needs RUN_TIMEOUT_SECONDS")
         self._refuse_gated(registry, named)
         for skill in skills:
             if skill.shared:
@@ -231,6 +243,7 @@ class AnswersServer(AGUIServer):
             instructions=self._view._resolve_instructions(),
             instructions_for_request=self._answer_instructions_for_request,
             before_run=self._before_run,
+            detach=self._detach,
             get_user=self._policy["get_user"],
             authorize=self._policy["authorize"],
             csrf_exempt=self._policy["csrf_exempt"],
@@ -239,6 +252,10 @@ class AnswersServer(AGUIServer):
             path("answers/<str:skill>/", answers, name="answer"),
             path("answers/<str:skill>/events/", answers, {"follow": True}, name="answer_events"),
         ]
+        if self._detach:
+            patterns.append(
+                path("answers/<str:skill>/cancel/", answers, {"cancel": True}, name="answer_cancel")
+            )
         if self._thread_events:
             events = self._events_view(self._answers_run_store)
             patterns.append(path("threads/<str:thread_id>/events/", events, name="thread_events"))
