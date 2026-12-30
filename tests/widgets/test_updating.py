@@ -755,7 +755,7 @@ async def test_an_update_that_cannot_be_made_live_leaves_the_widget_and_says_why
 
 
 @pytest.mark.parametrize("way", ["posted", "loaded"])
-@pytest.mark.parametrize("edited", [{"title": "Mine"}, {"version": 2}, {"widget_id": "77"}])
+@pytest.mark.parametrize("edited", [{"title": "Mine"}, {"version": 2}, {"widget_id": "0"}])
 async def test_arguments_edited_on_the_card_write_nothing(edited: Any, way: str) -> None:
     ana = await person("ana")
     widget = await saved(ana)

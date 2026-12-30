@@ -126,6 +126,9 @@ Pass it as `HostServer(registry, deps_factory=build_deps)`. A tool then reads `c
 A [saved widget](widgets.md)'s own endpoints build the deps too, with no run. There it is the name of their
 route, such as `widget_refresh`, so compare it with the names you mean.
 
+To refuse a run by its kind, use [`before_run=`](configuration.md#before_run), where
+`request.resolver_match.url_name` is `endpoint`, `resume` or `fork`.
+
 What it does not cover:
 
 - **A person's queued run reads `headless`.** With `firing_queue=`, a detached browser run is
