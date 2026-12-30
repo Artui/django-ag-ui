@@ -255,6 +255,69 @@ async def test_without_a_log_the_note_of_a_killed_retry_is_stored_once(
     assert thread.told().count("a note") == 1
 
 
+@pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+@pytest.mark.parametrize("mount", ["steps-alone", "anonymous", "pruned"])
+@pytest.mark.parametrize("keep", [1, 2, 3, 4])
+async def test_without_a_log_a_note_is_stored_once_after_a_later_prompt_was_sent_again(
+    mount: str, keep: int, killed: bool
+) -> None:
+    thread = await _logless(mount, lambda _keep: _copying(keep), alike=False)
+    await thread.turn("m1", notes=[["a note", "another"]])
+    await thread.turn("m2", source="m1", killed=killed)
+    await thread.turn("again", source="m2", posted=[_user("m2", "m2")], notes=[])
+    if mount == "pruned":
+        await StoredRunEvent.objects.all().adelete()
+
+    await thread.turn("m3", source="m2", notes=[])
+
+    turn = ["m1", "call", "result", "a note", "another", "answer"]
+    assert thread.short() == [*turn, "m2", "call", "result", "answer", "m3", "answer"]
+
+
+@pytest.mark.parametrize("mount", ["steps-alone", "anonymous", "pruned"])
+async def test_without_a_log_the_answer_of_another_branch_goes_where_a_compaction_left_a_note(
+    mount: str,
+) -> None:
+    thread = await _logless(mount, lambda _keep: _copying(2), alike=False)
+    await thread.turn("m1", notes=[["a note", "another"]])
+    await thread.turn("m2", source="m1")
+    await thread.turn("again", source="m1", posted=[_user("m1", "m1")], notes=[])
+    other = thread.told()[-1]
+    if mount == "pruned":
+        await StoredRunEvent.objects.all().adelete()
+
+    await thread.turn("m3", source="m2", notes=[])
+
+    assert other not in thread.told()
+    assert thread.short() == [
+        *["m1", "a note", "another"],
+        *["m2", "call", "result", "answer", "m3", "answer"],
+    ]
+
+
+@pytest.mark.parametrize("killed", [False, True], ids=["saved", "killed"])
+@pytest.mark.parametrize("mount", ["steps-alone", "anonymous", "pruned"])
+@pytest.mark.parametrize(("strategy", "keep"), [(_summarizing, 5), (_copying, 2), (_copying, 5)])
+async def test_without_a_log_a_prompt_sent_again_twice_after_a_compaction_keeps_the_turns_before_it(
+    mount: str, strategy: Any, keep: int, killed: bool
+) -> None:
+    thread = await _logless(mount, lambda _keep: strategy(keep), alike=False)
+    await thread.turn("m1", notes=[])
+    await thread.turn("m2", source="m1", notes=[])
+    asked = [_user("m3", "m3")]
+    await thread.turn("m3", source="m2", killed=killed, notes=[["a note"], []])
+    await thread.turn("again", source="m3", posted=asked, killed=killed, notes=[])
+    await thread.turn("third", source="again", posted=asked, killed=killed, notes=[])
+    await thread.turn("m4", source="third", notes=[])
+    if mount == "pruned":
+        await StoredRunEvent.objects.all().adelete()
+
+    await thread.turn("m5", source="third", notes=[])
+
+    turns = [["m1", "answer"], ["m2", "answer"], ["m3", "answer"], ["m5", "answer"]]
+    assert thread.short() == [said for turn in turns for said in turn]
+
+
 @pytest.mark.parametrize(
     ("strategy", "notes"),
     [pytest.param(None, [], id="whole"), pytest.param(_sliding, [[]], id="its-call-kept")],

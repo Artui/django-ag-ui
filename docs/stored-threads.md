@@ -47,6 +47,9 @@ The last line of the table is the weak one. Nothing stored says what the run beg
 from messages that a compaction may have removed. A fault found there is better fixed by storing what was missing than by
 a finer guess.
 
+A summary in the history says that it was compacted. A prompt sent again can cut that summary off, so a prompt that the
+snapshot lists and the history lacks says it too.
+
 `steps_of` reads the steps. The log has them as they were streamed, and the step snapshot adds what is never streamed.
 
 ## What was decided
