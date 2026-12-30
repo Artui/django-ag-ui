@@ -152,7 +152,7 @@ async def test_the_answers_mounts_own_routes_still_follow_the_answer(
 async def test_no_other_chat_route_gives_an_answer_by_its_thread_or_run() -> None:
     site = _Site()
     done = await site.answered()
-    ids = {"thread_id": done["thread_id"], "run_id": done["run_id"]}
+    ids = {"thread_id": done["thread_id"], "resume_from": done["run_id"]}
     posted, said = _chat("t1", "r1"), {}
 
     for pattern in site.chat.urls[0]:
@@ -161,6 +161,7 @@ async def test_no_other_chat_route_gives_an_answer_by_its_thread_or_run() -> Non
             said[pattern.name, body is None] = await _sent(site.chat, pattern.name, body, **kwargs)
 
     assert {name for name, _ in said} >= {"resume", "fork", "runs", "threads", "thread_tasks"}
+    assert done["run_id"] in said["resume", False][1]
     told = {name: body for name, (_, body) in said.items() if name[0] != "endpoint"}
     assert not [name for name, body in told.items() if _SAID in body or "Explain" in body]
 
@@ -179,7 +180,7 @@ async def test_no_chat_route_gives_an_answer_that_is_still_being_written() -> No
     running = json.loads((await _sent(site.answers, "answer", skill="explain"))[1])
     assert running["status"] == "running"
     site.visible = False
-    ids = {"thread_id": running["thread_id"], "run_id": running["run_id"]}
+    ids = {"thread_id": running["thread_id"], "resume_from": running["run_id"]}
     routes = [p for p in site.chat.urls[0] if p.name != "thread_cancel"]
     cancel = [p for p in site.chat.urls[0] if p.name == "thread_cancel"]
     posted, said = _chat(running["thread_id"], "r1"), {}
@@ -193,4 +194,5 @@ async def test_no_chat_route_gives_an_answer_that_is_still_being_written() -> No
 
     assert said["thread_events", True][0] == 404
     assert said["endpoint", False][0] == 409
+    assert running["run_id"] in said["resume", False][1]
     assert not [n for n, (_, body) in said.items() if _SAID in body or "Explain" in body]
