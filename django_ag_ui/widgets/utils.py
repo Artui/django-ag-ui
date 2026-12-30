@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from django.http import HttpRequest
@@ -11,6 +11,7 @@ from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.surface_actions import surface_actions
 from django_spec_agents.widgets.apply_path_outcomes import apply_path_outcomes
 from django_spec_agents.widgets.recipe import Recipe, RecipeError
+from django_spec_agents.widgets.recipe.utils import pointer_tokens
 from django_spec_agents.widgets.types.replay_result import ReplayResult
 from django_spec_agents.widgets.types.replay_status import ReplayStatus
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
@@ -19,6 +20,14 @@ from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 from django_spec_agents.widgets.widget_refresh_interval import widget_refresh_interval
 
+from django_ag_ui.constants import A2UI_VERSION_1_0
+from django_ag_ui.widgets.widget_request_error import WidgetRequestError
+
+READ_WIDGET_TOOL_NAME = "read_widget"
+UPDATE_WIDGET_TOOL_NAME = "update_widget"
+WIDGET_REFUSAL = "This widget is not available to the person you are talking to."
+QUOTED_CHARS = 200
+_NOT_1_0 = "only a surface drawn in A2UI 1.0 can be saved; this one's catalog does not declare 1.0"
 _SHOWN_FILE = re.compile(r"(?:^|/)attachments/([^/?#\s]+)/")
 
 
@@ -138,6 +147,65 @@ def may_save(
     return policy.can_write(request, blank_widget(policy, request, scope, mode, **content))
 
 
+def may_write(policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractWidget) -> bool:
+    """Whether the policy admits a write of ``widget``; no if it reads a recipe nobody can."""
+    try:
+        return bool(policy.can_write(request, widget))
+    except RecipeError:
+        if widget.mode != WidgetMode.LIVE or readable_recipe(widget) is not None:
+            raise
+        return False
+
+
+def lost_paths(widget: AbstractWidget, recipe: Recipe) -> list[str]:
+    """What ``widget`` refreshes and ``recipe`` freezes: the path, one inside it or one around."""
+    old = readable_recipe(widget)
+    frozen = [pointer_tokens(pointer) for pointer in recipe.frozen]
+    return [
+        pointer
+        for pointer in ([] if old is None else sorted(old.paths))
+        if any(_overlap(pointer_tokens(pointer), tokens) for tokens in frozen)
+    ]
+
+
+def newly_frozen(widget: AbstractWidget, recipe: Recipe) -> list[str]:
+    """The paths ``recipe`` freezes that no frozen path of ``widget`` held before."""
+    old = readable_recipe(widget)
+    before = [] if old is None else [pointer_tokens(pointer) for pointer in old.frozen]
+    return [
+        pointer
+        for pointer in sorted(recipe.frozen)
+        if not any(pointer_tokens(pointer)[: len(tokens)] == tokens for tokens in before)
+    ]
+
+
+def lost_buttons(widget: AbstractWidget, operations: Any, actions: Collection[str]) -> list[str]:
+    """The buttons ``widget`` binds that ``operations`` still draw and ``actions`` leave out."""
+    return [name for name in surface_actions(operations) if name in widget.actions.keys() - actions]
+
+
+def _overlap(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+    """Whether two pointers are equal or one is inside the other."""
+    shorter = min(len(one), len(other))
+    return one[:shorter] == other[:shorter]
+
+
+def refuse_unless_1_0(operations: list[dict[str, Any]]) -> None:
+    """Raise for a surface in another version of A2UI, which no saved widget holds."""
+    if any(operation.get("version") != A2UI_VERSION_1_0 for operation in operations):
+        raise WidgetRequestError(400, _NOT_1_0)
+
+
+def storable(text: str) -> bool:
+    """Whether a database column takes it: no NUL, and no half of a surrogate pair."""
+    return not any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in text)
+
+
+def quoted(text: str) -> str:
+    """Another person's text as a short quotation on one line."""
+    return repr(text if len(text) <= QUOTED_CHARS else f"{text[: QUOTED_CHARS - 3]}...")
+
+
 def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, list[str]]:
     """The modes this caller may try in each scope, none where the policy refuses a write."""
     offered: dict[str, list[str]] = {}
@@ -158,15 +226,9 @@ def row_rights(
     """What a row says this caller may do to ``widget``; its buttons are checked only by a move."""
     live = widget.mode == WidgetMode.LIVE
     recipe = readable_recipe(widget)
-    unreadable = live and recipe is None
-    try:
-        writable = bool(policy.can_write(request, widget))
-    except RecipeError:
-        if not unreadable:
-            raise
-        writable = False
+    writable = may_write(policy, request, widget)
     rights: dict[str, Any] = {"scopes": [], "deletable": writable}
-    if not writable or unreadable:
+    if not writable or (live and recipe is None):
         return rights
     moved = copy.copy(widget)
     if widget.scope == WidgetScope.SHARED:
@@ -183,14 +245,25 @@ def row_rights(
 
 
 __all__ = [
+    "QUOTED_CHARS",
+    "READ_WIDGET_TOOL_NAME",
+    "UPDATE_WIDGET_TOOL_NAME",
+    "WIDGET_REFUSAL",
     "blank_widget",
     "is_saver",
+    "lost_buttons",
+    "lost_paths",
     "may_save",
+    "may_write",
+    "newly_frozen",
     "offered_modes",
+    "quoted",
     "readable_recipe",
     "refresh_seconds",
+    "refuse_unless_1_0",
     "row_rights",
     "shown_operations",
+    "storable",
     "widget_actions",
     "widget_paths",
     "widget_row",

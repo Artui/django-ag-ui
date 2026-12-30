@@ -27,12 +27,19 @@ from django_spec_agents.widgets.types.widget_scope import WidgetScope
 from django_spec_agents.widgets.widget_data import widget_data
 
 from django_ag_ui.agent.types.widget_tools import WidgetTools
-from django_ag_ui.constants import A2UI_VERSION_1_0
 from django_ag_ui.widgets.find_drawn_surface import find_drawn_surface
 from django_ag_ui.widgets.save_key import SaveKey
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
-from django_ag_ui.widgets.utils import may_save, shown_files
+from django_ag_ui.widgets.utils import (
+    lost_buttons,
+    lost_paths,
+    may_save,
+    quoted,
+    refuse_unless_1_0,
+    shown_files,
+    storable,
+)
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 
 _logger = logging.getLogger("django_ag_ui.widgets")
@@ -42,7 +49,12 @@ _FAILED = frozenset(
 )
 _BIND_FAILED = frozenset({BindStatus.TIMED_OUT, BindStatus.MODEL_FAILED})
 _SAVE_KEY = re.compile(r"[A-Za-z0-9_-]{1,128}")
-_NOT_1_0 = "only a surface drawn in A2UI 1.0 can be saved; this one's catalog does not declare 1.0"
+_NOT_NOW = "the widget could not be made live now; try again"
+_LOST_PATH = (
+    "{} would stop refreshing: call the tool that gives it, draw the widget again with "
+    "render_a2ui, then update it"
+)
+_LOST_BUTTON = "the button {} would stop working, since no tool could be bound to it this time"
 
 
 class WidgetSaver:
@@ -93,30 +105,46 @@ class WidgetSaver:
         )
         if surface is None:
             raise WidgetRequestError(404, "no stored run drew that surface")
-        if any(operation.get("version") != A2UI_VERSION_1_0 for operation in surface.operations):
-            raise WidgetRequestError(400, _NOT_1_0)
+        refuse_unless_1_0(surface.operations)
+        if mode is WidgetMode.LIVE and not await sync_to_async(may_save, thread_sensitive=True)(
+            self._policy,
+            request,
+            scope,
+            mode,
+            title=fields["title"].strip(),
+            operations=surface.operations,
+            catalog_id=_catalog_id(surface.operations),
+        ):
+            raise WidgetRequestError(403, "this caller may not save a widget here")
+        draft = await self.draft(
+            request, surface, fields["title"], scope, mode, timezone=fields["timezone"]
+        )
+        return await sync_to_async(self._write, thread_sensitive=True)(request, draft, key)
+
+    async def draft(
+        self,
+        request: HttpRequest,
+        surface: DrawnSurface,
+        title: str,
+        scope: WidgetScope,
+        mode: WidgetMode,
+        *,
+        timezone: str,
+        replaced: AbstractWidget | None = None,
+    ) -> WidgetDraft:
+        """What to save of ``surface``; refused if ``replaced`` would lose a path or a button."""
+        refuse_unless_1_0(surface.operations)
         recipe, actions = None, {}
         if mode is WidgetMode.LIVE:
-            if not await sync_to_async(may_save, thread_sensitive=True)(
-                self._policy,
-                request,
-                scope,
-                mode,
-                title=fields["title"].strip(),
-                operations=surface.operations,
-                catalog_id=_catalog_id(surface.operations),
-            ):
-                raise WidgetRequestError(403, "this caller may not save a widget here")
-            recipe, actions = await self._compile(request, surface, fields["timezone"], scope)
-        draft = WidgetDraft(
-            title=fields["title"],
+            recipe, actions = await self._compile(request, surface, timezone, scope, replaced)
+        return WidgetDraft(
+            title=title,
             scope=scope,
             mode=mode,
             operations=surface.operations,
             recipe=recipe,
             actions=actions,
         )
-        return await sync_to_async(self._write, thread_sensitive=True)(request, draft, key)
 
     def _write(
         self, request: HttpRequest, draft: WidgetDraft, key: SaveKey | None
@@ -131,7 +159,12 @@ class WidgetSaver:
         return widget
 
     async def _compile(
-        self, request: HttpRequest, surface: DrawnSurface, timezone: str, scope: WidgetScope
+        self,
+        request: HttpRequest,
+        surface: DrawnSurface,
+        timezone: str,
+        scope: WidgetScope,
+        replaced: AbstractWidget | None,
     ) -> tuple[Recipe, dict[str, ActionBinding]]:
         """The recipe and the buttons' bindings, worked out side by side within one deadline."""
         await self._throttled(request)
@@ -170,10 +203,14 @@ class WidgetSaver:
         actions = bound.actions | hosts
         unshared = scope is WidgetScope.SHARED and bool(compiled.frozen)
         dead = not compiled.is_live and not actions
-        if (compiled.status in _FAILED and (unshared or not compiled.is_live)) or (
-            dead and bound.status in _BIND_FAILED
-        ):
-            raise WidgetRequestError(503, "the widget could not be made live now; try again")
+        failed, unasked = compiled.status in _FAILED, bound.status in _BIND_FAILED
+        if (failed and (unshared or not compiled.is_live)) or (dead and unasked):
+            raise WidgetRequestError(503, _NOT_NOW)
+        if replaced is not None:
+            if paths := lost_paths(replaced, compiled.recipe):
+                raise _lost(_LOST_PATH, paths, failed)
+            if buttons := lost_buttons(replaced, surface.operations, actions):
+                raise _lost(_LOST_BUTTON, buttons, unasked)
         if dead:
             message = "nothing in this widget can be refreshed or acted on"
             raise WidgetRequestError(400, message, field="mode")
@@ -202,9 +239,11 @@ def _catalog_id(operations: list[dict[str, Any]]) -> str:
     return next((body["catalogId"] for body in created if body.get("catalogId")), "")
 
 
-def _storable(text: str) -> bool:
-    """Whether a database column takes it: no NUL, and no half of a surrogate pair."""
-    return not any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in text)
+def _lost(message: str, names: list[str], failed: bool) -> WidgetRequestError:
+    """The refusal that names them, or the one to try again where the model never answered."""
+    if failed:
+        return WidgetRequestError(503, _NOT_NOW)
+    return WidgetRequestError(400, message.format(", ".join(map(quoted, names[:5]))))
 
 
 def _checked(body: dict[str, Any]) -> dict[str, str]:
@@ -215,7 +254,7 @@ def _checked(body: dict[str, Any]) -> dict[str, str]:
     fields: dict[str, str] = {}
     for name in _FIELDS:
         value = body.get(name, "live" if name == "mode" else None)
-        if not isinstance(value, str) or not value.strip() or not _storable(value):
+        if not isinstance(value, str) or not value.strip() or not storable(value):
             raise WidgetRequestError(400, f"{name} must be a non-empty string", field=name)
         fields[name] = value
     if fields["scope"] not in list(WidgetScope):

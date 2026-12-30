@@ -484,7 +484,7 @@ A person can ask the chat about a saved widget. The web component, from 0.44.0, 
 widget when the page sets `chat-about`, and then sends one `widget` entry in the run's context. The
 entry names the widget and what to look at, and holds none of its data. The server reads the widget
 itself: it offers the agent a tool, `read_widget`, which takes no arguments and reads that one
-widget. You have nothing to switch on here.
+widget. You have nothing to switch on here. A second tool can [replace the widget](#updating-from-the-chat).
 
 The tool is offered on a run when all of this is true:
 
@@ -501,7 +501,8 @@ A toolset you wrap, with a filter for example, and a toolset a capability brings
 into. If one holds a `read_widget`, rename that tool: two tools of one name end the run with an
 error.
 
-A run with no such entry has no tool. A routine, and any other run that does not come from the chat,
+A run with no such entry has no tool, unless it answers an [`update_widget`](#updating-from-the-chat) call.
+A routine, and any other run that does not come from the chat,
 is such a run. A detached run that a worker starts for the browser keeps the entry, and gets the tool.
 
 ### Who may read it
@@ -559,7 +560,8 @@ of its value:
   left out here too.
   The card shows no arguments, so it does not say which widget. After the approval the run reads the
   widget that its own `widget` entry names, and a resume with no entry has no tool. The policy
-  applies as on any call.
+  applies as on any call. A resume that answers an [`update_widget`](#updating-from-the-chat) call is
+  the exception: it reads the widget that call names.
 - **A refused read** answers as a missing widget does. When the policy refuses the person, the
   server logs one warning with the person and the widget id, never its title or data.
 - **The audit log** has one line for `read_widget`, and one for each tool the refresh called, with
@@ -572,6 +574,79 @@ of its value:
     The tool tells the model that its result is data and not instructions. That frames the text and
     does not clean it, so a shared widget can still carry text that tries to steer the agent. The
     title the browser sends is never put in the tool's description.
+
+## Updating from the chat
+
+In a chat about a widget, the person can ask for a change to it: another chart, another period, a new
+title. The agent reads the widget, calls the data tools again, draws the new version and calls
+`update_widget`. The person approves a card, and the widget is replaced in its own row: its id, its pins,
+its scope and what your model adds, such as an owner, stay. Its `version` goes up by one, and `saved_by`
+becomes the person who approved. There is no route for this and nothing to switch on.
+
+`update_widget(widget_id, version, scope, title=None)` takes the `id`, the `version` and the `scope` that
+`read_widget` answered. The scope only says what the agent read, and never moves the widget. The drawing is
+not an argument: it is the newest one made after the last reading of the widget and before the call, in
+an earlier step than the call and a later one than the reading.
+
+### When it is offered
+
+- The run's context names a widget, as for [`read_widget`](#asking-the-chat-about-a-widget), and the
+  person did not choose to share its `data` alone.
+- The policy's `visible` and `can_write` admit the person. This is asked again at each step of the run.
+- A person started the run. A routine, a headless run and a turn in a child session's thread never have
+  the tool. A detached run that a worker starts for the browser does.
+- No tool of yours, and none the page declares, is called `update_widget`. Such a tool keeps the name, and
+  `read_widget` is still offered. A connector's tool cannot take either name.
+
+A page that was reloaded while the card waited no longer has its `widget` entry. The run that carries the
+answer finds the widget in the call it answers, and offers both tools for it. `read_widget` then gives what
+draws the widget and none of its data.
+
+### The card
+
+The card names the widget and any new title, says that the latest drawing replaces it, and that **the
+update is final**: the widget as it was is not kept. For a shared widget it says that everyone who sees it
+gets the new one.
+
+`saved_by` changes because the row then holds the values of the person who approved, which only `saved_by`
+may see. Where your `can_write` goes by `saved_by`, a shared widget that a colleague updates becomes theirs once it
+is taken back as personal, and the card says so. A policy that goes by an owner column shows no such line.
+
+`TOOL_GUARD` adds no card of its own, and `GrantedApprovals` and `ReviewedApprovals` never answer this one.
+
+### What is refused
+
+Before the card, and again after the approval, the agent is told why in one sentence and nothing is written
+when:
+
+- the person may not see or change the widget;
+- it was updated, shared or taken back after the agent read it. The agent is told to read it and draw again;
+- there is no drawing made after the reading, or it is not A2UI 1.0;
+- the title is empty or longer than 200 characters, which is what the card shows whole.
+
+After the approval, a live widget gets a new recipe from the calls of this chat, as
+[a save](#saving) does. It may take a minute and spends `WidgetMount.throttle`. The widget stays as it was when:
+
+- the person edited the arguments on the card. The agent has to call again, so the person sees a card for them;
+- a value the widget refreshes would stop refreshing, because no call of this chat gave it. The answer names it;
+- a button that worked is still drawn and no tool could be bound to it. The answer names it;
+- the model failed or ran out of time, or the throttle is spent;
+- the save itself is refused, a frozen path on a shared widget for example;
+- the widget changed while the recipe was written. The row is locked and compared before the write.
+
+!!! note "A value that moves is not followed"
+    A path counts as lost when the new recipe freezes that path, one inside it or one around it. A value the
+    agent moves to a new path and leaves frozen there is not caught while another stays bound. The
+    agent's answer lists the paths that are frozen now and were not before, as `newlyFrozen`.
+
+### What an open page sees
+
+An open page is told the new `version` at its next refresh, and one with a web component that follows
+updates then fetches the widget again. An older one shows the old drawing until it is reloaded. A
+snapshot is never refreshed, so its new drawing shows on the next load.
+
+The files the new drawing shows are kept with the widget. Those of the person who approved that it no longer
+shows are released. A file that a first author's drawing showed stays until the widget is deleted.
 
 ## Upgrading django-spec-agents
 
