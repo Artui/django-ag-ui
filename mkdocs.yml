@@ -119,6 +119,7 @@ nav:
   - A2UI surfaces: a2ui.md
   - Saved widgets: widgets.md
   - MCP Apps views: mcp-apps.md
+  - Recipes: recipes.md
   - Key concepts: concepts.md
   - How a thread is stored: stored-threads.md
   - API reference: api.md
