@@ -808,8 +808,15 @@ the history the model reads:
   a run of that branch is resumed.
 - **A prompt that is sent again cuts the thread there**, and what followed it goes. If it was edited, its old text and
   its old answer go too. One that is unchanged and has a new prompt after it cuts nothing.
-- **What your code changed in the stored thread stays**, a prompt or an answer that it added, reworded or took out. The
-  model goes on from its own history, so until a compaction removes a message there, it reads that message as it was.
+- **What your code changed in the stored thread stays**, a prompt or an answer that it added, reworded or took out.
+- **The model reads what your code left of a prompt or an answer**, not the text it deleted or reworded. A prompt that
+  your code added is stored and shown, and is not sent to the model.
+
+The model goes on from its own history, with those changes made in it. Where that history holds a summary that may tell
+of the old text, the model reads the stored thread instead, in full, and the run may compact it again. A tool call
+that your code took out can stay in what the model reads, with its result. Save the thread with every
+message that your store returned, the ones no client is sent included: one of them records what the last run stored,
+and a change is found by that record. So a change is not seen in a thread that was last saved before 0.143.0.
 
 A run that resumes nothing begins the thread anew from what was posted. A client that posts one prompt that way, edited
 or not, and leaves out the turns before it, drops them from the thread.

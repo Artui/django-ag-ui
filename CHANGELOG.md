@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The model no longer reads a prompt or an answer that a host deleted or reworded in a stored thread.** A resumed run
+  still sent the old text, until a compaction dropped it. It now sends what the host left. Where a summary may tell of the
+  old text, the model reads the stored thread in its place, in full, and the run may compact it again. A tool call and its
+  result stay in what the model reads, and a prompt that a host added is still not sent. The thread's record holds about
+  56 bytes more for each message. A change made before the first run on this release is not seen.
+- **A deleted or reworded message stays so when a run before the last one is resumed**, as after a run that failed. With
+  a run store, its old text came back into the thread.
+
 ## [0.142.0] — 2026-12-30
 
 ### Changed

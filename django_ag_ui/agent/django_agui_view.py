@@ -987,6 +987,8 @@ class DjangoAGUIView:
             )
         row, mark = await self._source_messages(request, source_thread_id)
         left = await self._run_thread(request, resume_from, source_thread_id, row, mark)
+        if mark is not None:
+            left = replace(left, changed=mark.changed)
         return message_history, row, left
 
     async def _run_thread(
