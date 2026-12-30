@@ -59,19 +59,17 @@ def with_history(
             at = turn
             continue
         end = _after(row, at, steps)
-        if end is None and first:
+        if end is None:
             following = {one.id for one in listed[order.index(message.id) + 1 :][:1]}
             following |= {m.id for m in row[turn : turn + 1]}
             if not compacted or not following & (names - told):
-                earlier = [m for m, _ in history[: first - 1]]
+                earlier = [m for m, _ in history[: (first or 1) - 1]]
                 held = {message_key(m) for m in row[:place]}
                 missing = any(message_key(m) not in held for m in earlier)
                 if missing or lost & {*order[: order.index(message.id)]}:
                     at, since = before
                 break
             at = turn
-            continue
-        if end is None:
             continue
         at, since = end, last
     if not at and compacted and unmarked and not any(m.id in asked for m in row):
