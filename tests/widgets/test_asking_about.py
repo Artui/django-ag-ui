@@ -614,7 +614,7 @@ async def test_a_connectors_tool_cannot_take_the_name_where_widgets_are_served(
     claims: list[bool] = []
 
     def offered(policy: Any, request: Any, store: Any, *, claimed: Any) -> list[Any]:
-        claims.append("read_widget" in claimed)
+        claims.append({"read_widget", "update_widget"} <= set(claimed))
         return []
 
     monkeypatch.setattr("django_ag_ui.connectors.run_connectors.connector_toolsets", offered)

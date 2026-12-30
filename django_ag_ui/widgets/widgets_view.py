@@ -39,6 +39,7 @@ from django_ag_ui.widgets.widget_reader import WidgetReader
 from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from django_ag_ui.widgets.widget_saver import WidgetSaver
+from django_ag_ui.widgets.widget_updater import WidgetUpdater
 
 _REQUEST_KEYS = frozenset({"title", "scope", "mode"})
 
@@ -101,7 +102,13 @@ class WidgetsView:
         self._release = getattr(files, "release_widget", None)
         self._refresher = WidgetRefresher(mount, namespace=namespace, tools=in_thread)
         self._reader = WidgetReader(
-            policy, refresher=self._refresher, find=self._find, detail=self._detail
+            policy,
+            refresher=self._refresher,
+            find=self._find,
+            detail=self._detail,
+            updater=WidgetUpdater(
+                policy, saver=self._saver, step_store=step_store, find=self._find, files=files
+            ),
         )
         self._get_user = get_user
         self._authorize_predicate = authorize
@@ -131,9 +138,11 @@ class WidgetsView:
         except WidgetWriteRefusedError as error:
             return _refused(WidgetRequestError(403, str(error)))
 
-    def _toolset(self, request: HttpRequest, run_input: Any) -> Any:
-        """The ``read_widget`` toolset of a run whose context names a widget, else ``None``."""
-        return self._reader.toolset(request, run_input)
+    def _toolset(
+        self, request: HttpRequest, run_input: Any, message_history: Any, updates: bool
+    ) -> Any:
+        """The tools of a run about a widget, ``update_widget`` with ``updates``, else ``None``."""
+        return self._reader.toolset(request, run_input, message_history, updates)
 
     async def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":

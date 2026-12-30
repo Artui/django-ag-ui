@@ -163,10 +163,12 @@ class DjangoAGUIView:
     over construction wholesale — see [`AGUIServer`][django_ag_ui.AGUIServer] for what
     that turns off.
 
-    ``widget_toolset`` takes the request and the run's input and returns the toolset
-    that reads the saved widget the run names (``read_widget``), or ``None`` for a run
-    that names none. ``AGUIServer`` sets it when it serves widgets; leave it unset
-    otherwise.
+    ``widget_toolset`` takes the request, the run's input, the history a resume loaded
+    (``None`` for a run that posts its own) and whether a person started the run. It
+    returns the ``FunctionToolset`` that reads the saved widget the run is about
+    (``read_widget``) and, for a person's run, replaces it (``update_widget``), or
+    ``None`` for a run about none. ``AGUIServer`` sets it when it serves widgets; leave
+    it unset otherwise.
 
     ``routine_toolset`` takes a run's request and returns the toolset that writes its
     caller's routines. Only a run a person started is offered it: never one started
@@ -252,7 +254,7 @@ class DjangoAGUIView:
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_visible: Callable[[HttpRequest, Any], bool] | None = None,
-        widget_toolset: Callable[[HttpRequest, Any], Any] | None = None,
+        widget_toolset: Callable[[HttpRequest, Any, Any, bool], Any] | None = None,
         routine_toolset: Callable[[HttpRequest], Any] | None = None,
         mentions: Sequence[MentionSource] = (),
         work_items: Any = None,
@@ -674,7 +676,7 @@ class DjangoAGUIView:
             toolsets=[
                 *self._run_toolsets(request),
                 *a2ui,
-                *self._widget_toolsets(request, run_input),
+                *self._widget_toolsets(request, run_input, message_history, writes_routines),
                 *self._connector_toolsets(connectors),
                 *_beside_client_tools(routines, client_tools),
             ],
@@ -1173,14 +1175,18 @@ class DjangoAGUIView:
         toolsets += self._attachment_toolsets(self._attachment_store, request, seen)
         return toolsets
 
-    def _widget_toolsets(self, request: HttpRequest, run_input: Any) -> list[Any]:
+    def _widget_toolsets(
+        self, request: HttpRequest, run_input: Any, message_history: Any, updates: bool
+    ) -> list[Any]:
         """`test_a_mount_without_...`, `..._already_calls_...` and `..._offered_only_...`."""
         if self._widget_toolset is None:
             return []
-        if "read_widget" in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+        toolset = self._widget_toolset(request, run_input, message_history, updates)
+        if toolset is None:
             return []
-        toolset = self._widget_toolset(request, run_input)
-        return [] if toolset is None else [toolset]
+        for name in self._host_tool_names() | {tool.name for tool in run_input.tools}:
+            toolset.tools.pop(name, None)
+        return [toolset]
 
     def _routine_tools(self, deps: Any) -> FunctionToolset[Any] | None:
         if self._routine_toolset is None:
@@ -1202,7 +1208,7 @@ class DjangoAGUIView:
 
         claimed = self._host_tool_names() | {"read_attachment", A2UI_RENDER_TOOL_NAME}
         if self._widget_toolset is not None:
-            claimed.add("read_widget")
+            claimed |= {"read_widget", "update_widget"}
         claimed.update(client_tools)
         return RunConnectors(self._connectors, request, claimed, stamps)
 
