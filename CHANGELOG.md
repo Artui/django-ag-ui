@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saves, shares and pins a second one. The card says that the update is final, and for a shared widget that everyone
   gets the new one. It is offered with nothing to switch on, wherever `read_widget` is and the policy's `can_write`
   admits the person, and never in a routine or another run nobody is watching. A tool of yours called `update_widget`
-  keeps the name. **`saved_by` becomes the person who approved**: where your `can_write` goes by it, a shared widget a
+  keeps the name when it is in the registry, the MCP server, the specs or a plain function toolset. **Rename one held by
+  a wrapped toolset, a function that returns a toolset or a capability**, or a chat about a widget ends with an error. **`saved_by` becomes the person who approved**: where your `can_write` goes by it, a shared widget a
   colleague updated is theirs once it is taken back, which the card says. **A `widget_toolset` you pass to
   `DjangoAGUIView` yourself** now takes four arguments and returns a `FunctionToolset`. See [Updating from the
   chat](https://artui.github.io/django-ag-ui/widgets/#updating-from-the-chat).

@@ -675,6 +675,29 @@ TWO = recipe(
 )
 
 
+async def test_a_refreshing_value_the_person_asked_to_drop_is_dropped() -> None:
+    ana = await person("ana")
+    bound = recipe(
+        reads("c1"), paths={"/summary/total": (["c1"], TOTAL)}, frozen=("/summary/note",)
+    )
+    widget = await saved(ana, {"summary": {"total": 30, "note": "x"}}, recipe=bound)
+    talk = Chat(
+        ana,
+        widget,
+        READING,
+        LISTING,
+        drawing(data={"summary": {"note": "x"}, "grand": 30}),
+        updating(widget),
+        compiler=Compiler({"/grand": TOTAL}),
+    )
+    await talk.ask()
+
+    answer = json.loads(results(await talk.answer())["u-1"])
+
+    assert (answer["version"], answer["newlyFrozen"]) == (2, ["/summary"])
+    assert list((await stored(widget))["recipe"]["paths"]) == ["/grand"]
+
+
 @pytest.mark.parametrize("left_out", ["both", "one"])
 async def test_a_value_no_call_gave_again_is_named_and_nothing_is_written(left_out: str) -> None:
     ana = await person("ana")

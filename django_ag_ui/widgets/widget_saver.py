@@ -207,7 +207,7 @@ class WidgetSaver:
         if (failed and (unshared or not compiled.is_live)) or (dead and unasked):
             raise WidgetRequestError(503, _NOT_NOW)
         if replaced is not None:
-            if paths := lost_paths(replaced, compiled.recipe):
+            if paths := lost_paths(replaced, compiled.recipe, widget_data(surface.operations)):
                 raise _lost(_LOST_PATH, paths, failed)
             if buttons := lost_buttons(replaced, surface.operations, actions):
                 raise _lost(_LOST_BUTTON, buttons, unasked)

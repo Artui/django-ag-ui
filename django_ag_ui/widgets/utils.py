@@ -11,7 +11,7 @@ from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.surface_actions import surface_actions
 from django_spec_agents.widgets.apply_path_outcomes import apply_path_outcomes
 from django_spec_agents.widgets.recipe import Recipe, RecipeError
-from django_spec_agents.widgets.recipe.utils import pointer_tokens
+from django_spec_agents.widgets.recipe.utils import find_pointer, pointer_tokens
 from django_spec_agents.widgets.types.replay_result import ReplayResult
 from django_spec_agents.widgets.types.replay_status import ReplayStatus
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
@@ -157,15 +157,24 @@ def may_write(policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractW
         return False
 
 
-def lost_paths(widget: AbstractWidget, recipe: Recipe) -> list[str]:
-    """What ``widget`` refreshes and ``recipe`` freezes: the path, one inside it or one around."""
+def lost_paths(widget: AbstractWidget, recipe: Recipe, data: Any) -> list[str]:
+    """What ``widget`` refreshes, ``data`` still holds and ``recipe`` freezes, whole or in part."""
     old = readable_recipe(widget)
     frozen = [pointer_tokens(pointer) for pointer in recipe.frozen]
     return [
         pointer
         for pointer in ([] if old is None else sorted(old.paths))
-        if any(_overlap(pointer_tokens(pointer), tokens) for tokens in frozen)
+        if _holds(data, pointer) and any(_overlap(pointer_tokens(pointer), t) for t in frozen)
     ]
+
+
+def _holds(data: Any, pointer: str) -> bool:
+    """The empty pointer is the whole document, which `find_pointer` refuses."""
+    try:
+        find_pointer(data, pointer)
+    except ValueError:
+        return not pointer_tokens(pointer)
+    return True
 
 
 def newly_frozen(widget: AbstractWidget, recipe: Recipe) -> list[str]:

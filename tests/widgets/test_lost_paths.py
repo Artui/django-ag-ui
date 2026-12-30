@@ -17,12 +17,14 @@ from tests.widgetapp.people import TOTAL, reads, recipe
         ("/a", "", ["/a"]),
         ("/a", "/ab", []),
         ("/a/b", "/a/c", []),
+        ("", "/a", [""]),
+        ("/a/gone", "/a", []),
     ],
 )
-def test_a_path_is_lost_with_one_inside_it_or_around_it(
+def test_a_path_the_data_still_holds_is_lost_with_one_inside_it_or_around_it(
     bound: str, frozen: str, lost: list[str]
 ) -> None:
     old = Widget(mode="live", recipe=recipe(reads("c1"), paths={bound: (["c1"], TOTAL)}))
     new = parse_recipe(recipe(paths={}, frozen=(frozen,)))
 
-    assert lost_paths(old, new) == lost
+    assert lost_paths(old, new, {"a": {"b": 1, "c": 2}, "ab": 3}) == lost

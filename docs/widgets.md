@@ -497,9 +497,9 @@ The tool is offered on a run when all of this is true:
   toolset you pass in `toolsets=`, or one the page declares, keeps the name. A connector's tool does
   not.
 
-A toolset you wrap, with a filter for example, and a toolset a capability brings are not looked
-into. If one holds a `read_widget`, rename that tool: two tools of one name end the run with an
-error.
+A toolset you wrap, with a filter for example, a function that returns a toolset, and a toolset a
+capability brings are not looked into. If one holds a `read_widget` or an `update_widget`, rename that
+tool: two tools of one name end the run with an error.
 
 A run with no such entry has no tool, unless it answers an [`update_widget`](#updating-from-the-chat) call.
 A routine, and any other run that does not come from the chat,
@@ -596,7 +596,8 @@ an earlier step than the call and a later one than the reading.
 - A person started the run. A routine, a headless run and a turn in a child session's thread never have
   the tool. A detached run that a worker starts for the browser does.
 - No tool of yours, and none the page declares, is called `update_widget`. Such a tool keeps the name, and
-  `read_widget` is still offered. A connector's tool cannot take either name.
+  `read_widget` is still offered. A connector's tool cannot take either name. A tool in a [toolset that is not
+  looked into](#asking-the-chat-about-a-widget) does not keep it: rename that tool, or the run ends with an error.
 
 A page that was reloaded while the card waited no longer has its `widget` entry. The run that carries the
 answer finds the widget in the call it answers, and offers both tools for it. `read_widget` then gives what
@@ -628,15 +629,17 @@ After the approval, a live widget gets a new recipe from the calls of this chat,
 [a save](#saving) does. It may take a minute and spends `WidgetMount.throttle`. The widget stays as it was when:
 
 - the person edited the arguments on the card. The agent has to call again, so the person sees a card for them;
-- a value the widget refreshes would stop refreshing, because no call of this chat gave it. The answer names it;
+- a value the widget refreshes is still in the drawing's data and would stop refreshing, because no call of this
+  chat gave it. The answer names it. One the drawing leaves out is dropped;
 - a button that worked is still drawn and no tool could be bound to it. The answer names it;
 - the model failed or ran out of time, or the throttle is spent;
 - the save itself is refused, a frozen path on a shared widget for example;
 - the widget changed while the recipe was written. The row is locked and compared before the write.
 
 !!! note "A value that moves is not followed"
-    A path counts as lost when the new recipe freezes that path, one inside it or one around it. A value the
-    agent moves to a new path and leaves frozen there is not caught while another stays bound. The
+    A path counts as lost when the new data still holds it and the new recipe freezes that path, one inside
+    it or one around it. A value the agent moves to a new path and leaves frozen there is not caught while
+    another stays bound. The
     agent's answer lists the paths that are frozen now and were not before, as `newlyFrozen`.
 
 ### What an open page sees

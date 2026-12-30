@@ -119,6 +119,23 @@ async def test_any_other_error_of_the_policy_still_fails_the_list(
         await _rows(server, ana)
 
 
+async def test_a_recipe_error_about_a_snapshot_still_fails_the_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(self: Any, request: Any, widget: Widget) -> bool:
+        if widget.pk is None:
+            return True
+        raise RecipeError("malformed", "own")
+
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana, **WHOLE)
+    await Widget.objects.filter(pk=widget.pk).aupdate(mode="snapshot", recipe=None)
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", fail)
+
+    with pytest.raises(RecipeError, match="own"):
+        await _rows(server, ana)
+
+
 async def test_a_row_names_the_frozen_path_that_alone_keeps_the_widget_personal() -> None:
     ana, server = await person("ana"), serve()
     frozen, whole = await saved(ana), await saved(ana, **WHOLE)

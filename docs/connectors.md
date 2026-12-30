@@ -174,7 +174,8 @@ Views are off by default: a connector tool's view is never read without `views=T
 A policy may say in words why a connector the caller sees cannot be used, a plan that has
 ended for one, by defining `unavailable_reason(request, connector)`, which returns the text or
 `None`. An empty string is a reason too. It is sync, off the event loop, and may query, and it
-is never asked about a connector the caller cannot see.
+is never asked about a connector the caller cannot see. It must not raise: a list then answers `500`, and
+so does a write that is already saved. Catch your own failure, and return a text or `None`.
 
 - Both lists, and the answer to every editor write, carry the text as `unavailableReason`. A
   connector with no reason has no such key. It is served as written, so put nothing in it that

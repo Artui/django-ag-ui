@@ -482,9 +482,9 @@ The POST answers a returned response as it is. `None` lets the run start.
 - **`throttle=` comes first, and is spent even when the hook refuses.** It runs before the body is read,
   so it cannot know what the hook will say.
 - **A start that a check answers `400`, `404` or `409` does not reach it**: a busy thread, a used run id, a
-  fork into a stored thread. Two exceptions come after it, since only the claim can tell: another request
-  took the thread or the approval meanwhile, or the log of the run that had the id is
-  gone. So count what a run used when it has run, not in the hook.
+  fork into a stored thread. Three refusals can still come after it: another request
+  took the thread or the approval meanwhile, the log of the run that had the id is
+  gone, or the spec that starts a queued run answers `403`. So count what a run used when it has run, not in the hook.
 - **It is a plain `def`**, called off the event loop, so it may query. It gets the request that the mount
   authorised. An `async def`, or an object whose `__call__` is one, raises `ImproperlyConfigured` when the
   mount is built.
