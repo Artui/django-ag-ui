@@ -593,8 +593,8 @@ async def test_with_a_run_store_an_approval_counts_once_and_a_browser_answer_sti
 ):
     thread = await _held(_PURGE, run_store=DefaultRunStore())
     await thread.post("second", answers=[_APPROVED], source="first")
-    frames = await thread.post("third", answers=[_APPROVED], source="first")
-    assert (frames[-1]["type"], thread.ran) == ("RUN_ERROR", ["old"])
+    refused = await thread.answered("third", answers=[_APPROVED], source="first")
+    assert (refused.status_code, thread.ran) == (404, ["old"])
     thread.script = [[_BROWSER]]
     await thread.post("fourth", *thread.row, _user("u4", "pick"))
 

@@ -2,21 +2,33 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
+import sys
 from collections.abc import Callable
 from datetime import timedelta
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import django
 import pytest
+import uvicorn
+from asgiref.sync import markcoroutinefunction
+from django.core.handlers.asgi import ASGIHandler
+from django.test import override_settings
+from django.urls import path as url
 from django.utils import timezone
+from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models.stored_thread_run import StoredThreadRun
 from django_spec_agents.contrib.store.models.stored_tool_effect import StoredToolEffect
+from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from pydantic_ai import FunctionToolset
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models.function import FunctionModel
 
 from django_ag_ui import ScopedStepStore
 from django_ag_ui.agent.django_agui_view import DjangoAGUIView
+from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import RUN_LEASE
 from tests.agent.test_a_resume_that_answers_an_open_call import (
@@ -27,17 +39,40 @@ from tests.agent.test_a_resume_that_answers_an_open_call import (
     _WIPE,
     _answer,
     _asks,
+    _exchange,
     _Purges,
 )
-from tests.agent.test_agui_view import _drain, _registry
-from tests.agent.test_an_approval_of_a_call_that_asks_again import _two_calls
-from tests.agent.test_resumed_history_through_the_view import _frames, _user, _user_named
+from tests.agent.test_agui_view import _drain, _post, _registry
+from tests.agent.test_an_approval_of_a_call_that_asks_again import _Confirms, _two_calls
+from tests.agent.test_child_session_browser_turn import (
+    _approve,
+    _delete_child,
+    _greedy_model,
+    _seed_child,
+    _server,
+    _turn,
+)
+from tests.agent.test_park_run import _DELETE_ARGS, _Calls, _interleaved
+from tests.agent.test_queued_browser_start import (
+    _approve_whole_thread,
+    _parked_on_queue,
+    _resume_on,
+)
+from tests.agent.test_resumed_history_through_the_view import (
+    _PICK,
+    _body,
+    _frames,
+    _user,
+    _user_named,
+)
+from tests.authed_request_factory import AuthedAsyncRequestFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 _ASKED = _user("u1", "purge it")
 _POSTED = [_ASKED, _asks("c-purge", "purge", {"target": "old"})]
 _DENIED = _answer("c-purge", approved=False)
+_WIPED = _answer("c-wipe", approved=True)
 _NOT_HELD = "no call is held for that answer"
 
 
@@ -47,6 +82,7 @@ def _scoped(store: Callable[[Any], Any]) -> Any:
 
 _each_store = pytest.mark.parametrize("wrap", [lambda s: s, _scoped], ids=["plain", "scoped"])
 _each_way = pytest.mark.parametrize("way", ["posted", "resumed"])
+_each_mount = pytest.mark.parametrize("runs", [None, DefaultRunStore()], ids=["steps", "runs"])
 
 
 async def _thread(*calls: Any, wrap: Any = None, store: Any = DefaultStepStore, **o: Any) -> Any:
@@ -253,10 +289,11 @@ async def test_an_approval_resumed_after_the_call_was_denied_runs_nothing(
 @pytest.mark.parametrize("answer", [_APPROVED, _DENIED], ids=["approved", "denied"])
 @_each_way
 @_each_store
+@_each_mount
 async def test_an_approval_whose_run_failed_before_the_call_can_be_given_again(
-    wrap: Any, way: str, answer: Any, at: str, monkeypatch: pytest.MonkeyPatch
+    runs: Any, wrap: Any, way: str, answer: Any, at: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    thread = await _thread(wrap=wrap)
+    thread = await _thread(wrap=wrap, run_store=runs)
     starts, opens = _Starts(), _Opens()
     options = {**thread.options, "capabilities": [starts]}
     thread.view = DjangoAGUIView(
@@ -291,10 +328,98 @@ async def test_an_approval_is_free_by_the_time_the_client_hears_that_the_run_fai
     assert held == [False]
 
 
+class _NextRequestStore(DefaultRunStore):
+    """Sends ``next_request`` as soon as a run's end has freed its thread."""
+
+    next_request: Callable[[], Any] | None = None
+    answered: Any = None
+
+    async def finish(self, *args: Any, **options: Any) -> bool:
+        finished = await super().finish(*args, **options)
+        if self.next_request is not None:
+            send, self.next_request = self.next_request, None
+            self.answered = await send()
+        return finished
+
+
 @_each_way
-async def test_an_approval_whose_client_left_before_the_call_can_be_given_again(way: str) -> None:
+async def test_an_approval_is_free_by_the_time_its_failed_run_frees_the_thread(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = _NextRequestStore()
+    thread = await _thread(run_store=runs)
+    # Whom the run acts as cannot be read, so it fails before the claim's own hook is entered.
+    monkeypatch.setattr(thread.view, "_acting", lambda *_args: _never_acts)
+
+    async def again() -> Any:
+        monkeypatch.undo()
+        response = await _answered(thread, "third", way)
+        return await _ended(response) if response.streaming else _refusal(response)
+
+    runs.next_request = again
+
+    assert await _ended(await _answered(thread, "second", way)) == "RUN_ERROR"
+
+    assert (runs.answered, thread.ran) == ("RUN_FINISHED", ["old"])
+
+
+@pytest.mark.parametrize(("runs", "named"), [(None, None), (DefaultRunStore(), "first")])
+async def test_a_posted_approval_given_back_names_the_run_that_asked_beside_a_run_store(
+    runs: Any, named: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     starts = _Starts()
-    thread = await _thread(capabilities=[starts])
+    thread = await _thread(run_store=runs, capabilities=[starts])
+    starts.fails = True
+    assert await _ended(await _answered(thread, "second", "posted")) == "RUN_ERROR"
+    starts.fails = False
+    session, parents = thread.view._session, []
+
+    def seen(request: Any, run_input: Any, **options: Any) -> Any:
+        parents.append(run_input.parent_run_id)
+        return session(request, run_input, **options)
+
+    monkeypatch.setattr(thread.view, "_session", seen)
+    assert await _ended(await _answered(thread, "third", "posted")) == "RUN_FINISHED"
+
+    assert (parents, thread.ran) == ([named], ["old"])
+
+
+async def test_an_approval_under_asgi_runs_its_call_though_nothing_reads_the_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = await _thread(run_store=DefaultRunStore())
+    start, freed = RunOwner.start, []
+
+    def started(self: RunOwner, *, outlives_caller: bool = False) -> Any:
+        freed.append(outlives_caller)
+        return start(self, outlives_caller=outlives_caller)
+
+    monkeypatch.setattr(RunOwner, "start", started)
+    body = json.loads(_body([], run_id="second", tools=[_PICK])) | {"resume": [_APPROVED]}
+    request = AuthedAsyncRequestFactory().post(
+        "/agent/", data=json.dumps(body), content_type="application/json"
+    )
+
+    response = await thread.view(request, resume_from="first")
+
+    assert freed[:1] == [True]
+    # A client that left before the body was sent: the taken approval is not left unused.
+    assert response.status_code == 200
+    for _ in range(500):
+        if thread.ran:
+            break
+        await asyncio.sleep(0.01)
+    assert thread.ran == ["old"]
+    assert await _ended(response) == "RUN_FINISHED"
+
+
+@_each_way
+@_each_mount
+async def test_an_approval_whose_client_left_before_the_call_can_be_given_again(
+    runs: Any, way: str
+) -> None:
+    starts = _Starts()
+    thread = await _thread(capabilities=[starts], run_store=runs)
     starts.goes = asyncio.Event()
     reading = asyncio.ensure_future(_drain(await _answered(thread, "second", way)))
     await starts.reached.wait()
@@ -476,11 +601,12 @@ class _Lingers(AbstractCapability[Any]):
 
 @_each_way
 @_each_store
+@_each_mount
 async def test_an_approval_whose_run_stopped_after_its_call_started_stays_used_up(
-    wrap: Any, way: str
+    runs: Any, wrap: Any, way: str
 ) -> None:
     lingers = _Lingers()
-    thread = await _thread(wrap=wrap, capabilities=[lingers])
+    thread = await _thread(wrap=wrap, capabilities=[lingers], run_store=runs)
     reading = asyncio.ensure_future(_drain(await _answered(thread, "second", way)))
     async with asyncio.timeout(5):
         await lingers.reached.wait()
@@ -492,26 +618,202 @@ async def test_an_approval_whose_run_stopped_after_its_call_started_stays_used_u
     assert thread.ran == ["old"]
 
 
-@_each_way
-async def test_after_a_stop_in_the_first_of_two_sequential_calls_the_thread_approves_the_second(
-    way: str,
-) -> None:
+async def _stopped_in_the_first(way: str, **options: Any) -> _Purges:
+    """A thread whose run was stopped inside the first of two approved calls."""
     lingers = _Lingers()
-    thread = await _thread(_PURGE, _WIPE, purge={"sequential": True}, capabilities=[lingers])
+    options = {"purge": {"sequential": True}, "capabilities": [lingers], **options}
+    thread = await _thread(_PURGE, _WIPE, **options)
     reading = asyncio.ensure_future(_drain(await _both(way, thread, "second")))
     async with asyncio.timeout(5):
         await lingers.reached.wait()
     reading.cancel()
     await asyncio.gather(reading, return_exceptions=True)
-    wipe = _answer("c-wipe", approved=True)
+    assert thread.ran == ["old"]
+    return thread
 
-    second = await thread.answered("third", answers=[wipe], source="first")
+
+def _posted(thread: _Purges, run_id: str, *answers: Any) -> Any:
+    return thread.answered(run_id, _ASKED, _asks_both(), answers=answers)
+
+
+@_each_way
+@_each_mount
+async def test_after_a_stop_in_the_first_of_two_sequential_calls_the_thread_approves_the_second(
+    runs: Any, way: str
+) -> None:
+    thread = await _stopped_in_the_first(way, run_store=runs)
+
+    second = await thread.answered("third", answers=[_WIPED], source="first")
     assert await _ended(second) == "RUN_ERROR"
     assert _refusal(await _both("resumed", thread, "fourth")) == _not_held("c-purge")
-    posted = await thread.answered("fifth", _ASKED, _asks_both(), answers=[wipe])
 
-    assert await _ended(posted) == "RUN_FINISHED"
+    assert await _ended(await _posted(thread, "fifth", _WIPED)) == "RUN_FINISHED"
     assert thread.ran == ["old", "logs"]
+    assert _refusal(await _posted(thread, "sixth", _WIPED)) == _not_held("c-wipe")
+    assert thread.ran == ["old", "logs"]
+
+
+@_each_way
+@_each_mount
+async def test_after_a_stop_in_the_first_of_two_calls_the_first_is_not_approved_again(
+    runs: Any, way: str
+) -> None:
+    thread = await _stopped_in_the_first(way, run_store=runs)
+
+    assert _refusal(await _posted(thread, "third", _APPROVED)) == _not_held("c-purge")
+    assert _refusal(await _posted(thread, "fourth", _APPROVED, _WIPED)) == _not_held("c-purge")
+    assert thread.ran == ["old"]
+
+    assert await _ended(await _posted(thread, "fifth", _WIPED)) == "RUN_FINISHED"
+    assert thread.ran == ["old", "logs"]
+
+
+async def test_after_a_stop_the_started_call_can_be_denied_as_the_second_is_approved() -> None:
+    thread = await _stopped_in_the_first("posted", run_store=DefaultRunStore())
+
+    assert await _ended(await _posted(thread, "third", _DENIED, _WIPED)) == "RUN_FINISHED"
+
+    assert thread.ran == ["old", "logs"]
+
+
+async def test_two_approvals_of_the_second_call_at_the_same_moment_run_it_once() -> None:
+    thread = await _stopped_in_the_first("posted", store=_MeetingStore, run_store=DefaultRunStore())
+    _MeetingStore.met, _MeetingStore.at = asyncio.Barrier(2), "list_runs"
+
+    async def approve(run_id: str) -> int:
+        response = await _posted(thread, run_id, _WIPED)
+        if response.streaming:
+            await _drain(response)
+        return response.status_code
+
+    codes = sorted(await asyncio.gather(approve("third"), approve("fourth")))
+
+    assert _MeetingStore.at == ""
+    assert (thread.ran, codes[0], codes[1] in (404, 409)) == (["old", "logs"], 200, True)
+
+
+async def test_an_approval_read_as_held_before_another_run_used_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = await _stopped_in_the_first("posted", run_store=DefaultRunStore())
+
+    async def overtake(*_args: Any) -> None:
+        assert await _ended(await _posted(thread, "third", _WIPED)) == "RUN_FINISHED"
+
+    _interleaved(monkeypatch, "fourth", overtake)
+
+    assert _refusal(await _posted(thread, "fourth", _WIPED)) == _not_held("c-wipe")
+    assert thread.ran == ["old", "logs"]
+    row = await StoredThreadRun.objects.aget()
+    assert (row.status, row.last_run_id, row.active_run_id) == ("idle", "third", None)
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["idle", "gone"])
+async def test_with_no_run_known_since_the_one_that_asked_no_approval_is_given_back(
+    gone: bool,
+) -> None:
+    thread = await _thread(run_store=DefaultRunStore())
+    if gone:
+        await StoredThreadRun.objects.all().adelete()
+    else:
+        await StoredThreadRun.objects.aupdate(status=ThreadRunStatus.IDLE, waiting=None)
+
+    assert _refusal(await _answered(thread, "second", "posted")) == _not_held()
+
+    assert thread.ran == []
+
+
+@_each_way
+async def test_a_run_store_beside_a_claimless_step_store_gives_no_approval_back(way: str) -> None:
+    starts = _Starts()
+    options = {"store": _ClaimlessStore, "run_store": DefaultRunStore()}
+    thread = await _thread(capabilities=[starts], **options)
+    starts.fails = True
+    assert await _ended(await _answered(thread, "second", way)) == "RUN_ERROR"
+    starts.fails = False
+
+    assert _refusal(await _answered(thread, "third", "posted")) == _not_held()
+    assert await _ended(await _answered(thread, "fourth", "resumed")) == "RUN_ERROR"
+
+    assert thread.ran == []
+
+
+async def test_a_thread_that_went_on_without_the_call_gives_no_approval_of_it_back() -> None:
+    starts = _Starts()
+    thread = await _thread(capabilities=[starts], run_store=DefaultRunStore())
+    await thread.post("second", _user("u2", "never mind"))
+    starts.fails = True
+    await thread.post("third", _user("u3", "hello"))
+    starts.fails = False
+
+    assert _refusal(await _answered(thread, "fourth", "posted")) == _not_held()
+    assert await _ended(await _answered(thread, "fifth", "resumed")) == "RUN_ERROR"
+
+    assert thread.ran == []
+
+
+@_each_mount
+async def test_the_model_reads_a_browser_result_for_a_turn_whose_approval_was_given_back(
+    runs: Any,
+) -> None:
+    starts = _Starts()
+    thread = await _thread(_PURGE, _BROWSER, capabilities=[starts], run_store=runs)
+    starts.fails = True
+    both = await thread.answered("second", _PICKED, answers=[_APPROVED], source="first")
+    assert await _ended(both) == "RUN_ERROR"
+    starts.fails = False
+
+    await _ended(await thread.answered("third", _PICKED, source="first"))
+
+    assert (_exchange(thread.seen[-1])[-1], thread.ran) == (("result", "c-pick", "7"), [])
+
+
+async def test_a_resume_that_answers_a_call_while_it_runs_is_told_of_the_run() -> None:
+    lingers = _Lingers()
+    thread = await _thread(capabilities=[lingers], run_store=DefaultRunStore())
+    reading = asyncio.ensure_future(_drain(await _answered(thread, "second", "resumed")))
+    async with asyncio.timeout(5):
+        await lingers.reached.wait()
+
+    code, body = _refusal(await _answered(thread, "third", "resumed"))
+
+    assert (code, body["run_id"], thread.ran) == (409, "second", ["old"])
+    reading.cancel()
+    await asyncio.gather(reading, return_exceptions=True)
+
+
+async def test_a_call_given_back_then_edited_and_asked_again_is_approved_as_it_was_streamed() -> (
+    None
+):
+    starts = _Starts()
+    user = await _user_named("approver")
+    thread = _Confirms(user, run_store=DefaultRunStore(), capabilities=[starts])
+    streamed = [_ASKED, _asks("c-1", "confirm", {"target": "old"})]
+    yes = _answer("c-1", approved=True)
+    await thread.post("first", _ASKED)
+    starts.fails = True
+    await thread.post("second", *streamed, answers=[yes])
+    starts.fails = False
+    edited = _answer("c-1", approved=True, editedArgs={"target": "older"})
+    await thread.post("third", *streamed, answers=[edited])
+
+    await thread.post("fourth", *streamed, answers=[yes])
+
+    assert thread.ran == ["older", "older"]
+
+
+async def test_a_step_store_that_hands_out_no_approvals_gives_none_back_beside_a_run_store() -> (
+    None
+):
+    thread = await _stopped_in_the_first(
+        "posted", store=_ClaimlessStore, run_store=DefaultRunStore()
+    )
+
+    assert _refusal(await _posted(thread, "third", _WIPED)) == _not_held("c-wipe")
+    resumed = await thread.answered("fourth", answers=[_WIPED], source="first")
+    assert await _ended(resumed) == "RUN_ERROR"
+
+    assert thread.ran == ["old"]
 
 
 @pytest.mark.parametrize(
@@ -537,14 +839,20 @@ async def test_the_claim_of_a_killed_worker_lapses_after_the_timeout_of_a_run(
 
 @_each_way
 @_each_store
+@_each_mount
 async def test_a_run_whose_approval_another_one_took_does_not_run_the_call(
-    wrap: Any, way: str
+    runs: Any, wrap: Any, way: str
 ) -> None:
     starts = _Starts()
-    thread = await _thread(wrap=wrap, capabilities=[starts])
+    thread = await _thread(wrap=wrap, capabilities=[starts], run_store=runs)
     starts.goes = goes = asyncio.Event()
     slow = asyncio.ensure_future(_drain(await _answered(thread, "second", way)))
     await starts.reached.wait()
+    # The thread's lease lapses long before the claim, which is what then holds the approval.
+    lapsed = timezone.now() - timedelta(seconds=1)
+    await StoredThreadRun.objects.aupdate(lease_expires_at=lapsed)
+    assert _refusal(await _answered(thread, "early", way)) == _not_held()
+    await StoredThreadRun.objects.filter(active_run_id="second").aupdate(lease_expires_at=lapsed)
     await _lapsed()
     assert await _ended(await _answered(thread, "third", way)) == "RUN_FINISHED"
     asked = len(thread.seen)
@@ -619,8 +927,10 @@ async def test_a_claim_that_fails_part_way_gives_back_what_it_can(
     assert ("could not give back the approval of c-purge" in caplog.text) is keeps
 
 
-async def test_a_denial_is_settled_once_the_model_began_to_answer_it() -> None:
-    thread = await _thread()
+@_each_way
+@_each_mount
+async def test_a_denial_is_settled_once_the_model_began_to_answer_it(runs: Any, way: str) -> None:
+    thread = await _thread(run_store=runs)
     talks, told = asyncio.Event(), asyncio.Event()
 
     async def _stream(messages: Any, _info: Any) -> Any:
@@ -630,13 +940,13 @@ async def test_a_denial_is_settled_once_the_model_began_to_answer_it() -> None:
 
     options = {**thread.options, "model": FunctionModel(stream_function=_stream)}
     thread.view = DjangoAGUIView(_registry(), **options)
-    reading = asyncio.ensure_future(_drain(await _answered(thread, "second", "resumed", _DENIED)))
+    reading = asyncio.ensure_future(_drain(await _answered(thread, "second", way, _DENIED)))
     await talks.wait()
     reading.cancel()
     await asyncio.gather(reading, return_exceptions=True)
     await _lapsed()
 
-    assert _refusal(await _answered(thread, "third", "resumed")) == _not_held()
+    assert _refusal(await _answered(thread, "third", way)) == _not_held()
     assert thread.ran == []
 
 
@@ -771,3 +1081,191 @@ async def test_a_resume_that_answers_no_held_call_takes_nothing(answer: Any) -> 
     assert response.status_code == 200
     await _drain(response)
     assert (thread.ran, await _claims().acount()) == (["old"], 1)
+
+
+async def _leaves_the_socket(view: Any, user: Any, body: bytes, path: str, left: Any) -> None:
+    """Post ``body`` to a real server, and close the connection once ``left`` is set."""
+
+    class _SignedIn:
+        async_capable = True
+        sync_capable = False
+
+        def __init__(self, get_response: Any) -> None:
+            markcoroutinefunction(self)
+            self.get_response = get_response
+
+        async def __call__(self, request: Any) -> Any:
+            request.user = user
+            return await self.get_response(request)
+
+    urlconf = ModuleType("left_socket_urls")
+    vars(urlconf)["SignedIn"] = _SignedIn
+    vars(urlconf)["urlpatterns"] = [
+        url("agent/", view),
+        url("agent/resume/<str:resume_from>/", view),
+    ]
+    sys.modules[urlconf.__name__] = urlconf
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    middleware = [f"{urlconf.__name__}.SignedIn"]
+    with override_settings(ROOT_URLCONF=urlconf, MIDDLEWARE=middleware):
+        server = uvicorn.Server(uvicorn.Config(ASGIHandler(), lifespan="off", log_level="warning"))
+        serving = asyncio.ensure_future(server.serve(sockets=[listener]))
+        try:
+            while not server.started:
+                await asyncio.sleep(0.01)
+            _, writer = await asyncio.open_connection(*listener.getsockname())
+            head = f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {len(body)}\r\n"
+            writer.write(head.encode() + b"Content-Type: application/json\r\n\r\n" + body)
+            await asyncio.wait_for(left.wait(), 10)
+            writer.close()
+            async with asyncio.timeout(10):
+                while view._owners:
+                    await asyncio.sleep(0.01)
+        finally:
+            server.should_exit = True
+            await serving
+            listener.close()
+            del sys.modules[urlconf.__name__]
+
+
+@pytest.mark.skipif(django.VERSION < (5, 0), reason="4.2 reads no disconnect while streaming")
+@pytest.mark.parametrize("again", ["posted", "resumed"])
+@_each_way
+async def test_an_approval_whose_client_closed_its_connection_before_the_call_can_be_given_again(
+    way: str, again: str
+) -> None:
+    starts = _Starts()
+    thread = await _thread(capabilities=[starts], run_store=DefaultRunStore())
+    starts.goes = asyncio.Event()
+    messages = _POSTED if way == "posted" else []
+    body = {**json.loads(_body(messages, run_id="second", tools=[_PICK])), "resume": [_APPROVED]}
+    path = "/agent/" if way == "posted" else "/agent/resume/first/"
+
+    await _leaves_the_socket(
+        thread.view, _post(b"").user, json.dumps(body).encode(), path, starts.reached
+    )
+
+    row = await StoredThreadRun.objects.aget()
+    assert (row.status, row.last_run_id) == ("idle", "second")
+    assert (thread.ran, await _claims().aexists()) == ([], False)
+    assert await _ended(await _answered(thread, "third", again)) == "RUN_FINISHED"
+    assert thread.ran == ["old"]
+
+
+@pytest.mark.parametrize("text", ["purge it", "purge it now"], ids=["unchanged", "edited"])
+@pytest.mark.parametrize("answer", [_APPROVED, _DENIED], ids=["approved", "denied"])
+@_each_mount
+async def test_a_resume_that_sends_the_prompt_of_the_call_it_answers_is_refused(
+    runs: Any, answer: Any, text: str
+) -> None:
+    thread = await _thread(run_store=runs)
+    row = thread.row
+
+    response = await thread.answered("second", _user("u1", text), answers=[answer], source="first")
+
+    error = "a prompt sent again takes back the call it asked for"
+    body = {"error": error, "calls": ["c-purge"], "thread_id": "t1"}
+    assert _refusal(response) == (400, body)
+    assert (thread.ran, thread.row, await _claims().aexists()) == ([], row, False)
+    assert await _ended(await _answered(thread, "third", "resumed")) == "RUN_FINISHED"
+    assert thread.ran == ["old"]
+
+
+@_each_way
+@_each_mount
+async def test_an_edited_prompt_sent_with_the_call_is_read_by_a_post_and_not_by_a_resume(
+    runs: Any, way: str
+) -> None:
+    thread = await _thread(run_store=runs)
+    source = {"source": "first"} if way == "resumed" else {}
+    edited = [_user("u1", "purge it now"), _POSTED[1]]
+
+    response = await thread.answered("second", *edited, answers=[_APPROVED], **source)
+
+    assert (await _ended(response), thread.ran) == ("RUN_FINISHED", ["old"])
+    kept = "purge it" if way == "resumed" else "purge it now"
+    assert [m["content"] for m in thread.row if m["role"] == "user"] == [kept]
+
+
+async def test_a_detached_run_keeps_its_approval_when_its_client_leaves() -> None:
+    starts = _Starts()
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=60)
+    thread = await _thread(capabilities=[starts], run_store=DefaultRunStore(), config=config)
+    starts.goes = goes = asyncio.Event()
+    body = {**json.loads(_body([], run_id="second")), "resume": [_APPROVED]}
+    detached = json.dumps({**body, "forwardedProps": {"detach": True}}).encode()
+    request = AuthedAsyncRequestFactory().post("/", detached, content_type="application/json")
+    reading = asyncio.ensure_future(_drain(await thread.view(request, resume_from="first")))
+    await starts.reached.wait()
+
+    reading.cancel()
+    await asyncio.gather(reading, return_exceptions=True)
+    assert await _claims().acount() == 1
+    goes.set()
+    async with asyncio.timeout(5):
+        while not await StoredThreadRun.objects.filter(status="idle").aexists():
+            await asyncio.sleep(0.01)
+
+    assert thread.ran == ["old"]
+
+
+async def _queued(way: str, server: Any, stop: Any, run_id: str) -> Any:
+    if way == "resumed":
+        return await _resume_on(server, stop, run_id)
+    return await _approve_whole_thread(server, stop, run_id)
+
+
+@_each_way
+async def test_an_approval_whose_queued_run_failed_before_the_call_can_be_queued_again(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _Calls("delete_thing", _DELETE_ARGS)
+    server, queue, stop = await _parked_on_queue(calls)
+    with monkeypatch.context() as patched:
+        patched.setattr(server._view, "_acting", lambda *_args: _never_acts)
+        assert (await _queued(way, server, stop, "r-fails")).status_code == 200
+        await queue.work()
+    assert (calls.ran, await _claims().aexists()) == ([], False)
+
+    assert (await _queued(way, server, stop, "r-again")).status_code == 200
+    await queue.work()
+
+    assert calls.ran == ["widget-1"]
+    refused = await _queued(way, server, stop, "r-late")
+    assert (refused.status_code, calls.ran) == (404, ["widget-1"])
+
+
+@_each_way
+async def test_a_queued_run_whose_approval_another_one_holds_does_not_run_the_call(
+    way: str,
+) -> None:
+    calls = _Calls("delete_thing", _DELETE_ARGS)
+    server, queue, stop = await _parked_on_queue(calls)
+    assert (await _queued(way, server, stop, "r-queued")).status_code == 200
+    steps = DefaultStepStore(server.headless_request(_post(b"").user))
+    claim = {"run_id": stop.run_id, "tool_call_id": "call-1", "claimed_by": "elsewhere"}
+    assert await steps.claim_approval(**claim, lease=RUN_LEASE)
+
+    with pytest.raises(LookupError, match="another run took the approval"):
+        await queue.work()
+
+    assert calls.ran == []
+    assert [claim.idempotency_key async for claim in _claims()] == ["elsewhere"]
+
+
+@pytest.mark.parametrize("route", ["resume", "endpoint"])
+async def test_an_approval_given_back_on_a_deleted_thread_is_refused(route: str) -> None:
+    calls: list[str] = []
+    await _seed_child("t-child")
+    server = _server(calls, [], model=_greedy_model([]), step_store=DefaultStepStore)
+    assert '"type":"interrupt"' in await _turn(server, "t-child")
+    # As a run that was stopped before the call leaves the thread.
+    stopped = {"status": ThreadRunStatus.IDLE, "waiting": None, "last_run_id": "stopped"}
+    await StoredThreadRun.objects.aupdate(**stopped)
+    await _delete_child(server)
+
+    status, body = await _approve(server, route)
+
+    assert (status, calls) == (409, [])
+    assert "that thread cannot be run" in body

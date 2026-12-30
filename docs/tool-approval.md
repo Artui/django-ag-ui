@@ -245,12 +245,19 @@ and `1` count as different values. Expect these answers:
 | --- | --- |
 | `400` with `error`, `interrupt_ids` and `thread_id` | An `interruptId` in `resume[]` does not start with `int-`. `interrupt_ids` lists each one as it was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held. A resume and a post of the whole thread both get it, on every mount. |
 | `400` with `error`, `interrupt_ids` and `thread_id` | An answer in `resume[]` is not valid, or one `interruptId` has two different answers. A `resolved` answer needs a `payload` whose `approved` is `true` or `false`; `editedArgs`, if sent, is an object, and `reason` is text. `interrupt_ids` lists each such id once, and `error` does not repeat what was sent. Nothing runs, not even for the correct answers beside it, and a call that is held stays held, so the correct answer still works. A resume and a post of the whole thread both get it, on every mount. The same answer sent twice is taken once. |
+| `400` with `error`, `calls` and `thread_id` | A resume answers a call and sends the prompt that led to it again, edited or not, without the call. A prompt that is sent again [cuts the thread there](concepts.md#which-run-a-resume-continues), so the call would be gone. `calls` names each such call. Nothing runs, the edit is not stored, and a call that is held stays held. Send the answer alone, or [post the whole thread](#an-edited-prompt-and-an-answer) with both. |
 | `404` with `error`, `calls` and `thread_id` | The record holds no call for the answers named in `calls`: the call is another one, has already been answered, is being answered by another request, or the thread has moved on. Nothing runs and the thread stays as it was, not even for the other answers in the request. A call that is held stays held. |
 | `409` with `run_id` | The thread has a run in progress, which `run_id` names. Needs a `run_store=`. |
-| `409` with `error` "that run id was used before" and `run_id` | The request's own `runId` is one the store already holds. No approval is taken: send the answer again under a new `runId`. With only a `step_store=`, this needs one that [hands an approval to one run](#one-approval-runs-a-call-once), and an answer to a held call. |
+| `409` with `error` "that run id was used before" and `run_id` | The request's own `runId` is one a store already holds. No approval is taken: send the answer again under a new `runId`. With only a `step_store=`, this needs one that [hands an approval to one run](#one-approval-runs-a-call-once), and an answer to a held call. |
 
 To change the arguments, leave the posted call as it was and put the new ones in the answer's
 `payload.editedArgs`.
+
+<a id="an-edited-prompt-and-an-answer"></a>
+**To edit the prompt and answer its call in one request, post the whole thread**: the edited prompt,
+the call as it was streamed, and the answer in `resume[]`. The call runs, and the thread and the model have the new
+text. A resume that sends the edited prompt with the call after it runs the call and leaves the prompt as it was, since
+a resume reads only what follows the last answer of the model.
 
 **A denial, or a `cancelled` answer, is refused only where the record shows that the call is not open**:
 
@@ -272,7 +279,8 @@ Any other denial is taken. A denial's arguments are not compared, since it runs 
 A post of the whole thread whose denial is refused is refused as a whole, as one with a refused
 approval is: a new prompt in it is neither read nor stored, and has to be sent again.
 
-On a mount with only a `step_store=`, new arguments are taken this way and not by a resume: one that
+While a thread waits on a `run_store=`, a resume takes new arguments too. On a mount with only a
+`step_store=`, and for a call that a stopped run gave back, only a post of the whole thread does: a resume that
 carries `editedArgs` [runs nothing](concepts.md#conversation-persistence), for a first approval and for
 one of a call that asked again.
 
@@ -372,11 +380,12 @@ To turn the check on:
 
 ### One approval runs a call once
 
-With a `run_store=` and a signed-in user, the thread is handed to one answer. For any other request, on
-a mount with a `step_store=` that records the caller, the step store hands the approval to one: the
-request claims it before its run starts, so of two sent at the same moment, posted or resumed, one runs
+On a mount with a `step_store=` that records the caller, the step store hands the approval to one request, which
+claims it before its run starts. So of two sent at the same moment, posted or resumed, one runs
 the call and the other gets the `404`. django-spec-agents' `DefaultStepStore` does this, and so does a
-[`ScopedStepStore`][django_ag_ui.ScopedStepStore] around it.
+[`ScopedStepStore`][django_ag_ui.ScopedStepStore] around it. With a `run_store=` and a signed-in user, the thread is
+handed to one answer first, and the other can get the `409` that names its run instead. What follows is so with and
+without a `run_store=`, and for a [queued](detached-runs.md) run, whose worker claims the approval as it starts.
 
 - **An answer is used up when the approved call starts**, whether the call then succeeds or fails. A
   denial is used up when the model begins to reply to it, or the run completes. A later approval of that
@@ -388,20 +397,28 @@ the call and the other gets the `404`. django-spec-agents' `DefaultStepStore` do
   is used up.
 - **A worker that is killed gives nothing back**, so its claim lapses once the longest a run may take
   (`RUN_TIMEOUT_SECONDS`) has passed since the answer, or after 30 seconds on a mount with no such limit.
-  Until then the approval gets the `404`. If a run is still on its way to the call when its claim lapses
+  Until then the approval gets the `404`. With a `run_store=` it first gets the `409` that names the dead run,
+  while that run's hold on the thread lasts (up to 30 seconds), and only then the `404`. If a run is still on its way to the call when its claim lapses
   and another request takes the approval, the first run ends in `RUN_ERROR` without running the call.
 - **Several answers in one request are taken together.** If one of them cannot be, none is, and `calls`
-  names it. On a mount with no `run_store=`, if a run is stopped during the first of two approved calls
+  names it. If a run is stopped during the first of two approved calls
   of a `sequential=True` tool, a resume with only the second approval ends in `RUN_ERROR` and one with
   both gets the `404` for the first, so post the whole thread with only the second approval.
+- **A call that was given back is answered by a post of the whole thread, or by a resume of the run that asked for it**,
+  not of the run that was stopped. The thread reads as idle or failed meanwhile, not as waiting. Once the thread went on
+  with a run that did not answer the call and that the model replied in, the call is no longer held.
 - **A call whose tool asks again** is held by the run in which it asked, so that is another approval.
 
-Two kinds of mount do not have this:
+Three kinds of mount do not have all of this:
 
+- **A `run_store=` without a `step_store=`** hands the thread to one answer, so an approval runs its call once. Nothing
+  there records whether a call started, so a run that is stopped or fails gives no approval back: each one it was sent
+  gets the `404`, and the person has to ask again.
 - **A step store of your own without `claim_approval`, `release_approval` and `settle_approval`**, the
   methods of django-spec-agents' `ApprovalClaiming`. Two approvals sent at the same moment both run the
   call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
-  failed, still gets the `404`, as the step store's record of the call shows it. A store with those three
+  failed, still gets the `404`, as the step store's record of the call shows it. Beside a `run_store=`, two approvals
+  still run the call once, and a run that ends gives none back. A store with those three
   but without `reopen_approval` has the rules above, except that an approval whose run is stopped while it
   is being settled is used up.
 - **An anonymous caller whose step store records nothing.** The approval is taken as it was sent, each
@@ -420,3 +437,6 @@ call does not name the run before it: the call can only be denied, or asked for 
 approved**, nor can one held for an anonymous caller whose step store records them: the older
 version did not record what the run was waiting on. The approval gets a `404`, and the
 person has to ask again. A run parked in a run store is not affected.
+
+After an upgrade from 0.137.0, a denial it was still answering can be approved, where a hard kill
+stopped its process during the model's reply to it, on a mount with a run store.

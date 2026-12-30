@@ -7,6 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.138.0] — 2026-12-30
+
+### Security
+
+- **An `AnswersServer` no longer replays an answer to a person who lost access to its subject.** Its
+  `threads/<id>/events/` route checked who owns the answer and never the skill's `subject`, so after
+  `subject` began to return `None` it still sent that person the answer, the prompt and the results of the
+  tool calls. The route is now off by default. Other users never got the answer, and shared answers were
+  never served there. **This breaks a client that calls the route directly, and an
+  `agents-web-components` element older than 0.21.0**: use `answers/<skill>/events/?subject=<id>`, which
+  runs `subject` on every request. `AnswersServer(thread_events=True)` mounts the route again, with the
+  owner as its only check. Without it, the mount's entry in an `AgentsDirectory` declares
+  `transport.resumable` false; see [The routes](https://artui.github.io/django-ag-ui/answers/#the-routes).
+- **A chat mount no longer replays an answer either.** An `AGUIServer` that shares its `run_store=` with an
+  `AnswersServer` sent the same person the same answer from its own `threads/<id>/events/`, also after `subject`
+  refused them. It now answers the `404` of a thread with no run for a thread id with the whole form of an answer's:
+  `ans-` and 40 characters from `0-9a-f`. Any other thread of yours whose name begins with `ans-` is served as before.
+  **This breaks a client that follows an answer through the chat mount**: use
+  `answers/<skill>/events/?subject=<id>` on the answers mount. **One case stays open**: a chat mount whose
+  `conversation_store=` is the answers mount's store with no scope of its own still lists and opens the person's own
+  answers in `threads/`, whatever `subject` says. Give it a scope too, which hides the threads it stored without one;
+  see [Answers](https://artui.github.io/django-ag-ui/answers/).
+
+### Changed
+
+- **With a `run_store=` and a `step_store=`, an answer to a held call is claimed in the step store too**, as it is on a
+  mount with only a `step_store=`. Each such answer writes a claim there. After a worker is killed, the approval first
+  gets the `409` that names the dead run, while that run's hold on the thread lasts (up to 30 seconds), and then the
+  `404` until the claim lapses, `RUN_TIMEOUT_SECONDS` after the answer or 30 seconds with no such limit. After the
+  upgrade, a denial that 0.137.0 was still answering can be approved, where a hard kill stopped its process during the
+  model's reply to it, on a mount with a run store.
+- **With a `run_store=`, resuming a run with an answer to a call that already ran answers `404`** and names the call
+  in `calls`, as on a mount without one. It ended in `RUN_ERROR` and left the thread failed.
+
+### Fixed
+
+- **With a `run_store=`, a run that ends before an approved call started gives its approval back.** When a run was
+  stopped during the first of two approved calls, or stopped, timed out or failed before any call started, no request
+  could approve what was left, and the person had to ask the model again. Post the whole thread with the approval
+  that is left, or, where no call had started, resume the run that asked. A call that started stays used up. This takes
+  a `step_store=` that [hands an approval to one
+  run](https://artui.github.io/django-ag-ui/tool-approval/#one-approval-runs-a-call-once), as `DefaultStepStore` does;
+  with only a `run_store=` such an approval is still used up.
+- **A resume that answers a held call and sends the prompt that led to it again is refused** with a `400` that names
+  the call in `calls`, with and without a `run_store=`. It ended in `RUN_ERROR`, stored the prompt without an answer, and with a
+  `run_store=` left the call with no way to approve it. The call now stays held. Send the answer alone, or post the
+  whole thread with the edited prompt, the call and the answer, which takes both.
+- **Without a run's log, a message a tool enqueued is stored once after a later prompt was sent again.** That is with only a
+  `step_store=`, for an anonymous caller, or once the log is pruned, and with a compaction that keeps user messages, such
+  as `SummarizingCompaction(keep_user_messages=True)`. Where the prompt after the message's turn was sent again, and a
+  resume then went on from the run that had answered it first, 0.137.0 stored the message a second time under the same id, or
+  dropped the call, the result and the answer of its turn. A thread already stored so is not changed.
+- **Without a run's log, a thread keeps its earlier turns after a prompt was sent again twice.** On the same mounts, once a
+  compaction had shortened the history, the second of those runs could start without the compaction's summary. In 0.137.0 a
+  resume from it, made after another branch was stored, then dropped whole turns before that prompt. A thread already stored
+  without them is not changed.
+- **A tool's view stays in the thread where a client shows the answers in another order than the server stored them.**
+  The next post dropped the view, and those after it, from the stored thread, so from a reload and a rejoin. It
+  happened where one of several parallel tools sent a message of its own or they finished out of order, and where a
+  resumed run called a tool under a call id the thread already had. What the model reads does not change. A picture
+  the model made after such answers is still dropped.
+- **A thread that holds a message without an `id` takes the next message again.** Where a host's own code had stored
+  one, each post, each headless run and reading the thread through `threads/<id>/` failed with an error, and a resume
+  dropped the message from the thread. The run now names it as a replay
+  does, after the thread and its place, and marks it with
+  [`named_by_server`](https://artui.github.io/django-ag-ui/configuration/#what-the-server-records-in-a-stored-thread)
+  in its `metadata`. It stays in its place, also where a client that does not know it posts the whole thread.
+
 ## [0.137.0] — 2026-12-30
 
 ### Added
@@ -7449,7 +7517,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.138.0...HEAD
+[0.138.0]: https://github.com/Artui/django-ag-ui/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/Artui/django-ag-ui/compare/v0.136.0...v0.137.0
 [0.136.0]: https://github.com/Artui/django-ag-ui/compare/v0.135.0...v0.136.0
 [0.135.0]: https://github.com/Artui/django-ag-ui/compare/v0.134.0...v0.135.0

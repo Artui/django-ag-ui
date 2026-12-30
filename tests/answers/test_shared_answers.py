@@ -619,7 +619,7 @@ async def test_the_answer_events_route_is_404_with_no_run_and_get_only() -> None
 
 @pytest.mark.django_db(transaction=True)
 async def test_thread_events_never_serve_a_shared_key() -> None:
-    server = _server(_Model())
+    server = _server(_Model(), thread_events=True)
     await _answered(server, user=1)
 
     responses = [

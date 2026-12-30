@@ -391,7 +391,8 @@ route loads them only while the run store shows that run as its thread's `waitin
 Any other run id is resumed from its last settled step or, where the post answers the
 browser calls a connected client's run ended on, [from those
 calls](concepts.md#conversation-persistence). One with neither answers `404`, and an
-approval of a call that is no longer parked runs nothing. On a django-spec-agents
+approval of a call that is no longer parked runs nothing, unless a run that was stopped or failed before the call
+started [gave it back](tool-approval.md#one-approval-runs-a-call-once). On a django-spec-agents
 `ResumableRunStore` (`DefaultRunStore` is one) the resume claims the thread only while
 it is still parked on that run, in the claim's one conditional update, so of two resumes
 of one park the approved call runs once: the other answers `409` naming the run that

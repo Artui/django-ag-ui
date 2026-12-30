@@ -7,6 +7,7 @@ from ag_ui.core import ActivityMessage, Message, ToolMessage, UserMessage
 from django_ag_ui.agent.calls_of import calls_of
 from django_ag_ui.agent.message_key import message_key
 from django_ag_ui.agent.strip_binary_content import strip_binary_content
+from django_ag_ui.agent.types.delivery import Delivery
 from django_ag_ui.agent.types.thread_prompt import ThreadPrompt
 from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_new_turn import with_new_turn
@@ -27,6 +28,7 @@ def with_history(
     asked |= {one.id: one for one in listed}
     names = {one.id for one in listed} or {*asked}
     told = {message.id for message, _ in history}
+    compacted = compacted or not names <= told
     order = [*names] if not listed else [one.id for one in listed]
     lost = {one for one in told & names if one not in {m.id for m in row}}
     at, since = 0, None
@@ -47,7 +49,7 @@ def with_history(
         since = first
         last = next((p for p, ask in enumerate(asks) if ask and p >= (first or 0)), len(history))
         steps = [m for m, _ in history[first or 0 : last]] if first is not None else []
-        if not steps or (compacted and all(isinstance(m, ActivityMessage) for m in steps)):
+        if not steps or (compacted and _is_noted(row[place:turn], steps)):
             following = row[place] if place < len(row) else None
             if isinstance(following, UserMessage) and following.id in asked:
                 continue
@@ -98,7 +100,8 @@ def with_history(
             kept, added = with_new_turn(thread, told, waiting=waiting, resumes=False)
             thread = [*kept, *added]
         else:
-            thread += strip_binary_content(with_deliveries(told))
+            held = {m.id for m in thread if isinstance(m, ActivityMessage)}
+            thread += [m for m in strip_binary_content(with_deliveries(told)) if m.id not in held]
     gone = {m.id for (m, _), ask in zip(history, asks, strict=True) if ask} - names
     return [m for m in thread if m.id not in gone or not isinstance(m, UserMessage)]
 
@@ -106,6 +109,15 @@ def with_history(
 def _turn_end(row: Sequence[Message], at: int) -> int:
     """Where the turn that ``row`` is in at ``at`` ends."""
     return next((p for p, m in enumerate(row[at:], at) if isinstance(m, UserMessage)), len(row))
+
+
+def _is_noted(turn: Sequence[Message], steps: Sequence[Message]) -> bool:
+    """Whether ``steps`` are only activities, or enqueued notes that ``turn`` holds as such."""
+    held = {m.id for m in turn if isinstance(m, ActivityMessage)}
+    marks = [
+        (m.metadata or {}).get(Delivery.KEY) for m in steps if not isinstance(m, ActivityMessage)
+    ]
+    return all(isinstance(mark, Delivery) and mark.enqueue_id in held for mark in marks)
 
 
 def _after(row: Sequence[Message], at: int, steps: Sequence[Message]) -> int | None:

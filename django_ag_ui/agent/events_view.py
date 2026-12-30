@@ -28,6 +28,7 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, au
 from django_ag_ui.agent.client_fold import ClientFold
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
+from django_ag_ui.agent.is_answer_key import is_answer_key
 from django_ag_ui.agent.live_feed import LiveFeed
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.messages_before_run import messages_before_run
@@ -38,6 +39,7 @@ from django_ag_ui.agent.utils import is_queued_input
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
+from django_ag_ui.persistence.named_messages import named_messages
 from django_ag_ui.persistence.types.thread_activity import ThreadActivity
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -106,7 +108,8 @@ class EventsView:
         if after is None:
             return JsonResponse({"error": "after must be a whole number"}, status=400)
         try:
-            state = await self._runs.get(thread_id, request=request)
+            served = self._serves(thread_id)
+            state = await self._runs.get(thread_id, request=request) if served else None
             run_id = None if state is None else state.active_run_id or state.last_run_id
             if state is None or run_id is None:
                 body = {"error": "the thread has no run", "thread_id": thread_id}
@@ -117,6 +120,10 @@ class EventsView:
             return await self._page(request, state, run_id, after)
         except AnonymousOperationError:
             return auth_error_response(403)
+
+    def _serves(self, thread_id: str) -> bool:
+        """Not an answer's thread: only its ``AnswersServer`` asks who may see the subject."""
+        return not is_answer_key(thread_id)
 
     async def _page(
         self, request: HttpRequest, state: ThreadRunState, run_id: str, after: int
@@ -202,7 +209,7 @@ class EventsView:
         stored = await self._conversations.load(thread_id, request=request)
         if stored is None:
             return None
-        return _named([m for m in stored.messages if not _is_record(m)], thread_id)
+        return named_messages([m for m in stored.messages if not _is_record(m)], thread_id)
 
     async def _frames(
         self,
@@ -349,20 +356,6 @@ def _run_error(state: ThreadRunState | None) -> dict[str, Any]:
 def _frame(event: dict[str, Any], *, seq: int | None = None) -> str:
     data = json.dumps(event, separators=(",", ":"))
     return f"data: {data}\n\n" if seq is None else f"id: {seq}\ndata: {data}\n\n"
-
-
-def _named(messages: list[dict[str, Any]], thread_id: str) -> list[dict[str, Any]]:
-    """``messages``, one with no id given its place's, which a client needs to take a replay."""
-    held = {m.get("id") for m in messages}
-    named = []
-    for at, message in enumerate(messages):
-        if message.get("id") is None:
-            made = f"{thread_id}-{at}"
-            while made in held:
-                made += "-"
-            message = {**message, "id": made}
-        named.append(message)
-    return named
 
 
 def _is_record(message: Any) -> bool:

@@ -37,6 +37,15 @@ answers = AnswersServer(
 urlpatterns = [path("answers/", answers.urls)]
 ```
 
+!!! warning "Scope the chat mount's store too"
+    Where an `AGUIServer` keeps its threads in the same `store`, give it a scope of its own:
+    `conversation_store=ScopedConversationStore(store, scope="chat")`. On the bare `store`, its
+    `threads/` lists the person's own answers with their title and preview, opens them, and never
+    asks `subject`, whatever scope the answers mount has.
+
+    A scope hides the threads the chat mount already stored without one: they stay in the store,
+    and the mount no longer lists or opens them.
+
 ## The skill and its subject
 
 `AnswerSkill(name, prompt, subject)` serves `answers/<name>/`. `subject(request,
@@ -74,12 +83,24 @@ messages, state or context.
   stored answer, as the GET does, when it is current. Otherwise it streams a new run's
   AG-UI events. While the answer runs, a POST answers 409 with its `thread_id`.
 - **`GET answers/<skill>/events/?subject=<id>&after=<n>`** follows the subject's current
-  run, replayed then tailed, as `threads/<id>/events/` does. It runs the same `subject`
-  check and key derivation as the GET, and answers 404 when there is no run. It serves
-  per-principal and shared answers alike.
-- **`GET threads/<thread_id>/events/`** follows a running per-principal answer, as on an
-  `AGUIServer` (see [Detached and headless runs](detached-runs.md)). It never serves a
-  shared answer.
+  run, replayed then tailed, as an `AGUIServer`'s
+  [`threads/<id>/events/`](detached-runs.md) does. It runs the same `subject` check and key
+  derivation as the GET, and answers 404 when there is no run. It serves per-principal and
+  shared answers alike.
+- **`GET threads/<thread_id>/events/`** is mounted only with `thread_events=True`. It
+  follows a per-principal answer's run by its thread id, and never serves a shared answer.
+
+    !!! warning "It checks the owner only"
+        This route does not run the skill's `subject`. A person who may no longer see the
+        subject can still replay the answer they were given about it, with its prompt and
+        the results of its tool calls, for as long as the run's log is kept. Leave it off
+        and follow the run through `answers/<skill>/events/?subject=<id>`, which asks
+        `subject` on every request.
+
+!!! note "A chat mount serves no answer"
+    An `AGUIServer` may share its `run_store=` with this mount. Its own `threads/<id>/events/`
+    answers `404` for a thread id of [an answer's form](#the-key), whoever asks, so do not name a
+    chat thread that way. Follow an answer here, through `answers/<skill>/events/?subject=<id>`.
 
 `regenerate: true` runs the answer again under the same key. The stored answer stays
 until the new run completes, and only a completed run replaces it: a regenerate that
