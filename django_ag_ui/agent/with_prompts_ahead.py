@@ -21,8 +21,10 @@ from django_ag_ui.constants import CLIENT_FILES_KEY, CLIENT_METADATA_KEY
 _Sent = tuple[UserPromptPart, ClientPrompt]
 
 
-def with_prompts_ahead(history: Sequence[ModelMessage], name: str) -> list[ModelMessage] | None:
-    """``history`` up to ``name``, ``None`` if it is unrecorded or a summary may tell more."""
+def with_prompts_ahead(
+    history: Sequence[ModelMessage], name: str, *, stored: bool
+) -> list[ModelMessage] | None:
+    """``history`` up to ``name``, ``None`` if unrecorded or if a ``stored`` one tells it better."""
     for index, message in enumerate(history):
         sent = _sent(message)
         at = next((i for i, (_, held) in enumerate(sent) if held.id == name), None)
@@ -30,7 +32,7 @@ def with_prompts_ahead(history: Sequence[ModelMessage], name: str) -> list[Model
             continue
         ahead = _ahead(message, sent, at)
         kept = [*history[:index], *ahead]
-        if _may_tell_more([*history[:index], message]):
+        if stored and _may_tell_more([*history[:index], message]):
             return None
         return with_revocations(history, kept)
     return None

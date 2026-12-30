@@ -27,6 +27,7 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.ui import _adapter
 from pydantic_ai_harness.compaction import RelevanceCompaction, SummarizingCompaction
 
+from django_ag_ui import NullConversationStore
 from django_ag_ui.agent.types.client_prompt import ClientPrompt
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.constants import SENT_BY_TOOL_FIELD
@@ -294,11 +295,15 @@ async def test_the_thread_the_model_reads_again_tells_only_what_the_model_was_to
     story = await _told(_TOGETHER, logged=True, keep=2, killed=False)
     held = story.store.rows["t1"]
     shown = {"id": "shown", "content": "for the reader", **planted}
-    story.store.rows["t1"] = replace(held, messages=[*held.messages[:1], shown, *held.messages[1:]])
+    hello = {"id": "hello", "role": "assistant", "content": "Welcome."}
+    told = [hello, *held.messages[:1], shown, *held.messages[1:]]
+    story.store.rows["t1"] = replace(held, messages=told)
+    # The agent is built once, so this run is made without the window of those before it.
+    story._view._capabilities, story._view._built_agent = [], None
 
     assert "RUN_FINISHED" in await story.ask("u1*", "r2")
 
-    assert "u0" in story.read()
+    assert {"Welcome.", "u0"} <= {*story.read()}
     assert "for the reader" not in str(story.sent)
 
 
@@ -326,12 +331,27 @@ async def test_a_summary_ahead_of_turns_kept_whole_tells_nothing_that_was_cut() 
         source = f"r{turn - 1}" if turn else None
         await story.turn(f"r{turn}", source, f"u{turn}", f"A{turn}" + "-pad" * 100)
     assert "Summary:" in str(story.sent)
-    story._view._capabilities = []
 
     assert "RUN_FINISHED" in await story.ask("u2*", "r5")
 
     assert "A1" in str(story.sent)
     assert not any(gone in str(story.sent) for gone in ("A2", "u3", "A3", "u4", "A4"))
+
+
+@pytest.mark.parametrize("kept", [1, 2, 3])
+async def test_without_a_stored_thread_the_summary_of_the_turns_ahead_stays(kept: int) -> None:
+    summarizer = SummarizingCompaction(model=FunctionModel(_sum_up), keep_messages=kept)
+    folds = [summarizer, CompactionThreshold(tokens=30)]
+    story = _Told(await _user_named("teller"), logged=True, keep=None, adds=folds)
+    story._view._conversation_store = NullConversationStore()
+    for turn in range(6):
+        source = f"r{turn - 1}" if turn else None
+        await story.turn(f"r{turn}", source, f"u{turn}", f"A{turn}" + "-pad" * 30)
+
+    assert "RUN_FINISHED" in await story.ask("u5*", "r5")
+
+    assert "Summary: A0 A1" in str(story.sent)
+    assert story.read()[-1] == "u5 edited"
 
 
 def _name(message: Any) -> str:
@@ -378,7 +398,7 @@ def test_the_results_of_a_request_stay_when_its_first_prompt_is_sent_again() -> 
     loose = RetryPromptPart(content="say more")  # ty: ignore[deprecated]
     history = [_answered("A0"), _asking("u1", "u2", ahead=[result, retry, loose])]
 
-    kept = with_prompts_ahead(history, "u1")
+    kept = with_prompts_ahead(history, "u1", stored=True)
 
     assert kept is not None
     assert kept[:1] == history[:1]
@@ -390,9 +410,12 @@ def test_a_summary_ahead_may_tell_of_what_is_cut_and_a_truncation_tells_of_nothi
     cleared = CompactionPart(content="2 earlier messages omitted.", kind="truncation")
     answered = [_answered("A0"), _asking("u1", "u2")]
 
-    assert with_prompts_ahead([ModelRequest(parts=[summary]), *answered], "u2") is None
-    assert with_prompts_ahead([_asking("u1", "u2", ahead=[summary])], "u2") is None
-    assert with_prompts_ahead([ModelRequest(parts=[cleared]), *answered], "u2") is not None
+    assert with_prompts_ahead([ModelRequest(parts=[summary]), *answered], "u2", stored=True) is None
+    assert with_prompts_ahead([_asking("u1", "u2", ahead=[summary])], "u2", stored=True) is None
+    assert (
+        with_prompts_ahead([ModelRequest(parts=[cleared]), *answered], "u2", stored=True)
+        is not None
+    )
 
 
 @_revokes
@@ -400,7 +423,7 @@ def test_a_capability_revoked_in_what_is_cut_stays_revoked() -> None:
     revoked = CapabilityLoadDeltaPart(unloaded=["billing"], reloadable=False)
     history = [_asking("u0"), _answered("A0"), _asking("u1"), ModelRequest(parts=[revoked])]
 
-    kept = with_prompts_ahead(history, "u1")
+    kept = with_prompts_ahead(history, "u1", stored=True)
 
     assert kept is not None
     parts = [part for message in kept for part in message.parts]

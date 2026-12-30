@@ -569,11 +569,12 @@ class AgentSession:
         return strip_binary_content(with_deliveries(self._dumped(self._resumed)[0]))
 
     def _read_before(self, history: list[ModelMessage]) -> list[ModelMessage]:
-        """What the model reads ahead of the new turn: nothing from a prompt that is sent again."""
+        """What the model reads ahead of the turn; with no stored row, a summary is all there is."""
         turn = continued_history([], self._run_input.messages)[1]
         if (name := asked_again(self._thread, turn)) is None:
             return history
-        if (kept := with_prompts_ahead(history, name)) is not None:
+        stored = bool(self._source_messages)
+        if (kept := with_prompts_ahead(history, name, stored=stored)) is not None:
             return kept
         asked = [message.id for message in self._base if isinstance(message, UserMessage)]
         listed = {prompt.id for prompt in thread_prompts_of(history) or ()}

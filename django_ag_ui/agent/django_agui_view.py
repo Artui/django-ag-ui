@@ -1681,7 +1681,7 @@ def _answers_what_it_cuts(ready: _Ready) -> list[str]:
     kept, turn = continued_history(history, ready.run_input.messages, preserve_file_data=files)
     again = asked_again(None, turn)
     if again in {prompt.id for prompt in thread_prompts_of(history) or ()}:
-        kept = with_prompts_ahead(history, again) or []
+        kept = with_prompts_ahead(history, again, stored=True) or []
     return sorted(answered & (_pending(history) - _pending(kept)))
 
 

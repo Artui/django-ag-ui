@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The model no longer reads what an edit or a resend cut.** Where the prompt was one of several sent in one turn, its run
   had failed before any reply, or it was posted ahead of a new one, the model still read the old text and what followed
   it, ahead of the new text, on that run and on every resume after it. A summary could tell it of them too. Without a
-  conversation store, it can still read them after a compaction.
+  conversation store, it can still read them after a compaction, and keeps the summary of the turns before the prompt.
 - **A run that fails after a tool call and a compaction still records the thread's prompts**, so that they can be sent
   again. A resume of it was refused.
 - **A file sent with an edited prompt stays** in more threads whose run was killed and whose start was not saved: a
