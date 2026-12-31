@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from typing import Any
 
 import pytest
+from ag_ui.core import RunAgentInput, UserMessage
+from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.persistence.types.conversation import Conversation
 from pydantic_ai import FunctionToolset, Tool
@@ -23,8 +26,13 @@ from pydantic_ai_harness.compaction import (
     SummarizingCompaction,
 )
 
+import django_ag_ui.agent.run_owner as run_owner_module
+import tests.agent.replay.play as play_module
 from django_ag_ui.agent.agui_view import DjangoAGUIView
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
+from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
 from tests.agent.is_start_save import is_start_save
+from tests.agent.test_a_killed_run_is_read_from_its_log import _Played, _saves_no_start
 from tests.agent.test_agui_view import _drain, _post, _registry, _ThreadStore
 from tests.agent.test_resumed_history_through_the_view import (
     _assert_no_id_twice,
@@ -450,3 +458,157 @@ async def test_without_a_compaction_another_conversations_row_is_replaced() -> N
     await thread.turn("new", source="second")
 
     assert _said(thread.row) == ["first", "done", "second", "done", "new", "done"]
+
+
+@pytest.mark.parametrize("kills", [False, True], ids=["saved", "killed"])
+@pytest.mark.django_db(transaction=True)
+async def test_a_prompt_changed_back_beside_an_answer_keeps_the_turns_after_it(
+    kills: bool,
+) -> None:
+    played = _Played(kills=kills)
+    await played.run("r0", None, "u1 u2", "A0")
+    await played.run("r1", "r0", "u2 u5", "send A1")
+    await played.run("r2", "r1", "u5*", "send ask KILLED")
+    # The answer to the question is posted beside the prompt as it first read.
+    await played.run("r3", "r2", "u5 r2-c2?", "note A2 KILLED")
+
+    await played.run("r4", "r3", "u3", "Done")
+
+    calls = "r2-c1 =r2-c1 +r2-c1 r2-c2 =r2-c2 r3-c1 =r3-c1"
+    assert played.told() == f"u1 u2 A0 u5 {calls} A2 u3 Done"
+
+
+@pytest.fixture
+def _cancels(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At ``CANCEL`` the answer says ``dr``, and the person cancels the run before the rest."""
+    monkeypatch.setattr(run_owner_module, "_WATCH_SECONDS", 0.01)
+    real = play_module._Player._stream
+
+    async def stream(self: Any, messages: list[Any], info: Any) -> Any:
+        if self._script[0] != "CANCEL":
+            async for delta in real(self, messages, info):
+                yield delta
+            return
+        self._script.pop(0)
+        self._read.append([])
+        yield "dr"
+        request = AsyncRequestFactory().post("/agent/threads/t1/cancel/")
+        request.user = self._user
+        response = await self._view("thread_cancel")(request, thread_id="t1")
+        assert response.status_code == 202
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(play_module._Player, "_stream", stream)
+
+
+@pytest.mark.parametrize("keep", [None, 1])
+@pytest.mark.parametrize(
+    ("script", "stored"),
+    [("CANCEL", "dr"), ("draw CANCEL", "r1-c1 =r1-c1 dr")],
+    ids=["no-step-before-it", "after-a-tool-call"],
+)
+@pytest.mark.usefixtures("_cancels")
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_the_person_cancelled_stays_after_the_next_message(
+    script: str, stored: str, keep: int | None
+) -> None:
+    played = _Played(keep=keep)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", script)
+    assert played.told() == f"u1 A0 u2 {stored}"
+
+    await played.run("r2", "r1", "u3", "Done")
+
+    assert played.told() == f"u1 A0 u2 {stored} u3 Done"
+
+
+class _LogsNoCopy(ThreadBeforeRun):
+    @staticmethod
+    def entry(messages: Any) -> dict[str, Any]:
+        raise RuntimeError("the copy is not written")
+
+
+def _logs_no_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs from here log no copy of their thread, as where that write failed."""
+    monkeypatch.setattr(run_owner_module, "ThreadBeforeRun", _LogsNoCopy)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_answer_the_host_deleted_before_a_saved_run_does_not_come_back_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As a thread stored by an older release: no record in the row, no copy in a log.
+    _logs_no_copy(monkeypatch)
+    played = _Played()
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "A1")
+
+    def fewer(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        kept = [m for m in held if m.get("activityType") != SAVED_RUN_ACTIVITY_TYPE]
+        return [m for m in kept if m.get("content") not in ("A0", "A1")]
+
+    await played.host(fewer)
+
+    await played.run("r2", "r1", "u3", "Done")
+
+    assert played.told() == "u1 u2 A1 u3 Done"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_note_the_host_took_out_before_a_run_with_a_copy_does_not_come_back() -> None:
+    played = _Played()
+    await played.run("r0", None, "u1", "send A0")
+    await played.run("r1", "r0", "u2", "send A1")
+    # With u2 out of the row too, only the copy in r1's log says what r1 began on.
+    await played.host(lambda held: [m for m in held if m["role"] != "activity" and m["id"] != "u2"])
+
+    await played.run("r2", "r1", "u3", "Done")
+
+    assert played.told().split()[:4] == ["u1", "r0-c1", "=r0-c1", "A0"]
+
+
+async def _killed_with_no_client(played: _Played, parent_run_id: str) -> None:
+    """Run ``r2`` on thread ``t2``, naming a parent; its worker dies before its end."""
+    player = played._player
+    player._script, player._run_id, player._called = ["note", "A2"], "r2", 0
+    request = AsyncRequestFactory().post("/agent/")
+    request.user = played.user
+    prompt = UserMessage(id="u3", content="u3", metadata={"m": "u3"})
+    run_input = RunAgentInput(
+        thread_id="t2",
+        run_id="r2",
+        state={},
+        messages=[prompt],
+        tools=[],
+        context=[],
+        forwarded_props={},
+    )
+    player._worker.killed = True
+    owner = await player._server.start_headless(
+        request, run_input, timeout=30, parent_run_id=parent_run_id
+    )
+    await owner.wait()
+    player._worker.killed = player._worker.gone = False
+    player._sent.add("u3")
+    player._client["r2"] = [prompt.model_dump(mode="json", by_alias=True, exclude_none=True)]
+    player._stands["r2"], player._before["r2"] = "r2", None
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_parent_run_of_another_thread_brings_none_of_the_turns_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    played = _Played()
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", None, "u2", "note A1 KILLED")
+    monkeypatch.setattr(play_module, "_THREAD", "t2")
+    with monkeypatch.context() as leaves_only_a_log:
+        _logs_no_copy(leaves_only_a_log)
+        _saves_no_start(leaves_only_a_log)
+        await _killed_with_no_client(played, "r1")
+
+    await played.run("r3", "r2", "u4", "Done")
+
+    told = played.told().split()
+    assert {"u1", "A0"}.isdisjoint(told)
+    assert told[-6:] == ["u3", "r2-c1", "=r2-c1", "A2", "u4", "Done"]
