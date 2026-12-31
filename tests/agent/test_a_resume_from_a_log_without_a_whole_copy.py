@@ -144,6 +144,21 @@ async def test_an_edit_of_a_killed_runs_prompt_is_refused_once_compacted_pruned_
     assert played.told() == before
 
 
+async def test_an_edit_of_a_killed_run_that_called_a_tool_runs_where_the_logs_went_first() -> None:
+    played = _Played(keep=2)
+    with pytest.MonkeyPatch.context() as older:
+        without_thread_copies(older)
+        await played.run("r0", None, "u1", "A0")
+        await played.run("r1", "r0", "u2", "note note A1 KILLED")
+        await played.run("r2", "r1", "u3", "note A2 KILLED")
+    assert await _prune() == 0
+    await played.run("r3", "r2", "u4", "note note A3")
+
+    await played.run("r4", "r1", "u3*", "A4")
+
+    assert played.told().endswith("u3* A4")
+
+
 async def test_after_the_prune_a_compacted_killed_run_loses_its_own_prompt_too() -> None:
     played = _Played(keep=1)
     with pytest.MonkeyPatch.context() as older:

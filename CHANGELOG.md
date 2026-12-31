@@ -23,9 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A log from before 0.131.0 does not hold the thread its run began on, and a resume no longer works that out from the logs
   of the runs before it. So a resume from such a log can lose parts of earlier turns, or bring back parts that were
   replaced, mostly where runs of the thread were killed or failed. Once compacted, an edit of a prompt from such a run can
-  also be refused with "was compacted out of the history", and the stored thread stays as it was. Deleting the
-  logs does not bring the turns back, and seldom ends the refusal: a killed run that is resumed
-  without its log can lose its own prompt too. If you upgrade from before 0.131.0 directly, the logs of the last day are
+  also be refused with "was compacted out of the history", and the stored thread stays as it was. That is
+  normally permanent for that message. Logs deleted before the killed run is resumed often avoid the refusal; deleted
+  later, they seldom do. Deleting them does not bring turns back: a killed run that is resumed without its log can lose its
+  own prompt too. If you upgrade from before 0.131.0 directly, the logs of the last day are
   left until a later run of the command. The cases are listed under
   [What is still lost](https://artui.github.io/django-ag-ui/stored-threads/#what-is-still-lost).
 
@@ -36,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Where the run store refused the copy, which it reports as an error, a resume can lose or bring back the same parts as
     with an old log. Where the start of the run was not saved either, the same edit can be refused.
   - Where the copy lacks a file and the stored thread does not hold it either, the file is left out and the rest of the copy
-    is used. This is a picture the model made, or one a client sent to a queued run. A prompt that was only that picture
-    goes whole.
+    is used. This is a picture the model made, or any file a client sent to a queued run, such as a picture, a document,
+    audio or video. A prompt that was only that file goes whole.
 
 ## [0.143.0] — 2026-12-31
 

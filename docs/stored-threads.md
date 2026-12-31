@@ -129,10 +129,12 @@ leave the same thread.
     - A thread that was forked from a killed run, by a run that was killed too, lacks the turn of the first.
     - An edit of a prompt from a killed run is refused as compacted out of the history, where the history was compacted and a
       later run was saved. The stored thread stays as it was. A copy that the store refused does
-      this only where no start was saved either. Pruning the logs seldom ends it.
+      this only where no start was saved either. It is normally permanent for that message. Logs
+      pruned before the killed run is resumed often avoid it, and pruned later they seldom do.
 - **A file goes where the log's copy lacks it and the row does not hold it**: the run that had it was killed, so was the
   next, and another branch was saved before that next run is resumed, or its start was not saved. It is a picture the model
-  made, or one that a client sent to a queued run. A prompt that was only that picture goes whole.
+  made, or any file that a client sent to a queued run, such as a picture, a document, audio or video. A prompt that was
+  only that file goes whole.
 - **Without a log, a killed run keeps only what its step snapshots hold.** An answer that broke off is not among it.
 - **A file sent as bytes goes where another branch was stored over the thread** and a compaction removed the prompt before
   the run took a snapshot, whether the run was killed or saved. The log's copy names the file and does not hold it. A prompt that was only
