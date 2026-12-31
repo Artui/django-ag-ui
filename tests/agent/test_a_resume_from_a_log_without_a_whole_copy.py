@@ -113,6 +113,37 @@ async def _prune() -> int:
     return await StoredRunLog.objects.acount()
 
 
+def _refused_with_no_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    _refused(monkeypatch)
+    _saves_no_start(monkeypatch)
+
+
+@pytest.mark.parametrize(
+    "without_copy", [without_thread_copies, _refused_with_no_start], ids=["old", "refused"]
+)
+@pytest.mark.parametrize("keep", [1, 2])
+@pytest.mark.parametrize("pruned", ["never", "before-the-resume", "after-the-resume"])
+async def test_an_edit_of_a_killed_runs_prompt_is_refused_once_compacted_pruned_or_not(
+    without_copy: Callable[[pytest.MonkeyPatch], None], pruned: str, keep: int
+) -> None:
+    played = _Played(keep=keep)
+    with pytest.MonkeyPatch.context() as without:
+        without_copy(without)
+        await played.run("r0", None, "u1", "A0")
+        await played.run("r1", "r0", "u2", "note A1 KILLED")
+        await played.run("r2", "r1", "u3", "A2 KILLED")
+        if pruned == "before-the-resume":
+            await _prune()
+        await played.run("r3", "r2", "u4", "A3")
+    if pruned == "after-the-resume":
+        await _prune()
+    before = played.told()
+
+    with pytest.raises(AssertionError, match="Message u3 was compacted out of the history"):
+        await played.run("r4", "r1", "u3*", "A4")
+    assert played.told() == before
+
+
 async def test_after_the_prune_a_compacted_killed_run_loses_its_own_prompt_too() -> None:
     played = _Played(keep=1)
     with pytest.MonkeyPatch.context() as older:

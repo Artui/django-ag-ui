@@ -127,8 +127,9 @@ leave the same thread.
     - An answer that a retry had replaced comes back, and so does the turn after a prompt that was edited.
     - An unanswered prompt of another branch stays in the thread.
     - A thread that was forked from a killed run, by a run that was killed too, lacks the turn of the first.
-    - An edit of a prompt from a killed run is refused as compacted away, where the thread was compacted and a later run was
-      saved. The stored thread stays as it was.
+    - An edit of a prompt from a killed run is refused as compacted out of the history, where the history was compacted and a
+      later run was saved. The stored thread stays as it was. A copy that the store refused does
+      this only where no start was saved either. Pruning the logs seldom ends it.
 - **A file goes where the log's copy lacks it and the row does not hold it**: the run that had it was killed, so was the
   next, and another branch was saved before that next run is resumed, or its start was not saved. It is a picture the model
   made, or one that a client sent to a queued run. A prompt that was only that picture goes whole.

@@ -301,7 +301,7 @@ python manage.py agent_store_prune_run_logs --older-than 24h
 
 Where the old logs stay, a resume can lose parts of earlier turns or bring back parts that were replaced, mostly where runs
 of the thread were killed or failed. An edit of a prompt from such a run can be refused once the history was compacted.
-Deleting the logs ends that refusal. It does not bring a lost turn back. [What is still
+Deleting the logs does not bring a lost turn back, and seldom ends the refusal. [What is still
 lost](stored-threads.md#what-is-still-lost) lists the cases.
 
 ### How a reader follows a run
