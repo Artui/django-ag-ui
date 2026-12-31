@@ -62,9 +62,6 @@ RUN_LEASE = timedelta(seconds=30)
 RUN_HEADLESS_SPEC = "run_headless"
 """The name a queued headless start enqueues its spec under, unless the runner says."""
 
-STOP_CLAIM_PREFIX = "stop-post:"
-"""How the claim begins that holds a thread while it stores how a page stopped a run."""
-
 QUEUED_RUN_LEASE = timedelta(minutes=10)
 """How long a queued run's claim waits for a worker to take it up, unless the runner says."""
 
@@ -288,7 +285,6 @@ __all__ = [
     "QUEUED_RUN_LEASE",
     "RUN_HEADLESS_SPEC",
     "RUN_LEASE",
-    "STOP_CLAIM_PREFIX",
     "THREAD_BEFORE_RUN_EVENT",
     "NAMED_BY_SERVER_FIELD",
     "SENT_BY_TOOL_FIELD",

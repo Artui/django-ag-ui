@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
 from datetime import timedelta
@@ -23,19 +22,12 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, TextContent, UserPr
 from django_ag_ui.agent.partial_answer_error import PartialAnswerError
 from django_ag_ui.agent.stamp_answered_by import ANSWERED_BY_FIELD
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
-from django_ag_ui.constants import (
-    A2UI_SCHEMA_CONTEXT_DESCRIPTION,
-    QUEUED_INPUT_EVENT,
-    STOP_CLAIM_PREFIX,
-)
+from django_ag_ui.constants import A2UI_SCHEMA_CONTEXT_DESCRIPTION, QUEUED_INPUT_EVENT
 
 ERROR_CODE = "error"
 TIMED_OUT_CODE = "timed_out"
 # A detached run whose lease lapsed; no run this package serves ends that way yet.
 INTERRUPTED_CODE = "interrupted"
-# A stop post holds a thread for a few queries, so a start waits for one and is not refused.
-_STOP_WAIT_SECONDS = 2.0
-_STOP_POLL_SECONDS = 0.02
 IDENTIFIER_TOO_LONG_CODE = "identifier_too_long"
 RUN_ERROR_CODES: frozenset[str] = frozenset(
     {ERROR_CODE, TIMED_OUT_CODE, INTERRUPTED_CODE, IDENTIFIER_TOO_LONG_CODE}
@@ -214,7 +206,7 @@ async def kept_for_worker(
     return entries[0].event["value"]
 
 
-def can_release(store: RunStore) -> bool:
+def _can_release(store: RunStore) -> bool:
     """Whether the store has ``release``, read off the object since a proxy fails isinstance."""
     return callable(getattr(store, "release", None))
 
@@ -239,37 +231,8 @@ async def claim_thread(
     lease: timedelta,
     resumes: str | None = None,
 ) -> RunClaim:
-    """Claim the thread, once no stop post holds it; ``resumes`` a parked run only once."""
-    until = time.monotonic() + _STOP_WAIT_SECONDS
-    while True:
-        refused: RunNotParkedError | None = None
-        try:
-            claim = await _claim_now(
-                store, thread_id, run_id, request=request, lease=lease, resumes=resumes
-            )
-            holder = None if claim.claimed else claim.active_run_id
-        except RunNotParkedError as error:
-            refused, holder = error, error.active_run_id
-        stopping = holder is not None and holder.startswith(STOP_CLAIM_PREFIX)
-        if not stopping or time.monotonic() >= until:
-            break
-        await asyncio.sleep(_STOP_POLL_SECONDS)
-    if refused is not None:
-        raise refused
-    return claim
-
-
-async def _claim_now(
-    store: RunStore,
-    thread_id: str,
-    run_id: str,
-    *,
-    request: HttpRequest,
-    lease: timedelta,
-    resumes: str | None,
-) -> RunClaim:
-    """Claim the thread, ``resumes`` passed on only where the store can say so."""
-    if can_release(store) and _claim_takes_resumes(store):
+    """Claim the thread; ``resumes`` a parked run only once, where the store can say so."""
+    if _can_release(store) and _claim_takes_resumes(store):
         resumable = cast("ResumableRunStore", store)
         return await resumable.claim(
             thread_id, run_id, request=request, lease=lease, resumes=resumes
@@ -342,7 +305,7 @@ async def claim_headless(
 
 async def give_back(store: RunStore, thread_id: str, run_id: str, *, request: HttpRequest) -> None:
     """Release a claim the store can, so the thread keeps its state, a park too; else fail it."""
-    if can_release(store) and await cast("ResumableRunStore", store).release(
+    if _can_release(store) and await cast("ResumableRunStore", store).release(
         thread_id, run_id, request=request
     ):
         return

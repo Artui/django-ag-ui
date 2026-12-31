@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import replace
 from uuid import uuid4
 
@@ -20,20 +20,24 @@ from django_ag_ui.persistence.types.stop_post import StopPost
 from django_ag_ui.persistence.utils import messages_to_jsonable
 from django_ag_ui.persistence.with_saved_run import with_saved_run
 
+_NOT_ITS_END = "the thread does not end on that run"
+
 
 async def store_stop(
     store: ConversationStore,
-    stored: Conversation,
+    thread_id: str,
     post: StopPost,
-    state: ThreadRunState | None,
+    read: Callable[[], Awaitable[tuple[Conversation | None, ThreadRunState | None]]],
     *,
     request: HttpRequest,
 ) -> JsonResponse:
-    thread_id = stored.thread_id
+    stored, state = await read()
+    if stored is None:
+        return JsonResponse({"error": "not found"}, status=404)
     row, mark = split_saved_run(read_row(stored))
     waits = () if state is None else [c.tool_call_id for c in state.waiting if c.kind != "external"]
     if mark is None or mark.run_id != post.run_id or not ends_on_run(mark, state):
-        return _refused(409, thread_id, "the thread does not end on that run")
+        return _refused(409, thread_id, _NOT_ITS_END)
     if mark.waits or waits:
         return _refused(409, thread_id, "that run waits on a person")
     left_open = unanswered_calls(row) & {*mark.left}
@@ -51,9 +55,13 @@ async def store_stop(
         saved = Conversation(
             thread_id, messages_to_jsonable(messages), owner_id=saved_owner(request)
         )
-        # Looked for last: a save makes a deleted thread anew.
-        if not await store.exists(thread_id, request=request):
+        # Read again last: a save makes a deleted thread anew, and overwrites what a run saved.
+        stored, state = await read()
+        if stored is None:
             return JsonResponse({"error": "not found"}, status=404)
+        _, now = split_saved_run(read_row(stored))
+        if now is None or now.run_id != post.run_id or not ends_on_run(now, state):
+            return _refused(409, thread_id, _NOT_ITS_END)
         await store.save(saved, request=request)
     stopped = {"run_id": post.run_id, **post.stop.content()}
     return JsonResponse({"thread_id": thread_id, "stopped": stopped})

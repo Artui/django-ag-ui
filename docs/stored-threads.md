@@ -86,17 +86,17 @@ that tells an approval from a page's call.
 A resume of that run gets the results as if it had posted them (`_with_stopped_results`), since the model's history ends
 at the open call. So everything after goes by one rule, that of a result that is posted.
 
-The conversation store has no write that depends on what is stored, so `hold_for_stop` claims the thread in the run store
-under an id that begins with `stop-post:`, and `release` gives it back as it was. `claim_thread` waits up to two seconds for
-such a claim, so a run that starts meanwhile starts after it. What that leaves:
+The conversation store has no write that depends on what is stored, so the row and the run store are read once more right
+before the write, and the post is refused if a run began or the thread was deleted meanwhile. The thread is not claimed in
+the run store: a start, an approval or a wake at that moment would find it busy. What that leaves, between the last read
+and the write:
 
-- Without a run store, or with one that has no `release`, nothing is held. A run that saves its start between the read and
-  the write has it overwritten until it saves again, and nothing tells that a run has begun until it saves.
-- A run that read the thread before the write, and claims it after, saves the thread without the results, unless they were
-  posted to it.
-- The thread is looked for once more right before the write. One deleted between those two queries comes back with its
-  messages, as one deleted during a run does when the run saves.
-- A server killed while it holds the thread leaves it busy for up to 30 seconds, and its last run then reads as failed.
+- A run that saves its start has it overwritten. Its next save puts it right, and if it is killed first, its log has the
+  copy.
+- A thread that is deleted comes back with its messages, as one deleted during a run does when the run saves.
+
+And a run that read the thread before the write, and saves after it, saves it without the results, unless they were posted
+to it. Without a run store nothing tells that a run has begun until it saves.
 
 ## Where a resumed run's thread comes from
 
