@@ -5,6 +5,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from django.core.checks import CheckMessage
+from django.core.checks import Warning as CheckWarning
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
 from django.urls import URLPattern, path
@@ -14,6 +16,7 @@ from django_spec_agents.persistence.django_session_conversation_store import (
     DjangoSessionConversationStore,
 )
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
+from django_spec_agents.persistence.scoped_conversation_store import ScopedConversationStore
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
@@ -26,6 +29,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.build_client_context_toolset import TOOL_NAME as CLIENT_CONTEXT_TOOL
+from django_ag_ui.agent.checked_pattern import CheckedPattern
 from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.events_view import EventsView
 from django_ag_ui.agent.types.throttle import Throttle
@@ -44,6 +48,7 @@ from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 
 DEFAULT_NAMESPACE = "answers"
 ANSWER_SUBJECT = "answer_subject"
+SESSION_STORE_CHECK_ID = "django_ag_ui.W002"
 # The session holds the request for the run, so the deps request it carries lives as long.
 _DEPS_REQUEST = "_ag_ui_answer_deps_request"
 
@@ -104,10 +109,12 @@ class AnswersServer(AGUIServer):
     only those whose ``annotations.readOnlyHint`` is true: ``read_only_tools`` does not
     apply. See [Shared answers](answers.md#shared-answers).
 
-    ``run_store`` and ``conversation_store`` are required. Requests must be
-    authenticated. ``connectors=``, ``step_store=`` and ``firing_queue=`` are refused:
-    a connector call waits on the user's approval, and this mount has no route to
-    resume a run. See [Answers](answers.md).
+    ``run_store`` and ``conversation_store`` are required. A
+    ``DjangoSessionConversationStore`` never keeps an answer, so a system check,
+    ``django_ag_ui.W002``, warns of a mount on one. Requests must be authenticated.
+    ``connectors=``, ``step_store=`` and ``firing_queue=`` are refused: a connector call
+    waits on the user's approval, and this mount has no route to resume a run. See
+    [Answers](answers.md).
     """
 
     def __init__(
@@ -168,6 +175,7 @@ class AnswersServer(AGUIServer):
             )
         self._answer_skills = {skill.name: skill for skill in skills}
         self._answers_run_store = run_store
+        self._host_conversations = conversation_store
         self._shared_user = shared_user
         self._answer_instructions_for_request = instructions_for_request
         self._before_run = before_run
@@ -256,8 +264,9 @@ class AnswersServer(AGUIServer):
             authorize=self._policy["authorize"],
             csrf_exempt=self._policy["csrf_exempt"],
         )
-        patterns = [
-            path("answers/<str:skill>/", answers, name="answer"),
+        answer = path("answers/<str:skill>/", answers, name="answer")
+        patterns: list[URLPattern] = [
+            CheckedPattern(answer, self._session_store_warnings),
             path("answers/<str:skill>/events/", answers, {"follow": True}, name="answer_events"),
         ]
         if self._detach:
@@ -268,6 +277,21 @@ class AnswersServer(AGUIServer):
             events = self._events_view(self._answers_run_store)
             patterns.append(path("threads/<str:thread_id>/events/", events, name="thread_events"))
         return patterns
+
+    def _session_store_warnings(self) -> list[CheckMessage]:
+        if not _in_session(self._host_conversations):
+            return []
+        return [
+            CheckWarning(
+                f"AnswersServer {self.namespace!r}: DjangoSessionConversationStore never keeps an "
+                "answer, because Django saves the session before the run ends, so every POST "
+                "pays for a new run.",
+                hint="Use a store that writes to a model, such as DefaultConversationStore of "
+                f"django_spec_agents.contrib.store, or silence {SESSION_STORE_CHECK_ID} when a "
+                "subclass saves the session itself.",
+                id=SESSION_STORE_CHECK_ID,
+            )
+        ]
 
     def _events_view(self, run_store: RunStore) -> EventsView:
         view = super()._events_view(run_store)
@@ -344,6 +368,13 @@ class _AnswerEventsView(EventsView):
         if not await self._conversations.wrote(thread_id, run_id, request=request):
             return Conversation(thread_id)
         return await super()._stored(request, thread_id, run_id)
+
+
+def _in_session(store: object) -> bool:
+    """Whether ``store`` writes to the session, also under the scope the docs put over it."""
+    while isinstance(store, ScopedConversationStore):
+        store = getattr(store, "_inner", None)
+    return isinstance(store, DjangoSessionConversationStore)
 
 
 @dataclass

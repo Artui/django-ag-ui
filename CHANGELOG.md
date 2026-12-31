@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.147.0] — 2026-12-31
+
+### Added
+
+- **A system check warns of an `AnswersServer` whose store never keeps an answer.** On a
+  `DjangoSessionConversationStore` every POST started a new paid run and the GET after it answered 404, because Django saves the
+  session before the run ends. Only `detach=True` and a shared skill refused that store; any other mount
+  took it in silence. Now `manage.py check` reports it as `django_ag_ui.W002`, also under a
+  `ScopedConversationStore`, and names a store to use instead. No mount is refused, but
+  `manage.py check --fail-level WARNING` fails on it until the store is changed or the warning is silenced with
+  `SILENCED_SYSTEM_CHECKS`. See
+  [Which stores keep an answer](https://artui.github.io/django-ag-ui/answers/#which-stores-keep-an-answer).
+
 ## [0.146.0] — 2026-12-31
 
 ### Fixed
@@ -7820,7 +7833,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.147.0...HEAD
+[0.147.0]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...v0.147.0
 [0.146.0]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...v0.146.0
 [0.145.0]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...v0.145.0
 [0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0

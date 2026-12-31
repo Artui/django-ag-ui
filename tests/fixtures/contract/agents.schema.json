@@ -14,7 +14,7 @@
       "additionalProperties": true
     },
     "entry": {
-      "description": "One agent: its identity and one URL per route its mount serves. A URL key that is null or absent leaves the chat attribute it fills unset, except connectors_url and widgets_url, whose absence leaves the attribute as it is. No element reads mentions_url yet.",
+      "description": "One agent: its identity and one URL per route its mount serves. A URL key that is null or absent leaves the chat attribute it fills unset, except connectors_url, widgets_url and mentions_url, whose absence leaves the attribute as it is.",
       "type": "object",
       "required": ["id", "name", "description", "endpoint"],
       "properties": {

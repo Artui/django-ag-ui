@@ -96,7 +96,7 @@
       "additionalProperties": true
     },
     "runs": {
-      "description": "GET <url><id>/runs/: the firings, newest first; startedAt and finishedAt are optional, an ISO 8601 date or null.",
+      "description": "GET <url><id>/runs/: the firings, newest first; outcome is optional, how a finished firing ended; startedAt and finishedAt are optional, an ISO 8601 date or null.",
       "type": "object",
       "required": ["runs"],
       "properties": {
@@ -108,6 +108,7 @@
               "runId": { "type": "string" },
               "threadId": { "type": ["string", "null"] },
               "state": { "enum": ["pending", "lapsed", "finished"] },
+              "outcome": { "enum": ["completed", "waiting", "cancelled", "timed_out", "error"] },
               "startedAt": { "type": ["string", "null"] },
               "finishedAt": { "type": ["string", "null"] }
             },
@@ -118,11 +119,14 @@
       "additionalProperties": true
     },
     "error": {
-      "description": "A refusal of any routines route; a 409 for an unconfirmed destructive grant names the tools.",
+      "description": "A refusal of any routines route; a 400 may name the draft's field at fault, the rule's code and the values its text needs, and a 409 for an unconfirmed destructive grant names the tools.",
       "type": "object",
       "required": ["error"],
       "properties": {
         "error": { "type": "string" },
+        "field": { "type": "string" },
+        "code": { "type": "string" },
+        "params": { "type": "object" },
         "destructive": { "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": true
