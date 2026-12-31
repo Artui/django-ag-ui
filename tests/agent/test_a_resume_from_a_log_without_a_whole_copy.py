@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+from asgiref.sync import sync_to_async
+from django.core.management import call_command
+from django_spec_agents.contrib.store.models import StoredRunLog
+
+from django_ag_ui.agent.thread_before_run import ThreadBeforeRun
+from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
+from tests.agent.test_a_picture_goes_with_the_prompt_it_answered import _painted
+from tests.agent.without_thread_copies import without_thread_copies
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def _refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    def entry(messages: object) -> dict[str, object]:
+        raise RuntimeError("no copy")
+
+    monkeypatch.setattr(ThreadBeforeRun, "entry", entry)
+
+
+async def _two_killed_and_another_branch(second: str, keep: int | None) -> _Played:
+    """Two killed runs, a run of another branch that stores its thread, then the second again."""
+    played = _Played(keep=keep)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", second, "note A1 KILLED")
+    await played.run("r2", "r1", "u3", "note A2 KILLED")
+    await played.run("r3", "r0", "u4", "A3")
+    await played.run("r4", "r2", "u5", "Done")
+    return played
+
+
+_LAST = "u3 r2-c1 =r2-c1 A2 u5 Done"
+
+
+@pytest.mark.parametrize("without_copy", [without_thread_copies, _refused], ids=["old", "refused"])
+@pytest.mark.parametrize(
+    ("keep", "earlier"),
+    [(None, "u2 r1-c1 =r1-c1 A1 "), (1, "")],
+    ids=["not-compacted", "compacted"],
+)
+async def test_without_a_copy_the_turn_of_an_earlier_killed_run_goes_once_compacted(
+    without_copy: Callable[[pytest.MonkeyPatch], None],
+    keep: int | None,
+    earlier: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    without_copy(monkeypatch)
+
+    played = await _two_killed_and_another_branch("u2", keep)
+
+    assert played.told() == f"u1 A0 {earlier}{_LAST}"
+
+
+@pytest.mark.parametrize(
+    ("second", "left"),
+    [("u2", "u2 "), ("u2@", "u2@ "), ("u2!", "u2 "), ("u2#", "")],
+    ids=["text", "a-link", "a-file-beside-a-text", "a-file-alone"],
+)
+async def test_a_copy_that_lacks_a_file_is_used_without_it(second: str, left: str) -> None:
+    played = await _two_killed_and_another_branch(second, 1)
+
+    assert played.told() == f"u1 A0 {left}r1-c1 =r1-c1 A1 {_LAST}"
+
+
+@pytest.mark.parametrize("branched", [True, False], ids=["another-branch", "one-branch"])
+async def test_a_picture_the_model_made_goes_with_a_copy_that_lacks_it(branched: bool) -> None:
+    played = _painted(logs=True)
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "paint A1 KILLED")
+    await played.run("r2", "r1", "u3", "A2 KILLED")
+    if branched:
+        await played.run("r3", "r0", "u4", "A3")
+    await played.run("r4", "r2", "u5", "Done")
+
+    said = [m.get("activityType") or m.get("content") for m in played.thread]
+    picture = [] if branched else ["pydantic_ai_file"]
+    assert said == ["u1", "A0", "u2", *picture, "A1", "u3", "A2", "u5", "Done"]
+
+
+async def _prune() -> int:
+    """Run the command an upgrade asks for, and count the logs it leaves."""
+    await sync_to_async(call_command)("agent_store_prune_run_logs", older_than="0h", verbosity=0)
+    return await StoredRunLog.objects.acount()
+
+
+@pytest.mark.parametrize("ends", ["Done", "Done KILLED"], ids=["saved", "killed"])
+@pytest.mark.parametrize("keep", [None, 1])
+async def test_a_thread_that_waited_through_the_upgrade_is_whole_once_it_is_answered(
+    keep: int | None, ends: str
+) -> None:
+    played = _Played(keep=keep)
+    with pytest.MonkeyPatch.context() as older:
+        without_thread_copies(older)
+        await played.run("r0", None, "u1", "A0")
+        await played.run("r1", "r0", "u2", "note A1 KILLED")
+        await played.run("r2", "r1", "u3", "note ask")
+    assert await _prune() == 3
+
+    await played.run("r3", "r2", "r2-c2?", ends)
+    await played.run("r4", "r3", "u4", "Bye")
+
+    turns = "u1 A0 u2 r1-c1 =r1-c1 A1 u3 r2-c1 =r2-c1 r2-c2 =r2-c2 Done u4 Bye"
+    assert played.told() == turns

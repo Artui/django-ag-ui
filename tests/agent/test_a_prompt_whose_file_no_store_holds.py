@@ -177,4 +177,5 @@ async def test_a_picture_alone_that_a_worker_was_sent_is_stored_from_its_log(
         await queue.work()
         source = name
 
-    assert _asked(thread) == [("m1", "m1"), ("m2", [_IMAGE]), ("m3", "m3"), ("m4", "m4")]
+    picture = [("m2", [_IMAGE])] if copied or killed == ("m2",) else []
+    assert _asked(thread) == [("m1", "m1"), *picture, ("m3", "m3"), ("m4", "m4")]

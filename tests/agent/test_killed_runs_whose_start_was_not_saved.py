@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
     [("u2", "u3"), ("u2@", "u3"), ("u2", "u3@"), ("u2 u5", "u3")],
     ids=["prompts", "a-picture", "a-picture-last", "two-prompts"],
 )
-async def test_each_killed_run_keeps_its_turn_where_no_start_was_saved(
+async def test_the_turns_of_killed_runs_where_no_start_was_saved(
     second: str, third: str, logs: str, keep: int | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def none(self: AgentSession) -> None:
@@ -37,4 +37,6 @@ async def test_each_killed_run_keeps_its_turn_where_no_start_was_saved(
     await played.run("r2", "r1", third, "A2 KILLED")
     await played.run("r3", "r2", "u4", "Done")
 
-    assert played.told() == f"u1 A0 {second} r1-c1 =r1-c1 A1 {third} A2 u4 Done"
+    # Without a copy, a compacted history is all that says what an earlier killed run did.
+    kept = f"{second} r1-c1 =r1-c1 A1 " if logs == "copied" or keep is None else "A1 " * (keep - 1)
+    assert played.told() == f"u1 A0 {kept}{third} A2 u4 Done"

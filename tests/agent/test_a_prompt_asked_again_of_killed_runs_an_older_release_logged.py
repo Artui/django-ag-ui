@@ -18,7 +18,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.mark.parametrize("strategy", [_sliding, _summarizing])
-async def test_the_turn_after_a_prompt_the_compaction_lost_goes_when_it_is_asked_again(
+async def test_the_turn_after_a_prompt_the_compaction_lost_stays_when_it_is_asked_again(
     strategy: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     without_thread_copies(monkeypatch)
@@ -30,4 +30,4 @@ async def test_the_turn_after_a_prompt_the_compaction_lost_goes_when_it_is_asked
     await thread.turn("m6", source="m5")
 
     assert [name for name, _ in _asked(thread)] == ["m1", "m2", "m3", "m6"]
-    assert "Answer 6." not in _said(thread.row)
+    assert "Answer 6." in _said(thread.row)

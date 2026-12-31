@@ -254,7 +254,8 @@ run's. A run store of your own needs its own pruning.
 Removing or editing one message does not change the logs of runs that began while it was there.
 
 A copy the store refuses is left out with an error in the log. The run goes on, and its replay
-opens from the stored thread.
+opens from the stored thread. If the run is killed, a resume of it can lose
+[turns of the killed runs before it](stored-threads.md#what-is-still-lost).
 
 During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
 the thread's owner with the run's other events, on the JSON page too.
@@ -277,6 +278,27 @@ If you must erase what a person deletes:
   deletion saves the thread again.
 - Remember the other copies. A step store's snapshots hold the run's history too, and the command
   does not touch them.
+
+### Upgrading to 0.144.0
+
+Since 0.131.0 each run's log holds a copy of the thread the run began on. For an older log, a resume of a killed run
+used to work the thread out from the logs of the runs before it. 0.144.0 no longer does, so **delete the old logs when you
+upgrade, and keep the command on a schedule**. This is for every project with a `run_store=`:
+
+```bash
+python manage.py agent_store_prune_run_logs --older-than 24h
+```
+
+- `--dry-run` reports how many logs would go, and deletes nothing.
+- The command keeps the logs of a thread that waits on an answer, however old. Such a thread was saved when it began to wait,
+  so it is whole once it is answered. The logs go with a later run of the command, which is why it needs the schedule.
+- The command deletes from `DefaultRunStore` only. For a run store of your own, delete the logs written before you
+  installed 0.131.0 yourself.
+- A pruned run can still be resumed from its steps. If it was killed, an answer that broke off is gone, and its stream can
+  no longer be replayed.
+
+Where the old logs stay, nothing fails. A thread whose last two runs were killed can lose the turn of the first of them
+when the second is resumed, and an answer that a retry had replaced can come back.
 
 ### How a reader follows a run
 

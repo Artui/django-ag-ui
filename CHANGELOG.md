@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — BREAKING
+
+- **Delete the run logs from before 0.131.0 when you upgrade.** This is for every project with a `run_store=`. Run
+
+  ```bash
+  python manage.py agent_store_prune_run_logs --older-than 24h
+  ```
+
+  and keep it on a schedule, since nothing else deletes a log. It leaves the logs of a thread that waits on an answer, which
+  is whole once it is answered, and a later run of the command deletes them. It covers `DefaultRunStore` only: a run store
+  of your own needs its own pruning. This package deletes nothing itself. See
+  [Upgrading to 0.144.0](https://artui.github.io/django-ag-ui/detached-runs/#upgrading-to-01440).
+
+  A log from before 0.131.0 does not hold the thread its run began on, and a resume of a killed run no longer works that out
+  from the logs of the runs before it. Where such logs stay, nothing fails, but a thread whose last two runs were killed
+  can lose the turn of the first of them when the second is resumed. An answer that a retry had replaced can come back.
+
+### Removed
+
+- **The search through the logs of earlier runs for the thread that a killed run began on.** Each log since 0.131.0 holds a
+  copy of that thread, and a resume reads only that. Two rare losses are new for these logs too, and are now known limits:
+  - Where the run store refused the copy, which it reports as an error, a resume can lose the turn of a killed run before
+    the resumed one, as with an old log.
+  - Where the copy lacks a picture the model made and the stored thread does not hold it either, the picture is left out.
+    The rest of the copy is used.
+
 ## [0.143.0] — 2026-12-31
 
 ### Added

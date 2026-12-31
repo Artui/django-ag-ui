@@ -78,17 +78,19 @@ it into messages. The first line that applies is used:
 | the row, saved by the run as it ended | the row as it is |
 | the row, saved by the run at its first step | the row, then the steps in its log |
 | a row that another run saved, and a log with a copy of the thread the run began on | the copy, then the steps in the log |
-| the same, and a log without a whole copy | what the run before it left, found by this table again, then what the log says the run was sent, then its steps |
+| the same, and a copy that lacks a file the row does not hold either | the copy without that file, then the steps in the log |
+| the same, and a log without a copy: it is from before 0.131.0, or the store refused the copy | the row matched against the model's history, then what the log says the run was sent, then its steps |
 | no log: no `run_store=`, an anonymous caller, or a log that was pruned | the row matched against the model's history |
 
-The last three can hold a text from before a host changed the row, so `with_host_texts` makes the changes in `changed`
+The last four can hold a text from before a host changed the row, so `with_host_texts` makes the changes in `changed`
 again.
 
 Then `with_new_turn` puts the new turn on it. A prompt that is sent again cuts the thread there, a result has to answer
 a call that the thread holds, and an id that is taken gets a new one. Every route ends in that function.
 
-The last line of the table is the weak one. Nothing stored says what the run began on, so `with_history` has to guess it
-from messages that a compaction may have removed. A fault found there is better fixed by storing what was missing than by
+The last two lines of the table are the weak ones. Nothing stored says what the run began on, so `with_history` has to
+guess it from messages that a compaction may have removed. The logs of the runs before it are not read: until 0.144.0 they
+were. A fault found there is better fixed by storing what was missing than by
 a finer guess.
 
 A summary in the history says that it was compacted. A prompt sent again can cut that summary off, so a prompt that the
@@ -115,6 +117,13 @@ leave the same thread.
 
 ## What is still lost
 
+- **Without a copy in the log, the turn of a killed run goes where the run after it was killed too and that one is resumed**,
+  if the history was compacted. The answer of that turn can stay without its prompt, and an answer that
+  a retry had replaced can come back. In rarer cases calls, results and notes go without a compaction too. This is so for a log from before 0.131.0, which
+  [the upgrade to 0.144.0](detached-runs.md#upgrading-to-01440) has you prune. It is also so for a copy that the store
+  refused, where the row was saved by another run since or the start was not saved.
+- **A picture the model made goes where the log's copy lacks it and the row does not hold it**: its run was killed, so was
+  the next, and another branch was saved before that next run is resumed, or its start was not saved.
 - **Without a log, a killed run keeps only what its step snapshots hold.** An answer that broke off is not among it.
 - **A file sent as bytes goes where another branch was stored over the thread** and a compaction removed the prompt before
   the run took a snapshot, whether the run was killed or saved. The log's copy names the file and does not hold it. A prompt that was only
