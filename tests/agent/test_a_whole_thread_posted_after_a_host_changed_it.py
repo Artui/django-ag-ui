@@ -90,3 +90,25 @@ async def test_it_replaces_the_thread_under_new_ids_too(change: Any) -> None:
     left = await played._player.run(step, kills=False)
 
     assert [m["content"] for m in left["thread"]] == ["u1", "A0", "u2", "A1", "u3", "A2"]
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [["u1", "u2", "u3"], ["u1!", "A0!", "u2!", "A1!", "u3"], ["u8", "u9"]],
+    ids=["prompts-alone", "every-text-differs", "two-new-prompts"],
+)
+async def test_so_does_every_post_but_one_new_prompt_where_it_shares_nothing(
+    texts: list[str],
+) -> None:
+    played = _Played()
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "A1")
+    posted = [
+        {"id": f"new-{n}", "role": "assistant" if text.startswith("A") else "user", "content": text}
+        for n, text in enumerate(texts)
+    ]
+    step = Step("r2", None, kind="", posted=posted, whole=False, script=["A2"], killed=False)
+
+    left = await played._player.run(step, kills=False)
+
+    assert [m["content"] for m in left["thread"]] == [*texts, "A2"]

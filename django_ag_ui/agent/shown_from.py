@@ -11,13 +11,15 @@ from django_ag_ui.persistence.message_digest import message_digest
 def shown_from(
     stored: Sequence[Message], posted: Sequence[Message], starts: Collection[str]
 ) -> int:
-    """Where the turns that ``posted`` stands for begin in ``stored``: its end if it shows none."""
+    """Where the turns that ``posted`` stands for begin in ``stored``: its end for a lone prompt."""
     said = [m for m in posted if not isinstance(m, _ASIDE) and m.subagent_run_id is None]
     held = {(m.role, m.id) for m in said}
     at = next((n for n, m in enumerate(stored) if (m.role, m.id) in held), None)
     if at is None:
         at = _reads_from(stored, said)
-    return len(stored) if at is None else last_start(stored, starts, at)
+    if at is None:
+        return len(stored) if [m.role for m in said] in ([], ["user"]) else 0
+    return last_start(stored, starts, at)
 
 
 # A client may send these with every post, so they do not say which turns it shows.

@@ -144,7 +144,7 @@ async def test_a_post_since_it_keeps_the_turns_where_it_was_killed(kills: bool) 
 
 
 @_BOTH
-async def test_a_post_since_it_keeps_the_turns_where_nothing_of_it_was_stored(
+async def test_a_post_since_it_keeps_the_turns_only_where_something_of_it_was_stored(
     monkeypatch: pytest.MonkeyPatch, kills: bool
 ) -> None:
     played = await _begun(kills=kills)
@@ -153,7 +153,8 @@ async def test_a_post_since_it_keeps_the_turns_where_nothing_of_it_was_stored(
 
     await played.run("r3", "r2", "ALL u4", "A3")
 
-    assert played.told() == "u1 A0 u2 A1 u3 r2-c1 =r2-c1 A2 u4 A3"
+    kept = "" if kills else "u1 A0 u2 A1 "
+    assert played.told() == f"{kept}u3 r2-c1 =r2-c1 A2 u4 A3"
 
 
 @_BOTH
@@ -172,14 +173,17 @@ async def test_the_log_says_where_it_began_where_its_start_was_not_stored(
 
 @_BOTH
 @pytest.mark.parametrize("script", ["FAIL", "note FAIL"], ids=["at-once", "after-a-step"])
-async def test_it_stays_after_the_turns_where_it_fails(kills: bool, script: str) -> None:
+async def test_it_stays_after_the_turns_where_its_run_fails_and_is_stored(
+    kills: bool, script: str
+) -> None:
     played = await _begun(kills=kills)
     await played.run("r2", None, "u3", f"{script} KILLED")
     called = " r2-c1 =r2-c1" if "note" in script else ""
 
     await played.run("r3", "r2", "ALL u4", "A3")
 
-    assert played.told() == f"u1 A0 u2 A1 u3{called} u4 A3"
+    kept = "" if kills and not called else "u1 A0 u2 A1 "
+    assert played.told() == f"{kept}u3{called} u4 A3"
 
 
 @_BOTH
