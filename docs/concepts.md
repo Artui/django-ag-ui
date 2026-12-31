@@ -1005,7 +1005,10 @@ stored prompt again, they go with the answer it replaces. A replay of the run fr
 | `run_id` is not the thread's last run, or that run goes on, failed or timed out; or your code changed how the thread ends, or took out [the record of the run](configuration.md#what-the-server-records-in-a-stored-thread) | `409 {"error", "thread_id"}` |
 | the run waits on an approval or a question, or left no call open | `409 {"error", "thread_id"}` |
 
-The same post sent again answers the same and changes nothing. A server from before 0.145.0 answers `400`, as for a rename
+The same post sent again answers the same and changes nothing. While a post is stored, the run store shows its claim on the
+thread, `stop-post:<uuid>`, and a run sent then starts once the post is done. A run store without
+`release` is not claimed, so there, and on a mount without a run store, a run that starts and saves in that moment can be
+overwritten. Await the answer before you send the next run. A server from before 0.145.0 answers `400`, as for a rename
 without a title.
 
 ### A ready-made durable store

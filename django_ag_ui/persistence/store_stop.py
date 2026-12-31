@@ -28,7 +28,6 @@ async def store_stop(
     *,
     request: HttpRequest,
 ) -> JsonResponse:
-    """Add ``post`` to the ``stored`` thread its run left; ``state`` was read after the thread."""
     thread_id = stored.thread_id
     row, mark = split_saved_run(read_row(stored))
     waits = () if state is None else [c.tool_call_id for c in state.waiting if c.kind != "external"]
@@ -50,6 +49,9 @@ async def store_stop(
         added = _under_free_ids(new, {message.id for message in row})
         messages = with_saved_run([*row, *added], replace(mark, stopped=post.stop))
         saved = Conversation(thread_id, messages_to_jsonable(messages), owner_id=stored.owner_id)
+        # Looked for last: a save makes a deleted thread anew.
+        if not await store.exists(thread_id, request=request):
+            return JsonResponse({"error": "not found"}, status=404)
         await store.save(saved, request=request)
     stopped = {"run_id": post.run_id, **post.stop.content()}
     return JsonResponse({"thread_id": thread_id, "stopped": stopped})

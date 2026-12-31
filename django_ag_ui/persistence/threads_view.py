@@ -31,6 +31,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.ends_on_run import ends_on_run
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
+from django_ag_ui.persistence.hold_for_stop import hold_for_stop
 from django_ag_ui.persistence.read_stop_post import read_stop_post
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
@@ -302,12 +303,15 @@ class ThreadsView:
         post = read_stop_post(body)
         if isinstance(post, str):
             return JsonResponse({"error": post}, status=400)
-        stored = await self._store.load(thread_id, request=request)
-        if stored is None:
+        # A load may open a thread to a person who does not own it.
+        if not await self._store.exists(thread_id, request=request):
             return JsonResponse({"error": "not found"}, status=404)
-        # After the thread: a run that ends between the two reads is then seen, and refuses this.
-        state = await self._run_state(request, thread_id)
-        return await store_stop(self._store, stored, post, state, request=request)
+        runs = None if owner_id_for(request) is None else self._run_store
+        async with hold_for_stop(runs, thread_id, post.run_id, request=request) as state:
+            stored = await self._store.load(thread_id, request=request)
+            if stored is None:
+                return JsonResponse({"error": "not found"}, status=404)
+            return await store_stop(self._store, stored, post, state, request=request)
 
     async def _rename(
         self, request: HttpRequest, thread_id: str, title: str | None
