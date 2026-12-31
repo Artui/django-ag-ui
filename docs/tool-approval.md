@@ -361,8 +361,8 @@ that keeps the call, and for an approval beside a `run_store=` one that
 two resumes that answer such a question.
 
 It does not bring back a wait that was recorded and then ended. Once the thread was cleared or deleted, or the model
-replied in another run that took the wait, a late answer is not taken: the model does not read it, and an approval or a
-denial gets the `404`. A denial counts once the model has begun to reply to it, and an approval once
+replied in another run that took the wait, a late resume is not taken: the model does not read its answer, and an approval
+or a denial gets the `404`. A denial counts once the model has begun to reply to it, and an approval once
 [its call starts](#one-approval-runs-a-call-once). A run that failed or was killed before any of that takes nothing, and
 the answer is still taken (after a killed run, once its claim has lapsed).
 

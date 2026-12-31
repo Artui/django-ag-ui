@@ -157,7 +157,13 @@ async def test_a_client_has_the_whole_question_before_the_end_of_its_run_is_reco
     outcome = seen[-1].get("outcome") or {}
     assert [one["id"] for one in outcome.get("interrupts", ())] == interrupts
     goes.set()
-    await response.streaming_content.aclose()
+    # The run's end is written by a task of its own, which must not outlast the test.
+    await _drain(response)
+    async with asyncio.timeout(10):
+        while others := asyncio.all_tasks() - {asyncio.current_task()}:
+            await asyncio.wait(others)
+    await state.arefresh_from_db()
+    assert state.active_run_id is None
 
 
 @_each_mount
