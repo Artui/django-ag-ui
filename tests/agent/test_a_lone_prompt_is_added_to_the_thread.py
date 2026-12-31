@@ -560,3 +560,15 @@ async def test_a_post_of_the_whole_thread_carries_on_no_change_of_the_host() -> 
 
     assert record["content"]["run"] == "r2"
     assert "changed" not in record["content"]
+
+
+async def test_the_turns_stay_where_the_project_keeps_no_steps_any_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    played = await _begun()
+    await played.run("r2", None, "u3", "note A2 KILLED")
+    monkeypatch.setattr(played._player._server._view, "_step_store", None)
+
+    await played.run("r3", None, "u4", "A3")
+
+    assert played.told() == "u1 A0 u2 A1 u3 r2-c1 =r2-c1 A2 u4 A3"
