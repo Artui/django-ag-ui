@@ -145,6 +145,8 @@ leave the same thread.
   resumed: its log holds the prompt alone.
 - **The turns before a prompt posted alone go where its run died before any of it was stored** and the client then posts the
   turns since it: nothing in the row tells that post from a whole thread under new ids. 0.142.0 lost them too.
+- **A thread posted whole under new ids can be stored after the turns it repeats** where the host reworded the turns before a
+  prompt posted alone. The turns since that prompt are replaced, and the reworded ones stay ahead of the client's old texts.
 - **A later stored prompt that is sent alone, edited or not, and names no run replaces the thread**, or the part of it since
   a start. That was not decided.
 - **A prompt from before a prompt posted alone cannot be edited on a run that began with that one**: the run is refused, as
