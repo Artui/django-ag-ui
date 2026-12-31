@@ -67,3 +67,15 @@ async def test_a_thread_posted_without_the_prompt_a_host_put_ahead_is_saved_as_i
     await played.run("r1", "r0", "ALL u2", "send A1 KILLED")
 
     assert await _stored(played) == "u1 u2"
+
+
+async def test_an_edit_of_a_first_prompt_behind_an_activity_is_stored_as_it_starts() -> None:
+    played = _Played(logs=False)
+    await played.run("r0", None, "u1", "A0")
+    card = {"id": "card", "role": "activity", "activityType": "chart", "content": {}}
+    await played.host(lambda messages: [card, *messages])
+
+    await played.run("r1", None, "u1*", "note A1 KILLED")
+
+    held = (await played._player._stored())["thread"]
+    assert [m["content"] for m in held if m["role"] == "user"] == ["u1 edited"]

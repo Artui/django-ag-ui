@@ -1,11 +1,23 @@
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
+from django.test import AsyncRequestFactory, RequestFactory
+from django_spec_agents.agent.types.agent_deps import AgentDeps
+from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
+from pydantic_ai import Agent
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.ui.ag_ui import AGUIAdapter
+from pydantic_ai_harness.step_persistence import InMemoryStepStore, StepPersistence
 
+from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.is_start_save import is_start_save
 from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
+from tests.agent.test_agent_session import _RecordingStore
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -61,3 +73,80 @@ async def test_the_thread_is_saved_at_the_first_step_and_at_the_end(
 
     calls = ["assistant", "tool"] * 2
     assert saves == [(True, ["user"]), (False, ["user", *calls, "assistant"])]
+
+
+def _dies_once_its_row_is_saved(monkeypatch: pytest.MonkeyPatch, played: _Played) -> None:
+    """The worker dies as soon as the row of a run's start is stored: nothing later is kept."""
+    worker = played._player._worker
+    save, append = worker.conversations.save, worker.runs.append
+
+    async def saved(conversation: Any, **options: Any) -> Any:
+        stored = await save(conversation, **options)
+        worker.gone = worker.gone or (worker.killed and is_start_save(conversation))
+        return stored
+
+    async def appended(run_id: str, events: Any, **options: Any) -> Any:
+        return None if worker.gone else await append(run_id, events, **options)
+
+    monkeypatch.setattr(worker.conversations, "save", saved)
+    monkeypatch.setattr(worker.runs, "append", appended)
+
+
+@pytest.mark.parametrize("logs", [True, False], ids=["run-store", "no-run-store"])
+async def test_a_kill_once_the_row_is_saved_leaves_the_prompt_and_a_step_to_resume_from(
+    monkeypatch: pytest.MonkeyPatch, logs: bool
+) -> None:
+    played = _Played(logs=logs)
+    _dies_once_its_row_is_saved(monkeypatch, played)
+    await played.run("r0", None, "u1", "A0")
+
+    await played.run("r1", "r0", "u2", "note A1 KILLED")
+
+    row = (await played._player._stored())["thread"]
+    assert [m["content"] for m in row] == ["u1", "A0", "u2"]
+    request = AsyncRequestFactory().get("/")
+    request.user = played.user
+    steps = played._player._worker.steps(request)
+    assert await steps.latest_snapshot(run_id="r1") is not None
+    await played.run("r2", "r1", "u3", "Done")
+    assert played.told() == "u1 A0 u2 r1-c1 =r1-c1 u3 Done"
+
+
+async def _calls_then_fails(messages: list[Any], info: AgentInfo) -> AsyncIterator[Any]:
+    if len(messages) > 1:
+        raise RuntimeError("the provider is down")
+    yield {0: DeltaToolCall(name="note", json_args="{}", tool_call_id="c1")}
+
+
+def _note() -> str:
+    return "noted"
+
+
+async def test_a_session_that_keeps_no_partial_run_stores_nothing_at_its_first_step() -> None:
+    store = _RecordingStore()
+    posted = {
+        "threadId": "t1",
+        "runId": "r1",
+        "messages": [{"id": "u1", "role": "user", "content": "hi"}],
+        "tools": [],
+        "context": [],
+        "state": None,
+        "forwardedProps": None,
+    }
+    session = AgentSession(
+        Agent(FunctionModel(stream_function=_calls_then_fails), tools=[_note]),
+        AGUIAdapter.build_run_input(json.dumps(posted).encode()),
+        RequestFactory().post("/agent/"),
+        deps=AgentDeps(user=None),
+        audit_logger=NullAuditLogger(),
+        config=build_ag_ui_config(),
+        conversation_store=store,
+        capabilities=[StepPersistence(store=InMemoryStepStore(), run_id="r1")],
+        persist_partial=False,
+    )
+
+    wire = "".join([chunk async for chunk in session.stream()])
+
+    assert "TOOL_CALL_RESULT" in wire
+    assert "RUN_ERROR" in wire
+    assert store.saved == []

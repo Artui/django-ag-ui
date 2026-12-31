@@ -231,3 +231,10 @@ async def test_a_view_of_a_failed_run_that_thought_outlives_the_next_turn(step_s
     assert sorted(row) == ["activity", "assistant", "tool", "user"]
     assert _opening(replay) == [*first.messages, more]
     assert "x9" in [m["id"] for m in await load_messages("t1")]
+
+
+def test_an_answer_the_post_lacks_ends_the_agreement() -> None:
+    left_out, view, last = _said("a1"), _activity("x1"), _said("a2")
+    posted = [_user("u1"), last, _user("u2")]
+
+    assert with_stored_activities(posted, [_user("u1"), left_out, view, last]) == posted
