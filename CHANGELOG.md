@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.146.0] — 2026-12-31
+
 ### Fixed
 
 - **The prompt of a run that was killed before its first reply is no longer lost.** With a `step_store=`, such a run left
@@ -7818,7 +7820,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...HEAD
+[0.146.0]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...v0.146.0
 [0.145.0]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...v0.145.0
 [0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
 [0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0
