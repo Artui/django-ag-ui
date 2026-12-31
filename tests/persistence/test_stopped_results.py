@@ -57,7 +57,13 @@ def test_any_other_thread_has_none(stored: Conversation | None) -> None:
 
 
 def test_the_record_keeps_only_a_stop_and_calls_it_can_read() -> None:
-    content = {"run": "r1", "last": "m1", "waits": ["c1", 5], "stopped": {"reason": "bored"}}
+    content = {
+        "run": "r1",
+        "last": "m1",
+        "waits": ["c1", 5],
+        "left": ["c2", 5],
+        "stopped": {"reason": "bored"},
+    }
 
-    assert SavedRunMark.of(content) == SavedRunMark("r1", "m1", waits=("c1",))
-    assert SavedRunMark.of({**content, "waits": "c1"}) == SavedRunMark("r1", "m1")
+    assert SavedRunMark.of(content) == SavedRunMark("r1", "m1", waits=("c1",), left=("c2",))
+    assert SavedRunMark.of({**content, "waits": "c1", "left": "c2"}) == SavedRunMark("r1", "m1")

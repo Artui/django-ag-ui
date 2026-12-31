@@ -753,11 +753,12 @@ messages the server keeps for itself. Each save by a run writes one that names t
 `"asked"` the ids that were posted to runs that never ended. The save at its end writes neither, so a record that
 still says `began` is that of a run in progress, or of one that was killed.
 
-Some keys are there only where they have something to say. `"said"` has a short digest of each prompt and answer, which is
-how the next run sees what your code deleted or reworded, `"changed"` lists those changes, and `"starts"` has the first
-message of each post that was added after turns it did not hold. `"waits"` has the calls that wait on a person's answer, and
-`"stopped"` why [the page started no further run](concepts.md#a-run-that-met-the-pages-limit). Keep the record as it is when you save a thread: without
-it, the next run cannot tell what you changed, nor where such a post began.
+Some keys are there only where they have something to say. `"said"` has a short digest of each prompt and answer, which
+is how the next run sees what your code deleted or reworded, `"changed"` lists those changes, and `"starts"` has the
+first message of each post that was added after turns it did not hold. `"waits"` has the calls that wait on a person's
+answer, `"left"` those the page answers, and `"stopped"` why [the page started no further
+run](concepts.md#a-run-that-met-the-pages-limit). Keep the record as it is when you save a thread: without it, the next
+run cannot tell what you changed, nor where such a post began.
 
 `"changed"` keeps the digest of a text that you deleted. It has no salt, so a short text, such as a phone number, can be
 guessed from it. Where that matters, delete the thread.

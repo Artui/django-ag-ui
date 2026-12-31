@@ -994,15 +994,20 @@ itself, still has a run, or waits on an approval. The page has to say which runs
 that the person pressed Stop.
 
 The next run reads the results as results. A client that posts the thread as it was given it posts them too, and
-[`resume/<run_id>/`](#which-run-a-resume-continues) of that run adds them to a post that lacks them. Where the post asks a
-stored prompt again, they go with the answer it replaces. A replay of the run from `threads/<id>/events/` ends with them.
+[`resume/<run_id>/`](#which-run-a-resume-continues) of that run adds them to a post that lacks them, until another run is
+saved: after that, post the results yourself. Where the post asks a stored prompt again, they go with the answer it
+replaces. The event stream of `threads/<id>/events/` ends with them, less their `error`, which that event has no field
+for. Its JSON page does not have them.
+
+Until the next run, the thread of a [detached run](detached-runs.md) is still listed as `waiting`, with an `interrupts` entry
+for each call the run left, answered here or not. Go by `stopped` and the `messages` of the thread.
 
 | Refused | Answer |
 | --- | --- |
 | a body that is not of this form, or that has a `title` too | `400 {"error"}` |
 | a result for a call that the run did not leave open, or that has another result by now | `400 {"error", "calls", "thread_id"}`, and nothing of the post is stored |
 | a thread that does not exist, or is another person's | `404 {"error": "not found"}` |
-| `run_id` is not the thread's last run, or that run goes on, failed or timed out; or your code changed how the thread ends, or took out [the record of the run](configuration.md#what-the-server-records-in-a-stored-thread) | `409 {"error", "thread_id"}` |
+| `run_id` is not the thread's last run, or that run goes on, failed or timed out, which only a run store tells, and one whose server was killed before it stored the end counts as failed; or your code changed how the thread ends, or took out [the record of the run](configuration.md#what-the-server-records-in-a-stored-thread) | `409 {"error", "thread_id"}` |
 | the run waits on an approval or a question, or left no call open | `409 {"error", "thread_id"}` |
 
 The same post sent again answers the same and changes nothing. While a post is stored, the run store shows its claim on the

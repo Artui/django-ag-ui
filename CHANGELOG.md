@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no migration. The page has to send it, so with a page that does not, nothing changes. See
   [A run that met the page's limit](https://artui.github.io/django-ag-ui/concepts/#a-run-that-met-the-pages-limit).
 
-  The server's own record in a stored thread can hold two new keys, `waits` and `stopped`. Code of yours that keeps the
+  The server's own record in a stored thread can hold three new keys, `waits`, `left` and `stopped`. Code of yours that keeps the
   record as it is has nothing to do.
 
 ### Changed

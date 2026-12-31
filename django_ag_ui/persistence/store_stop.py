@@ -4,7 +4,7 @@ from collections.abc import Collection
 from dataclasses import replace
 from uuid import uuid4
 
-from ag_ui.core import ToolMessage, UserMessage
+from ag_ui.core import ToolMessage
 from django.http import HttpRequest, JsonResponse
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
@@ -14,6 +14,7 @@ from django_ag_ui.agent.read_row import read_row
 from django_ag_ui.agent.unanswered_calls import unanswered_calls
 from django_ag_ui.persistence.ends_on_run import ends_on_run
 from django_ag_ui.persistence.last_results import last_results
+from django_ag_ui.persistence.saved_owner import saved_owner
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.types.stop_post import StopPost
 from django_ag_ui.persistence.utils import messages_to_jsonable
@@ -35,8 +36,7 @@ async def store_stop(
         return _refused(409, thread_id, "the thread does not end on that run")
     if mark.waits or waits:
         return _refused(409, thread_id, "that run waits on a person")
-    asked = (at for at, message in enumerate(row, 1) if isinstance(message, UserMessage))
-    left_open = unanswered_calls(row[max(asked, default=0) :])
+    left_open = unanswered_calls(row) & {*mark.left}
     if not left_open and mark.stopped is None:
         return _refused(409, thread_id, "that run left no call open")
     held = {(one.tool_call_id, one.content, one.error) for one in last_results(row)}
@@ -48,7 +48,9 @@ async def store_stop(
     if new or mark.stopped != post.stop:
         added = _under_free_ids(new, {message.id for message in row})
         messages = with_saved_run([*row, *added], replace(mark, stopped=post.stop))
-        saved = Conversation(thread_id, messages_to_jsonable(messages), owner_id=stored.owner_id)
+        saved = Conversation(
+            thread_id, messages_to_jsonable(messages), owner_id=saved_owner(request)
+        )
         # Looked for last: a save makes a deleted thread anew.
         if not await store.exists(thread_id, request=request):
             return JsonResponse({"error": "not found"}, status=404)

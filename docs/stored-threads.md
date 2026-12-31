@@ -68,6 +68,7 @@ out before anything reads the row, and no client is sent it.
 | `changed` | what a host had changed in the row before that save: the digests of the old texts, and of the one it left |
 | `starts` | the first message of each post that was added after turns it did not hold, while the row has it |
 | `waits` | the calls the run ended on that wait on an approval or a question |
+| `left` | the calls the run ended on that the page answers |
 | `stopped` | why the page started no further run, and its limit |
 
 ## What a page stores without a run
@@ -78,16 +79,24 @@ and says so, and both go into the row of the run that left the calls: the result
 next run writes a record of its own, which is what clears the reason.
 
 It is refused unless the row is as that run left it: its record names the run, its end was saved, the host changed nothing at
-the end, and no other run has claimed the thread. `waits` is there for this alone. A mount without a run store has nothing else
+the end, and no other run has claimed the thread. It takes results for the calls in `left` alone: a tool may send the model a
+prompt of its own beside them, so where the last turn began does not tell. `waits` and `left` are there for this alone. A mount without a run store has nothing else
 that tells an approval from a page's call.
 
 A resume of that run gets the results as if it had posted them (`_with_stopped_results`), since the model's history ends
 at the open call. So everything after goes by one rule, that of a result that is posted.
 
-The conversation store has no write that depends on what is stored, so the row is read, then the run store, then the row is
-written. A run that claims the thread between the last two and saves its start first has that start overwritten. Its end
-puts it right, and if it is killed, its log has the copy. Without a run store nothing tells that a run has begun until it
-saves.
+The conversation store has no write that depends on what is stored, so `hold_for_stop` claims the thread in the run store
+under an id that begins with `stop-post:`, and `release` gives it back as it was. `claim_thread` waits up to two seconds for
+such a claim, so a run that starts meanwhile starts after it. What that leaves:
+
+- Without a run store, or with one that has no `release`, nothing is held. A run that saves its start between the read and
+  the write has it overwritten until it saves again, and nothing tells that a run has begun until it saves.
+- A run that read the thread before the write, and claims it after, saves the thread without the results, unless they were
+  posted to it.
+- The thread is looked for once more right before the write. One deleted between those two queries comes back with its
+  messages, as one deleted during a run does when the run saves.
+- A server killed while it holds the thread leaves it busy for up to 30 seconds, and its last run then reads as failed.
 
 ## Where a resumed run's thread comes from
 

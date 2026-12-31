@@ -27,6 +27,8 @@ class SavedRunMark:
     """The first message of each post that was added to turns it did not show."""
     waits: tuple[str, ...] = ()
     """The calls the run ended on that a person has to answer."""
+    left: tuple[str, ...] = ()
+    """The calls the run ended on that the page has to answer."""
     stopped: RunStop | None = None
     """Why no run followed, where a page said so."""
 
@@ -36,12 +38,6 @@ class SavedRunMark:
         run_id, last, asked = content.get("run"), content.get("last"), content.get("asked")
         if not isinstance(run_id, str) or not isinstance(last, str):
             return None
-        named = asked if isinstance(asked, list) else []
-        prompts = tuple(name for name in named if isinstance(name, str))
-        begun = content.get("starts")
-        starts = [one for one in begun if isinstance(one, str)] if isinstance(begun, list) else []
-        held = content.get("waits")
-        waits = [one for one in held if isinstance(one, str)] if isinstance(held, list) else []
         said, changed = content.get("said"), content.get("changed")
         pairs = [_pair(one) for one in said] if isinstance(said, list) else []
         found = [HostChange.of(one) for one in changed] if isinstance(changed, list) else []
@@ -49,11 +45,12 @@ class SavedRunMark:
             run_id,
             last,
             content.get("began") is True,
-            prompts,
+            _names(asked),
             said=tuple(pair for pair in pairs if pair is not None),
             changed=tuple(one for one in found if one is not None),
-            starts=tuple(starts),
-            waits=tuple(waits),
+            starts=_names(content.get("starts")),
+            waits=_names(content.get("waits")),
+            left=_names(content.get("left")),
             stopped=RunStop.of(content.get("stopped")),
         )
 
@@ -70,9 +67,15 @@ class SavedRunMark:
             whole["starts"] = [*self.starts]
         if self.waits:
             whole["waits"] = [*self.waits]
+        if self.left:
+            whole["left"] = [*self.left]
         if self.stopped is not None:
             whole["stopped"] = self.stopped.content()
         return {**whole, "began": True, "asked": [*self.asked]} if self.began else whole
+
+
+def _names(held: Any) -> tuple[str, ...]:
+    return tuple(one for one in held if isinstance(one, str)) if isinstance(held, list) else ()
 
 
 def _pair(entry: Any) -> tuple[str, str] | None:

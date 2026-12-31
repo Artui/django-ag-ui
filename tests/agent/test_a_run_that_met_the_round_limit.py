@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -16,7 +17,7 @@ from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_waiting import RunWaiting
 from django_spec_agents.registry.tool_registry import ToolRegistry
-from pydantic_ai import FunctionToolset, Tool
+from pydantic_ai import FunctionToolset, Tool, ToolReturn
 from pydantic_ai.messages import (
     ModelMessage,
     ToolCallPart,
@@ -60,6 +61,7 @@ class _Chat:
         self.seen: list[list[ModelMessage]] = []
         self.picks: Sequence[str] = ()
         self.looks = False
+        self.look: Any = "seen"
         self.fails = False
         self.server = AGUIServer(
             ToolRegistry(),
@@ -70,7 +72,7 @@ class _Chat:
                 FunctionToolset(
                     [
                         Tool(lambda: "gone", name="purge", requires_approval=True),
-                        Tool(lambda: "seen", name="look"),
+                        Tool(lambda: self.look, name="look"),
                     ]
                 )
             ],
@@ -584,3 +586,68 @@ async def test_a_title_still_renames_the_thread() -> None:
     assert renamed == (200, {"thread_id": "t1", "title": "Colours"})
     status, body = await chat.thread("patch", {"title": "Colours", "stopped": _STOPPED})
     assert (status, body) == (400, {"error": "send 'title' and 'stopped' in separate requests"})
+
+
+async def test_a_result_is_taken_beside_a_tool_that_also_sent_the_model_text() -> None:
+    chat = _Chat()
+    chat.look = ToolReturn("seen", content="see this")
+    await chat.met_the_limit("seen", "c1")
+
+    assert (await chat.stop(_RESULT))[0] == 200
+
+    _, thread = await chat.thread()
+    await chat.run("r2", [*thread["messages"], _user("u2", "go on")])
+    returned = {
+        p.tool_call_id: p.content
+        for m in chat.seen[-1]
+        for p in m.parts
+        if isinstance(p, ToolReturnPart)
+    }
+    assert returned == {"seen": "seen", "c1": "blue"}
+
+
+async def test_a_call_left_open_with_no_prompt_since_takes_no_result() -> None:
+    chat = _Chat()
+    await chat.met_the_limit("c1", "c2")
+    _, thread = await chat.thread()
+    chat.picks = ("c3",)
+    await chat.run("r2", [*thread["messages"], {**_RESULT, "id": "picked-2", "toolCallId": "c2"}])
+
+    third = {**_RESULT, "id": "picked-3", "toolCallId": "c3"}
+    status, body = await chat.stop(_RESULT, third, run_id="r2")
+
+    assert (status, body.get("calls")) == (400, ["c1"])
+    assert (await chat.stop(third, run_id="r2"))[0] == 200
+
+
+async def test_the_thread_keeps_the_owner_a_run_gives_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    load, save = DefaultConversationStore.load, DefaultConversationStore.save
+    owners: list[str | None] = []
+
+    async def loads(self: Any, thread_id: str, *, request: Any) -> Any:
+        stored = await load(self, thread_id, request=request)
+        return stored and replace(stored, owner_id=None)
+
+    async def saves(self: Any, conversation: Conversation, *, request: Any) -> None:
+        owners.append(conversation.owner_id)
+        await save(self, conversation, request=request)
+
+    monkeypatch.setattr(DefaultConversationStore, "load", loads)
+    monkeypatch.setattr(DefaultConversationStore, "save", saves)
+    chat = _Chat()
+    await chat.met_the_limit()
+    await chat.stop(_RESULT)
+
+    assert {*owners} == {"1"}
+
+
+async def test_a_replay_that_follows_the_run_ends_with_the_stored_results() -> None:
+    chat = _Chat(run_store=DefaultRunStore())
+    await chat.met_the_limit()
+    await chat.stop(_RESULT)
+    replayed = await chat.replayed()
+    live = chat.server._view.live_runs
+    assert live is not None and live.open(AuthedAsyncRequestFactory().get("/"), "t1", "r1")
+
+    assert await chat.replayed() == replayed
+    assert replayed[-1]["content"] == "blue"

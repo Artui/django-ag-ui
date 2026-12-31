@@ -284,7 +284,8 @@ class EventsView:
                 for entry in _kept(batch):
                     if entry.seq <= cursor:
                         continue
-                    yield _frame(held.sent(entry.event), seq=entry.seq)
+                    for frame in _sent(held, entry):
+                        yield frame
                     cursor = entry.seq
                     if entry.event.get("type") in _TERMINAL:
                         return
@@ -309,9 +310,8 @@ class EventsView:
             here = self._stoppable_here(request, thread_id, run_id)
             entries = await self._runs.read(run_id, request=request, after=cursor)
             for entry in _kept(entries, stoppable=here):
-                for event in held.late if entry.event.get("type") in _TERMINAL else ():
-                    yield _frame(held.sent(event))
-                yield _frame(held.sent(entry.event), seq=entry.seq)
+                for frame in _sent(held, entry):
+                    yield frame
                 if entry.event.get("type") in _TERMINAL:
                     return
             if entries:
@@ -333,6 +333,12 @@ class EventsView:
             await asyncio.sleep(_POLL_SECONDS)
             return False
         return await self._watch.wait(run_id, after=after, timeout=_WAIT, request=request)
+
+
+def _sent(held: ClientFold, entry: RunLogEntry) -> list[str]:
+    """``entry`` as sent, after the results a page stored once the run was over if it ends it."""
+    late = held.late if entry.event.get("type") in _TERMINAL else ()
+    return [*(_frame(held.sent(e)) for e in late), _frame(held.sent(entry.event), seq=entry.seq)]
 
 
 def _kept(entries: list[RunLogEntry], *, stoppable: bool = True) -> list[RunLogEntry]:
