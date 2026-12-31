@@ -54,7 +54,7 @@ async def test_with_no_run_store_the_call_it_asked_can_be_answered(keep: int | N
     assert played.told() == f"u1 {calls} A0 u2* {answered} u3 r2-c1 u4 =r2-c1 Done"
 
 
-async def test_the_thread_is_saved_at_the_first_step_and_at_the_end(
+async def test_the_thread_is_saved_at_the_first_request_and_at_the_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     played = _Played()
@@ -93,7 +93,7 @@ def _dies_once_its_row_is_saved(monkeypatch: pytest.MonkeyPatch, played: _Played
 
 
 @pytest.mark.parametrize("logs", [True, False], ids=["run-store", "no-run-store"])
-async def test_a_kill_once_the_row_is_saved_leaves_the_prompt_and_a_step_to_resume_from(
+async def test_a_kill_once_the_row_is_saved_leaves_the_prompt_and_a_request_to_resume_from(
     monkeypatch: pytest.MonkeyPatch, logs: bool
 ) -> None:
     played = _Played(logs=logs)
@@ -109,7 +109,7 @@ async def test_a_kill_once_the_row_is_saved_leaves_the_prompt_and_a_step_to_resu
     steps = played._player._worker.steps(request)
     assert await steps.latest_snapshot(run_id="r1") is not None
     await played.run("r2", "r1", "u3", "Done")
-    assert played.told() == "u1 A0 u2 r1-c1 =r1-c1 u3 Done"
+    assert played.told() == "u1 A0 u2 u3 Done"
 
 
 async def _calls_then_fails(messages: list[Any], info: AgentInfo) -> AsyncIterator[Any]:
@@ -122,8 +122,9 @@ def _note() -> str:
     return "noted"
 
 
-async def test_a_session_that_keeps_no_partial_run_stores_nothing_at_its_first_step() -> None:
-    store = _RecordingStore()
+def _session(
+    model: Any, conversations: Any, steps: InMemoryStepStore, **options: Any
+) -> AgentSession:
     posted = {
         "threadId": "t1",
         "runId": "r1",
@@ -133,20 +134,39 @@ async def test_a_session_that_keeps_no_partial_run_stores_nothing_at_its_first_s
         "state": None,
         "forwardedProps": None,
     }
-    session = AgentSession(
-        Agent(FunctionModel(stream_function=_calls_then_fails), tools=[_note]),
+    return AgentSession(
+        Agent(FunctionModel(stream_function=model), tools=[_note]),
         AGUIAdapter.build_run_input(json.dumps(posted).encode()),
         RequestFactory().post("/agent/"),
         deps=AgentDeps(user=None),
         audit_logger=NullAuditLogger(),
         config=build_ag_ui_config(),
-        conversation_store=store,
-        capabilities=[StepPersistence(store=InMemoryStepStore(), run_id="r1")],
-        persist_partial=False,
+        conversation_store=conversations,
+        capabilities=[StepPersistence(store=steps, run_id="r1")],
+        **options,
     )
+
+
+async def test_a_session_that_keeps_no_partial_run_stores_nothing_at_its_first_step() -> None:
+    store = _RecordingStore()
+    session = _session(_calls_then_fails, store, InMemoryStepStore(), persist_partial=False)
 
     wire = "".join([chunk async for chunk in session.stream()])
 
     assert "TOOL_CALL_RESULT" in wire
     assert "RUN_ERROR" in wire
     assert store.saved == []
+
+
+async def test_the_request_it_keeps_is_a_copy_that_the_run_does_not_change() -> None:
+    steps = InMemoryStepStore()
+
+    async def changes_what_it_reads(messages: list[Any], info: AgentInfo) -> AsyncIterator[Any]:
+        messages[0].parts[0].content = "changed"
+        yield "hello"
+
+    session = _session(changes_what_it_reads, _RecordingStore(), steps)
+    [chunk async for chunk in session.stream()]
+
+    first = steps._snapshots["r1"][0]
+    assert [part.content for part in first.messages[0].parts] == ["hi"]

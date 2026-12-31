@@ -828,11 +828,12 @@ thread. If it was posted alone before, only its own turn and what followed it ar
 your code saved without the record of the last run does not say where such a prompt began, so there a post of the turns
 since it replaces the thread.
 
-**With a `step_store=`, the thread is saved at a run's first step, with the new turn, and again as the run ends.** The
-turns that an edit or another branch replaces leave the stored thread at that step, also if the run is then killed. A
-run that is killed before it leaves nothing to resume and the thread as it was. So does a killed run that resumed
-nothing and was sent only a later stored prompt again. A run whose first save fails goes on,
-and the failure is logged.
+**With a `step_store=`, the thread is saved as a run sends its first request to the model, with the new turn, and again as
+the run ends.** The turns that an edit or another branch replaces leave the stored thread at that request, also if the run
+is then killed. So a run killed while it waits for its first reply keeps its prompt: a resume of it goes on from there, with
+or without a `run_store=`. That takes one more step snapshot a run. A run that is killed before its first request leaves
+nothing to resume and the thread as it was. So does one killed before its first step that resumed nothing and was sent
+only a later stored prompt again. A run whose first save fails goes on, and the failure is logged.
 
 **A run that was killed before it ended is resumed the same way.** Its steps are then read from the [run's
 log](detached-runs.md#what-a-runs-log-keeps), which takes a `run_store=` and a signed-in user, and an answer that was cut
@@ -882,8 +883,8 @@ posted them. The run may compact them again. What only the history held of those
 leaves out, is not read again. Neither are messages that call a tool ahead of the thread's first prompt, and their
 results, as where the host removed the prompt they answered: a compaction could keep a result without its call.
 
-A run that is sent the thread's first prompt again has no turn ahead of it. If it fails before any reply, it leaves
-nothing to resume, as the first run of a thread does.
+A run that is sent the thread's first prompt again has no turn ahead of it. If it fails before any reply, a resume of it
+goes on from that prompt, as with the first run of a thread.
 
 A prompt sent again alone, with the same text and another image, shows the new image. Resume a run from before that,
 whose history still holds the prompt, and the thread shows the image that run was sent, or none if it had none: the one

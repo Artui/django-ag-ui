@@ -431,8 +431,6 @@ async def test_an_answer_to_a_browser_call_made_first_resumes_the_run() -> None:
     thread = _Purges(await _user_named("approver"))
     thread.script = [[_BROWSER]]
     await thread.post("first", _user("u1", "pick"))
-    unanswered = await thread.answered("second", _user("u2", "and"), source="first")
-    assert unanswered.status_code == 404
 
     await thread.post("third", _PICKED, source="first")
 

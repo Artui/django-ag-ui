@@ -25,9 +25,11 @@ With the first prompt gone, a call can open the history, and a sliding window th
 the next prompt, and drops the call. No run is resumed from such a history, and one resumed from before it would lose
 the turns between. So `drop_lone_results` takes the result out ahead of the run's next step.
 
-The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
-with the steps. `OnceResumable` finds that first step. It is not sooner, because a run killed before it cannot be
-resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
+The row is saved twice in a run: at the run's first model request, with the new turn, and as it ends, with the steps.
+`OnceResumable` finds that request, and has its history stored as a step snapshot ahead of the row, since
+`StepPersistence` stores none before a reply. A resume that answers a call which that history lacks is still refused: the
+answer would be dropped. The row is not saved sooner, because a run killed before that request cannot be resumed: the
+client goes on from the run before, and the row still has to be that run's. A run that was killed later
 missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.
 
 A run that resumes nothing says with its post which part of the row it stands for. `shown_from` finds it:
@@ -62,7 +64,7 @@ out before anything reads the row, and no client is sent it.
 | --- | --- |
 | `run` | the run that saved the row |
 | `last` | the id of the message the row ended on then |
-| `began` | the row was saved at the run's first step, and the run has not saved its end |
+| `began` | the row was saved at the run's first request, and the run has not saved its end |
 | `asked` | with `began`: the ids posted to runs that never ended, which may be posted again |
 | `said` | the id of each prompt and answer in the row, with a digest of its text, about 56 bytes a message |
 | `changed` | what a host had changed in the row before that save: the digests of the old texts, and of the one it left |
@@ -106,7 +108,7 @@ it into messages. The first line that applies is used:
 | What is stored | The thread the run left |
 | --- | --- |
 | the row, saved by the run as it ended | the row as it is |
-| the row, saved by the run at its first step | the row, then the steps in its log |
+| the row, saved by the run at its first request | the row, then the steps in its log |
 | a row that another run saved, and a log with a copy of the thread the run began on | the copy, then the steps in the log |
 | the same, and a copy that lacks a file the row does not hold either | the copy without that file, then the steps in the log |
 | the same, and a log without a copy: it is from before 0.131.0, or the store refused the copy | the row matched against the model's history, then what the log says the run was sent, then its steps |

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The prompt of a run that was killed before its first reply is no longer lost.** With a `step_store=`, such a run left
+  nothing to resume: a resume of it was a `404`, the client went on from the run before, and the prompt was gone from the
+  stored thread, as was what an edit or another branch had changed with it. Now a run stores its history and its
+  thread as it sends its first request, and a resume goes on from there. This holds with and without a `run_store=`, and for
+  the first run of a thread. A run that failed before any reply on the thread's first prompt can be resumed too.
+
+  A run writes one more step snapshot than before, with the history of that request. While a run waits for its first
+  reply, `threads/<id>/` already lists its prompt. It needs no migration. See
+  [Which run a resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
 ## [0.145.0] — 2026-12-31
 
 ### Added

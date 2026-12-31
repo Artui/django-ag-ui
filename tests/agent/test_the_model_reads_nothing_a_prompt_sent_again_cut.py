@@ -37,10 +37,10 @@ from django_ag_ui.constants import SENT_BY_TOOL_FIELD
 from tests.agent.saved_by_an_older_release import saved_by_an_older_release
 from tests.agent.test_a_resume_that_answers_an_open_call import _APPROVED, _PURGE, _Purges
 from tests.agent.test_a_resumed_thread_keeps_what_it_held import _posted, _Story
-from tests.agent.test_agui_view import _drain, _post, _registry
+from tests.agent.test_agui_view import _drain, _registry
 from tests.agent.test_an_answer_posted_with_its_earlier_prompt import _ASKED, _BLUE, _asked
 from tests.agent.test_every_prompt_of_a_resumed_run_is_kept import _run
-from tests.agent.test_resumed_history_through_the_view import _body, _frames, _user, _user_named
+from tests.agent.test_resumed_history_through_the_view import _frames, _user, _user_named
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -178,16 +178,16 @@ async def test_a_resend_that_fails_before_a_reply_leaves_a_run_to_resume_if_a_tu
 @pytest.mark.parametrize(
     ("first", "again"), [("u0", "u0* u4"), ("u0 u1", "u0*")], ids=["with-others", "one-of-several"]
 )
-async def test_a_first_prompt_sent_again_that_fails_before_a_reply_leaves_no_run_to_resume(
+async def test_a_first_prompt_sent_again_that_fails_before_a_reply_leaves_a_run_to_resume(
     first: str, again: str
 ) -> None:
     story = await _told([("r0", None, first, "A0")], logged=True, keep=None, killed=False)
     await story.turn("r1", "r0", again, "FAIL")
 
-    request = _post(_body([_posted("u5")], run_id="r2"))
-    response = await story._view(request, resume_from="r1")
+    await story.turn("r2", "r1", "u5", "A2")
 
-    assert response.status_code == 404
+    assert story.told() == f"{again} u5 A2"
+    assert "A0" not in str(story.sent)
 
 
 async def test_a_calls_answer_stays_ahead_of_the_prompt_that_is_asked_again() -> None:

@@ -60,7 +60,7 @@ from django_spec_agents.utils import AuthorizePredicate, aauthorize, auth_error_
 from pydantic import ValidationError
 from pydantic_ai import Agent, DeferredToolResults
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui._adapter import pending_tool_calls
 from pydantic_ai.ui.ag_ui import AGUIAdapter
@@ -1372,7 +1372,7 @@ class DjangoAGUIView:
         history = None if parked else await self._answered(request, store, run_input, resume_from)
         if history is None:
             history = await self._read_by(request, resume_from, interrupted=parked)
-        if history is None:
+        if history is None or _answers_past_request(run_input, history, resume_from):
             return None
         return history, await self._source_thread_id(store, resume_from)
 
@@ -1881,6 +1881,15 @@ def _answering(run_input: Any, answers_run: str | None) -> dict[str, Any]:
 
 def _resumed_calls(run_input: Any) -> set[str]:
     return {entry.interrupt_id.removeprefix("int-") for entry in run_input.resume or ()}
+
+
+def _answers_past_request(run_input: Any, history: Sequence[ModelMessage], run_id: str) -> bool:
+    """Whether an answer is for a call past ``history``, which holds no reply of ``run_id``."""
+    replies = [message for message in history if isinstance(message, ModelResponse)]
+    if replies and replies[-1].run_id == run_id:
+        return False
+    called = {call.tool_call_id for reply in replies for call in reply.tool_calls}
+    return not answered_calls(run_input) <= called
 
 
 def _unheld(thread_id: str, calls: Collection[str]) -> HttpResponseBase:

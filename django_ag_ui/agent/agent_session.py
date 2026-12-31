@@ -15,6 +15,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import aclosing
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
@@ -282,7 +283,7 @@ class AgentSession:
         self._thread: ContinuedThread | None = None
         self._start: OnceResumable | None = None
         if self._step_persistence() is not None:
-            self._start = OnceResumable(self._store_start)
+            self._start = OnceResumable(self._keep_request, self._store_start)
             self._capabilities.insert(0, self._start)
             self._capabilities.append(MarkEnqueued(message_history or ()))
             _, self._sent = continued_history(message_history or [], run_input.messages)
@@ -387,7 +388,7 @@ class AgentSession:
         marker = ToolMessageMarker()
         events = self._adapter.transform_stream(
             marker.watch(native),
-            on_complete=self._on_complete(transcript, logged=run_store is not None),
+            on_complete=self._on_complete(transcript),
             on_cancel=self._on_timeout(transcript),
         )
         events = marker.mark(events)
@@ -566,6 +567,16 @@ class AgentSession:
         return event.model_copy(
             update={"message": "The run failed. The failure has been recorded."}
         )
+
+    async def _keep_request(self, messages: Sequence[ModelMessage]) -> bool:
+        """Save the history of the run's first request, to resume from if nothing comes of it."""
+        if pending_tool_calls(messages) or self._begins_anew():
+            return False
+        try:
+            return await self._save_snapshot(messages, "complete")
+        except Exception:
+            _logger.exception("the request of run %s was not stored", self._run_input.run_id)
+            return False
 
     async def _store_start(self) -> None:
         """Store the thread with the new turn, so a resume of this run only adds its steps."""
@@ -847,9 +858,7 @@ class AgentSession:
         )
         return [*prior, record, *new]
 
-    def _on_complete(
-        self, transcript: RunTranscript, *, logged: bool
-    ) -> Callable[[Any], Awaitable[None]] | None:
+    def _on_complete(self, transcript: RunTranscript) -> Callable[[Any], Awaitable[None]] | None:
         """The adapter's ``on_complete`` callback: note a park, then persist the conversation."""
         save = self._message_saver()
         if save is None and self._park is None:
@@ -863,9 +872,6 @@ class AgentSession:
                 if self._waiting:
                     self._ended = RunOutcome.WAITING
                 await self._snapshot_open_end(result.all_messages())
-                # With a run store, a run killed here is not known to wait, so none resumes it.
-                if self._start is not None and not logged:
-                    await self._start.once()
             if save is None:
                 return
             posted = {message.id for message in self._posted}
@@ -882,22 +888,29 @@ class AgentSession:
 
     async def _snapshot_open_end(self, messages: list[ModelMessage]) -> None:
         """Save a history ending on open calls as interrupted, which ``StepPersistence`` skips."""
+        await self._save_snapshot(mark_waiting(messages, self._waiting), "interrupted")
+
+    async def _save_snapshot(
+        self, messages: Sequence[ModelMessage], state: Literal["complete", "interrupted"]
+    ) -> bool:
+        """Save a copy, which the run cannot change; false where the run records no steps."""
         persistence = self._step_persistence()
         if persistence is None or persistence.run_id is None:
-            return
+            return False
         from pydantic_ai_harness.step_persistence import ContinuableSnapshot  # noqa: PLC0415 - optional dependency
 
         await persistence.store.save_snapshot(
             ContinuableSnapshot(
                 run_id=persistence.run_id,
                 step_index=sum(isinstance(m, ModelResponse) for m in messages),
-                messages=mark_waiting(messages, self._waiting),
+                messages=deepcopy([*messages]),
                 conversation_id=self._run_input.thread_id,
                 parent_run_id=persistence.parent_run_id,
                 agent_name=persistence.agent_name,
-                state="interrupted",
+                state=state,
             )
         )
+        return True
 
     def _step_persistence(self) -> Any:
         """The harness capability that writes this run's step snapshots, if it has one."""
