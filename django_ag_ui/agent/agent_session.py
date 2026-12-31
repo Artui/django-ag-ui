@@ -729,7 +729,7 @@ class AgentSession:
             given = [*(self._source_messages or []), *posted, *told, *run.sent]
             thread = began_thread(run.copy, given, posted)
             return [*thread, *after(thread)]
-        if run.sent and run.transcript is not None:
+        if run.sent:
             row = self._source_messages or []
             return self._as_sent(run, row, whole, made, answered, after, lacks=False)
         return self._with_history(self._source_messages or [], whole, waiting)

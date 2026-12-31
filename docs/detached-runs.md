@@ -255,7 +255,7 @@ Removing or editing one message does not change the logs of runs that began whil
 
 A copy the store refuses is left out with an error in the log. The run goes on, and its replay
 opens from the stored thread. If the run is killed, a resume of it can lose
-[turns of the killed runs before it](stored-threads.md#what-is-still-lost).
+[parts of earlier turns](stored-threads.md#what-is-still-lost).
 
 During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
 the thread's owner with the run's other events, on the JSON page too.
@@ -281,8 +281,8 @@ If you must erase what a person deletes:
 
 ### Upgrading to 0.144.0
 
-Since 0.131.0 each run's log holds a copy of the thread the run began on. For an older log, a resume of a killed run
-used to work the thread out from the logs of the runs before it. 0.144.0 no longer does, so **delete the old logs when you
+Since 0.131.0 each run's log holds a copy of the thread the run began on. For an older log, a resume used to work the
+thread out from the logs of the runs before it. 0.144.0 no longer does, so **delete the old logs when you
 upgrade, and keep the command on a schedule**. This is for every project with a `run_store=`:
 
 ```bash
@@ -292,13 +292,17 @@ python manage.py agent_store_prune_run_logs --older-than 24h
 - `--dry-run` reports how many logs would go, and deletes nothing.
 - The command keeps the logs of a thread that waits on an answer, however old. Such a thread was saved when it began to wait,
   so it is whole once it is answered. The logs go with a later run of the command, which is why it needs the schedule.
+- If you upgrade from before 0.131.0 directly, the logs of the last day are old ones too, and `24h` leaves them. A later run
+  of the command deletes them.
 - The command deletes from `DefaultRunStore` only. For a run store of your own, delete the logs written before you
   installed 0.131.0 yourself.
-- A pruned run can still be resumed from its steps. If it was killed, an answer that broke off is gone, and its stream can
-  no longer be replayed.
+- A pruned run can still be resumed from its steps, and its stream can no longer be replayed. If it was killed, an answer
+  that broke off is gone. If the history was compacted too, the run's own prompt and the turn before it can go.
 
-Where the old logs stay, nothing fails. A thread whose last two runs were killed can lose the turn of the first of them
-when the second is resumed, and an answer that a retry had replaced can come back.
+Where the old logs stay, a resume can lose parts of earlier turns or bring back parts that were replaced, mostly where runs
+of the thread were killed or failed. An edit of a prompt from such a run can be refused once the history was compacted.
+Deleting the logs ends that refusal. It does not bring a lost turn back. [What is still
+lost](stored-threads.md#what-is-still-lost) lists the cases.
 
 ### How a reader follows a run
 

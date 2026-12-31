@@ -589,7 +589,9 @@ async def test_a_queued_prompt_posted_beside_a_stored_one_is_stored(strategy: An
 @pytest.mark.parametrize(
     "strategy", [lambda: _sliding(2), lambda: _summarizing(5)], ids=["sliding", "summarizing"]
 )
-async def test_the_walk_passes_a_run_that_was_posted_a_stored_prompt(strategy: Any) -> None:
+async def test_a_killed_run_that_was_posted_a_stored_prompt_keeps_the_turns_before_it(
+    strategy: Any,
+) -> None:
     thread = await _thread("returner", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True)
@@ -612,7 +614,9 @@ async def test_a_prompt_two_unsaved_runs_posted_is_stored_once(strategy: Any) ->
 
 
 @_LOSING
-async def test_the_walk_passes_a_run_that_was_posted_no_prompt(strategy: Any) -> None:
+async def test_a_killed_run_that_was_posted_no_prompt_keeps_the_turns_before_it(
+    strategy: Any,
+) -> None:
     thread = await _thread("continuer", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True)

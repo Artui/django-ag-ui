@@ -20,18 +20,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of your own needs its own pruning. This package deletes nothing itself. See
   [Upgrading to 0.144.0](https://artui.github.io/django-ag-ui/detached-runs/#upgrading-to-01440).
 
-  A log from before 0.131.0 does not hold the thread its run began on, and a resume of a killed run no longer works that out
-  from the logs of the runs before it. Where such logs stay, nothing fails, but a thread whose last two runs were killed
-  can lose the turn of the first of them when the second is resumed. An answer that a retry had replaced can come back.
+  A log from before 0.131.0 does not hold the thread its run began on, and a resume no longer works that out from the logs
+  of the runs before it. So a resume from such a log can lose parts of earlier turns, or bring back parts that were
+  replaced, mostly where runs of the thread were killed or failed. Once compacted, an edit of a prompt from such a run can
+  also be refused. Deleting the logs ends that refusal and does not bring the turns back: a killed run that is resumed
+  without its log can lose its own prompt too. If you upgrade from before 0.131.0 directly, the logs of the last day are
+  left until a later run of the command. The cases are listed under
+  [What is still lost](https://artui.github.io/django-ag-ui/stored-threads/#what-is-still-lost).
 
 ### Removed
 
 - **The search through the logs of earlier runs for the thread that a killed run began on.** Each log since 0.131.0 holds a
   copy of that thread, and a resume reads only that. Two rare losses are new for these logs too, and are now known limits:
-  - Where the run store refused the copy, which it reports as an error, a resume can lose the turn of a killed run before
-    the resumed one, as with an old log.
-  - Where the copy lacks a picture the model made and the stored thread does not hold it either, the picture is left out.
-    The rest of the copy is used.
+  - Where the run store refused the copy, which it reports as an error, a resume can lose or bring back the same parts as
+    with an old log.
+  - Where the copy lacks a file and the stored thread does not hold it either, the file is left out and the rest of the copy
+    is used. This is a picture the model made, or one a client sent to a queued run. A prompt that was only that picture
+    goes whole.
 
 ## [0.143.0] — 2026-12-31
 

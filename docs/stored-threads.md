@@ -117,13 +117,21 @@ leave the same thread.
 
 ## What is still lost
 
-- **Without a copy in the log, the turn of a killed run goes where the run after it was killed too and that one is resumed**,
-  if the history was compacted. The answer of that turn can stay without its prompt, and an answer that
-  a retry had replaced can come back. In rarer cases calls, results and notes go without a compaction too. This is so for a log from before 0.131.0, which
-  [the upgrade to 0.144.0](detached-runs.md#upgrading-to-01440) has you prune. It is also so for a copy that the store
-  refused, where the row was saved by another run since or the start was not saved.
-- **A picture the model made goes where the log's copy lacks it and the row does not hold it**: its run was killed, so was
-  the next, and another branch was saved before that next run is resumed, or its start was not saved.
+- **Without a copy in the log, a resume can lose parts of earlier turns or bring back what was replaced.** This is so for a
+  log from before 0.131.0, which [the upgrade to 0.144.0](detached-runs.md#upgrading-to-01440) has you prune. It is also so
+  for a copy that the store refused, where the row was saved by another run since or the start was not saved. The cases:
+    - The turn of a killed run goes where the next run was killed too and that one is resumed, if the history was
+      compacted. Its answer can stay without the prompt.
+    - The result of a call goes, with an old log, where its run failed and the next was killed. Rarely calls and notes go
+      as well. Neither needs a compaction.
+    - An answer that a retry had replaced comes back, and so does the turn after a prompt that was edited.
+    - An unanswered prompt of another branch stays in the thread.
+    - A thread that was forked from a killed run, by a run that was killed too, lacks the turn of the first.
+    - An edit of a prompt from a killed run is refused as compacted away, where the thread was compacted and a later run was
+      saved. The stored thread stays as it was.
+- **A file goes where the log's copy lacks it and the row does not hold it**: the run that had it was killed, so was the
+  next, and another branch was saved before that next run is resumed, or its start was not saved. It is a picture the model
+  made, or one that a client sent to a queued run. A prompt that was only that picture goes whole.
 - **Without a log, a killed run keeps only what its step snapshots hold.** An answer that broke off is not among it.
 - **A file sent as bytes goes where another branch was stored over the thread** and a compaction removed the prompt before
   the run took a snapshot, whether the run was killed or saved. The log's copy names the file and does not hold it. A prompt that was only
