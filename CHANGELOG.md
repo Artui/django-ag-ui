@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A system check warns of an `AnswersServer` whose store never keeps an answer.** On a
-  `DjangoSessionConversationStore` every POST started a new paid run and every GET answered 404, because Django saves the
+  `DjangoSessionConversationStore` every POST started a new paid run and the GET after it answered 404, because Django saves the
   session before the run ends. Only `detach=True` and a shared skill refused that store; any other mount
   took it in silence. Now `manage.py check` reports it as `django_ag_ui.W002`, also under a
-  `ScopedConversationStore`, and names a store to use instead. No mount is refused: the warning can be silenced with
+  `ScopedConversationStore`, and names a store to use instead. No mount is refused, but
+  `manage.py check --fail-level WARNING` fails on it until the store is changed or the warning is silenced with
   `SILENCED_SYSTEM_CHECKS`. See
   [Which stores keep an answer](https://artui.github.io/django-ag-ui/answers/#which-stores-keep-an-answer).
 

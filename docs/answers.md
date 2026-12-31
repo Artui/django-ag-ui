@@ -137,8 +137,9 @@ before that. So on a `DjangoSessionConversationStore` every POST starts a new pa
 the GET after it answers 404.
 
 Django's system checks warn of a mount on that store, or on a `ScopedConversationStore` over it, as
-`django_ag_ui.W002`. It is a warning, never an error, and the mount still serves. If you
-subclass the store so that it saves the session itself, silence it:
+`django_ag_ui.W002`. It is a warning, never an error, and the mount still serves, but
+`manage.py check --fail-level WARNING` fails on it. If you subclass the store so that it saves the
+session itself, silence it. That silences it for every mount in the project:
 
 ```python title="settings.py"
 SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W002"]
@@ -360,8 +361,9 @@ answers = AnswersServer(
   `shared_user`. Every store sees that owner: the answer, the run claim and the run log.
 - **The conversation store must be scoped by owner.** `DjangoSessionConversationStore`
   keeps rows in the first reader's session, where no other reader finds them, and is
-  refused at construction. A store you wrap (`ScopedConversationStore`) is not inspected:
-  scope it by owner, not by session.
+  refused at construction. A store you wrap (`ScopedConversationStore`) is not refused, but
+  [the check](#which-stores-keep-an-answer) warns of a session store under it: scope it by
+  owner, not by session.
 
 ### What a shared run's tools see
 
