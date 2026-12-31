@@ -1627,7 +1627,10 @@ saved snapshot to seed from, answered by making the same <code>latest_snapshot</
 <code>resume</code> itself makes — not inferred from event counts. A run that never reached
 a provider-valid boundary has no snapshot, so resuming it would start from
 nothing: offer the action only where this is <code>true</code>, and treat the other rows as
-informational (a crashed run worth showing, not worth resuming).</p>
+informational (a crashed run worth showing, not worth resuming). Apart from
+<a href="../concepts/#which-run-a-resume-continues">a few cases</a>, a run saves one as it
+sends its first request, so while it waits for its first reply, or after it
+failed before one, it reads <code>true</code> and has its prompt as <code>preview</code>.</p>
 <p><strong><code>preview</code> is the field a person reads.</strong> It is the run's own prompt, the
 newest user message in its snapshot, collapsed to one line and truncated. It
 comes out of the snapshot the view already loaded to answer <code>continuable</code>, so it

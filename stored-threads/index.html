@@ -1295,9 +1295,11 @@ takes its reasoning with it. A prompt or an answer that the host added is not se
 <p>With the first prompt gone, a call can open the history, and a sliding window then keeps its result, which was sent beside
 the next prompt, and drops the call. No run is resumed from such a history, and one resumed from before it would lose
 the turns between. So <code>drop_lone_results</code> takes the result out ahead of the run's next step.</p>
-<p>The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
-with the steps. <code>OnceResumable</code> finds that first step. It is not sooner, because a run killed before it cannot be
-resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
+<p>The row is saved twice in a run: at the run's first model request, with the new turn, and as it ends, with the steps.
+<code>OnceResumable</code> finds that request, and has its history stored as a step snapshot ahead of the row, since
+<code>StepPersistence</code> stores none before a reply. A resume that answers a call which that history lacks is still refused: the
+answer would be dropped. The row is not saved sooner, because a run killed before that request cannot be resumed: the
+client goes on from the run before, and the row still has to be that run's. A run that was killed later
 missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.</p>
 <p>A run that resumes nothing says with its post which part of the row it stands for. <code>shown_from</code> finds it:</p>
 <table>
@@ -1359,7 +1361,7 @@ out before anything reads the row, and no client is sent it.</p>
 </tr>
 <tr>
 <td><code>began</code></td>
-<td>the row was saved at the run's first step, and the run has not saved its end</td>
+<td>the row was saved at the run's first request, and the run has not saved its end</td>
 </tr>
 <tr>
 <td><code>asked</code></td>
@@ -1429,7 +1431,7 @@ it into messages. The first line that applies is used:</p>
 <td>the row as it is</td>
 </tr>
 <tr>
-<td>the row, saved by the run at its first step</td>
+<td>the row, saved by the run at its first request</td>
 <td>the row, then the steps in its log</td>
 </tr>
 <tr>
