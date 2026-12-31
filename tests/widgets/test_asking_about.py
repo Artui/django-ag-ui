@@ -57,7 +57,9 @@ from tests.widgetapp.people import (
 pytestmark = pytest.mark.django_db(transaction=True)
 READS = chatting(("read_widget", {}, "w-1"))
 REFUSAL = "This widget is not available to the person you are talking to."
-SECRET = 987654
+# Searched for in whole responses, so it must not turn up by chance: no timestamp is signed,
+# and a UUID has no dash followed by 15 digits, nor any dash where it is written without them.
+SECRET = -987654321012345
 BOUND = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
 SURFACE_KEYS = {"id", "title", "scope", "mode", "version", "catalogId", "operations", "actions"}
 DATA_KEYS = {"id", "title", "scope", "mode", "version", "data", "paths", "minRefreshSeconds"}
@@ -156,7 +158,7 @@ async def test_a_denied_read_leaves_one_line_naming_neither_the_title_nor_the_da
     widget = await saved(ana, {"total": SECRET}, title="Payroll")
 
     def denies(self: OwnerWidgetPolicy, request: Any) -> Any:
-        raise PermissionDenied("Payroll 987654")
+        raise PermissionDenied(f"Payroll {SECRET}")
 
     monkeypatch.setattr(OwnerWidgetPolicy, "visible", denies)
     with caplog.at_level(logging.INFO, logger="django_ag_ui.widgets.widget_reader"):

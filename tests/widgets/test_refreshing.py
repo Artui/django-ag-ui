@@ -33,6 +33,9 @@ from tests.widgetapp.people import (
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
+# Searched for in whole responses, so it must not turn up by chance: no timestamp is signed,
+# and a UUID has no dash followed by 15 digits, nor any dash where it is written without them.
+SECRET = -987654321012345
 CLIENT = recipe(
     reads("c1"),
     reads("c2", "read_page", "client"),
@@ -75,7 +78,7 @@ async def test_another_viewer_never_sees_the_savers_values_or_the_recipe() -> No
     ana, bob, orders = await person("ana"), await person("bob"), Orders()
     server = serve(orders)
     bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
-    widget = await saved(ana, {"total": 987654}, scope="shared", recipe=bound)
+    widget = await saved(ana, {"total": SECRET}, scope="shared", recipe=bound)
     orders.rows["bob"] = [5]
 
     listed = await send(server, bob, "get", "widgets/")
@@ -85,9 +88,9 @@ async def test_another_viewer_never_sees_the_savers_values_or_the_recipe() -> No
 
     assert shown(read(before, "detail")) == {}
     assert (read(refreshed)["paths"][0]["value"], shown(after)) == (5, {"total": 5})
-    assert shown(await _fetch(server, ana, widget)) == {"total": 987654}
+    assert shown(await _fetch(server, ana, widget)) == {"total": SECRET}
     for response in (listed, before, refreshed):
-        assert b"987654" not in response.content
+        assert str(SECRET).encode() not in response.content
         assert b"list_orders" not in response.content
         assert b"$sum" not in response.content
 
@@ -101,7 +104,7 @@ async def test_a_failed_refresh_never_falls_back_to_the_savers_values(
     ana, bob, orders = await person("ana"), await person("bob"), Orders()
     server = serve(orders)
     bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
-    widget = await saved(ana, {"total": 987654}, scope="shared", recipe=bound)
+    widget = await saved(ana, {"total": SECRET}, scope="shared", recipe=bound)
     orders.fails = error
 
     body = read(await _refresh(server, bob, widget), "refresh")
@@ -258,7 +261,7 @@ async def test_a_recipe_this_release_cannot_read_empties_the_widget_for_others(
     ana, bob = await person("ana"), await person("bob")
     server = serve()
     bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
-    widget = await saved(ana, {"total": 987654}, scope="shared", recipe=bound)
+    widget = await saved(ana, {"total": SECRET}, scope="shared", recipe=bound)
     widget.recipe = bound | {"version": 99}
     await type(widget).objects.filter(pk=widget.pk).aupdate(recipe=widget.recipe)
 
@@ -312,7 +315,7 @@ async def test_a_body_the_route_does_not_take(extra: Any, status: int) -> None:
 async def test_the_surfaces_own_data_model_is_emptied_for_another_viewer() -> None:
     ana, bob = await person("ana"), await person("bob")
     bound = recipe(reads("c1"), paths={"/total": (["c1"], TOTAL)})
-    created = {"surfaceId": "s", "catalogId": "cat", "dataModel": {"total": 987654}}
+    created = {"surfaceId": "s", "catalogId": "cat", "dataModel": {"total": SECRET}}
     operations = [{"version": "1.0", "createSurface": created}]
     widget = await saved(ana, scope="shared", recipe=bound, operations=operations)
 
