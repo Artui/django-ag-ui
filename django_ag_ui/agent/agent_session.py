@@ -276,7 +276,9 @@ class AgentSession:
         stored = stored_messages or []
         at = shown_from(stored, self._posted, self._starts)
         self._ahead, self._stored_messages = stored[:at], stored[at:]
-        self._changed = known.changed if known is not None and (goes_on_from or self._ahead) else ()
+        turn = {m.id for m in continued_history([], run_input.messages)[1]}
+        changed = known.changed if known is not None and (goes_on_from or self._ahead) else ()
+        self._changed = tuple(change for change in changed if change.id not in turn)
         self._thread: ContinuedThread | None = None
         self._start: OnceResumable | None = None
         if self._step_persistence() is not None:
@@ -719,7 +721,7 @@ class AgentSession:
             listed = {one.id for one in (thread_prompts_of(self._resumed) or ())[-1:]}
             last = [m for m in run.messages if m.id in listed and run is self._from]
             row = up_to_turn_of(run.messages, [*last, *run.sent, *(m for m, _ in made)], asked)
-            still_in_row = bool(run.sent) and ids.isdisjoint(m.id for m in run.sent)
+            still_in_row = not ids.issuperset(m.id for m in run.sent)
             if not steps or (stored and (still_in_row or not lacks)):
                 return row
             if run.transcript is None and not stored:

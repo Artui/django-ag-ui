@@ -409,3 +409,41 @@ async def test_no_later_turn_goes_where_a_host_took_out_the_first_prompt(
     assert [said for said in left if said.startswith("u")] == ["u1", "u2", "u3", "u4", "u9"]
     made, answered = _calls(story)
     assert made == answered
+
+
+@_logs
+@pytest.mark.parametrize(
+    ("change", "posted", "left"),
+    [
+        pytest.param(_reworded("u1", "No"), "u1 u3", "u0 A0 u1 note A1 u3 A3", id="reworded"),
+        pytest.param(_without("u1"), "u1*", "u0 A0 u1* A3", id="taken-out"),
+    ],
+)
+async def test_a_prompt_the_host_changed_is_the_clients_where_an_earlier_run_is_sent_it_again(
+    change: Callable[[_Row], _Row], posted: str, left: str, logged: bool
+) -> None:
+    turns = [("r0", None, "u0", "A0"), ("r1", "r0", "u1", "note A1"), ("r2", "r1", "u2", "A2")]
+    story = await _story(turns, logged=logged)
+    _host(story, change)
+
+    await story.turn("r3", "r1", posted, "A3")
+
+    assert story.told() == left
+
+
+@pytest.mark.parametrize("source", ["r1", "r2", "r3"])
+@pytest.mark.parametrize("said", ["u1", "A1"])
+async def test_a_text_the_host_reworded_twice_is_read_as_it_was_left(
+    said: str, source: str
+) -> None:
+    story = await _story([("r0", None, "u0", "A0"), ("r1", "r0", "u1", "A1")])
+    rows = story.store.rows["t1"].messages
+    name = next(m["id"] for m in rows if m.get("content") == said)
+    for run, came, text in [("r2", "r1", "No"), ("r3", "r2", "Nor")]:
+        _host(story, _reworded(name, text))
+        await story.turn(run, came, run.replace("r", "u"), "A")
+
+    await story.ask("u9", source)
+
+    left = ["Nor" if one == said else one for one in ("u0", "A0", "u1", "A1")]
+    assert _read(story)[:4] == left

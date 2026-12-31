@@ -581,6 +581,21 @@ async def test_a_note_and_a_prompt_the_host_took_out_before_a_run_with_a_copy_do
     assert played.told() == f"u1 {first} r1-c1 =r1-c1 A1 u3 Done"
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("out", "left"), [("u2", "u5"), ("u5", "u2")])
+async def test_a_turn_is_stored_once_where_the_host_took_out_one_of_its_two_prompts(
+    out: str, left: str
+) -> None:
+    played = _Played()
+    await played.run("r0", None, "u1", "send A0")
+    await played.run("r1", "r0", "u2 u5", "send A1")
+    await played.host(lambda held: [m for m in held if m["role"] != "activity" and m["id"] != out])
+
+    await played.run("r2", "r1", "u3", "Done")
+
+    assert played.told() == f"u1 r0-c1 =r0-c1 A0 {left} r1-c1 =r1-c1 A1 u3 Done"
+
+
 async def _killed_with_no_client(played: _Played, parent_run_id: str) -> None:
     """Run ``r2`` on thread ``t2``, naming a parent; its worker dies before its end."""
     player = played._player

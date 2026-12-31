@@ -90,3 +90,15 @@ def test_a_turn_that_both_have_is_led_by_the_nearest_text_ahead_of_it() -> None:
 
 def test_a_prompt_that_no_answer_follows_is_no_turn_that_both_have() -> None:
     assert shown_from(_said("u1 a1 u2"), _said("ux=new ax=new uy=u2"), ("u2",)) == 0
+
+
+def test_two_answers_in_a_row_are_no_turn_that_both_have() -> None:
+    stored = _said("u1 a1 u2 a2 a3")
+
+    assert shown_from(stored, _said("ux=new ax=a2 ay=a3 u4"), ("u2",)) == 0
+
+
+def test_the_first_turn_that_both_have_says_where_the_post_begins() -> None:
+    stored = _said("u1 a1 u2 a2")
+
+    assert shown_from(stored, _said("ux=new uy=u2 ay=a2 uz=u1 az=a1 u4"), ("u2",)) == 2
