@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -14,6 +14,7 @@ from django.urls import URLPattern, path, reverse
 from django_spec_agents.utils import auth_error_response
 
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.checked_pattern import CheckedPattern
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
@@ -105,7 +106,7 @@ class AgentsDirectory:
         inbox = path("inbox/", self._inbox, name="inbox")
         patterns = [
             path("agents/", self._agents, name="agents"),
-            _CheckedPattern(inbox, self._unscoped_store_warnings),
+            CheckedPattern(inbox, self._unscoped_store_warnings),
         ]
         return patterns, self._namespace, self._namespace
 
@@ -177,17 +178,6 @@ class AgentsDirectory:
         if len(denials) == len(self._servers):
             return _deny_status(denials)
         return {"threads": sorted(rows, key=_newest_first)}
-
-
-class _CheckedPattern(URLPattern):
-    """A route whose urls check also runs the directory's own; Django checks every pattern."""
-
-    def __init__(self, route: URLPattern, extra: Callable[[], list[CheckMessage]]) -> None:
-        super().__init__(route.pattern, route.callback, route.default_args, route.name)
-        self._extra = extra
-
-    def check(self) -> list[CheckMessage]:
-        return [*super().check(), *self._extra()]
 
 
 def _unscoped_default(store: object) -> bool:

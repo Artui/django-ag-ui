@@ -119,6 +119,34 @@ nothing, so the answer stays 404; a partial is never served. While a regenerate 
 `can_regenerate(request)` decides who may regenerate: when it returns false, the POST
 answers 403 and the stored answer stays. Without one, a per-principal skill allows it.
 
+## Which stores keep an answer
+
+The mount pays for an answer once only if its `conversation_store=` still holds the answer after the
+request that ran it.
+
+| `conversation_store=` | Keeps the answer |
+| --- | --- |
+| `DefaultConversationStore` of `django_spec_agents.contrib.store`, or your own [`ModelConversationStore`][django_ag_ui.ModelConversationStore] | Yes, in the database. |
+| Another store of yours | Yes, if its `save` writes to something that outlives the request. |
+| `ScopedConversationStore(store, scope=...)` | As the `store` it wraps does. |
+| [`DjangoSessionConversationStore`][django_ag_ui.DjangoSessionConversationStore] | Never. |
+| [`NullConversationStore`][django_ag_ui.NullConversationStore] | Never, by design: use it to run the skill on every POST. |
+
+An answer is stored while its response streams, and Django's `SessionMiddleware` has saved the session
+before that. So on a `DjangoSessionConversationStore` every POST starts a new paid run, and
+the GET after it answers 404.
+
+Django's system checks warn of a mount on that store, or on a `ScopedConversationStore` over it, as
+`django_ag_ui.W002`. It is a warning, never an error, and the mount still serves. If you
+subclass the store so that it saves the session itself, silence it:
+
+```python title="settings.py"
+SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W002"]
+```
+
+`NullConversationStore` gets no warning: `conversation_store=` has no default here, so a mount has it only
+where you asked for nothing to be kept.
+
 ## Detached answers
 
 By default an answer's run lives inside its response: when the reader leaves, the run is
@@ -140,7 +168,8 @@ It needs [`RUN_TIMEOUT_SECONDS`](configuration.md#run_timeout_seconds), since a 
 end of its own; without it the mount is refused at construction (`ImproperlyConfigured`).
 So is one whose `conversation_store=` is a `DjangoSessionConversationStore` or a
 `NullConversationStore`: Django saves the session before the run ends, and the other keeps
-nothing, so the answer would be paid for and lost. A store you wrap is not inspected.
+nothing, so the answer would be paid for and lost. A store you wrap is not refused, but
+[the check](#which-stores-keep-an-answer) still warns of a session store under a scope.
 It also needs ASGI, as [any detached run](detached-runs.md#detach-a-run) does. A reader who
 comes back finds the answer `"running"`, follows it through `events/`, or finds it `"done"`.
 
@@ -276,7 +305,8 @@ request on both kinds of skill.
 ## What it refuses
 
 - **`run_store=` and `conversation_store=` are required**: the first gives one run per
-  answer (the 409) and the `events/` replay, the second holds the answer.
+  answer (the 409) and the `events/` replay, the second holds the answer, if it is
+  [one that keeps it](#which-stores-keep-an-answer).
 - **Requests must be authenticated**: an answer belongs to its owner.
 - **`connectors=`, `step_store=` and `firing_queue=` are refused at construction.**
   Every connector call asks the user's approval, which an answer run refuses, so every
