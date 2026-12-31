@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.146.0] — 2026-12-31
+
+### Fixed
+
+- **The prompt of a run that was killed before its first reply is no longer lost.** With a `step_store=`, such a run left
+  nothing to resume: a resume of it was a `404`, the client went on from the run before, and the prompt was gone from the
+  stored thread, as was what an edit or another branch had changed with it. Now a run stores its history and its
+  thread as it sends its first request, and a resume goes on from there. This holds with and without a `run_store=`, and for
+  the first run of a thread. A run that failed before any reply on the thread's first prompt can be resumed too.
+
+  A run writes one more step snapshot than before, with the history of that request. While a run waits for its first
+  reply, `threads/<id>/` already lists its prompt. In `runs/`, a run that waits for its first reply, or failed before it,
+  now reads `continuable: true` with its prompt as `preview`. It needs no migration. See
+  [Which run a resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
+
+- **A question can be answered after the server was killed as it asked it.** The person sees a question or an approval just
+  before the server records that the thread waits. If the server was killed in between, on a mount with a
+  `run_store=` and for a signed-in user, a resume with the answer was a `404`. Where the run had finished a step before it
+  asked, the answer was dropped with a warning or the resume ended in `RUN_ERROR`. Now the answer, the approval or the denial is taken and
+  the run goes on, as it did without a `run_store=`. An approval still runs its call once, and never after a denial
+  the model has begun to reply to.
+
+  The killed run holds its thread for up to 30 seconds. An answer sent in that time gets a `409` that names the run, where it
+  could be a `404`: send it again after that. It needs no migration. See
+  [A question whose run was killed](https://artui.github.io/django-ag-ui/tool-approval/#a-question-whose-run-was-killed).
+
 ## [0.145.0] — 2026-12-31
 
 ### Added
@@ -7794,7 +7820,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...HEAD
+[0.146.0]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...v0.146.0
 [0.145.0]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...v0.145.0
 [0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
 [0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0

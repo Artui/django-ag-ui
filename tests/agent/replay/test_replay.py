@@ -8,14 +8,18 @@ from django_ag_ui.agent import django_agui_view
 from django_ag_ui.agent.agent_session import AgentSession
 from django_ag_ui.agent.logged_steps import logged_steps
 from django_ag_ui.agent.run_transcript import RunTranscript
+from tests.agent.replay import play as player
+from tests.agent.replay.__main__ import _report
 from tests.agent.replay.comparison import Plays, compare
 from tests.agent.replay.make_sequence import MODES
 from tests.agent.replay.play_pair import play_pair
+from tests.agent.replay.sequence import Sequence
+from tests.agent.replay.step import Step
 from tests.agent.replay.verdict import Verdict, verdict
 
 _SEEDS = {mode: range(10) for mode in MODES}
 # The faults that are left. A change that fixes one takes it out; none is added.
-_WRONG: dict[str, set[int]] = {"plain": {7}, "sliding": {7}, "links": {3, 6}, "unlogged": {6}}
+_WRONG: dict[str, set[int]] = {"plain": {7}, "sliding": {7}, "links": {6}, "unlogged": {6}}
 
 
 async def _plays(mode: str, seeds: range | None = None) -> Plays:
@@ -43,7 +47,8 @@ async def test_a_killed_sequence_is_stored_as_its_saved_twin(mode: str) -> None:
 async def test_a_fault_in_the_resume_of_a_killed_run_is_named(
     mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeds = range(20)
+    # In plain, 38 is the first where only the log tells what the killed run did.
+    seeds = range(20, 40) if mode == "plain" else range(20)
     before = await _plays(mode, seeds)
 
     def no_steps_of_a_killed_run(events: Any) -> RunTranscript:
@@ -131,12 +136,54 @@ def test_a_wrong_sequence_that_can_no_longer_be_compared_is_no_fix() -> None:
 
 @pytest.mark.django_db(transaction=True)
 async def test_the_twin_leaves_out_a_run_that_left_nothing_to_resume() -> None:
-    pair = await play_pair("plain", 10)
+    pair = await play_pair("upgraded", 25)
 
-    assert [outcome.get("passed") for outcome in pair["killed"]].count(["r3"]) == 1
-    (left_out,) = (outcome for outcome in pair["saved"] if outcome["run"] == "r3")
-    assert left_out == {"run": "r3", "took": "ran"}
+    assert [outcome.get("passed") for outcome in pair["killed"]].count(["r1"]) == 1
+    (left_out,) = (outcome for outcome in pair["saved"] if outcome["run"] == "r1")
+    assert left_out == {"run": "r1", "took": "ran"}
+    assert not any("refused" in outcome for outcome in pair["killed"])
     assert verdict(pair["killed"], pair["saved"]) is not Verdict.APART
+
+
+def _asks_and_is_killed(older: int) -> Sequence:
+    prompt = {"id": "u1", "role": "user", "content": "u1", "metadata": {"m": "u1"}}
+    answer = {"id": "r1-t", "role": "tool", "toolCallId": "r0-c1", "content": "blue"}
+    asks = Step("r0", None, "new", [prompt], whole=False, script=["ask"], killed=True)
+    more = {"id": "u2", "role": "user", "content": "u2", "metadata": {"m": "u2"}}
+    told = Step(
+        "r1", "r0", "answer/new", [answer, more], whole=False, script=["Done"], killed=False
+    )
+    return Sequence("plain:0", None, [asks, told], older=older)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("refuses", "older"), [(True, 0), (True, 1), (False, 0)])
+async def test_a_resume_refused_only_because_the_run_was_killed_is_listed(
+    refuses: bool, older: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(player, "make_sequence", lambda *_: _asks_and_is_killed(older))
+
+    async def never(*_args: Any) -> bool:
+        return False
+
+    if refuses:
+        monkeypatch.setattr(django_agui_view.DjangoAGUIView, "_was_killed", never)
+    plays = {"plain:0": await play_pair("plain", 0)}
+
+    result = compare(plays, plays)
+
+    assert "thread" in plays["plain:0"]["saved"][0]
+    (named,) = (kind for kind in Verdict if result.now[kind])
+    assert named is (Verdict.APART if refuses else Verdict.RIGHT)
+    why = "  1 killed ran past a run that left steps; saved ran: plain:0"
+    assert (why in _report(result, "v0", plays, plays).splitlines()) is refuses
+
+
+def test_a_resume_refused_in_both_plays_does_not_part_them() -> None:
+    past = {**_ran("r2", "a"), "refused": ["r1"]}
+
+    assert verdict([past], [past]) is Verdict.RIGHT
+    assert verdict([past], [_ran("r2", "a")]) is Verdict.APART
 
 
 def test_versions_that_played_other_sequences_are_not_compared() -> None:

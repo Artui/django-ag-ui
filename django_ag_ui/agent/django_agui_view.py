@@ -49,8 +49,10 @@ from django_spec_agents.persistence.types.attachment_store import AttachmentStor
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_store import RunStore
+from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from django_spec_agents.persistence.utils import owner_id_for
 from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
@@ -60,7 +62,7 @@ from django_spec_agents.utils import AuthorizePredicate, aauthorize, auth_error_
 from pydantic import ValidationError
 from pydantic_ai import Agent, DeferredToolResults
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui._adapter import pending_tool_calls
 from pydantic_ai.ui.ag_ui import AGUIAdapter
@@ -95,6 +97,7 @@ from django_ag_ui.agent.place_route_id import place_route_id
 from django_ag_ui.agent.queued_browser_start import QueuedBrowserStart
 from django_ag_ui.agent.ran_since import ran_since
 from django_ag_ui.agent.read_row import read_row
+from django_ag_ui.agent.replied_since import replied_since
 from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_thread import RunThread
 from django_ag_ui.agent.shown_from import shown_from
@@ -114,6 +117,7 @@ from django_ag_ui.agent.unheld_approvals import unheld_approvals
 from django_ag_ui.agent.unshown_ids import unshown_ids
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
+    WAITING_MARK,
     a2ui_validator,
     answered_calls,
     claim_headless,
@@ -135,6 +139,7 @@ from django_ag_ui.agent.with_server_files import with_server_files
 from django_ag_ui.agent.with_stopped_results import with_stopped_results
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.agent.without_lone_answers import without_lone_answers
+from django_ag_ui.agent.without_subagent_messages import without_subagent_messages
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
@@ -447,6 +452,10 @@ class DjangoAGUIView:
             lost = await self._take(claims, owner, request, run_input, runs)
             if lost is not None:
                 return _unheld(run_input.thread_id, [lost])
+        elif runs is not None and resume_from is not None:
+            late = await self._overtaken(request, ready, resume_from, runs)
+            if late:
+                return _unheld(run_input.thread_id, late)
         if runs is not None and isinstance(request, ASGIRequest):
             self._keep(owner.start(outlives_caller=True))
         stream = session.stream(owner, detached=detached)
@@ -530,7 +539,8 @@ class DjangoAGUIView:
         message_history, source_messages, goes_on_from = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
         if await self._lost_its_chain(stored, run_input.thread_id) or (
-            stored is None and await self._answers_a_lost_thread(request, run_input, parked)
+            stored is None
+            and await self._answers_a_lost_thread(request, run_input, parked, message_history)
         ):
             body = {"error": "that thread cannot be run", "thread_id": run_input.thread_id}
             return JsonResponse(body, status=409)
@@ -803,7 +813,11 @@ class DjangoAGUIView:
         )
 
     async def _answers_a_lost_thread(
-        self, request: HttpRequest, run_input: Any, parked: bool
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        parked: bool,
+        history: list[Any] | None = None,
     ) -> bool:
         """Whether a deleted thread's parked call is answered: its limits went with the thread."""
         kept = not isinstance(self._conversation_store, NullConversationStore)
@@ -812,6 +826,8 @@ class DjangoAGUIView:
         runs = self._owning_store(request)
         if parked or runs is None or not answered_calls(run_input):
             return parked
+        if not _asked_in(history or []).isdisjoint(answered_calls(run_input)):
+            return True
         thread_id = run_input.thread_id
         state = await runs.get(thread_id, request=request)
         if state is not None and state.status is ThreadRunStatus.WAITING:
@@ -921,6 +937,24 @@ class DjangoAGUIView:
                 await give_back(runs, run_input.thread_id, run_input.run_id, request=request)
         return lost
 
+    async def _overtaken(
+        self, request: HttpRequest, ready: _Ready, asked_by: str, runs: RunStore
+    ) -> list[str]:
+        """Questions another run answered first; with no wait recorded, the claim let this in."""
+        history, run_input = ready.options["message_history"], ready.run_input
+        calls = sorted(_asked_in(history) & _pending(history))
+        if not calls:
+            return []
+        assert self._step_store is not None
+        overtaken = True
+        try:
+            steps = self._step_store(request)
+            overtaken = await replied_since(steps, run_input.thread_id, asked_by)
+        finally:
+            if overtaken:
+                await give_back(runs, run_input.thread_id, run_input.run_id, request=request)
+        return calls if overtaken else []
+
     async def _resumed_calls_of(
         self, run_id: str, request: HttpRequest, run_input: Any
     ) -> _Asked | HttpResponseBase:
@@ -939,12 +973,24 @@ class DjangoAGUIView:
     ) -> tuple[str | None, list[ToolCallPart]]:
         runs = self._owning_store(request)
         state = None if runs is None else await runs.get(thread_id, request=request)
-        if state is None or not self._hands_out(request):
+        if state is None or self._step_store is None:
             return None, []
-        assert self._step_store is not None
+        if answered and not self._hands_out(request):
+            return None, []
         asked_by, held = await held_approvals(self._step_store(request), thread_id, answered)
-        # With no run since the one that asked, nothing took its approvals, so none is given back.
-        return (None, []) if asked_by == state.last_run_id else (asked_by, held)
+        # With no run since the one that asked, none is given back, unless no park was recorded.
+        if asked_by == state.last_run_id and not await self._was_killed(request, state):
+            return None, []
+        return asked_by, held
+
+    async def _was_killed(self, request: HttpRequest, state: ThreadRunState) -> bool:
+        """Whether no end of the last run was recorded, and its thread was not deleted since."""
+        if state.reason is not RunEndReason.INTERRUPTED:
+            return False
+        store = self._conversation_store
+        return isinstance(store, NullConversationStore) or await store.exists(
+            state.thread_id, request=request
+        )
 
     def _hands_out(self, request: HttpRequest) -> bool:
         """Whether the step store hands an approval to one run, which it may not be able to."""
@@ -990,6 +1036,9 @@ class DjangoAGUIView:
             return None, None, None
         loaded = await self._load_resume_history(request, run_input, resume_from, parked=parked)
         if loaded is None:
+            holder = await self._holder(request, run_input)
+            if holder is not None:
+                return _busy(run_input.thread_id, holder)
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
         message_history, source_thread_id = loaded
         if await self._would_overwrite_another_thread(
@@ -1009,6 +1058,14 @@ class DjangoAGUIView:
             starts = (*left.starts, *mark.starts)
             left = replace(left, changed=mark.changed, starts=starts)
         return message_history, row, left
+
+    async def _holder(self, request: HttpRequest, run_input: Any) -> str | None:
+        """The run that holds the thread of an answer: it may yet store the call it asked."""
+        runs = self._owning_store(request)
+        if runs is None or not answered_calls(run_input):
+            return None
+        state = await runs.get(run_input.thread_id, request=request)
+        return None if state is None else state.active_run_id
 
     async def _run_thread(
         self,
@@ -1372,7 +1429,8 @@ class DjangoAGUIView:
         history = None if parked else await self._answered(request, store, run_input, resume_from)
         if history is None:
             history = await self._read_by(request, resume_from, interrupted=parked)
-        if history is None:
+        files = self._config.preserve_file_data
+        if history is None or _answers_past_request(run_input, history, resume_from, files=files):
             return None
         return history, await self._source_thread_id(store, resume_from)
 
@@ -1864,6 +1922,12 @@ def _pending(messages: Sequence[ModelMessage]) -> set[str]:
     return {call.tool_call_id for call in pending_tool_calls(messages)}
 
 
+def _asked_in(history: Sequence[ModelMessage]) -> set[str]:
+    """The calls the last response of ``history`` is marked as waiting on."""
+    last = next((m for m in reversed(history) if isinstance(m, ModelResponse)), None)
+    return set() if last is None else {*(last.metadata or {}).get(WAITING_MARK, ())}
+
+
 def _naming(run_input: Any, answers_run: str | None) -> Any:
     """``run_input`` naming the run it answers, whose log holds a call its tool asks about again."""
     if answers_run is None:
@@ -1881,6 +1945,20 @@ def _answering(run_input: Any, answers_run: str | None) -> dict[str, Any]:
 
 def _resumed_calls(run_input: Any) -> set[str]:
     return {entry.interrupt_id.removeprefix("int-") for entry in run_input.resume or ()}
+
+
+def _answers_past_request(
+    run_input: Any, history: Sequence[ModelMessage], run_id: str, *, files: bool
+) -> bool:
+    """Whether a new answer is for a call past ``history``; old results posted again are none."""
+    replies = [message for message in history if isinstance(message, ModelResponse)]
+    if replies and replies[-1].run_id == run_id:
+        return False
+    called = {call.tool_call_id for reply in replies for call in reply.tool_calls}
+    posted = without_subagent_messages(run_input).messages
+    _, turn = continued_history(history, posted, preserve_file_data=files)
+    told = {message.tool_call_id for message in turn if isinstance(message, ToolMessage)}
+    return not _resumed_calls(run_input) | told <= called
 
 
 def _unheld(thread_id: str, calls: Collection[str]) -> HttpResponseBase:

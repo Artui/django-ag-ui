@@ -167,7 +167,7 @@ class _Player:
         self._read = []
         response = await self._posted(step, source)
         passed: list[str] = []
-        # A run that failed at its first request left nothing to resume.
+        # A run that never reached its first request left nothing to resume.
         while response.status_code == 404 and source is not None:
             passed.append(source)
             source = self._before[source]
@@ -193,7 +193,17 @@ class _Player:
             outcome |= stored
         if passed:
             outcome["passed"] = passed
+        refused = [run for run in passed if await self._left_steps(run)]
+        if refused:
+            outcome["refused"] = refused
         return outcome
+
+    async def _left_steps(self, run_id: str) -> bool:
+        """Whether the step store holds anything of the run, so that it could be resumed."""
+        request = AsyncRequestFactory().get("/")
+        request.user = self._user
+        steps = self._worker.steps(request)
+        return await steps.latest_snapshot(run_id=run_id, include_interrupted=True) is not None
 
     def _shown(self, step: Step, source: str | None, events: list[Any]) -> list[dict[str, Any]]:
         held, names = self._client[source], {message["id"] for message in step.posted}

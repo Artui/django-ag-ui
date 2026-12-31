@@ -182,8 +182,7 @@ async def test_it_stays_after_the_turns_where_its_run_fails_and_is_stored(
 
     await played.run("r3", "r2", "ALL u4", "A3")
 
-    kept = "" if kills and not called else "u1 A0 u2 A1 "
-    assert played.told() == f"{kept}u3{called} u4 A3"
+    assert played.told() == f"u1 A0 u2 A1 u3{called} u4 A3"
 
 
 @_BOTH
