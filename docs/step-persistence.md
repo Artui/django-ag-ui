@@ -302,7 +302,10 @@ saved snapshot to seed from, answered by making the same `latest_snapshot` call
 `resume` itself makes — not inferred from event counts. A run that never reached
 a provider-valid boundary has no snapshot, so resuming it would start from
 nothing: offer the action only where this is `true`, and treat the other rows as
-informational (a crashed run worth showing, not worth resuming).
+informational (a crashed run worth showing, not worth resuming). Apart from
+[a few cases](concepts.md#which-run-a-resume-continues), a run saves one as it
+sends its first request, so while it waits for its first reply, or after it
+failed before one, it reads `true` and has its prompt as `preview`.
 
 **`preview` is the field a person reads.** It is the run's own prompt, the
 newest user message in its snapshot, collapsed to one line and truncated. It

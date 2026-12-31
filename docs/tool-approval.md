@@ -357,8 +357,14 @@ the reason `interrupted`, not as waiting. A resume of that run with the answer, 
 taken as if the thread waited, and so is an approval or a denial in a post of the whole thread. The dead run holds the thread for up to
 30 seconds more, and an answer sent meanwhile gets the `409` that names it: send it again after that. This needs a `step_store=`
 that keeps the call, and for an approval beside a `run_store=` one that
-[hands it to one run](#one-approval-runs-a-call-once). It does not bring back a wait that was recorded and then ended:
-once another run took it, or it was cleared or its thread deleted, the answer gets the `404`.
+[hands it to one run](#one-approval-runs-a-call-once). With a `run_store=` and a signed-in user, the model reads only one of
+two resumes that answer such a question.
+
+It does not bring back a wait that was recorded and then ended. Once the thread was cleared or deleted, or the model
+replied in another run that took the wait, a late answer is not taken: the model does not read it, and an approval or a
+denial gets the `404`. A denial counts once the model has begun to reply to it, and an approval once
+[its call starts](#one-approval-runs-a-call-once). A run that failed or was killed before any of that takes nothing, and
+the answer is still taken (after a killed run, once its claim has lapsed).
 
 **A resume of a [parked run](detached-runs.md#a-run-that-parks) is checked before it starts.** Each
 call it approves has to be one that run is waiting to have approved, and each call it denies has to be

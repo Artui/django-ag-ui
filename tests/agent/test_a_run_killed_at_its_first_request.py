@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from typing import Any
 
 import pytest
+from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from pydantic_ai_harness.step_persistence import ContinuableSnapshot
 
+from django_ag_ui.agent.runs_view import RunsView
 from tests.agent.replay.step import Step
 from tests.agent.test_a_killed_run_is_read_from_its_log import _Played, _posted
+from tests.agent.test_agui_view import _drain
+from tests.agent.test_an_answer_to_a_killed_runs_question import _LOOK, _Asks
+from tests.agent.test_resumed_history_through_the_view import _user, _user_named
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -121,3 +129,58 @@ async def test_a_run_goes_on_where_its_first_request_is_not_stored(
 
     assert played.told() == "u1 r0-c1 =r0-c1 A0"
     assert "the request of run r0 was not stored" in caplog.text
+
+
+async def test_a_run_of_several_steps_stores_one_snapshot_more_than_its_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = _Asks(await _user_named("asked"))
+    thread.script = [[_LOOK], [("look", {}, "c-again")], "done"]
+    save, stored = DefaultStepStore.save_snapshot, []
+
+    async def counted(self: DefaultStepStore, snapshot: ContinuableSnapshot) -> None:
+        stored.append(snapshot.step_index)
+        await save(self, snapshot)
+
+    monkeypatch.setattr(DefaultStepStore, "save_snapshot", counted)
+    await thread.post("first", _user("u1", "look twice"))
+
+    # The request's, then one for each of the three steps.
+    assert stored == [0, 1, 2, 3]
+
+
+async def _listed(thread: _Asks) -> list[tuple[str, bool, str | None]]:
+    """What ``runs/`` says of each run: whether it can go on, and the prompt it names it by."""
+    request = AsyncRequestFactory().get("/")
+    view = RunsView(DefaultStepStore, get_user=lambda _request: thread.user, csrf_exempt=True)
+    request.user = thread.user
+    rows = json.loads((await view(request)).content)["runs"]
+    return [(row["run_id"], row["continuable"], row["preview"]) for row in rows]
+
+
+async def test_a_run_that_failed_before_its_first_reply_is_listed_as_continuable() -> None:
+    thread = _Asks(await _user_named("asked"))
+    thread.script = ["FAIL"]
+
+    await thread.post("first", _user("u1", "look twice"))
+
+    assert await _listed(thread) == [("first", True, "look twice")]
+
+
+async def test_so_is_a_run_still_waiting_for_its_first_reply() -> None:
+    goes, asked = asyncio.Event(), asyncio.Event()
+
+    class _Slow(_Asks):
+        async def _stream(self, messages: Any, info: Any) -> Any:
+            asked.set()
+            await goes.wait()
+            yield "done"
+
+    thread = _Slow(await _user_named("asked"))
+    response = await thread.answered("first", _user("u1", "look twice"))
+    drained = asyncio.create_task(_drain(response))
+    await asyncio.wait_for(asked.wait(), 5)
+
+    assert await _listed(thread) == [("first", True, "look twice")]
+    goes.set()
+    await drained

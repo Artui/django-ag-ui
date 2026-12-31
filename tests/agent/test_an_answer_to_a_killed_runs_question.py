@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import timedelta
 from typing import Any
 
 import pytest
+from django.utils import timezone
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.models.stored_thread_run import StoredThreadRun
 from pydantic_ai.exceptions import CallDeferred
@@ -19,8 +21,11 @@ from tests.agent.test_a_resume_that_answers_an_open_call import (
     _PICKED,
     _PURGE,
     _answer,
+    _asks,
     _Purges,
 )
+from tests.agent.test_agui_view import _drain
+from tests.agent.test_park_run import _interleaved
 from tests.agent.test_resumed_history_through_the_view import _frames, _user, _user_named
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -48,7 +53,9 @@ def _ask() -> str:
 
 
 class _Asks(_Purges):
-    """A thread on a worker that can be killed, whose model makes one call a step, then answers."""
+    """A thread on a worker that can be killed, whose model makes one call a step, then answers.
+
+    A step that is text is the reply, or ``"FAIL"`` for a model that is down."""
 
     def __init__(self, user: Any, *calls: Any, runs: bool = True, **options: Any) -> None:
         self.worker = KilledWorker()
@@ -67,7 +74,13 @@ class _Asks(_Purges):
         if not self.script:
             yield "done"
             return
-        for index, (name, args, call_id) in enumerate(self.script.pop(0)):
+        step = self.script.pop(0)
+        if step == "FAIL":
+            raise RuntimeError("provider down")
+        if isinstance(step, str):
+            yield step
+            return
+        for index, (name, args, call_id) in enumerate(step):
             yield {
                 index: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call_id)
             }
@@ -104,6 +117,14 @@ def _read(messages: list[ModelMessage]) -> list[tuple[str, str]]:
         for p in message.parts
         if isinstance(p, ToolCallPart | ToolReturnPart)
     ]
+
+
+async def _ended(thread: _Asks, run_id: str, *messages: Any, **options: Any) -> Any:
+    """How ``run_id`` ended, or the status that refused it."""
+    response = await thread.answered(run_id, *messages, **options)
+    if not response.streaming:
+        return response.status_code
+    return _frames(await _drain(response))[-1]["type"]
 
 
 @pytest.mark.parametrize(
@@ -155,3 +176,93 @@ async def test_it_is_answered_by_a_resume_and_the_run_goes_on(
     assert thread.ran == ran
     before = ["call", "result"] if ahead else []
     assert _said(await thread.stored()) == ["purge it", *before, "call", "result", "done"]
+
+
+@_each_shape
+async def test_of_two_answers_both_read_before_either_runs_one_is_taken(
+    ahead: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = await _killed(*ahead, _QUESTION)
+    requests, ended = len(thread.seen), []
+
+    async def overtake(*_args: Any) -> None:
+        ended.append(await _ended(thread, "inner", _ANSWER, source="first"))
+
+    _interleaved(monkeypatch, "outer", overtake)
+    ended.append(await _ended(thread, "outer", _ANSWER, source="first"))
+
+    assert ended == ["RUN_FINISHED", 404]
+    assert len(thread.seen) == requests + 1
+    assert (await StoredThreadRun.objects.aget(thread_id="t1")).active_run_id is None
+
+
+async def test_an_answer_overtaken_by_a_run_that_failed_at_once_is_still_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = await _killed(_QUESTION)
+    ended: list[Any] = []
+
+    async def overtake(*_args: Any) -> None:
+        thread.script = ["FAIL"]
+        ended.append(await _ended(thread, "inner", _ANSWER, source="first"))
+
+    _interleaved(monkeypatch, "outer", overtake)
+    ended.append(await _ended(thread, "outer", _ANSWER, source="first"))
+
+    assert ended == ["RUN_ERROR", "RUN_FINISHED"]
+
+
+@pytest.mark.parametrize("source", ["first", "second"])
+async def test_an_answer_after_a_run_killed_at_its_first_request_is_taken(source: str) -> None:
+    thread = await _killed(_QUESTION)
+    thread.script = ["FAIL"]
+    await thread.killed("second", _ANSWER, source="first")
+    lapsed = timezone.now() - timedelta(seconds=1)
+    await StoredThreadRun.objects.aupdate(lease_expires_at=lapsed)
+
+    assert await _ended(thread, "third", _ANSWER, source=source) == "RUN_FINISHED"
+
+    assert _read(thread.seen[-1]) == [("call", "c-ask"), ("c-ask", "blue")]
+
+
+async def test_a_run_sent_again_with_the_answer_it_already_holds_goes_on() -> None:
+    thread = await _killed(_QUESTION)
+    thread.script = ["FAIL"]
+    await thread.post("second", _ANSWER, source="first")
+    await thread.post("third", _user("u2", "go on"), source="second")
+    again = [_user("u1", "purge it"), _asks("c-ask", "ask", {}), _ANSWER, _user("u3", "again")]
+
+    assert await _ended(thread, "fourth", *again, source="second") == "RUN_FINISHED"
+
+
+async def test_a_late_result_of_a_browser_call_goes_on_from_the_run_that_made_it() -> None:
+    thread = _Asks(await _user_named("asked"), _BROWSER)
+    await thread.post("first", _user("u1", "pick"))
+    await thread.post("second", _PICKED, source="first")
+
+    assert await _ended(thread, "third", _PICKED, source="first") == "RUN_FINISHED"
+
+    assert _read(thread.seen[-1]) == [("call", "c-pick"), ("c-pick", "7")]
+
+
+async def test_a_step_store_that_fails_at_that_check_leaves_the_thread_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = await _killed(_QUESTION)
+
+    async def down(*_args: Any) -> bool:
+        raise OSError("the database is down")
+
+    monkeypatch.setattr("django_ag_ui.agent.django_agui_view.replied_since", down)
+    with pytest.raises(OSError, match="the database is down"):
+        await thread.answered("second", _ANSWER, source="first")
+
+    assert (await StoredThreadRun.objects.aget(thread_id="t1")).active_run_id is None
+
+
+async def test_without_a_run_store_an_answer_sent_again_is_taken_again() -> None:
+    thread = await _killed(_QUESTION, runs=False)
+
+    ended = [await _ended(thread, run_id, _ANSWER, source="first") for run_id in ("a", "b")]
+
+    assert ended == ["RUN_FINISHED", "RUN_FINISHED"]

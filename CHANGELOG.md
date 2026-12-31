@@ -16,14 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first run of a thread. A run that failed before any reply on the thread's first prompt can be resumed too.
 
   A run writes one more step snapshot than before, with the history of that request. While a run waits for its first
-  reply, `threads/<id>/` already lists its prompt. It needs no migration. See
+  reply, `threads/<id>/` already lists its prompt. In `runs/`, a run that waits for its first reply, or failed before it,
+  now reads `continuable: true` with its prompt as `preview`. It needs no migration. See
   [Which run a resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
 - **A question can be answered after the server was killed as it asked it.** The person sees a question or an approval just
   before the server records that the thread waits. If the server was killed in between, on a mount with a
   `run_store=` and for a signed-in user, a resume with the answer was a `404`. Where the run had finished a step before it
   asked, the answer was dropped with a warning or the resume ended in `RUN_ERROR`. Now the answer, the approval or the denial is taken and
-  the run goes on, as it did without a `run_store=`. An approval still runs its call once, and never after a denial.
+  the run goes on, as it did without a `run_store=`. An approval still runs its call once, and never after a denial
+  the model has begun to reply to.
 
   The killed run holds its thread for up to 30 seconds. An answer sent in that time gets a `409` that names the run, where it
   could be a `404`: send it again after that. It needs no migration. See

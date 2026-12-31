@@ -12,7 +12,7 @@ from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models.stored_thread_run import StoredThreadRun
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 
-from tests.agent.test_a_resume_that_answers_an_open_call import _APPROVED, _PURGE, _asks
+from tests.agent.test_a_resume_that_answers_an_open_call import _APPROVED, _PICKED, _PURGE, _asks
 from tests.agent.test_agui_view import _drain
 from tests.agent.test_an_answer_to_a_killed_runs_question import (
     _ANSWER,
@@ -306,3 +306,51 @@ async def test_a_worker_does_not_run_a_queued_one_whose_thread_was_deleted_meanw
         await queue.work()
 
     assert calls.ran == []
+
+
+async def test_a_mount_without_a_step_store_takes_a_result_once_the_row_is_gone() -> None:
+    thread = _Asks(
+        await _user_named("asked"),
+        step_store=None,
+        inbound_queue=DefaultInboundQueue(),
+        agent_id="helper",
+    )
+    await thread.post("first", _user("u0", "hello"))
+    await delete_only_the_conversation()
+    picked = [_user("u1", "pick"), _asks("c-pick", "pick", {}), _PICKED]
+
+    frames = await thread.post("second", *picked)
+
+    assert frames[-1]["type"] == "RUN_FINISHED"
+
+
+@pytest.mark.parametrize(
+    ("took", "source"),
+    [(_ANSWER, "first"), (_user("u2", "never mind"), None)],
+    ids=["an-answer", "a-new-message"],
+)
+@_each_shape
+async def test_a_recorded_question_taken_by_a_run_that_failed_at_once_is_still_answered(
+    ahead: Any, took: Any, source: str | None
+) -> None:
+    thread = _Asks(await _user_named("asked"), *ahead, _QUESTION)
+    await thread.post("first", _user("u1", "purge it"))
+    thread.script = ["FAIL"]
+    assert (await thread.post("second", took, source=source))[-1]["type"] == "RUN_ERROR"
+
+    frames = await thread.post("third", _ANSWER, source="first")
+
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert _read(thread.seen[-1])[-1] == ("c-ask", "blue")
+
+
+@_each_way
+async def test_it_runs_after_a_denial_whose_run_failed_at_once(way: str) -> None:
+    thread = _Asks(await _user_named("asked"), _PURGE)
+    await thread.post("first", _user("u1", "purge it"))
+    thread.script = ["FAIL"]
+    assert await _send(thread, "second", way, _DENIED) == "RUN_ERROR"
+
+    assert await _send(thread, "third", way) == "RUN_FINISHED"
+
+    assert thread.ran == ["old"]
