@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.144.0] — 2026-12-31
+
 ### Changed — BREAKING
 
 - **Delete the run logs from before 0.131.0 when you upgrade.** This is for every project with a `run_store=`. Run
@@ -7748,7 +7750,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...HEAD
+[0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
 [0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0
 [0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0
 [0.141.0]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...v0.141.0
