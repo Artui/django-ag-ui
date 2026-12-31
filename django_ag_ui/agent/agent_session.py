@@ -719,7 +719,8 @@ class AgentSession:
             listed = {one.id for one in (thread_prompts_of(self._resumed) or ())[-1:]}
             last = [m for m in run.messages if m.id in listed and run is self._from]
             row = up_to_turn_of(run.messages, [*last, *run.sent, *(m for m, _ in made)], asked)
-            if not steps or (stored and not lacks):
+            still_in_row = bool(run.sent) and ids.isdisjoint(m.id for m in run.sent)
+            if not steps or (stored and (still_in_row or not lacks)):
                 return row
             if run.transcript is None and not stored:
                 return self._with_history(run.messages, whole, waiting)

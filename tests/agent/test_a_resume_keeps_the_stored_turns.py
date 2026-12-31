@@ -555,16 +555,30 @@ async def test_an_answer_the_host_deleted_before_a_saved_run_does_not_come_back_
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_note_the_host_took_out_before_a_run_with_a_copy_does_not_come_back() -> None:
+@pytest.mark.parametrize(("script", "first"), [("send A0", "r0-c1 =r0-c1 A0"), ("A0", "A0")])
+async def test_a_note_and_a_prompt_the_host_took_out_before_a_run_with_a_copy_do_not_come_back(
+    script: str, first: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     played = _Played()
-    await played.run("r0", None, "u1", "send A0")
+    await played.run("r0", None, "u1", script)
     await played.run("r1", "r0", "u2", "send A1")
     # With u2 out of the row too, only the copy in r1's log says what r1 began on.
     await played.host(lambda held: [m for m in held if m["role"] != "activity" and m["id"] != "u2"])
 
+    runs, read = played._player._worker.runs, list[str]()
+    reads = runs.read
+
+    def noted(run_id: str, **options: Any) -> Any:
+        read.append(run_id)
+        return reads(run_id, **options)
+
+    monkeypatch.setattr(runs, "read", noted)
+
     await played.run("r2", "r1", "u3", "Done")
 
-    assert played.told().split()[:4] == ["u1", "r0-c1", "=r0-c1", "A0"]
+    assert "r1" in read
+    assert "r0" not in read
+    assert played.told() == f"u1 {first} r1-c1 =r1-c1 A1 u3 Done"
 
 
 async def _killed_with_no_client(played: _Played, parent_run_id: str) -> None:

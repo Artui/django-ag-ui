@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   56 bytes more for each message. A change made before the first run on this release is not seen.
 - **A deleted or reworded message stays so when a run before the last one is resumed**, as after a run that failed. With
   a run store, its old text came back into the thread.
+- **A turn is no longer stored twice where a host took out its prompt, its notes and the thread's record.** The next
+  resume added the turn again, with the ids of its tool calls repeated.
 
 ## [0.142.0] — 2026-12-30
 
