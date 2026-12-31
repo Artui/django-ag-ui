@@ -61,3 +61,32 @@ async def test_the_notes_stay_when_the_client_edits_a_prompt_the_host_deleted(ki
     await played.run("r2", "r1", "ALL u3", "A2")
 
     assert played.told() == "u1* r1-c1 =r1-c1 +r1-c1 A1 u3 A2"
+
+
+def _reworded_prompt(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [messages[0] | {"content": "host"}, *messages[1:]]
+
+
+def _without_answer(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [message for message in messages if message.get("content") != "A0"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_with_prompt, _reworded_prompt, _without_answer],
+    ids=["added", "reworded", "answer-deleted"],
+)
+async def test_it_replaces_the_thread_under_new_ids_too(change: Any) -> None:
+    played = _Played()
+    await played.run("r0", None, "u1", "A0")
+    await played.run("r1", "r0", "u2", "A1")
+    whole = [
+        {"id": f"new-{n}", "role": "assistant" if text.startswith("A") else "user", "content": text}
+        for n, text in enumerate(["u1", "A0", "u2", "A1", "u3"])
+    ]
+    await played.host(change)
+    step = Step("r2", None, kind="", posted=whole, whole=False, script=["A2"], killed=False)
+
+    left = await played._player.run(step, kills=False)
+
+    assert [m["content"] for m in left["thread"]] == ["u1", "A0", "u2", "A1", "u3", "A2"]

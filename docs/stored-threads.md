@@ -43,7 +43,9 @@ client that sent such a post may go on to post only what followed it. The turns 
 what a host changed in them. The post replaces the part, as it replaces the whole row where there is no start. So a post
 without a prompt that a host put ahead is not taken for one since a lone prompt: no start is recorded before what it
 holds. A system or developer message and an activity do not count as held, and a prompt with the id of a stored answer is
-new. Where no id is known, a post that opens with the texts of a stored prompt and its answer holds those.
+new. Where no id is known, a post that opens with the texts of a stored prompt and its answer holds those. So does one that
+has any stored prompt with its answer, since a host may have changed what is ahead of them: the part then begins at the
+nearest texts ahead of that turn which both have.
 
 The model reads the post alone. A resume of that run reads the row, where it has to, from the start on: `_first_read`
 finds it by the first prompt that the run's snapshot lists.
@@ -140,6 +142,8 @@ leave the same thread.
   host saved the thread without the record in it, or another branch was saved over the thread and a later run than the
   prompt's own was then resumed. So they do where a release before 0.143.0 ran the prompt, was killed, and that run is
   resumed: its log holds the prompt alone.
+- **A thread posted under new ids is added a second time** where the post has no stored prompt together with its answer: it
+  holds prompts alone, or every such turn reads differently from the row.
 - **A later stored prompt that is sent alone, edited or not, and names no run replaces the thread**, or the part of it since
   a start. That was not decided.
 - **A prompt from before a prompt posted alone cannot be edited on a run that began with that one**: the run is refused, as

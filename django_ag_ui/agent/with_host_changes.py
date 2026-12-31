@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from ag_ui.core import AssistantMessage, Message
+from ag_ui.core import AssistantMessage, Message, UserMessage
 from pydantic_ai.messages import (
     BaseToolCallPart,
     BinaryContent,
@@ -56,8 +56,14 @@ def with_host_changes(
             whole = at > told and not any(map(is_kept_copy, message.parts))
             left = {name: one for name, one in left.items() if not whole or name not in named}
     answers = [change for change in left.values() if change.was[0].startswith("a")]
+    kept = _said_in_turns(row)
     for change in reversed(answers):
-        places = [at for at, m in enumerate(out) if isinstance(m, ModelResponse)]
+        places = [
+            at
+            for at, m in enumerate(out)
+            if isinstance(m, ModelResponse)
+            and (turns[at] == change.after or kept.isdisjoint((turns[at], w) for w in change.was))
+        ]
         places.sort(key=lambda at: (turns[at] == change.after, at), reverse=True)
         for at in places:
             message = out[at]
@@ -75,6 +81,16 @@ def with_host_changes(
         for one in left.values()
     )
     return [message for message in out if message is not None], unsure
+
+
+def _said_in_turns(row: Sequence[Message]) -> set[tuple[str | None, str | None]]:
+    """The prompt and text of each message: a turn that still says a text did not lose it."""
+    turn = None
+    said = set[tuple[str | None, str | None]]()
+    for message in row:
+        turn = message.id if isinstance(message, UserMessage) else turn
+        said.add((turn, message_digest(message)))
+    return said
 
 
 def _reworded_request(

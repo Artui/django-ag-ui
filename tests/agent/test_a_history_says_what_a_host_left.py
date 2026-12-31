@@ -99,6 +99,17 @@ def test_an_answer_of_another_turn_is_taken_where_its_own_has_none() -> None:
     assert _made(history, replace(_A0, after="gone"))[0] == [["u0"], ["A0"], ["u1"], ["u2"], ["A2"]]
 
 
+def test_one_of_two_answers_of_a_turn_goes_where_the_row_still_has_the_other() -> None:
+    row = [UserMessage(id="u0", content="u0"), AssistantMessage(id="a1", content="A0")]
+
+    made, unsure = with_host_changes(
+        [_asks("u0"), _says("A0"), _says("A0")], [_A0], row, lambda _: None
+    )
+
+    assert [part.content for m in made for part in m.parts] == ["u0", "A0"]
+    assert not unsure
+
+
 def test_each_of_two_deleted_answers_that_say_the_same_is_taken_out_once() -> None:
     history = [_asks("u0"), _says("A0"), _says("A0"), _says("A0")]
 

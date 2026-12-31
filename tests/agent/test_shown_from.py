@@ -47,6 +47,13 @@ _STORED = _said("u1 a1 u2 a2 u3 a3")
         ("ux=u3 uy=u4", ("u3",), 6),
         ("ux=u3 ax=a2 u4", ("u3",), 6),
         ("ux=u2 ax=a3 u4", ("u3",), 6),
+        ("ux=new ax=a1 uy=u2 ay=a2 u4", (), 0),
+        ("ux=new ax=a1 uy=u2 ay=a2 u4", ("u2",), 0),
+        ("ux=u1 ax=new uy=u2 ay=a2 u4", ("u2",), 0),
+        ("ux=new ay=new uy=u3 ay=a3 u4", ("u3",), 4),
+        ("ux=new ax=new uy=u2 uz=u4", (), 6),
+        ("ux=new ax=new uy=u2 ay=new", (), 6),
+        ("ux=new ax=a1 u4", (), 6),
         ("", (), 6),
     ],
 )
@@ -72,3 +79,14 @@ def test_a_prompt_with_the_id_of_an_answer_shows_no_turn() -> None:
 )
 def test_what_a_client_holds_beside_its_turns_shows_none(aside: Message) -> None:
     assert shown_from([aside, *_STORED], [aside, UserMessage(id="u9", content="new")], ()) == 7
+
+
+def test_a_turn_that_both_have_is_led_by_the_nearest_text_ahead_of_it() -> None:
+    stored = _said("u0=yes a0 u1=yes a1 u2 a2")
+    posted = _said("ux=yes ax=new uy=u2 ay=a2 u4")
+
+    assert shown_from(stored, posted, ("u1", "u2")) == 2
+
+
+def test_a_prompt_that_no_answer_follows_is_no_turn_that_both_have() -> None:
+    assert shown_from(_said("u1 a1 u2"), _said("ux=new ax=new uy=u2"), ()) == 3

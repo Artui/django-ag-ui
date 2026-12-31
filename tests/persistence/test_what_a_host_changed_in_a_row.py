@@ -170,3 +170,15 @@ def test_an_answer_the_row_still_holds_is_not_taken_for_one_that_said_the_same()
     row = [_U1, _told("a2", "Done")]
 
     assert with_host_texts(row, [gone], row) == row
+
+
+def test_a_message_the_host_puts_back_is_a_change_and_not_an_added_one() -> None:
+    [change] = _after([_U1, _A1, _A2], [_U1, _A1, _U2, _A2])
+
+    assert (change.id, change.was, change.now) == ("u2", (_digest(_U2),), _digest(_U2))
+
+
+def test_an_answer_changed_twice_stays_one_of_its_turn_when_its_prompt_is_gone() -> None:
+    changes = _after([_told("a1", "one"), _U2, _A2], [_told("a1", "two"), _U2, _A2])
+
+    assert {change.id: change.after for change in changes} == {"u1": None, "a1": "u1"}

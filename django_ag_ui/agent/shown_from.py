@@ -32,7 +32,22 @@ def _reads_from(stored: Sequence[Message], said: Sequence[Message]) -> int | Non
         return None
     row = [(n, digest) for n, m in enumerate(stored) if (digest := message_digest(m)) is not None]
     texts = [digest for _, digest in row]
-    return next((at for n, (at, _) in enumerate(row) if texts[n : n + end] == told[:end]), None)
+    opens = next((n for n in range(len(texts)) if texts[n : n + end] == told[:end]), None)
+    found = _shares_a_turn(texts, told) if opens is None else opens
+    return None if found is None else row[found][0]
+
+
+def _shares_a_turn(texts: list[str], told: list[str]) -> int | None:
+    """Where both begin, if they share a turn: a host may have changed what is ahead of it."""
+    turns = [(n, told[n : n + 2]) for n in range(len(told)) if told[n].startswith("p")]
+    for ahead, turn in turns:
+        at = next((n for n in range(len(texts)) if texts[n : n + 2] == turn), None)
+        if at is None or not turn[-1].startswith("a"):
+            continue
+        for digest in reversed(told[:ahead]):
+            at = next((n for n in range(at - 1, -1, -1) if texts[n] == digest), at)
+        return at
+    return None
 
 
 __all__ = ["shown_from"]

@@ -19,6 +19,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai_harness.compaction import SummarizingCompaction
 
+from django_ag_ui.agent.agent_session import AgentSession
 from tests.agent.test_resumed_history_through_the_view import _user_named
 from tests.agent.test_the_model_reads_nothing_a_prompt_sent_again_cut import _Told
 
@@ -281,14 +282,26 @@ async def test_a_text_the_host_never_saw_stays_where_an_earlier_run_is_resumed()
     assert _read(story) == ["u0", "A0", "u1", "A1", "u2", "A2", "u9"]
 
 
-async def test_the_stored_thread_is_read_once_and_the_summary_after_it_is_kept() -> None:
+@pytest.mark.parametrize("again", ["u3", "u2*"], ids=["goes-on", "sends-the-prompt-again"])
+async def test_the_stored_thread_is_read_once_and_the_summary_after_it_is_kept(
+    again: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[int] = []
+    loaded = AgentSession._loaded
+
+    def counted(session: AgentSession, thread: list[Any]) -> list[ModelMessage]:
+        read.append(len(thread))
+        return loaded(session, thread)
+
     story = await _story(folds=True)
-    _host(story, _reworded("u0", "redacted"))
-    await story.turn("r3", "r2", "u3", "A3")
+    _host(story, _reworded("u2", "redacted"))
+    await story.turn("r3", "r2", again, "A3")
+    monkeypatch.setattr(AgentSession, "_loaded", counted)
     await story.turn("r4", "r3", "u4", "A4")
+    await story.turn("r5", "r4", "u5", "A5")
 
     assert _summed_up(story)
-    assert "u0" not in str(story.sent)
+    assert read == []
 
 
 async def test_a_prompt_the_client_sends_again_is_read_as_it_sends_it() -> None:
@@ -356,6 +369,24 @@ async def test_an_answer_stays_where_the_host_took_out_one_that_said_the_same(ki
 
     assert story.told() == "u0 Yes u9 A9"
     assert _read(story) == ["u0", "Yes", "u9"]
+
+
+@_ends
+@pytest.mark.parametrize("change", ["taken-out", "reworded"])
+async def test_a_changed_answer_that_was_summed_up_is_not_taken_for_a_later_one_that_says_the_same(
+    change: str, killed: bool
+) -> None:
+    turns = [("r0", None, "u0", "OK"), ("r1", "r0", "u1", "OK"), ("r2", "r1", "u2", "OK")]
+    story = await _story(turns, folds=True, killed=killed)
+    first = next(m["id"] for m in story.store.rows["t1"].messages if m["role"] == "assistant")
+    _host(story, _without(first) if change == "taken-out" else _reworded(first, "No"))
+    story._view._capabilities, story._view._built_agent = [], None
+
+    assert "RUN_FINISHED" in await story.ask("u9", "r2")
+
+    left = [] if change == "taken-out" else ["No"]
+    assert _read(story) == ["u0", *left, "u1", "OK", "u2", "OK", "u9"]
+    assert not _summed_up(story)
 
 
 @_ends

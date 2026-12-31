@@ -276,9 +276,7 @@ class AgentSession:
         stored = stored_messages or []
         at = shown_from(stored, self._posted, self._starts)
         self._ahead, self._stored_messages = stored[:at], stored[at:]
-        turn = {m.id for m in continued_history([], run_input.messages)[1]}
-        changed = known.changed if known is not None and (goes_on_from or self._ahead) else ()
-        self._changed = tuple(change for change in changed if change.id not in turn)
+        self._changed = known.changed if known is not None and (goes_on_from or self._ahead) else ()
         self._thread: ContinuedThread | None = None
         self._start: OnceResumable | None = None
         if self._step_persistence() is not None:
@@ -294,8 +292,6 @@ class AgentSession:
             )
             listed = [*self._thread.before, *self._thread.sent] if self._thread else None
             told = {change.id: change.now for change in self._changed if change.was}
-            if listed is not None:
-                listed = [one for one in listed if told.get(one.id, "") is not None]
             self._capabilities.append(MarkClientPrompts(listed, told))
         self._park = park
         self._waiting: tuple[RunWaiting, ...] = ()

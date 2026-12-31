@@ -83,7 +83,8 @@ Call this only when they ask to change the saved widget itself. In this order:
 `scope` says what you read and does not change it. Leave `title` out to keep the title.
 
 The person is asked first, on a card. The update is final: the widget as it was is not kept. When
-the answer is a sentence, nothing was written, and it says why and what to do."""
+the answer is a sentence, nothing was written, and it says why and what to do. The answer may list
+`noLongerBound`, `newlyFrozen` and `newlyUnbound` (buttons that do nothing): tell the person."""
 
 
 class _Arguments(TypedDict):
