@@ -43,6 +43,7 @@ from tests.agent.test_replay_head import (
     _said,
     _user,
 )
+from tests.delete_only_the_conversation import delete_only_the_conversation
 from tests.stored_messages import load_messages, save_messages
 
 
@@ -232,8 +233,7 @@ async def test_a_deleted_threads_charts_do_not_come_back() -> None:
     chat = Drawing(("plot", "c0"), ("plot", "c1"))
     await two_turns(chat, chat.server)
     asked = len(chat.charts.asked)
-    delete = _factory().delete("/agent/threads/t1/")
-    await _route(chat.server, "thread")(delete, thread_id="t1")
+    await delete_only_the_conversation()
 
     events = await _replayed(chat.server)
 

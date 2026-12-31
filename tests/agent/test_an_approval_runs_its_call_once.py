@@ -21,7 +21,6 @@ from django.utils import timezone
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models.stored_approval_claim import StoredApprovalClaim
-from django_spec_agents.contrib.store.models.stored_conversation import StoredConversation
 from django_spec_agents.contrib.store.models.stored_thread_run import StoredThreadRun
 from django_spec_agents.contrib.store.models.stored_tool_effect import StoredToolEffect
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
@@ -69,6 +68,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user_named,
 )
 from tests.authed_request_factory import AuthedAsyncRequestFactory
+from tests.delete_only_the_conversation import delete_only_the_conversation
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -1257,16 +1257,11 @@ async def test_a_queued_run_whose_approval_another_one_holds_does_not_run_the_ca
     assert [claim.claimed_by async for claim in _claims()] == ["elsewhere"]
 
 
-async def _delete_only_the_conversation(_server: Any) -> None:
-    """Delete the thread as a conversation store of a host's own does, which leaves its runs."""
-    await StoredConversation.objects.all().adelete()
-
-
 @pytest.mark.parametrize(
     ("delete", "expected", "error"),
     [
         (_delete_child, 404, "no resumable run|no call is held"),
-        (_delete_only_the_conversation, 409, "that thread cannot be run"),
+        (delete_only_the_conversation, 409, "that thread cannot be run"),
     ],
 )
 @pytest.mark.parametrize("route", ["resume", "endpoint"])

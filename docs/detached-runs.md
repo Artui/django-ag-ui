@@ -158,7 +158,8 @@ While a run is live, its replay opens with the thread as the run logged it, and 
 deletion of the stored thread does not show. Once the run has ended, the opening follows the
 stored thread:
 
-- **A deleted thread's earlier turns do not come back.** The replay shows the run's own new
+- **A deleted thread's earlier turns do not come back.** `DefaultConversationStore` deletes the
+  log too, so nothing is replayed. With a store that leaves it, the replay shows the run's own new
   turn (the messages after the last answer the client posted) and what the run did. A run whose
   save failed, on a thread with no row, reads the same. `thread_activity_source=` is not asked
   for either.
