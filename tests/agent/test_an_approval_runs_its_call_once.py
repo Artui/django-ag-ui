@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import socket
 import sys
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from django.urls import path as url
 from django.utils import timezone
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models.stored_approval_claim import StoredApprovalClaim
 from django_spec_agents.contrib.store.models.stored_thread_run import StoredThreadRun
 from django_spec_agents.contrib.store.models.stored_tool_effect import StoredToolEffect
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
@@ -66,6 +68,7 @@ from tests.agent.test_resumed_history_through_the_view import (
     _user_named,
 )
 from tests.authed_request_factory import AuthedAsyncRequestFactory
+from tests.delete_only_the_conversation import delete_only_the_conversation
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -151,11 +154,11 @@ async def _never_acts(_deps: Any) -> Any:
 
 async def _lapsed() -> None:
     """Let every claim's lease pass, as time does."""
-    await _claims().aupdate(ended_at=timezone.now() - timedelta(seconds=1))
+    await _claims().aupdate(lease_expires_at=timezone.now() - timedelta(seconds=1))
 
 
 def _claims() -> Any:
-    return StoredToolEffect.objects.filter(status__startswith="approval_")
+    return StoredApprovalClaim.objects.all()
 
 
 class _MeetingStore(DefaultStepStore):
@@ -276,7 +279,7 @@ async def test_an_approval_resumed_after_the_call_was_denied_runs_nothing(
 ) -> None:
     thread = await _thread(wrap=wrap)
     assert await _ended(await _answered(thread, "second", way, _DENIED)) == "RUN_FINISHED"
-    await _claims().aupdate(ended_at=timezone.now() - timedelta(days=1))
+    await _claims().aupdate(lease_expires_at=timezone.now() - timedelta(days=1))
 
     again = await _answered(thread, "third", "resumed")
 
@@ -496,7 +499,7 @@ async def test_a_client_that_leaves_while_its_approval_is_claimed_holds_nothing(
 
     await _left_at("claim", lambda: _answered(thread, "second", way), monkeypatch)
 
-    kept = [claim.idempotency_key async for claim in _claims()]
+    kept = [claim.claimed_by async for claim in _claims()]
     assert kept == (["elsewhere"] if elsewhere else [])
     if elsewhere:
         assert await steps.release_approval(**theirs)
@@ -829,7 +832,7 @@ async def test_the_claim_of_a_killed_worker_lapses_after_the_timeout_of_a_run(
     assert (await _answered(thread, "killed", way)).status_code == 200
 
     claim = await _claims().aget()
-    assert claim.ended_at - claim.started_at == lease
+    assert claim.lease_expires_at - claim.claimed_at == lease
     assert _refusal(await _answered(thread, "second", way)) == _not_held()
     await _lapsed()
 
@@ -863,8 +866,8 @@ async def test_a_run_whose_approval_another_one_took_does_not_run_the_call(
     assert (thread.ran, len(thread.seen)) == (["old"], asked)
     assert frames[-1]["type"] == "RUN_ERROR"
     assert "c-purge" not in json.dumps(frames[-1])
-    effects = StoredToolEffect.objects.exclude(status__startswith="approval_")
-    ran = [e.run_id async for e in effects.filter(tool_call_id="c-purge")]
+    effects = StoredToolEffect.objects.filter(tool_call_id="c-purge")
+    ran = [effect.run_id async for effect in effects]
     assert [run_id.removeprefix("inner:") for run_id in ran] == ["third"]
 
 
@@ -890,7 +893,7 @@ async def test_answers_that_cannot_all_be_taken_give_back_the_ones_that_were(way
 
     assert _refusal(await _both(way, thread, "second")) == _not_held("c-wipe")
 
-    assert [claim.idempotency_key async for claim in _claims()] == ["elsewhere"]
+    assert [claim.claimed_by async for claim in _claims()] == ["elsewhere"]
     assert await steps.release_approval(**wipe)
     assert await _ended(await _both(way, thread, "third")) == "RUN_FINISHED"
     assert sorted(thread.ran) == ["logs", "old"]
@@ -954,7 +957,7 @@ async def test_a_denial_beside_a_call_that_asks_again_is_settled() -> None:
     yes, no = _answer("c-1", approved=True), _answer("c-2", approved=False)
     thread, _ = await _two_calls("steps", yes, no, asks=2)
 
-    assert [claim.status async for claim in _claims()] == ["approval_settled"] * 2
+    assert [claim.settled_at is not None async for claim in _claims()] == [True] * 2
     assert (thread.ran, thread.wiped) == (["old"], [])
 
 
@@ -1251,11 +1254,20 @@ async def test_a_queued_run_whose_approval_another_one_holds_does_not_run_the_ca
         await queue.work()
 
     assert calls.ran == []
-    assert [claim.idempotency_key async for claim in _claims()] == ["elsewhere"]
+    assert [claim.claimed_by async for claim in _claims()] == ["elsewhere"]
 
 
+@pytest.mark.parametrize(
+    ("delete", "expected", "error"),
+    [
+        (_delete_child, 404, "no resumable run|no call is held"),
+        (delete_only_the_conversation, 409, "that thread cannot be run"),
+    ],
+)
 @pytest.mark.parametrize("route", ["resume", "endpoint"])
-async def test_an_approval_given_back_on_a_deleted_thread_is_refused(route: str) -> None:
+async def test_an_approval_given_back_on_a_deleted_thread_is_refused(
+    route: str, delete: Any, expected: int, error: str
+) -> None:
     calls: list[str] = []
     await _seed_child("t-child")
     server = _server(calls, [], model=_greedy_model([]), step_store=DefaultStepStore)
@@ -1263,9 +1275,9 @@ async def test_an_approval_given_back_on_a_deleted_thread_is_refused(route: str)
     # As a run that was stopped before the call leaves the thread.
     stopped = {"status": ThreadRunStatus.IDLE, "waiting": None, "last_run_id": "stopped"}
     await StoredThreadRun.objects.aupdate(**stopped)
-    await _delete_child(server)
+    await delete(server)
 
     status, body = await _approve(server, route)
 
-    assert (status, calls) == (409, [])
-    assert "that thread cannot be run" in body
+    assert (status, calls) == (expected, [])
+    assert re.search(error, body)

@@ -347,7 +347,8 @@ id exists.
 **The response is capped at `RUN_LIST_LIMIT`** (default `50`, newest first),
 because a row is not cheap: each one loads that run's snapshot and holds its
 whole message list resident while the response is built. The cap is applied
-before those loads, so the runs it drops cost nothing. There is no `?limit=` on
+before those loads, and a store with `list_newest_runs`, such as `DefaultStepStore`,
+does not read the runs it drops at all. There is no `?limit=` on
 this route — the step-store protocol offers no offset, so a smaller page would
 only be a client asking for less of a list it cannot page through. Raise or
 disable it per endpoint with `build_ag_ui_config(run_list_limit=…)`.

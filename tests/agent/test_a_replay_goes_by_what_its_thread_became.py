@@ -44,6 +44,7 @@ from tests.agent.test_events_view import (
 )
 from tests.agent.test_reattach import _logged
 from tests.agent.test_replay_head import _Client, _says
+from tests.delete_only_the_conversation import delete_only_the_conversation
 from tests.stored_messages import load_messages, save_messages
 
 
@@ -72,16 +73,26 @@ async def test_a_deleted_threads_earlier_turns_are_replayed_to_nobody() -> None:
     server = _server(TestModel(custom_output_text="hello there"), DefaultRunStore())
     await _saved([_CHART, *_EARLIER])
     await _posted(server, [*_EARLIER, _NEW])
-    delete = _factory().delete("/agent/threads/t1/")
 
-    deleted = await _route(server, "thread")(delete, thread_id="t1")
+    await delete_only_the_conversation()
     events, page = await _replayed(server), await _page(server)
 
-    assert deleted.status_code == 204
     assert _opening(events) == [_NEW]
     assert events[-1]["type"] == "RUN_FINISHED"
     assert [text in json.dumps(events) for text in ("before", "answered")] == [False, False]
     assert [text in page for text in ("before", "answered")] == [False, False]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_thread_deleted_through_the_default_store_replays_nothing() -> None:
+    server = _server(TestModel(custom_output_text="hello there"), DefaultRunStore())
+    await _posted(server, [_NEW])
+    delete = _factory().delete("/agent/threads/t1/")
+    assert "hello" in await _page(server)
+
+    deleted = await _route(server, "thread")(delete, thread_id="t1")
+
+    assert (deleted.status_code, json.loads(await _page(server))["events"]) == (204, [])
 
 
 @pytest.mark.django_db(transaction=True)

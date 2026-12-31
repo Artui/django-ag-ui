@@ -8,6 +8,7 @@ import pytest
 from django.http import HttpRequest
 from django.test import RequestFactory
 from django_spec_agents import IdentifierTooLongError, preflight_identifiers
+from django_spec_agents.contrib.store.types.listed_run import ListedRun
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.test import TestModel
 from pydantic_ai_harness.step_persistence import (
@@ -446,6 +447,42 @@ class TestTheApprovalClaims:
             ("settle", kept),
             ("reopen", kept),
         ]
+
+
+class _LimitedStore(_MemoryStore):
+    """A ledger with the limited read, noting what it was asked with."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[tuple[int, str]] = []
+
+    async def list_newest_runs(self, *, limit: int, run_id_prefix: str = "") -> list[ListedRun]:
+        self.asked.append((limit, run_id_prefix))
+        mine = [run for run in self.runs if run.run_id.startswith(run_id_prefix)]
+        return [
+            ListedRun(run, await self.latest_snapshot(run_id=run.run_id))
+            for run in mine[::-1][:limit]
+        ]
+
+
+class TestTheLimitedRead:
+    def test_a_store_without_it_is_not_offered_it(self) -> None:
+        assert not hasattr(_scoped(_MemoryStore(), "s"), "list_newest_runs")
+
+    async def test_the_prefix_is_in_the_query_and_in_neither_record(self) -> None:
+        inner = _LimitedStore()
+        store = _scoped(inner, "s")
+        await store.register_run(_record("a1"))
+        await store.register_run(_record("a2"))
+        await store.save_snapshot(_snapshot("a1"))
+        await _scoped(inner, "other").register_run(_record("a3"))
+
+        everything = await store.list_newest_runs(limit=5)
+        narrowed = await store.list_newest_runs(limit=1, run_id_prefix="a1")
+
+        assert everything == [ListedRun(_record("a2"), None), *narrowed]
+        assert narrowed == [ListedRun(_record("a1"), _snapshot("a1"))]
+        assert inner.asked == [(5, "s:"), (1, "s:a1")]
 
 
 class TestThroughTheMount:

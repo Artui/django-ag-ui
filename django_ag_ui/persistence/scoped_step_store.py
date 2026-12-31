@@ -59,7 +59,8 @@ class ScopedStepStore:
 
     So are ``claim_approval``, ``release_approval`` and ``settle_approval``, over a store that
     hands an approval to one run, with the prefix on the run that asked and the one that answers,
-    and ``reopen_approval`` over a store that has that too.
+    and ``reopen_approval`` over a store that has that too. ``list_newest_runs`` is forwarded
+    the same way, with the prefix in the query, so its limit counts this scope's runs only.
 
     **Opt in explicitly.** A transport does not wrap by itself: doing so from its
     namespace would orphan every run an existing single-endpoint project had
@@ -93,6 +94,8 @@ class _ScopedStore:
             self.settle_approval = self._settle_approval
         if callable(getattr(inner, "reopen_approval", None)):
             self.reopen_approval = self._reopen_approval
+        if callable(getattr(inner, "list_newest_runs", None)):
+            self.list_newest_runs = self._list_newest_runs
 
     def _check_identifiers(self, **ids: str | None) -> None:
         run_id = ids.get("run_id")
@@ -168,6 +171,20 @@ class _ScopedStore:
             parent_run_id=parent_run_id, conversation_id=conversation_id
         )
         return [self._scoped_out(record) for record in records if self._mine(record.run_id)]
+
+    async def _list_newest_runs(self, *, limit: int, run_id_prefix: str = "") -> list[Any]:
+        """This scope's newest runs, newest first, with the keys of both records translated back."""
+        listed = await self._inner.list_newest_runs(
+            limit=limit, run_id_prefix=self._key(run_id_prefix)
+        )
+        return [
+            dataclasses.replace(
+                run,
+                record=self._scoped_out(run.record),
+                snapshot=None if run.snapshot is None else self._scoped_out(run.snapshot),
+            )
+            for run in listed
+        ]
 
     # Events
 

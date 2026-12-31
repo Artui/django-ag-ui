@@ -63,11 +63,14 @@ class RunsView:
             return auth_error_response(403)
 
     async def _list(self, request: HttpRequest) -> HttpResponseBase:
-        store = self._step_store(request)
-        runs = _newest(await store.list_runs(), self._config.run_list_limit)
+        store, limit = self._step_store(request), self._config.run_list_limit
+        # ``0`` means no cap here, and no run to the store's own limit.
+        if limit > 0 and callable(getattr(store, "list_newest_runs", None)):
+            listed = await store.list_newest_runs(limit=limit)
+            rows = [_run_to_json(run.record, snapshot=run.snapshot) for run in listed]
+            return JsonResponse({"runs": rows})
         rows = []
-        for record in runs:
-            # The same call ``resume`` makes, so ``continuable`` matches what resuming finds.
+        for record in _newest(await store.list_runs(), limit):
             snapshot = await store.latest_snapshot(run_id=record.run_id)
             rows.append(_run_to_json(record, snapshot=snapshot))
         rows.reverse()

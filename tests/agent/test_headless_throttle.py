@@ -231,7 +231,7 @@ async def test_a_refused_firing_fails_and_its_routine_stays_on() -> None:
     assert quota.asked == [ann.pk] * 2
 
 
-def test_refused_work_ends_failed_by_the_errors_name_and_its_parent_hears_nothing(
+def test_refused_work_ends_failed_by_the_errors_name_and_its_parent_hears_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     team, item = jobs._work_for_a_planner(monkeypatch, jobs._at_once)
@@ -243,8 +243,17 @@ def test_refused_work_ends_failed_by_the_errors_name_and_its_parent_hears_nothin
     ended = TeamWork.objects.get()
     assert ended.state == WorkState.FAILED
     assert "HeadlessThrottledError" in ended.reason
-    assert team.turns == {"planner": 0, "helper": 0}
+    assert "None of it was done." in ended.reason
+    assert team.turns == {"planner": 1, "helper": 0}
     assert async_to_sync(team.unread)("planner") == 0
+    thread = async_to_sync(team.store.load)("t-planner", request=team.request)
+    [reports] = [
+        message["content"]["messages"]
+        for message in thread.messages
+        if message.get("activityType") == "pydantic_ai_enqueued_messages"
+    ]
+    [task] = [report["metadata"]["task"] for report in reports]
+    assert (task["outcome"], task["body"]) == ("failed", ended.reason)
 
 
 def test_an_async_headless_throttle_is_refused() -> None:

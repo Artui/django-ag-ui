@@ -302,14 +302,17 @@ class RoutineEditorView:
             for meta in listed
             if meta.routine_id == str(routine.pk) and meta.thread_id not in shown
         ]
-        started, finished = async_to_sync(self._run_times)(request, routine.last_thread_id)
+        listing = [*last, *earlier]
+        started, finished = async_to_sync(self._run_times)(
+            request, [run["threadId"] for run in listing], routine.last_thread_id
+        )
         runs = [
             {
                 **run,
                 "startedAt": _iso(started.get(run["threadId"])),
                 "finishedAt": _iso(finished) if run in last else None,
             }
-            for run in [*last, *earlier]
+            for run in listing
         ]
         return JsonResponse({"runs": runs})
 
@@ -337,14 +340,14 @@ class RoutineEditorView:
         return {"outcome": str(outcome)}
 
     async def _run_times(
-        self, request: HttpRequest, latest: str | None
+        self, request: HttpRequest, threads: list[str | None], latest: str | None
     ) -> tuple[dict[str, datetime], datetime | None]:
-        """When each thread's first run, its firing, started, and when ``latest``'s ended."""
+        """When each of ``threads``' first run, its firing, started, and ``latest``'s ended."""
         if self._step_store is None:
             return {}, None
         store = self._step_store(request)
         firings: dict[str, Any] = {}
-        for record in await store.list_runs():
+        for record in await _runs_of(store, [thread for thread in threads if thread is not None]):
             if record.conversation_id is not None:
                 firings.setdefault(record.conversation_id, record)
         started = {thread_id: record.started_at for thread_id, record in firings.items()}
@@ -381,6 +384,13 @@ class RoutineEditorView:
             enabled=enabled,
             **fields,
         )
+
+
+async def _runs_of(store: Any, threads: list[str]) -> list[Any]:
+    """The runs of ``threads``, or all where a read by thread may itself read every run."""
+    if not callable(getattr(store, "list_newest_runs", None)):
+        return await store.list_runs()
+    return [run for thread in threads for run in await store.list_runs(conversation_id=thread)]
 
 
 def _require_confirmed(

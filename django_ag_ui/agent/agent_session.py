@@ -44,7 +44,6 @@ from django_spec_agents.persistence.types.conversation_store import Conversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.run_waiting import RunWaiting
-from django_spec_agents.persistence.utils import owner_id_for, resolve_owner_id
 from django_spec_agents.policy.audit.types.audit_event import AuditEvent
 from django_spec_agents.policy.audit.types.audit_logger import AuditLogger
 from django_spec_agents.policy.audit.utils import (
@@ -153,6 +152,7 @@ from django_ag_ui.mentions.resolve_mentions import resolve_mentions
 from django_ag_ui.mentions.types.agent_mention_source import AgentMentionSource
 from django_ag_ui.mentions.types.mention_ref import MentionRef
 from django_ag_ui.mentions.types.mention_source import MentionSource
+from django_ag_ui.persistence.saved_owner import saved_owner
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
@@ -297,6 +297,7 @@ class AgentSession:
             self._capabilities.append(MarkClientPrompts(listed, told))
         self._park = park
         self._waiting: tuple[RunWaiting, ...] = ()
+        self._left: tuple[str, ...] = ()
         self._deps = deps
         self._audit_logger = audit_logger
         self._config = config
@@ -855,6 +856,8 @@ class AgentSession:
             return None
 
         async def _on_complete(result: Any) -> None:
+            if isinstance(result.output, DeferredToolRequests):
+                self._left = tuple(call.tool_call_id for call in result.output.calls)
             if self._park is not None and isinstance(result.output, DeferredToolRequests):
                 self._waiting = self._park.waiting(result.output)
                 if self._waiting:
@@ -908,16 +911,6 @@ class AgentSession:
         """Whether this run has anywhere to store what it produces."""
         return not isinstance(self._conversation_store, NullConversationStore)
 
-    def _owner_id(self) -> str | None:
-        """The owner scope stamped onto the stored conversation."""
-        owner_id = owner_id_for(self._request)
-        if owner_id is not None:
-            return owner_id
-        session = getattr(self._request, "session", None)
-        if getattr(session, "session_key", None) is None:
-            return None
-        return resolve_owner_id(self._request, allow_anonymous=True)
-
     def _message_saver(
         self, *, began: bool = False
     ) -> Callable[[list[Message]], Awaitable[None]] | None:
@@ -930,7 +923,7 @@ class AgentSession:
         asked = tuple(m.id for m in self._run_input.messages if m.id not in self._stored)
         if self._from is not None:
             asked = (*self._from.asked, *asked)
-        owner_id = self._owner_id()
+        owner_id = saved_owner(self._request)
         request = self._request
         ahead = {message.id for message in self._ahead}
 
@@ -939,6 +932,8 @@ class AgentSession:
                 messages = without_file_activities(messages, (FILE_ACTIVITY_TYPE,))
             new = (m.id for m in messages if m.id not in ahead)
             starts = (*self._starts, *islice(new, 1)) if ahead else self._starts
+            waits = tuple(one.tool_call_id for one in self._waiting if one.kind != "external")
+            left = tuple(call for call in self._left if call not in waits)
             conversation = Conversation(
                 # The AG-UI wire shape is serialised here, not in the substrate.
                 thread_id=thread_id,
@@ -946,7 +941,13 @@ class AgentSession:
                     with_saved_run(
                         messages,
                         SavedRunMark(
-                            run_id, began=began, asked=asked, changed=self._changed, starts=starts
+                            run_id,
+                            began=began,
+                            asked=asked,
+                            changed=self._changed,
+                            starts=starts,
+                            waits=waits,
+                            left=left,
                         ),
                     )
                 ),

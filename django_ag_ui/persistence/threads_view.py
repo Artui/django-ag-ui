@@ -19,21 +19,27 @@ from django.http.response import HttpResponseBase
 from django_spec_agents import IdentifierTooLongError
 from django_spec_agents.child_sessions.types.child_session import ChildSession
 from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
+from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_meta import ConversationMeta
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
 from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
+from django_spec_agents.persistence.utils import owner_id_for
 from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
 
 from django_ag_ui.agent.read_row import read_row
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
+from django_ag_ui.persistence.ends_on_run import ends_on_run
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
+from django_ag_ui.persistence.read_stop_post import read_stop_post
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.store_stop import store_stop
 from django_ag_ui.persistence.thread_status_fields import thread_status_fields
 from django_ag_ui.persistence.types.child_threads import ChildThreads
 from django_ag_ui.persistence.types.mount_identity import MountIdentity
+from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
 from django_ag_ui.persistence.utils import messages_to_jsonable
 from django_ag_ui.persistence.with_activities import with_activities
@@ -77,8 +83,9 @@ class ThreadsView:
     - ``GET    <prefix>threads/``       → the user's threads, **metadata only**
       (``{"threads": [...]}``);
     - ``GET    <prefix>threads/<id>/``  → that thread's messages
-      (``{"thread_id", "messages"}``);
-    - ``PATCH  <prefix>threads/<id>/``  → rename (body ``{"title": "..."}``);
+      (``{"thread_id", "messages"}``, and ``stopped`` where the page stored one);
+    - ``PATCH  <prefix>threads/<id>/``  → rename (body ``{"title": "..."}``), or store why the
+      page started no further run (body ``{"stopped": {...}, "results": [...]}``);
     - ``DELETE <prefix>threads/<id>/``  → delete the thread (``204``).
 
     Every operation is scoped to the acting user: the store filters by owner, so
@@ -217,17 +224,21 @@ class ThreadsView:
             if conversation is None:
                 return JsonResponse({"error": "not found"}, status=404)
             # Parsed on the way out: older rows hold Python field names, not the wire keys.
-            messages, _ = split_saved_run(read_row(conversation))
+            messages, mark = split_saved_run(read_row(conversation))
             messages, offered = split_guides_offered(messages)
             return JsonResponse(
                 {
                     "thread_id": conversation.thread_id,
                     "messages": await self._merge_activities(thread_id, messages, request),
                     "guides_offered": offered,
+                    **await self._stopped(thread_id, mark, request),
                 }
             )
         if request.method == "PATCH":
-            return await self._rename(request, thread_id)
+            body = _json_object(request)
+            if "stopped" in body:
+                return await self._stop(request, thread_id, body)
+            return await self._rename(request, thread_id, _parse_title(body))
         if request.method == "DELETE":
             if self._child_threads is None:
                 await self._store.delete(thread_id, request=request)
@@ -270,8 +281,42 @@ class ThreadsView:
         )
         return with_activities(sent, activities)
 
-    async def _rename(self, request: HttpRequest, thread_id: str) -> HttpResponseBase:
-        title = _parse_title(request)
+    async def _run_state(self, request: HttpRequest, thread_id: str) -> ThreadRunState | None:
+        """The thread's run state, for a caller whose runs the run store keeps."""
+        if self._run_store is None or owner_id_for(request) is None:
+            return None
+        return await self._run_store.get(thread_id, request=request)
+
+    async def _stopped(
+        self, thread_id: str, mark: SavedRunMark | None, request: HttpRequest
+    ) -> dict[str, Any]:
+        """The ``stopped`` key of a thread whose last run the page followed with no other."""
+        if mark is None or mark.stopped is None:
+            return {}
+        if not ends_on_run(mark, await self._run_state(request, thread_id)):
+            return {}
+        return {"stopped": {"run_id": mark.run_id, **mark.stopped.content()}}
+
+    async def _stop(
+        self, request: HttpRequest, thread_id: str, body: dict[str, Any]
+    ) -> HttpResponseBase:
+        post = read_stop_post(body)
+        if isinstance(post, str):
+            return JsonResponse({"error": post}, status=400)
+        # A load may open a thread to a person who does not own it.
+        if not await self._store.exists(thread_id, request=request):
+            return JsonResponse({"error": "not found"}, status=404)
+
+        async def read() -> tuple[Conversation | None, ThreadRunState | None]:
+            stored = await self._store.load(thread_id, request=request)
+            # After the thread: a run that ends between the two is then seen, and refuses this.
+            return stored, await self._run_state(request, thread_id)
+
+        return await store_stop(self._store, thread_id, post, read, request=request)
+
+    async def _rename(
+        self, request: HttpRequest, thread_id: str, title: str | None
+    ) -> HttpResponseBase:
         if title is None:
             return JsonResponse({"error": "a non-empty 'title' is required"}, status=400)
         # Metadata-only probe, so a missing or cross-owner thread is a 404, not a silent no-op.
@@ -300,13 +345,18 @@ def _meta_to_json(meta: ConversationMeta) -> dict[str, Any]:
     }
 
 
-def _parse_title(request: HttpRequest) -> str | None:
-    """The stripped, capped, non-empty ``title`` from a JSON PATCH body, else ``None``."""
+def _json_object(request: HttpRequest) -> dict[str, Any]:
+    """The JSON object ``request`` was sent, or an empty one."""
     try:
         body = json.loads(request.body)
     except (ValueError, TypeError, RecursionError):
-        return None
-    title = body.get("title") if isinstance(body, dict) else None
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _parse_title(body: dict[str, Any]) -> str | None:
+    """The stripped, capped, non-empty ``title`` from a PATCH body, else ``None``."""
+    title = body.get("title")
     if isinstance(title, str) and title.strip():
         return title.strip()[:_MAX_TITLE_LEN]
     return None

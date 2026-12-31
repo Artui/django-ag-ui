@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.145.0] — 2026-12-31
+
+### Added
+
+- **A page can store the results of its tools, and that it met its limit of rounds, without starting a run.** The results of
+  the last round were never posted, since no run followed. After a reload from the server's history the agent was told
+  that the call did not finish, and could run it again. And a run that met the limit was stored like one that the person
+  stopped, so another tab or device could not offer to continue. Now `PATCH threads/<id>/` also takes
+  `{"stopped": {"run_id", "reason": "round-limit", "limit"}, "results": [...]}`, and `GET threads/<id>/` gives the results
+  among its messages, with `stopped` beside them until the next run starts. Only results for calls that the thread's last run left
+  open are taken, and only from the thread's owner. A resume of that run, and a replay of it, have the results too. It needs
+  no migration. The page has to send it, so with a page that does not, nothing changes. See
+  [A run that met the page's limit](https://artui.github.io/django-ag-ui/concepts/#a-run-that-met-the-pages-limit).
+
+  The server's own record in a stored thread can hold three new keys, `waits`, `left` and `stopped`. Code of yours that keeps the
+  record as it is has nothing to do.
+
+### Changed
+
+- **The floor is now django-spec-agents 0.77.0**, where it was 0.74.0. **Run `migrate`, then replace the old processes.**
+  An approval sent to a process still on django-spec-agents 0.76 fails without running its call, and can be sent again. See
+  [Upgrading to 0.77](https://artui.github.io/django-spec-agents/storage/#upgrading-to-077). What else changes here:
+  - Deleting a thread in `DefaultConversationStore` also deletes its runs' logs and step snapshots, so none of them is
+    served after it. A live run keeps its own. See [What a run's log
+    keeps](https://artui.github.io/django-ag-ui/detached-runs/#what-a-runs-log-keeps).
+    An answer to a call such a thread parked is then a `404`, also where the approval had been given back, which was a
+    `409`.
+  - Code of yours that reads a snapshot from the step store, changes it and saves it again sets `idempotency_key=None` on
+    the copy from django-spec-agents 0.78.0, or the store drops it as a repeat.
+  - When `headless_throttle=` refuses the work of a named agent, the thread that asked for it is now sent one report that
+    it failed. It was told nothing.
+  - An always-allow from before django-spec-agents recorded that a tool only reads asks again, unless the tool says that
+    it only reads.
+
+### Fixed
+
+- **The runs list no longer gets slower with every run a person has made.** Over `DefaultStepStore`, or any step store with
+  its `list_newest_runs`, `runs/` reads only the runs that `RUN_LIST_LIMIT` keeps, in two queries. It read all of the
+  person's runs, and then asked for a snapshot once per run it kept. A `RUN_LIST_LIMIT` of `0`, and a store without the
+  method, are read as before. `ScopedStepStore` forwards the method where the store it wraps has it.
+- **Nor does the list of a routine's firings.** Over such a store it reads the runs of the threads it lists, with one query
+  for each, where it read all of the person's runs in one. A long list on a short history takes more queries than before,
+  at most `THREAD_LIST_LIMIT` and one more.
+
 ## [0.144.0] — 2026-12-31
 
 ### Changed — BREAKING
@@ -7750,7 +7794,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...HEAD
+[0.145.0]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...v0.145.0
 [0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
 [0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0
 [0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0

@@ -455,7 +455,10 @@ class TestPreviewOfRecordedRuns:
         assert finished is not None
         await store.save_snapshot(
             dataclasses.replace(
-                finished, messages=finished.messages[:-1], step_index=finished.step_index + 1
+                finished,
+                messages=finished.messages[:-1],
+                step_index=finished.step_index + 1,
+                idempotency_key=None,
             )
         )
         view = DjangoAGUIView(ToolRegistry(), model=TestModel(), step_store=DefaultStepStore)

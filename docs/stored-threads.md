@@ -67,6 +67,36 @@ out before anything reads the row, and no client is sent it.
 | `said` | the id of each prompt and answer in the row, with a digest of its text, about 56 bytes a message |
 | `changed` | what a host had changed in the row before that save: the digests of the old texts, and of the one it left |
 | `starts` | the first message of each post that was added after turns it did not hold, while the row has it |
+| `waits` | the calls the run ended on that wait on an approval or a question |
+| `left` | the calls the run ended on that the page answers |
+| `stopped` | why the page started no further run, and its limit |
+
+## What a page stores without a run
+
+`store_stop` is the one write to a row that no run makes. A page that met its limit of rounds gives the last round's results
+and says so, and both go into the row of the run that left the calls: the results at the end, the reason in the record as
+`stopped`. The record still names that run, and every other field stays, so for a resume the row is what the run left. The
+next run writes a record of its own, which is what clears the reason.
+
+It is refused unless the row is as that run left it: its record names the run, its end was saved, the host changed nothing at
+the end, and no other run has claimed the thread. It takes results for the calls in `left` alone: a tool may send the model a
+prompt of its own beside them, so where the last turn began does not tell. `waits` and `left` are there for this alone. A mount without a run store has nothing else
+that tells an approval from a page's call.
+
+A resume of that run gets the results as if it had posted them (`_with_stopped_results`), since the model's history ends
+at the open call. So everything after goes by one rule, that of a result that is posted.
+
+The conversation store has no write that depends on what is stored, so the row and the run store are read once more right
+before the write, and the post is refused if a run began or the thread was deleted meanwhile. The thread is not claimed in
+the run store: a start, an approval or a wake at that moment would find it busy. What that leaves, between the last read
+and the write:
+
+- A run that saves its start has it overwritten. Its next save puts it right, and if it is killed first, its log has the
+  copy.
+- A thread that is deleted comes back with its messages, as one deleted during a run does when the run saves.
+
+And a run that read the thread before the write, and saves after it, saves it without the results, unless they were posted
+to it. Without a run store nothing tells that a run has begun until it saves.
 
 ## Where a resumed run's thread comes from
 

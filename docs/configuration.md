@@ -753,10 +753,12 @@ messages the server keeps for itself. Each save by a run writes one that names t
 `"asked"` the ids that were posted to runs that never ended. The save at its end writes neither, so a record that
 still says `began` is that of a run in progress, or of one that was killed.
 
-Three more keys are there only where they have something to say. `"said"` has a short digest of each prompt and answer, which is
-how the next run sees what your code deleted or reworded, `"changed"` lists those changes, and `"starts"` has the first
-message of each post that was added after turns it did not hold. Keep the record as it is when you save a thread: without
-it, the next run cannot tell what you changed, nor where such a post began.
+Some keys are there only where they have something to say. `"said"` has a short digest of each prompt and answer, which
+is how the next run sees what your code deleted or reworded, `"changed"` lists those changes, and `"starts"` has the
+first message of each post that was added after turns it did not hold. `"waits"` has the calls that wait on a person's
+answer, `"left"` those the page answers, and `"stopped"` why [the page started no further
+run](concepts.md#a-run-that-met-the-pages-limit). Keep the record as it is when you save a thread: without it, the next
+run cannot tell what you changed, nor where such a post began.
 
 `"changed"` keeps the digest of a text that you deleted. It has no salt, so a short text, such as a phone number, can be
 guessed from it. Where that matters, delete the thread.
@@ -1197,16 +1199,16 @@ The maximum number of runs `runs/` returns in one call, newest first. Defaults t
 `50`; set `0` to disable the cap.
 
 Much tighter than `THREAD_LIST_LIMIT` because the rows cost far more. A thread
-row is metadata the store already has; a run row is a `latest_snapshot` call —
-one query per run — whose whole message list stays resident while the response
-is built, since the row's `continuable` flag and its `preview` are both read
-from it. Left unbounded, one `GET runs/` on an account with a long history is
-`1 + N` queries and `N` transcripts in memory.
+row is metadata the store already has; a run row needs the run's latest snapshot,
+whose whole message list stays resident while the response is built, since the
+row's `continuable` flag and its `preview` are both read from it.
 
-The cap is applied **before** those snapshot loads, so the runs it drops cost
-nothing. The store's own `list_runs` is still unbounded — the `pydantic-ai-harness`
-step-store protocol has no limit to pass — so what this bounds is the expensive
-half.
+`DefaultStepStore` reads only the runs the cap keeps, in two queries, however many
+the owner has. So does any store with its `list_newest_runs`, which the
+`pydantic-ai-harness` step-store protocol does not have. From a store without it,
+all of the owner's runs are read and the cap is applied **before** the snapshots are
+loaded, one `latest_snapshot` call per run it keeps. With `0`, every store is read
+that way, with no cap: `1 + N` queries and `N` transcripts in memory.
 
 Unlike `threads/` there is no `?limit=` on this route: the protocol offers no
 offset either, so a smaller page would only be a client asking for less of a
