@@ -11826,10 +11826,12 @@ tools see <code>AnonymousUser</code>, or the account <code>shared_user(request)<
 must be active, not staff, not a superuser and without a usable password. They are
 only those whose <code>annotations.readOnlyHint</code> is true: <code>read_only_tools</code> does not
 apply. See <a href="../answers/#shared-answers">Shared answers</a>.</p>
-<p><code>run_store</code> and <code>conversation_store</code> are required. Requests must be
-authenticated. <code>connectors=</code>, <code>step_store=</code> and <code>firing_queue=</code> are refused:
-a connector call waits on the user's approval, and this mount has no route to
-resume a run. See <a href="../answers/">Answers</a>.</p>
+<p><code>run_store</code> and <code>conversation_store</code> are required. A
+<code>DjangoSessionConversationStore</code> never keeps an answer, so a system check,
+<code>django_ag_ui.W002</code>, warns of a mount on one. Requests must be authenticated.
+<code>connectors=</code>, <code>step_store=</code> and <code>firing_queue=</code> are refused: a connector call
+waits on the user's approval, and this mount has no route to resume a run. See
+<a href="../answers/">Answers</a>.</p>
 
 
 
