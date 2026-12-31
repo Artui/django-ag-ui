@@ -808,16 +808,30 @@ the history the model reads:
   a run of that branch is resumed.
 - **A prompt that is sent again cuts the thread there**, and what followed it goes. If it was edited, its old text and
   its old answer go too. One that is unchanged and has a new prompt after it cuts nothing.
-- **What your code changed in the stored thread stays**, a prompt or an answer that it added, reworded or took out. The
-  model goes on from its own history, so until a compaction removes a message there, it reads that message as it was.
+- **What your code changed in the stored thread stays**, a prompt or an answer that it added, reworded or took out.
+- **The model reads what your code left of a prompt or an answer**, not the text it deleted or reworded. A prompt that
+  your code added is stored and shown, and is not sent to the model.
 
-A run that resumes nothing begins the thread anew from what was posted. A client that posts one prompt that way, edited
-or not, and leaves out the turns before it, drops them from the thread.
+The model goes on from its own history, with those changes made in it. Where that history holds a summary that may tell
+of the old text, the model reads the stored thread instead, in full, and the run may compact it again. A tool call
+that your code took out can stay in what the model reads, with its result. Save the thread with every
+message that your store returned, the ones no client is sent included: one of them records what the last run stored,
+and a change is found by that record. So a change is not seen in a thread that was last saved before 0.143.0.
+
+**A run that resumes nothing adds a new prompt that is posted alone to the thread.** The earlier turns stay, then come the
+prompt and its answer. The model reads only what was posted. The client can go on with posts of the turns since that
+prompt, and the earlier ones stay then too. To start afresh, use a new thread id.
+
+A post that holds turns of the thread from before that prompt stands for the whole thread, and replaces it, as in a thread
+without such a prompt. So does a stored prompt that is sent again alone, edited or not: the turns before it leave the
+thread. If it was posted alone before, only its own turn and what followed it are replaced. A thread that
+your code saved without the record of the last run does not say where such a prompt began, so there a post of the turns
+since it replaces the thread.
 
 **With a `step_store=`, the thread is saved at a run's first step, with the new turn, and again as the run ends.** The
 turns that an edit or another branch replaces leave the stored thread at that step, also if the run is then killed. A
 run that is killed before it leaves nothing to resume and the thread as it was. So does a killed run that resumed
-nothing and was posted neither the thread's first message nor an answer of it. A run whose first save fails goes on,
+nothing and was sent only a later stored prompt again. A run whose first save fails goes on,
 and the failure is logged.
 
 **A run that was killed before it ended is resumed the same way.** Its steps are then read from the [run's

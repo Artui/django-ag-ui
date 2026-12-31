@@ -21,6 +21,7 @@ from django_spec_agents.widgets.types.widget_draft import WidgetDraft
 from django_spec_agents.widgets.types.widget_mode import WidgetMode
 from django_spec_agents.widgets.types.widget_policy import WidgetPolicy
 from django_spec_agents.widgets.types.widget_scope import WidgetScope
+from django_spec_agents.widgets.widget_data import widget_data
 from django_spec_agents.widgets.widget_write_refused_error import WidgetWriteRefusedError
 from pydantic import TypeAdapter
 from pydantic_ai import RunContext, Tool
@@ -38,6 +39,8 @@ from django_ag_ui.widgets.utils import (
     WIDGET_REFUSAL,
     may_write,
     newly_frozen,
+    newly_unbound,
+    no_longer_bound,
     quoted,
     readable_recipe,
     refuse_unless_1_0,
@@ -80,7 +83,8 @@ Call this only when they ask to change the saved widget itself. In this order:
 `scope` says what you read and does not change it. Leave `title` out to keep the title.
 
 The person is asked first, on a card. The update is final: the widget as it was is not kept. When
-the answer is a sentence, nothing was written, and it says why and what to do."""
+the answer is a sentence, nothing was written, and it says why and what to do. The answer may list
+`noLongerBound`, `newlyFrozen` and `newlyUnbound` (buttons that do nothing): tell the person."""
 
 
 class _Arguments(TypedDict):
@@ -190,8 +194,7 @@ class WidgetUpdater:
             request, widget, asked, draft
         )
         answer = {"id": str(written.pk), "title": written.title, "version": written.version}
-        frozen = [] if draft.recipe is None else newly_frozen(widget, draft.recipe)
-        return answer | ({"newlyFrozen": frozen} if frozen else {})
+        return answer | {key: names for key, names in _changes(widget, draft).items() if names}
 
     def _as_read(self, request: HttpRequest, asked: _Arguments) -> AbstractWidget:
         """The widget, if this person may replace it and it is still the one the agent read."""
@@ -268,6 +271,17 @@ class WidgetUpdater:
             if self._keep is not None:
                 self._keep(written, shown_files(draft.operations), request=request)
         return written
+
+
+def _changes(widget: AbstractWidget, draft: WidgetDraft) -> dict[str, list[str]]:
+    """What stopped being live, or never was, by the key of the answer that lists it."""
+    changes = {"newlyUnbound": newly_unbound(widget, draft.operations, draft.actions)}
+    if draft.recipe is None:
+        return changes
+    return changes | {
+        "newlyFrozen": newly_frozen(widget, draft.recipe),
+        "noLongerBound": no_longer_bound(widget, draft.recipe, widget_data(draft.operations)),
+    }
 
 
 def _refuse_moved(widget: AbstractWidget, asked: _Arguments) -> None:

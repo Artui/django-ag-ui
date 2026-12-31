@@ -8,10 +8,12 @@ from tests.agent.replay.step import Step
 _FILE = {"type": "data", "value": "aGk=", "mimeType": "image/png"}
 
 
-def _step(run: str, posted: list[dict[str, Any]], *script: str, killed: bool = False) -> Step:
-    """``run`` is the run's id, then that of the run it resumes: ``r1 r0``."""
+def _step(
+    run: str, posted: list[dict[str, Any]], *script: str, killed: bool = False, whole: bool = False
+) -> Step:
+    """``run`` is ``r1 r0``: a run and the one it resumes, or posts the thread of if ``whole``."""
     run_id, _, source = run.partition(" ")
-    return Step(run_id, source or None, "decided", posted, False, [*script], killed)
+    return Step(run_id, source or None, "decided", posted, whole, [*script], killed)
 
 
 def _prompt(name: str, content: Any = None) -> list[dict[str, Any]]:
@@ -67,10 +69,21 @@ DECIDED: dict[str, tuple[int | None, list[Step | HostChange], list[str]]] = {
         _killed_twice("r2 r1", _prompt("u2", "u2 edited")),
         ["u1", "A0", "u2 edited", "A2", "u3", "A3", "u4", "A4"],
     ),
-    "a_prompt_posted_alone_begins_the_thread_anew": (
+    "a_prompt_posted_alone_is_added_to_the_thread": (
         1,
         _killed_twice("r2", _prompt("alone")),
-        ["alone", "A2", "u3", "A3", "u4", "A4"],
+        ["u1", "A0", "u2", "A1", "alone", "A2", "u3", "A3", "u4", "A4"],
+    ),
+    "the_turns_posted_since_a_prompt_alone_leave_the_ones_before": (
+        None,
+        [
+            _FIRST,
+            _SECOND,
+            _step("r2", _prompt("alone"), "note", "A2", killed=True),
+            _step("r3 r2", _prompt("u3"), "A3", killed=True, whole=True),
+            _step("r4 r3", _prompt("u4"), "A4", whole=True),
+        ],
+        ["u1", "A0", "u2", "A1", "alone", "call", "result", "A2", "u3", "A3", "u4", "A4"],
     ),
     "a_picture_in_place_of_a_prompt_drops_its_old_text": (
         2,
@@ -124,6 +137,17 @@ DECIDED: dict[str, tuple[int | None, list[Step | HostChange], list[str]]] = {
         None,
         _host(HostChange("delete", "A0"), killed_first=False),
         ["u1", "u2", "A1", "u3", "A2", "u4", "A3"],
+    ),
+    "the_turns_after_a_first_prompt_the_host_deleted_stay_after_a_compaction": (
+        1,
+        [
+            _step("r0", _prompt("u1"), "ask"),
+            HostChange("delete", "u1"),
+            _step("r1 r0", [*_result("r0-c1"), *_prompt("u2")], "note", "FAIL"),
+            _step("r2 r1", _prompt("u3"), "note", "FAIL", killed=True),
+            _step("r3 r2", _prompt("u4"), "A3"),
+        ],
+        ["call", "result", "u2", "call", "result", "u3", "call", "result", "u4", "A3"],
     ),
 }
 

@@ -18,9 +18,10 @@ from contextlib import aclosing
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
-from itertools import accumulate
+from itertools import accumulate, islice
 from types import MappingProxyType
 from typing import Any, Literal, cast
+from uuid import uuid4
 
 from ag_ui.core import (
     ActivityMessage,
@@ -76,6 +77,7 @@ from django_ag_ui.agent.began_thread import began_thread
 from django_ag_ui.agent.build_client_context_toolset import build_client_context_toolset
 from django_ag_ui.agent.build_untrusted_context import build_untrusted_context
 from django_ag_ui.agent.calls_of import calls_of
+from django_ag_ui.agent.changes_since import changes_since
 from django_ag_ui.agent.compacted_away_turn import compacted_away_turn
 from django_ag_ui.agent.continued_history import continued_history
 from django_ag_ui.agent.continued_thread import continued_thread
@@ -87,11 +89,13 @@ from django_ag_ui.agent.guarded_stream import guarded_stream
 from django_ag_ui.agent.guides_offered import GUIDES_OFFERED_EVENT_NAME
 from django_ag_ui.agent.heartbeat_stream import heartbeat_stream
 from django_ag_ui.agent.history_prompts import history_prompts
+from django_ag_ui.agent.host_changes_told import host_changes_told
 from django_ag_ui.agent.inject_compaction_events import inject_compaction_events
 from django_ag_ui.agent.inject_invalidation_events import inject_invalidation_events
 from django_ag_ui.agent.inject_subagent_events import inject_subagent_events
 from django_ag_ui.agent.is_compacted import is_compacted
 from django_ag_ui.agent.is_compacted import is_compacted as _is_compacted
+from django_ag_ui.agent.last_start import last_start
 from django_ag_ui.agent.live_runs import LiveRuns
 from django_ag_ui.agent.mark_client_prompts import MarkClientPrompts
 from django_ag_ui.agent.mark_enqueued import MarkEnqueued
@@ -104,6 +108,7 @@ from django_ag_ui.agent.run_owner import RunOwner
 from django_ag_ui.agent.run_thread import RunThread
 from django_ag_ui.agent.run_transcript import RunTranscript
 from django_ag_ui.agent.serving_model_id import ServingModelId
+from django_ag_ui.agent.shown_from import shown_from
 from django_ag_ui.agent.stamp_approval_prompts import stamp_approval_prompts
 from django_ag_ui.agent.stamp_connector_calls import stamp_connector_calls
 from django_ag_ui.agent.stamp_parent_run_id import stamp_parent_run_id
@@ -127,6 +132,7 @@ from django_ag_ui.agent.utils import (
 from django_ag_ui.agent.with_client_prompts import with_client_prompts
 from django_ag_ui.agent.with_deliveries import with_deliveries
 from django_ag_ui.agent.with_history import with_history
+from django_ag_ui.agent.with_host_changes import with_host_changes
 from django_ag_ui.agent.with_new_turn import with_new_turn
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_revocations import with_revocations
@@ -151,6 +157,7 @@ from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.persistence.utils import messages_to_jsonable
+from django_ag_ui.persistence.with_host_texts import with_host_texts
 from django_ag_ui.persistence.with_saved_run import with_saved_run
 
 _logger = logging.getLogger("django_ag_ui.agent")
@@ -187,7 +194,9 @@ class AgentSession:
 
     Outside a resume, ``stored_messages`` is the thread's stored conversation: the
     save keeps each activity in it that the client left out of the messages it
-    posted, as far as the posted turns agree with the stored ones.
+    posted, as far as the posted turns agree with the stored ones. Where the post shows
+    none of its turns, or only those since such a post, the ones ahead stay. ``stored_by`` says
+    where such posts began, and is the run that stored the thread, which may have been killed.
 
     With ``park``, a run that ends on deferred calls it names finishes ``WAITING``.
 
@@ -219,6 +228,7 @@ class AgentSession:
         source_messages: list[Message] | None = None,
         goes_on_from: RunThread | None = None,
         stored_messages: list[Message] | None = None,
+        stored_by: RunThread | None = None,
         model: Any = None,
         instructions: str | None = None,
         toolsets: list[Any] | None = None,
@@ -261,6 +271,14 @@ class AgentSession:
         self._serving_model = ServingModelId()
         self._capabilities = [*(capabilities or []), *([] if park is None else [park])]
         self._capabilities.append(self._serving_model)
+        known = goes_on_from if goes_on_from is not None else stored_by
+        self._starts = known.starts if known is not None else ()
+        stored = stored_messages or []
+        at = shown_from(stored, self._posted, self._starts)
+        self._ahead, self._stored_messages = stored[:at], stored[at:]
+        turn = {m.id for m in continued_history([], run_input.messages)[1]}
+        changed = known.changed if known is not None and (goes_on_from or self._ahead) else ()
+        self._changed = tuple(change for change in changed if change.id not in turn)
         self._thread: ContinuedThread | None = None
         self._start: OnceResumable | None = None
         if self._step_persistence() is not None:
@@ -275,7 +293,8 @@ class AgentSession:
                 message_history, run_input.messages, self._sent, answers=self._answers
             )
             listed = [*self._thread.before, *self._thread.sent] if self._thread else None
-            self._capabilities.append(MarkClientPrompts(listed))
+            told = {change.id: change.now for change in self._changed if change.was}
+            self._capabilities.append(MarkClientPrompts(listed, told))
         self._park = park
         self._waiting: tuple[RunWaiting, ...] = ()
         self._deps = deps
@@ -291,11 +310,14 @@ class AgentSession:
         self._stored = {message.id for message in source_messages or ()}
         self._resumed = message_history or []
         self._source_messages = source_messages
-        self._stored_messages = stored_messages or []
         self._deferred_tool_results = deferred_tool_results
         self._prior: list[Message] | None = None
-        self._base = self._resumed_thread()
+        if self._ahead and not self._stored_messages and stored_by and stored_by.began:
+            self._resumed = [*stored_by.history]
+            self._ahead = self._left_by(stored_by)
+        self._base: list[Message] = []
         if message_history is not None:
+            self._base = self._resumed_thread()
             message_history = self._read_before(message_history)
         self._message_history = message_history
         self._refusal = compacted_away_turn(
@@ -563,29 +585,80 @@ class AgentSession:
     def _resumed_thread(self) -> list[Message]:
         """The stored thread this run goes on from; the model's history where none was given."""
         if self._from is not None:
-            return self._left_by(self._from)
+            left = self._left_by(self._from)
+            if self._from.began:
+                return left
+            return with_host_texts(left, self._changed, self._source_messages or ())
         if self._source_messages is not None:
             return [*self._source_messages]
         return strip_binary_content(with_deliveries(self._dumped(self._resumed)[0]))
 
     def _read_before(self, history: list[ModelMessage]) -> list[ModelMessage]:
-        """What the model reads ahead of the turn; with no stored row, a summary is all there is."""
+        """What the model reads ahead of the turn, as a host left what it was told."""
         turn = continued_history([], self._run_input.messages)[1]
-        if (name := asked_again(self._thread, turn)) is None:
-            return history
+        name = asked_again(self._thread, turn)
+        thread = self._base[self._first_read() :]
+        at = self._place_of(name, history, thread)
+        if name is None:
+            return self._as_a_host_left_it(history, thread)
         stored = bool(self._source_messages)
         if (kept := with_prompts_ahead(history, name, stored=stored)) is not None:
-            return kept
-        asked = [message.id for message in self._base if isinstance(message, UserMessage)]
+            return self._as_a_host_left_it(kept, thread[:at])
+        asked = [message.id for message in thread if isinstance(message, UserMessage)]
         listed = {prompt.id for prompt in thread_prompts_of(history) or ()}
         if name not in listed or name not in asked:
+            return self._as_a_host_left_it(history, thread)
+        return with_revocations(history, self._loaded(thread[:at]))
+
+    def _first_read(self) -> int:
+        """Where in the thread the model of the resumed run began to read."""
+        names = {prompt.id for prompt in thread_prompts_of(self._resumed) or ()}
+        thread = self._base
+        at = next((at for at, m in enumerate(thread) if m.id in names), len(thread))
+        return last_start(thread, self._starts, at)
+
+    def _place_of(
+        self, name: str | None, history: Sequence[ModelMessage], thread: Sequence[Message]
+    ) -> int:
+        """Where the prompt ``name`` stands in ``thread``, or stood before a host took it out."""
+        listed = [prompt.id for prompt in thread_prompts_of(history) or ()]
+        names = {name, *(listed[listed.index(name) :] if name in listed else ())}
+        return next((at for at, m in enumerate(thread) if m.id in names), len(thread))
+
+    def _as_a_host_left_it(
+        self, history: list[ModelMessage], thread: list[Message]
+    ) -> list[ModelMessage]:
+        """A summary may tell of the text a host changed, so ``thread`` is read in place of one."""
+        told = host_changes_told(history)
+        first = self._first_read()
+        read = changes_since(self._changed, self._base, first, self._starts)
+        todo = [one for one in read if one.was and told.get(one.id, "") != one.now]
+        if not todo:
             return history
-        at = next(at for at, message in enumerate(self._base) if message.id == name)
-        return with_revocations(history, self._loaded(self._base[:at]))
+        made, unsure = with_host_changes(history, todo, thread, self._prompt_read)
+        if not unsure:
+            return made
+        calls = {call.tool_call_id for call in pending_tool_calls(made)}
+        since = len(made)
+        if calls:
+            since = max(at for at, m in enumerate(made) if isinstance(m, ModelResponse))
+        tail = made[since:]
+        waits = (at for at, m in enumerate(thread) if any(c.id in calls for c in calls_of(m)))
+        ahead = thread[: next(waits, len(thread))]
+        ends = {message_key(message) for message, _ in self._copies(tail)}
+        while ahead and _is_answer(ahead[-1]) and message_key(ahead[-1]) in ends:
+            ahead.pop()
+        added = {change.id for change in self._changed if not change.was}
+        read = self._loaded([message for message in ahead if message.id not in added])
+        return with_revocations(history, [*read, *tail])
+
+    def _prompt_read(self, prompt: Message) -> UserPromptPart | None:
+        parts = [part for message in self._loaded([prompt]) for part in message.parts]
+        return next((part for part in parts if isinstance(part, UserPromptPart)), None)
 
     def _loaded(self, thread: list[Message]) -> list[ModelMessage]:
         """The stored ``thread`` as the model reads it, as untrusted as when a client posts it."""
-        thread = _without_calls_before_a_prompt(thread)
+        thread = _without_lone_results(_without_calls_before_a_prompt(thread))
         run_input = self._run_input.model_copy(update={"messages": thread})
         messages = without_tool_messages(without_subagent_messages(run_input).messages)
         adapter = self._adapter_for(run_input.model_copy(update={"messages": messages}), "client")
@@ -648,7 +721,8 @@ class AgentSession:
             listed = {one.id for one in (thread_prompts_of(self._resumed) or ())[-1:]}
             last = [m for m in run.messages if m.id in listed and run is self._from]
             row = up_to_turn_of(run.messages, [*last, *run.sent, *(m for m, _ in made)], asked)
-            if not steps or (stored and not lacks):
+            still_in_row = not ids.issuperset(m.id for m in run.sent)
+            if not steps or (stored and (still_in_row or not lacks)):
                 return row
             if run.transcript is None and not stored:
                 return self._with_history(run.messages, whole, waiting)
@@ -730,7 +804,8 @@ class AgentSession:
         if self._prior is None:
             if self._message_history is None:
                 stored = without_lone_answers(self._stored_messages, self._posted)
-                self._prior = with_stored_activities(self._posted, stored)
+                own = with_stored_activities(self._posted, stored)
+                self._prior = [*self._ahead, *_beside(self._ahead, own)]
             else:
                 _, turn = continued_history([], self._run_input.messages)
                 turn = [message for message in turn if not _is_picture(message)]
@@ -867,15 +942,23 @@ class AgentSession:
             asked = (*self._from.asked, *asked)
         owner_id = self._owner_id()
         request = self._request
+        ahead = {message.id for message in self._ahead}
 
         async def _save(messages: list[Message]) -> None:
             if not self._config.store_file_data:
                 messages = without_file_activities(messages, (FILE_ACTIVITY_TYPE,))
+            new = (m.id for m in messages if m.id not in ahead)
+            starts = (*self._starts, *islice(new, 1)) if ahead else self._starts
             conversation = Conversation(
                 # The AG-UI wire shape is serialised here, not in the substrate.
                 thread_id=thread_id,
                 messages=messages_to_jsonable(
-                    with_saved_run(messages, SavedRunMark(run_id, began=began, asked=asked))
+                    with_saved_run(
+                        messages,
+                        SavedRunMark(
+                            run_id, began=began, asked=asked, changed=self._changed, starts=starts
+                        ),
+                    )
                 ),
                 owner_id=owner_id,
             )
@@ -975,11 +1058,28 @@ class AgentSession:
 _Told = Callable[[], Awaitable[str | None]]
 
 
+def _beside(ahead: Sequence[Message], posted: Sequence[Message]) -> list[Message]:
+    """``posted`` to follow ``ahead``: a turn whose id that has gets a new one, the rest go."""
+    ids = {message.id for message in ahead}
+    said = UserMessage | AssistantMessage | ReasoningMessage | ToolMessage
+    return [
+        message if message.id not in ids else message.model_copy(update={"id": str(uuid4())})
+        for message in posted
+        if message.id not in ids or isinstance(message, said)
+    ]
+
+
 def _without_calls_before_a_prompt(thread: Sequence[Message]) -> list[Message]:
     """A compaction keeps the first prompt, and may keep a result sent with it but not its call."""
     first = next((n for n, m in enumerate(thread) if isinstance(m, UserMessage)), len(thread))
     ahead = [m for m in thread[:first] if not calls_of(m) and not isinstance(m, ToolMessage)]
     return [*ahead, *thread[first:]]
+
+
+def _without_lone_results(thread: Sequence[Message]) -> list[Message]:
+    """A host may take out the message that made a call, and leave its result."""
+    made = {call.id for message in thread for call in calls_of(message)}
+    return [m for m in thread if not isinstance(m, ToolMessage) or m.tool_call_id in made]
 
 
 def _is_answer(message: Message) -> bool:

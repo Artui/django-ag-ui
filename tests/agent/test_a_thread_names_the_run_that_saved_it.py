@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from ag_ui.core import AssistantMessage, UserMessage
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
@@ -16,7 +18,9 @@ from pydantic_ai.models.function import FunctionModel
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
+from django_ag_ui.persistence.message_digest import message_digest
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.types.host_change import HostChange
 from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.persistence.utils import messages_from_jsonable
 from tests.agent.test_a_run_logs_the_thread_it_began_on import (
@@ -78,7 +82,9 @@ def _saver(row: list[dict[str, Any]]) -> SavedRunMark | None:
 
 
 def _records(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [m["content"] for m in messages if m.get("activityType") == SAVED_RUN_ACTIVITY_TYPE]
+    """Each record less the digests of what its run stored."""
+    held = [m["content"] for m in messages if m.get("activityType") == SAVED_RUN_ACTIVITY_TYPE]
+    return [{key: value for key, value in one.items() if key != "said"} for one in held]
 
 
 async def _thread(server: AGUIServer, thread_id: str = "t1") -> list[dict[str, Any]]:
@@ -250,11 +256,15 @@ async def test_a_message_a_host_adds_leaves_a_record_the_thread_no_longer_ends_a
     row = await load_row("t1")
 
     moved = SavedRunMark("r1", row[-1]["id"], is_last=False)
+    added = HostChange("u2", (), message_digest(UserMessage(id="u2", content="two")))
     await save_messages("t1", [*row, _TWO])
-    assert (_records(await load_row("t1")), _saver(await load_row("t1"))) == (_records(row), moved)
+    held = await load_row("t1")
+    assert (_records(held), _saver(held)) == (_records(row), replace(moved, changed=(added,)))
 
     await save_messages("t1", [m for m in row if m["role"] != "assistant"])
-    assert _saver(await load_row("t1")) == moved
+    was = message_digest(AssistantMessage(id="a1", content="answer 1"))
+    gone = HostChange(row[-1]["id"], (str(was),), None, "u1")
+    assert _saver(await load_row("t1")) == replace(moved, changed=(gone,))
 
 
 async def test_naming_a_parent_keeps_the_record_trusted() -> None:

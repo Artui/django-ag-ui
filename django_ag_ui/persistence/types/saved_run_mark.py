@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from django_ag_ui.persistence.types.host_change import HostChange
+
 
 @dataclass(frozen=True)
 class SavedRunMark:
@@ -16,6 +18,12 @@ class SavedRunMark:
     """The prompts of runs that never ended, which the model may be sent anew."""
     is_last: bool = True
     """Whether the thread still ends where the run left it."""
+    said: tuple[tuple[str, str], ...] = ()
+    """The id and the digest of each prompt and answer the run stored, in order."""
+    changed: tuple[HostChange, ...] = ()
+    """What a host changed in the thread since a run stored it."""
+    starts: tuple[str, ...] = ()
+    """The first message of each post that was added to turns it did not show."""
 
     @classmethod
     def of(cls, content: Mapping[str, Any]) -> SavedRunMark | None:
@@ -25,14 +33,38 @@ class SavedRunMark:
             return None
         named = asked if isinstance(asked, list) else []
         prompts = tuple(name for name in named if isinstance(name, str))
-        return cls(run_id, last, content.get("began") is True, prompts)
+        begun = content.get("starts")
+        starts = [one for one in begun if isinstance(one, str)] if isinstance(begun, list) else []
+        said, changed = content.get("said"), content.get("changed")
+        pairs = [_pair(one) for one in said] if isinstance(said, list) else []
+        found = [HostChange.of(one) for one in changed] if isinstance(changed, list) else []
+        return cls(
+            run_id,
+            last,
+            content.get("began") is True,
+            prompts,
+            said=tuple(pair for pair in pairs if pair is not None),
+            changed=tuple(one for one in found if one is not None),
+            starts=tuple(starts),
+        )
 
     def on(self, last: str | None) -> SavedRunMark:
         return replace(self, is_last=self.began or last == self.last)
 
     def content(self) -> dict[str, Any]:
-        whole = {"run": self.run_id, "last": self.last}
+        whole: dict[str, Any] = {"run": self.run_id, "last": self.last}
+        if self.said:
+            whole["said"] = [[*pair] for pair in self.said]
+        if self.changed:
+            whole["changed"] = [change.content() for change in self.changed]
+        if self.starts:
+            whole["starts"] = [*self.starts]
         return {**whole, "began": True, "asked": [*self.asked]} if self.began else whole
+
+
+def _pair(entry: Any) -> tuple[str, str] | None:
+    whole = isinstance(entry, list) and [type(one) for one in entry] == [str, str]
+    return (entry[0], entry[1]) if whole else None
 
 
 __all__ = ["SavedRunMark"]

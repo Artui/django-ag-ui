@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.143.0] — 2026-12-31
+
+### Added
+
+- **The answer of `update_widget` lists more of what is not live after an update.** `noLongerBound` has the paths the old
+  widget refreshed and the new one does not, such as a value moved to a path that was already frozen or written as text.
+  `newlyUnbound` has the new actions that no tool is bound to, such as that of a button redrawn under a new component id.
+  Each is there only when it has something to list.
+
+### Changed
+
+- **A new prompt posted alone to a stored thread, by a run that resumes nothing, is now added to the thread.** The earlier
+  turns stay, then come the prompt and its answer. Until now such a run began the thread anew, and every earlier turn was
+  gone once it ended. The client's next posts, which hold only the turns since that prompt, keep the earlier ones too. The
+  model still reads only what was posted. A client that relied on this to start afresh has to use a new thread id. A post of
+  the whole thread replaces it as before, and so does a stored prompt that is sent again alone.
+
+### Fixed
+
+- **`update_widget` refuses to rename the action of a button that worked where no tool could be bound to the new name.**
+  The widget was replaced, the button did nothing, and the agent was not told. A component that keeps its id counts as the
+  same button. Where the model failed, the answer says to try again.
+- **The model no longer reads a prompt or an answer that a host deleted or reworded in a stored thread.** A resumed run
+  still sent the old text, until a compaction dropped it. It now sends what the host left. Where a summary may tell of the
+  old text, the model reads the stored thread in its place, in full, and the run may compact it again. A tool call and its
+  result stay in what the model reads, and a prompt that a host added is still not sent. The thread's record holds about
+  56 bytes more for each message. A change made before the first run on this release is not seen.
+- **A deleted or reworded message stays so when a run before the last one is resumed**, as after a run that failed. With
+  a run store, its old text came back into the thread.
+- **A turn is no longer stored twice where a host took out a prompt of it, its notes and the thread's record.** The next
+  resume added the turn again, with the ids of its tool calls repeated.
+
 ## [0.142.0] — 2026-12-30
 
 ### Changed
@@ -7683,7 +7715,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...HEAD
+[0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0
 [0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0
 [0.141.0]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...v0.141.0
 [0.140.0]: https://github.com/Artui/django-ag-ui/compare/v0.139.0...v0.140.0

@@ -3,12 +3,13 @@ from __future__ import annotations
 import copy
 import math
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from django.http import HttpRequest
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.surface_actions import surface_actions
+from django_spec_agents.widgets.actions.utils import surface_components
 from django_spec_agents.widgets.apply_path_outcomes import apply_path_outcomes
 from django_spec_agents.widgets.recipe import Recipe, RecipeError
 from django_spec_agents.widgets.recipe.utils import find_pointer, pointer_tokens
@@ -180,17 +181,50 @@ def _holds(data: Any, pointer: str) -> bool:
 def newly_frozen(widget: AbstractWidget, recipe: Recipe) -> list[str]:
     """The paths ``recipe`` freezes that no frozen path of ``widget`` held before."""
     old = readable_recipe(widget)
-    before = [] if old is None else [pointer_tokens(pointer) for pointer in old.frozen]
+    before = [] if old is None else old.frozen
+    return [pointer for pointer in sorted(recipe.frozen) if not _within(pointer, before)]
+
+
+def no_longer_bound(widget: AbstractWidget, recipe: Recipe, data: Any) -> list[str]:
+    """What ``widget`` binds and ``recipe`` does not, unless in a whole where ``data`` holds it."""
+    old = readable_recipe(widget)
     return [
         pointer
-        for pointer in sorted(recipe.frozen)
-        if not any(pointer_tokens(pointer)[: len(tokens)] == tokens for tokens in before)
+        for pointer in ([] if old is None else sorted(old.paths))
+        if not (_holds(data, pointer) and _within(pointer, recipe.paths))
     ]
 
 
+def _within(pointer: str, others: Iterable[str]) -> bool:
+    """Whether the pointer is one of the others or inside one."""
+    tokens = pointer_tokens(pointer)
+    return any(tokens[: len(other)] == other for other in map(pointer_tokens, others))
+
+
 def lost_buttons(widget: AbstractWidget, operations: Any, actions: Collection[str]) -> list[str]:
-    """The buttons ``widget`` binds that ``operations`` still draw and ``actions`` leave out."""
-    return [name for name in surface_actions(operations) if name in widget.actions.keys() - actions]
+    """The unbound actions a bound button of ``widget`` now sends, its own or one in its place."""
+    bound = widget.actions.keys()
+    before, lost = _sent_by_component(widget.operations), set(bound)
+    for component, sent in _sent_by_component(operations).items():
+        had = before.get(component, set())
+        if (had & bound) - sent:
+            lost |= sent - had
+    return [name for name in surface_actions(operations) if name in lost - set(actions)]
+
+
+def newly_unbound(widget: AbstractWidget, operations: Any, actions: Collection[str]) -> list[str]:
+    """The actions ``operations`` send that nothing binds and ``widget`` did not send before."""
+    before = surface_actions(widget.operations)
+    return [name for name in surface_actions(operations) if name not in {*before, *actions}]
+
+
+def _sent_by_component(operations: Any) -> dict[str, set[str]]:
+    """The names of the actions each component sends, by its id."""
+    return {
+        component["id"]: set(surface_actions([{"updateComponents": {"components": [component]}}]))
+        for component in surface_components(operations)
+        if isinstance(component, dict) and isinstance(component.get("id"), str)
+    }
 
 
 def _overlap(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
@@ -265,6 +299,8 @@ __all__ = [
     "may_save",
     "may_write",
     "newly_frozen",
+    "newly_unbound",
+    "no_longer_bound",
     "offered_modes",
     "quoted",
     "readable_recipe",
