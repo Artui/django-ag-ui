@@ -256,6 +256,9 @@ async def test_a_headless_run_reads_the_message_and_keeps_it_in_its_place() -> N
     async with asyncio.timeout(10):
         while "answer 2" not in await _said():
             await asyncio.sleep(0.01)
+        # The answer is stored before the run's end is written, which must not outlast the test.
+        while others := asyncio.all_tasks() - {asyncio.current_task()}:
+            await asyncio.wait(others)
 
     added = _ADDED["content"]
     assert read[-1] == ["u1", "answer 1", added, "u2"]
