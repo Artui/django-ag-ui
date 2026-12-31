@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from django_spec_agents.contrib.store.models import StoredSnapshot
@@ -154,6 +155,26 @@ async def test_the_second_of_two_prompts_asked_again_leaves_the_first_as_it_was(
 _IMAGE = {"type": "image", "source": {"type": "data", "value": "aGkK", "mimeType": "image/png"}}
 
 
+async def _pictured(
+    killed: tuple[str, ...], runs: list[tuple[str, str | None]], file: dict[str, Any] = _IMAGE
+) -> Any:
+    """Runs of a worker, whose second was sent a file alone."""
+    thread = await _thread("queued-picture", _sliding())
+    late = SimpleNamespace(enqueue=lambda *args, **options: queue.enqueue(*args, **options))
+    server = _server(_Model(), late, **thread.options)
+    queue = WorkerQueue(AGUIHeadlessRunner(server))
+    for name, source in runs:
+        thread.begins(**({"killed": True} if name in killed else {"notes": []}))
+        content = [file] if name == "m2" else name
+        messages = [{"id": name, "role": "user", "content": content}]
+        resumes = {"resume_from": source} if source else {}
+        view = _route(server, "resume" if source else "endpoint")
+        response = await view(_post(_body(name, messages=messages, tools=[])), **resumes)
+        assert response.status_code == 200
+        await queue.work()
+    return _asked(thread)
+
+
 @pytest.mark.parametrize("killed", [("m2",), ("m2", "m3")], ids=["one-kill", "two-kills"])
 @LOGS
 async def test_a_picture_alone_that_a_worker_was_sent_is_stored_from_its_log(
@@ -161,20 +182,33 @@ async def test_a_picture_alone_that_a_worker_was_sent_is_stored_from_its_log(
 ) -> None:
     if not copied:
         without_thread_copies(monkeypatch)
-    thread = await _thread("queued-picture", _sliding())
-    late = SimpleNamespace(enqueue=lambda *args, **options: queue.enqueue(*args, **options))
-    server = _server(_Model(), late, **thread.options)
-    queue = WorkerQueue(AGUIHeadlessRunner(server))
-    source = None
-    for name in ("m1", "m2", "m3", "m4"):
-        thread.begins(**({"killed": True} if name in killed else {"notes": []}))
-        content = [_IMAGE] if name == "m2" else name
-        messages = [{"id": name, "role": "user", "content": content}]
-        resumes = {"resume_from": source} if source else {}
-        view = _route(server, "resume" if source else "endpoint")
-        response = await view(_post(_body(name, messages=messages, tools=[])), **resumes)
-        assert response.status_code == 200
-        await queue.work()
-        source = name
 
-    assert _asked(thread) == [("m1", "m1"), ("m2", [_IMAGE]), ("m3", "m3"), ("m4", "m4")]
+    asked = await _pictured(killed, [("m1", None), ("m2", "m1"), ("m3", "m2"), ("m4", "m3")])
+
+    picture = [("m2", [_IMAGE])] if copied or killed == ("m2",) else []
+    assert asked == [("m1", "m1"), *picture, ("m3", "m3"), ("m4", "m4")]
+
+
+@pytest.mark.parametrize("branched", [True, False], ids=["another-branch", "no-start-saved"])
+@pytest.mark.parametrize(
+    ("kind", "mime"),
+    [
+        ("image", "image/png"),
+        ("document", "application/pdf"),
+        ("audio", "audio/mpeg"),
+        ("video", "video/mp4"),
+    ],
+)
+async def test_a_file_alone_that_a_worker_was_sent_goes_with_a_copy_that_lacks_it(
+    kind: str, mime: str, branched: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not branched:
+        _saves_no_start(monkeypatch)
+    branch = [("mb", "m1")] if branched else []
+    file = {"type": kind, "source": {"type": "data", "value": "aGkK", "mimeType": mime}}
+
+    asked = await _pictured(
+        ("m2", "m3"), [("m1", None), ("m2", "m1"), ("m3", "m2"), *branch, ("m4", "m3")], file
+    )
+
+    assert asked == [("m1", "m1"), ("m3", "m3"), ("m4", "m4")]

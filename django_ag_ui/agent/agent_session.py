@@ -670,12 +670,8 @@ class AgentSession:
         posted = self._run_input.messages
         waiting |= {m.tool_call_id for m in posted if isinstance(m, ToolMessage)}
         named = accumulate((m.run_id for m in self._resumed), lambda last, now: now or last)
-        later, one = set[str | None](), self._from
-        while one is not None and one is not run:
-            later.add(one.run_id)
-            one = one.before
         runs = zip(self._resumed, named, strict=True)
-        whole = [replace(m, run_id=by) for m, by in runs if by not in later]
+        whole = [replace(m, run_id=by) for m, by in runs]
         told = [message for message, _ in self._copies(self._resumed)]
         own = [m for m in whole if m.run_id == run.run_id]
         made = self._copies(own, known=run.messages or ())
@@ -719,7 +715,7 @@ class AgentSession:
                 stored = {*prompts[-1:]} <= ids
             asked = unanswered_calls(steps)
             listed = {one.id for one in (thread_prompts_of(self._resumed) or ())[-1:]}
-            last = [m for m in run.messages if m.id in listed and run is self._from]
+            last = [m for m in run.messages if m.id in listed]
             row = up_to_turn_of(run.messages, [*last, *run.sent, *(m for m, _ in made)], asked)
             still_in_row = not ids.issuperset(m.id for m in run.sent)
             if not steps or (stored and (still_in_row or not lacks)):
@@ -731,13 +727,9 @@ class AgentSession:
                 return self._as_sent(run, row, whole, made, answered, after, lacks=lacks)
         if run.copy is not None:
             given = [*(self._source_messages or []), *posted, *told, *run.sent]
-            earlier = run.before
-            while earlier is not None:
-                said = earlier.transcript.streamed() if earlier.transcript else []
-                given, earlier = [*given, *earlier.sent, *said], earlier.before
             thread = began_thread(run.copy, given, posted)
             return [*thread, *after(thread)]
-        if (run.before is not None or run.sent) and run.transcript is not None:
+        if run.sent:
             row = self._source_messages or []
             return self._as_sent(run, row, whole, made, answered, after, lacks=False)
         return self._with_history(self._source_messages or [], whole, waiting)
@@ -753,11 +745,9 @@ class AgentSession:
         *,
         lacks: bool,
     ) -> list[Message]:
-        """What the run before left, then what this one was sent and its steps."""
+        """The stored turns ahead of ``run``, then what it was sent and its steps."""
         sent = run.sent or [m for m, sent in made if sent and isinstance(m, UserMessage)]
-        if run.before is not None:
-            kept = self._left_by(run.before)
-        elif lacks:
+        if lacks:
             kept = [*row]
         else:
             kept = self._with_history(row, [m for m in whole if m.run_id != run.run_id], answered)

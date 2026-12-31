@@ -62,14 +62,11 @@ async def _two_killed(thread: _Retried, **second: Any) -> None:
     await thread.turn("m3", source="again", **{"killed": True, "fails": True, **second})
 
 
-@LOGS
 @_ANSWERS
 @_EACH
 async def test_the_note_is_stored_once_and_in_its_turn_after_a_second_killed_run(
-    strategy: Any, alike: bool, copied: bool, monkeypatch: pytest.MonkeyPatch
+    strategy: Any, alike: bool
 ) -> None:
-    if not copied:
-        without_thread_copies(monkeypatch)
     thread = await _retried(strategy, alike=alike)
     await _two_killed(thread)
 
@@ -78,6 +75,29 @@ async def test_the_note_is_stored_once_and_in_its_turn_after_a_second_killed_run
     turn = ["m1", "call", "result", "a note", "answer"]
     assert thread.short() == [*turn, "m3", "call", "result", "m4", "answer"]
     assert _notes(thread.row) == await thread.sent("again")
+
+
+@_ANSWERS
+@pytest.mark.parametrize(
+    ("strategy", "after"),
+    [
+        (_sliding, []),
+        (_summarizing, []),
+        (_copying, ["a note"]),
+        (None, ["call", "result", "a note", "answer"]),
+    ],
+)
+async def test_without_a_copy_the_answer_that_a_killed_retry_replaced_comes_back(
+    strategy: Any, after: list[str], alike: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    without_thread_copies(monkeypatch)
+    thread = await _retried(strategy, alike=alike)
+    await _two_killed(thread)
+
+    await thread.turn("m4", source="m3", notes=[])
+
+    turn = ["m1", "answer", *after]
+    assert thread.short() == [*turn, "m3", "call", "result", "m4", "answer"]
 
 
 @_ANSWERS
@@ -128,7 +148,7 @@ async def test_the_note_of_each_killed_run_is_stored_in_its_own_turn(
 
     await thread.turn("m4", source="m3", notes=[])
 
-    turn = ["m1", "call", "result", "a note", "answer"]
+    turn = ["m1", "call", "result", "a note", "answer"] if copied else ["m1", "answer"]
     assert thread.short() == [*turn, "m3", "call", "result", "a second", "m4", "answer"]
 
 
@@ -144,7 +164,7 @@ async def test_the_note_goes_before_a_later_prompt_that_was_itself_sent_again(
 
     await thread.turn("m4", source="m3-again", notes=[])
 
-    turn = ["m1", "call", "result", "a note", "answer"]
+    turn = ["m1", "call", "result", "a note", "answer"] if copied else ["m1", "answer"]
     assert thread.short()[: len(turn) + 1] == [*turn, "m3"]
 
 
@@ -185,7 +205,7 @@ async def test_a_later_resume_of_the_killed_retry_keeps_its_stored_note_once(
     thread = await _retried(strategy, alike=alike)
     await _two_killed(thread)
     await thread.turn("m4", source="m3", notes=[])
-    turn = ["m1", "call", "result", "a note", "answer"]
+    turn = ["m1", "call", "result", "a note", "answer"] if copied else ["m1", "answer"]
     assert thread.short()[: len(turn)] == turn
 
     await thread.turn("m5", source="again", notes=[])

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 from collections.abc import Sequence
 from dataclasses import replace
@@ -425,8 +424,9 @@ async def test_a_killed_fork_gets_its_own_prompt_after_the_thread_it_was_forked_
     await thread.turn("m3", source="m2", thread_id="t2", notes=[])
 
     row = _row(thread.store, "t2")
-    assert _contents(row, "user") == ["m1", "m2", "m3"]
-    assert _contents(row, "assistant")[1::2] == ["Answer 2.", "Answer 4."]
+    asked, answered = (["m1"], ["Answer 2."]) if copied else ([], [])
+    assert _contents(row, "user") == [*asked, "m2", "m3"]
+    assert _contents(row, "assistant")[1::2] == [*answered, "Answer 4."]
     _assert_no_id_twice(row)
 
 
@@ -448,22 +448,7 @@ async def test_the_log_of_one_run_gives_the_thread_where_a_record_of_the_run_bef
 
     await thread.turn("m4", source="m3", notes=[])
 
-    # An older log sends the walk to that record, which ends it.
-    found = ["m3"] if pruned == "the-log" and not copied else ["m2", "m3"]
-    assert _ids(thread) == ["m1", *found, "m4"]
-
-
-async def test_the_walk_ends_where_the_records_name_a_run_again() -> None:
-    thread = await _thread("looped", _sliding())
-    await thread.turn("m1", notes=[])
-    await thread.turn("m2", source="m1", killed=True)
-    await thread.turn("m3", source="m2", killed=True)
-    await StoredRun.objects.filter(run_id="m2").aupdate(parent_run_id="m3")
-
-    async with asyncio.timeout(20):
-        await thread.turn("m4", source="m3", notes=[])
-
-    assert _ids(thread) == ["m1", "m2", "m3", "m4"]
+    assert _ids(thread) == (["m1", "m2", "m3", "m4"] if copied else ["m1", "m3", "m4"])
 
 
 @pytest.mark.parametrize("mount", ["steps-alone", "anonymous"])
@@ -604,7 +589,9 @@ async def test_a_queued_prompt_posted_beside_a_stored_one_is_stored(strategy: An
 @pytest.mark.parametrize(
     "strategy", [lambda: _sliding(2), lambda: _summarizing(5)], ids=["sliding", "summarizing"]
 )
-async def test_the_walk_passes_a_run_that_was_posted_a_stored_prompt(strategy: Any) -> None:
+async def test_a_killed_run_that_was_posted_a_stored_prompt_keeps_the_turns_before_it(
+    strategy: Any,
+) -> None:
     thread = await _thread("returner", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True)
@@ -627,7 +614,9 @@ async def test_a_prompt_two_unsaved_runs_posted_is_stored_once(strategy: Any) ->
 
 
 @_LOSING
-async def test_the_walk_passes_a_run_that_was_posted_no_prompt(strategy: Any) -> None:
+async def test_a_killed_run_that_was_posted_no_prompt_keeps_the_turns_before_it(
+    strategy: Any,
+) -> None:
     thread = await _thread("continuer", strategy())
     await thread.turn("m1", notes=[])
     await thread.turn("m2", source="m1", killed=True)

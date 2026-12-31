@@ -34,7 +34,7 @@ async def test_an_edit_of_the_first_prompt_beside_a_new_one_drops_its_picture(
     assert played.told() == "u1 u2 A2"
 
 
-async def test_a_picture_of_a_killed_run_stays_where_no_start_was_saved(
+async def test_a_picture_of_a_killed_run_goes_where_no_start_was_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def none(self: AgentSession) -> None:
@@ -50,4 +50,4 @@ async def test_a_picture_of_a_killed_run_stays_where_no_start_was_saved(
 
     said = [m.get("activityType", m["role"]) for m in played.thread]
     turn = ["user", "assistant"]
-    assert said == [*turn, "user", "pydantic_ai_file", "assistant", *turn, *turn]
+    assert said == [*turn, *turn, *turn, *turn]

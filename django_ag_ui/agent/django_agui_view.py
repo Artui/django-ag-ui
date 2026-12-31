@@ -1013,7 +1013,6 @@ class DjangoAGUIView:
         thread_id: str | None,
         row: list[Message] | None,
         mark: SavedRunMark | None,
-        later: tuple[str, ...] = (),
     ) -> RunThread:
         """What the stores say of the thread ``run_id`` left, and of the one it began on."""
         marked = row is not None and mark is not None and mark.run_id == run_id
@@ -1038,17 +1037,8 @@ class DjangoAGUIView:
         asked = () if ended else tuple(m.id for m in sent)
         held = tuple(row) if row is not None and (mark is None or not mark.is_last) else None
         parent = next((e.get("parentRunId") for e in events if e["type"] == "RUN_STARTED"), None)
-        before = None
-        walked = (*later, run_id)
-        lacks = copy is None or not copy["cut"].keys() <= {m.id for m in row or ()}
-        saved = ended and {m.id for m in sent} <= {m.id for m in row or ()}
-        if parent is not None and parent not in walked and lacks and not saved:
-            before = await self._run_thread(request, parent, thread_id, row, mark, walked)
-            asked = (*asked, *before.asked)
         starts = start_in_log(copy, sent) if parent is None and copy is not None else ()
-        return RunThread(
-            run_id, held, False, steps, copy, asked, sent=sent, before=before, starts=starts
-        )
+        return RunThread(run_id, held, False, steps, copy, asked, sent=sent, starts=starts)
 
     async def _left_in(
         self, request: HttpRequest, stored: Conversation

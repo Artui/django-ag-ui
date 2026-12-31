@@ -26,8 +26,6 @@ class RunThread:
     """The prompts of runs that never ended."""
     sent: tuple[Message, ...] = ()
     """What its log says it was sent."""
-    before: RunThread | None = None
-    """What the run it resumed left, where nothing stored says the thread it began on."""
     saved: bool = False
     """Whether the row is what the run stored as it ended, so that nothing is added to it."""
     changed: tuple[HostChange, ...] = ()

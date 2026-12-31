@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.144.0] — 2026-12-31
+
+### Changed — BREAKING
+
+- **Delete the run logs from before 0.131.0 when you upgrade.** This is for every project with a `run_store=`. Run
+
+  ```bash
+  python manage.py agent_store_prune_run_logs --older-than 24h
+  ```
+
+  and keep it on a schedule, since nothing else deletes a log. It leaves the logs of a thread that waits on an answer, which
+  is whole once it is answered, and a later run of the command deletes them. It covers `DefaultRunStore` only: a run store
+  of your own needs its own pruning. This package deletes nothing itself. See
+  [Upgrading to 0.144.0](https://artui.github.io/django-ag-ui/detached-runs/#upgrading-to-01440).
+
+  A log from before 0.131.0 does not hold the thread its run began on, and a resume no longer works that out from the logs
+  of the runs before it. So a resume from such a log can lose parts of earlier turns, or bring back parts that were
+  replaced, mostly where runs of the thread were killed or failed. Once compacted, an edit of a prompt from such a run can
+  also be refused with "was compacted out of the history", and the stored thread stays as it was. That is
+  normally permanent for that message. Logs deleted before the killed run is resumed often avoid the refusal; deleted
+  later, they seldom do. Deleting them does not bring turns back: a killed run that is resumed without its log can lose its
+  own prompt too. If you upgrade from before 0.131.0 directly, the logs of the last day are
+  left until a later run of the command. The cases are listed under
+  [What is still lost](https://artui.github.io/django-ag-ui/stored-threads/#what-is-still-lost).
+
+### Removed
+
+- **The search through the logs of earlier runs for the thread that a killed run began on.** Each log since 0.131.0 holds a
+  copy of that thread, and a resume reads only that. Two rare losses are new for these logs too, and are now known limits:
+  - Where the run store refused the copy, which it reports as an error, a resume can lose or bring back the same parts as
+    with an old log. Where the start of the run was not saved either, the same edit can be refused.
+  - Where the copy lacks a file and the stored thread does not hold it either, the file is left out and the rest of the copy
+    is used. This is a picture the model made, or any file a client sent to a queued run, such as a picture, a document,
+    audio or video. A prompt that was only that file goes whole.
+
 ## [0.143.0] — 2026-12-31
 
 ### Added
@@ -7715,7 +7750,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...HEAD
+[0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
 [0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0
 [0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0
 [0.141.0]: https://github.com/Artui/django-ag-ui/compare/v0.140.0...v0.141.0
