@@ -34,7 +34,8 @@ A run that resumes nothing says with its post which part of the row it stands fo
 
 | The post holds | It stands for |
 | --- | --- |
-| nothing of the row, as a new prompt posted alone | no turn: it is added after the row |
+| one new prompt and nothing of the row | no turn: it is added after the row |
+| anything else and nothing of the row | the whole row |
 | turns of the row, and a start is at or before the first of them | the turns from the last such start on |
 | turns of the row, and no start is | the whole row |
 
@@ -142,8 +143,8 @@ leave the same thread.
   host saved the thread without the record in it, or another branch was saved over the thread and a later run than the
   prompt's own was then resumed. So they do where a release before 0.143.0 ran the prompt, was killed, and that run is
   resumed: its log holds the prompt alone.
-- **A thread posted under new ids is added a second time** where the post has no stored prompt together with its answer: it
-  holds prompts alone, or every such turn reads differently from the row.
+- **The turns before a prompt posted alone go where its run died before any of it was stored** and the client then posts the
+  turns since it: nothing in the row tells that post from a whole thread under new ids. 0.142.0 lost them too.
 - **A later stored prompt that is sent alone, edited or not, and names no run replaces the thread**, or the part of it since
   a start. That was not decided.
 - **A prompt from before a prompt posted alone cannot be edited on a run that began with that one**: the run is refused, as

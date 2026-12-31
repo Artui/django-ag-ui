@@ -32,7 +32,7 @@ _STORED = _said("u1 a1 u2 a2 u3 a3")
     ("posted", "starts", "at"),
     [
         ("u9", (), 6),
-        ("u9 a9 u10", (), 6),
+        ("u9 a9 u10", (), 0),
         ("u1 a1 u2 a2 u3 a3 u4", ("u3",), 0),
         ("u1", ("u3",), 0),
         ("u2 a2 u3 a3 u4", ("u3",), 0),
@@ -44,16 +44,16 @@ _STORED = _said("u1 a1 u2 a2 u3 a3")
         ("u3", ("u3", "gone"), 4),
         ("ux=u1 ax=a1 u4", (), 0),
         ("ux=u3 ax=a3 u4", ("u3",), 4),
-        ("ux=u3 uy=u4", ("u3",), 6),
-        ("ux=u3 ax=a2 u4", ("u3",), 6),
-        ("ux=u2 ax=a3 u4", ("u3",), 6),
+        ("ux=u3 uy=u4", ("u3",), 0),
+        ("ux=u3 ax=a2 u4", ("u3",), 0),
+        ("ux=u2 ax=a3 u4", ("u3",), 0),
         ("ux=new ax=a1 uy=u2 ay=a2 u4", (), 0),
         ("ux=new ax=a1 uy=u2 ay=a2 u4", ("u2",), 0),
         ("ux=u1 ax=new uy=u2 ay=a2 u4", ("u2",), 0),
         ("ux=new ay=new uy=u3 ay=a3 u4", ("u3",), 4),
-        ("ux=new ax=new uy=u2 uz=u4", (), 6),
-        ("ux=new ax=new uy=u2 ay=new", (), 6),
-        ("ux=new ax=a1 u4", (), 6),
+        ("ux=new ax=new uy=u2 uz=u4", (), 0),
+        ("ux=new ax=new uy=u2 ay=new", (), 0),
+        ("ux=new ax=a1 u4", (), 0),
         ("", (), 6),
     ],
 )
@@ -89,4 +89,4 @@ def test_a_turn_that_both_have_is_led_by_the_nearest_text_ahead_of_it() -> None:
 
 
 def test_a_prompt_that_no_answer_follows_is_no_turn_that_both_have() -> None:
-    assert shown_from(_said("u1 a1 u2"), _said("ux=new ax=new uy=u2"), ()) == 3
+    assert shown_from(_said("u1 a1 u2"), _said("ux=new ax=new uy=u2"), ("u2",)) == 0
