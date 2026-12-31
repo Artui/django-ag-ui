@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.147.0] — 2026-12-31
+
 ### Added
 
 - **A system check warns of an `AnswersServer` whose store never keeps an answer.** On a
@@ -7831,7 +7833,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.147.0...HEAD
+[0.147.0]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...v0.147.0
 [0.146.0]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...v0.146.0
 [0.145.0]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...v0.145.0
 [0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
