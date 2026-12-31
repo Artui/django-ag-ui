@@ -260,8 +260,12 @@ opens from the stored thread. If the run is killed, a resume of it can lose
 During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
 the thread's owner with the run's other events, on the JSON page too.
 
-**Deleting a thread does not delete its runs' logs.** After a deletion, this package still serves
-the thread's owner the last run, until its log is pruned:
+**Deleting a thread in `DefaultConversationStore` also deletes its runs' logs and step snapshots**, once the owner has
+no other conversation with that id in any scope. A live run keeps its own. See [What deleting a conversation
+removes](https://artui.github.io/django-spec-agents/storage/#what-deleting-a-conversation-removes).
+
+**A conversation store of your own deletes neither.** After a deletion there, and for a run that was live when its
+thread was deleted, this package still serves the thread's owner the last run, until its log is pruned:
 
 - The stream sends that run's new turn and its events.
 - The JSON page sends the same, with the new turn in the `input` of `RUN_STARTED`.
@@ -273,11 +277,14 @@ the stream sends the logged thread too.
 If you must erase what a person deletes:
 
 - Schedule the command, with an `--older-than` within the time you have to erase it. To erase at
-  once, delete the thread's `StoredRunLog` rows, by `owner_id` and `thread_id`.
+  once, with a conversation store of your own, call django-spec-agents' `delete_thread_records` after the deletion. It
+  covers `DefaultRunStore` and `DefaultStepStore`.
+- Threads deleted before django-spec-agents 0.77.0 left their logs and snapshots. The page above has a loop that
+  removes them.
 - Cancel a live run and let it end before you delete its thread. A run that ends after the
   deletion saves the thread again.
 - Remember the other copies. A step store's snapshots hold the run's history too, and the command
-  does not touch them.
+  does not touch them. A step store of your own needs its own deletion.
 
 ### Upgrading to 0.144.0
 
@@ -406,7 +413,7 @@ and its `retry_after` in seconds. Nothing starts it later by itself. What is lef
 | `start_session`, the child-session tool | The model is told that the run was not started and in how many seconds to try again. Its own run goes on, and no child is listed. |
 | A wake: a message, a child's report or an answer for an idle or parked thread | It is logged with the error. The message stays queued and unread, and a thread that waits on a question keeps waiting. |
 | A routine's firing, "run now" included | The firing fails on its worker with the error. The routine stays on, and its next firing is tried as usual. |
-| Work a named agent does | The item ends `failed`, with the error's name in its `reason`. Its parent thread is sent no report. |
+| Work a named agent does | The item ends `failed`, with the error's name in its `reason`. Its parent thread is sent one report, that it failed and that none of it was done. |
 
 The message of a refused wake is read by the thread's next run, whoever starts it, or by the next wake:
 another message, or `await waking_queue.wake(thread, request=request)` on your `WakingInboundQueue`. **A

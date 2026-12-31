@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The floor is now django-spec-agents 0.77.0**, where it was 0.74.0. **Run `migrate`, then replace the old processes.**
+  An approval sent to a process still on django-spec-agents 0.76 fails without running its call, and can be sent again. See
+  [Upgrading to 0.77](https://artui.github.io/django-spec-agents/storage/#upgrading-to-077). What else changes here:
+  - Deleting a thread in `DefaultConversationStore` also deletes its runs' logs and step snapshots, so none of them is
+    served after it. A live run keeps its own. See [What a run's log
+    keeps](https://artui.github.io/django-ag-ui/detached-runs/#what-a-runs-log-keeps).
+  - When `headless_throttle=` refuses the work of a named agent, the thread that asked for it is now sent one report that
+    it failed. It was told nothing.
+  - An always-allow from before django-spec-agents recorded that a tool only reads asks again, unless the tool says that
+    it only reads.
+
 ## [0.144.0] — 2026-12-31
 
 ### Changed — BREAKING
