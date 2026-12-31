@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A page can store the results of its tools, and that it met its limit of rounds, without starting a run.** The results of
+  the last round were never posted, since no run followed. After a reload from the server's history the agent was told
+  that the call did not finish, and could run it again. And a run that met the limit was stored like one that the person
+  stopped, so another tab or device could not offer to continue. Now `PATCH threads/<id>/` also takes
+  `{"stopped": {"run_id", "reason": "round-limit", "limit"}, "results": [...]}`, and `GET threads/<id>/` gives the results
+  among its messages, with `stopped` beside them until the next run starts. Only results for calls that the thread's last run left
+  open are taken, and only from the thread's owner. A resume of that run, and a replay of it, have the results too. It needs
+  no migration. The page has to send it, so with a page that does not, nothing changes. See
+  [A run that met the page's limit](https://artui.github.io/django-ag-ui/concepts/#a-run-that-met-the-pages-limit).
+
+  The server's own record in a stored thread can hold two new keys, `waits` and `stopped`. Code of yours that keeps the
+  record as it is has nothing to do.
+
 ### Changed
 
 - **The floor is now django-spec-agents 0.77.0**, where it was 0.74.0. **Run `migrate`, then replace the old processes.**

@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from django_ag_ui.persistence.types.host_change import HostChange
+from django_ag_ui.persistence.types.run_stop import RunStop
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,10 @@ class SavedRunMark:
     """What a host changed in the thread since a run stored it."""
     starts: tuple[str, ...] = ()
     """The first message of each post that was added to turns it did not show."""
+    waits: tuple[str, ...] = ()
+    """The calls the run ended on that a person has to answer."""
+    stopped: RunStop | None = None
+    """Why no run followed, where a page said so."""
 
     @classmethod
     def of(cls, content: Mapping[str, Any]) -> SavedRunMark | None:
@@ -35,6 +40,8 @@ class SavedRunMark:
         prompts = tuple(name for name in named if isinstance(name, str))
         begun = content.get("starts")
         starts = [one for one in begun if isinstance(one, str)] if isinstance(begun, list) else []
+        held = content.get("waits")
+        waits = [one for one in held if isinstance(one, str)] if isinstance(held, list) else []
         said, changed = content.get("said"), content.get("changed")
         pairs = [_pair(one) for one in said] if isinstance(said, list) else []
         found = [HostChange.of(one) for one in changed] if isinstance(changed, list) else []
@@ -46,6 +53,8 @@ class SavedRunMark:
             said=tuple(pair for pair in pairs if pair is not None),
             changed=tuple(one for one in found if one is not None),
             starts=tuple(starts),
+            waits=tuple(waits),
+            stopped=RunStop.of(content.get("stopped")),
         )
 
     def on(self, last: str | None) -> SavedRunMark:
@@ -59,6 +68,10 @@ class SavedRunMark:
             whole["changed"] = [change.content() for change in self.changed]
         if self.starts:
             whole["starts"] = [*self.starts]
+        if self.waits:
+            whole["waits"] = [*self.waits]
+        if self.stopped is not None:
+            whole["stopped"] = self.stopped.content()
         return {**whole, "began": True, "asked": [*self.asked]} if self.began else whole
 
 

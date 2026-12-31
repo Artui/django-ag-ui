@@ -173,6 +173,8 @@ stored thread:
       removed, or when the whole thread is emptied.
     - An activity a host adds to the stored thread on its own, with no message, does not show.
     - A message added after the run's answer comes before that answer.
+- **Results [a page stored as it stopped at its limit](concepts.md#a-run-that-met-the-pages-limit) end the replay**, after what
+  the run did.
 
 A mount with no conversation store has no row to follow, so its replays always open with the
 logged thread.

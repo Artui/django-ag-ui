@@ -22,6 +22,8 @@ class ClientFold:
         self._ids = {m.get("id") for m in self.messages}
         self._calls = {*self._callers}
         self.made: set[Any] = set()
+        self.late: list[dict[str, Any]] = []
+        """Results a page gave after the run ended, which a replay sends ahead of its end."""
 
     def add(self, event: dict[str, Any]) -> None:
         kind = event.get("type")

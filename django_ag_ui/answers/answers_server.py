@@ -337,13 +337,13 @@ class _AnswerEventsView(EventsView):
     def _serves(self, thread_id: str) -> bool:
         return True
 
-    async def _transcript(
+    async def _stored(
         self, request: HttpRequest, thread_id: str, run_id: str
-    ) -> list[dict[str, Any]] | None:
+    ) -> Conversation | None:
         assert isinstance(self._conversations, AnswerConversations)
         if not await self._conversations.wrote(thread_id, run_id, request=request):
-            return []
-        return await super()._transcript(request, thread_id, run_id)
+            return Conversation(thread_id)
+        return await super()._stored(request, thread_id, run_id)
 
 
 @dataclass

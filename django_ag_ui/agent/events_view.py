@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 from datetime import timedelta
 from typing import Any, cast
 
+from ag_ui.core import ToolMessage
 from asgiref.sync import markcoroutinefunction
 from django.http import (
     HttpRequest,
@@ -18,6 +19,7 @@ from django.http import (
 from django.http.response import HttpResponseBase
 from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
+from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_log_entry import RunLogEntry
 from django_spec_agents.persistence.types.run_store import RunStore
@@ -40,6 +42,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.constants import SAVED_RUN_ACTIVITY_TYPE
 from django_ag_ui.persistence.named_messages import named_messages
+from django_ag_ui.persistence.stopped_results import stopped_results
 from django_ag_ui.persistence.types.thread_activity import ThreadActivity
 from django_ag_ui.persistence.types.thread_activity_source import ThreadActivitySource
 from django_ag_ui.persistence.utils import messages_from_jsonable
@@ -160,17 +163,24 @@ class EventsView:
         self, request: HttpRequest, thread_id: str, run_id: str, *, ended: bool
     ) -> HttpResponseBase:
         # The transcript first: a run that ends between the reads is then still in its log.
-        messages = await self._transcript(request, thread_id, run_id)
+        stored = await self._stored(request, thread_id, run_id)
         ended = ended and not isinstance(self._conversations, NullConversationStore)
+        given = stopped_results(stored, run_id)
 
         async def opened(read: list[RunLogEntry]) -> tuple[list[dict[str, Any]], ClientFold]:
+            answers = (e.event for e in read if e.event.get("type") == "TOOL_CALL_RESULT")
+            answered = {event["toolCallId"] for event in answers}
+            late = [one for one in given if one.tool_call_id not in answered]
+            messages = self._transcript(stored, thread_id, less={one.id for one in late})
             log, thread = _kept(read), ThreadBeforeRun.read(read, messages, ended=ended)
             if thread is None:
                 thread = messages_before_run(log, messages or [])
             thread = [m for m in thread if not _is_record(m)]
             # As on the thread's own route, one that is not stored, or was deleted, has none.
             pushed = [] if messages is None else await self._pushed(request, thread_id, thread)
-            return replay_head(log, thread, pushed, ended=ended)
+            head, held = replay_head(log, thread, pushed, ended=ended)
+            held.late = [_result(one) for one in late]
+            return head, held
 
         feed = None if self._live is None else self._live.find(request, thread_id, run_id)
         if feed is not None:
@@ -202,14 +212,21 @@ class EventsView:
             _logger.exception("django-ag-ui: a replay of %s has no pushed activities", thread_id)
             return []
 
-    async def _transcript(
+    async def _stored(
         self, request: HttpRequest, thread_id: str, run_id: str
+    ) -> Conversation | None:
+        """The stored thread that a replay of the run goes by."""
+        return await self._conversations.load(thread_id, request=request)
+
+    @staticmethod
+    def _transcript(
+        stored: Conversation | None, thread_id: str, *, less: Collection[str]
     ) -> list[dict[str, Any]] | None:
-        """The stored messages a replay of ``run_id`` goes by; ``None`` with no thread stored."""
-        stored = await self._conversations.load(thread_id, request=request)
+        """The ``stored`` messages a replay goes by; ``None`` with no thread stored."""
         if stored is None:
             return None
-        return named_messages([m for m in stored.messages if not _is_record(m)], thread_id)
+        named = named_messages([m for m in stored.messages if not _is_record(m)], thread_id)
+        return [m for m in named if m["id"] not in less] if less else named
 
     async def _frames(
         self,
@@ -292,6 +309,8 @@ class EventsView:
             here = self._stoppable_here(request, thread_id, run_id)
             entries = await self._runs.read(run_id, request=request, after=cursor)
             for entry in _kept(entries, stoppable=here):
+                for event in held.late if entry.event.get("type") in _TERMINAL else ():
+                    yield _frame(held.sent(event))
                 yield _frame(held.sent(entry.event), seq=entry.seq)
                 if entry.event.get("type") in _TERMINAL:
                     return
@@ -332,6 +351,11 @@ def _stoppable_step(event: dict[str, Any]) -> bool:
     value = event.get("value")
     named = event.get("name") == SUBAGENT_EVENT_NAME
     return named and isinstance(value, dict) and value.get("phase") == "stoppable"
+
+
+def _result(message: ToolMessage) -> dict[str, Any]:
+    named = {"messageId": message.id, "toolCallId": message.tool_call_id}
+    return {"type": "TOOL_CALL_RESULT", **named, "content": message.content, "role": "tool"}
 
 
 def _live(state: ThreadRunState | None, run_id: str) -> bool:

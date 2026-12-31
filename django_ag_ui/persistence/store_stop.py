@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import replace
+from uuid import uuid4
+
+from ag_ui.core import ToolMessage, UserMessage
+from django.http import HttpRequest, JsonResponse
+from django_spec_agents.persistence.types.conversation import Conversation
+from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
+
+from django_ag_ui.agent.read_row import read_row
+from django_ag_ui.agent.unanswered_calls import unanswered_calls
+from django_ag_ui.persistence.ends_on_run import ends_on_run
+from django_ag_ui.persistence.last_results import last_results
+from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.types.stop_post import StopPost
+from django_ag_ui.persistence.utils import messages_to_jsonable
+from django_ag_ui.persistence.with_saved_run import with_saved_run
+
+
+async def store_stop(
+    store: ConversationStore,
+    stored: Conversation,
+    post: StopPost,
+    state: ThreadRunState | None,
+    *,
+    request: HttpRequest,
+) -> JsonResponse:
+    """Add ``post`` to the ``stored`` thread its run left; ``state`` was read after the thread."""
+    thread_id = stored.thread_id
+    row, mark = split_saved_run(read_row(stored))
+    waits = () if state is None else [c.tool_call_id for c in state.waiting if c.kind != "external"]
+    if mark is None or mark.run_id != post.run_id or not ends_on_run(mark, state):
+        return _refused(409, thread_id, "the thread does not end on that run")
+    if mark.waits or waits:
+        return _refused(409, thread_id, "that run waits on a person")
+    asked = (at for at, message in enumerate(row, 1) if isinstance(message, UserMessage))
+    left_open = unanswered_calls(row[max(asked, default=0) :])
+    if not left_open and mark.stopped is None:
+        return _refused(409, thread_id, "that run left no call open")
+    held = {(one.tool_call_id, one.content, one.error) for one in last_results(row)}
+    new = [m for m in post.results if (m.tool_call_id, m.content, m.error) not in held]
+    refused = [one.tool_call_id for one in new if one.tool_call_id not in left_open]
+    if refused:
+        error = "that run left no such call open"
+        return JsonResponse({"error": error, "calls": refused, "thread_id": thread_id}, status=400)
+    if new or mark.stopped != post.stop:
+        added = _under_free_ids(new, {message.id for message in row})
+        messages = with_saved_run([*row, *added], replace(mark, stopped=post.stop))
+        saved = Conversation(thread_id, messages_to_jsonable(messages), owner_id=stored.owner_id)
+        await store.save(saved, request=request)
+    stopped = {"run_id": post.run_id, **post.stop.content()}
+    return JsonResponse({"thread_id": thread_id, "stopped": stopped})
+
+
+def _refused(status: int, thread_id: str, error: str) -> JsonResponse:
+    return JsonResponse({"error": error, "thread_id": thread_id}, status=status)
+
+
+def _under_free_ids(results: list[ToolMessage], taken: Collection[str]) -> list[ToolMessage]:
+    """``results``, one whose id is taken or blank under a new one."""
+    ids, named = {"", *taken}, []
+    for one in results:
+        free = one if one.id not in ids else one.model_copy(update={"id": str(uuid4())})
+        ids.add(free.id)
+        named.append(free)
+    return named
+
+
+__all__ = ["store_stop"]

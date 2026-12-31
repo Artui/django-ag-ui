@@ -132,6 +132,7 @@ from django_ag_ui.agent.with_a2ui_catalog import with_a2ui_catalog
 from django_ag_ui.agent.with_held_arguments import with_held_arguments
 from django_ag_ui.agent.with_prompts_ahead import with_prompts_ahead
 from django_ag_ui.agent.with_server_files import with_server_files
+from django_ag_ui.agent.with_stopped_results import with_stopped_results
 from django_ag_ui.agent.without_cleaned_files import without_cleaned_files
 from django_ag_ui.agent.without_lone_answers import without_lone_answers
 from django_ag_ui.agent.work_item_thread_error import WorkItemThreadError
@@ -141,6 +142,7 @@ from django_ag_ui.constants import A2UI_RENDER_TOOL_NAME, DETACH_PROP, RUN_LEASE
 from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.stopped_results import stopped_results
 from django_ag_ui.persistence.types.saved_run_mark import SavedRunMark
 from django_ag_ui.reject_async_throttle import reject_async_throttle
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
@@ -362,6 +364,7 @@ class DjangoAGUIView:
         if refused is not None:
             return refused
         try:
+            run_input = await self._with_stopped_results(request, run_input, resume_from)
             parked = await self._resume_parked(request, resume_from, run_input.thread_id)
             ready = await self._ready(request, run_input, resume_from, parked=parked)
         except IdentifierTooLongError as error:
@@ -468,6 +471,7 @@ class DjangoAGUIView:
         assert store is not None
         run_input = AGUIAdapter.build_run_input(json.dumps(stored.body).encode())
         try:
+            run_input = await self._with_stopped_results(request, run_input, stored.resume_from)
             ready = await self._ready(
                 request, run_input, stored.resume_from, parked=stored.resume_parked
             )
@@ -1565,6 +1569,22 @@ class DjangoAGUIView:
         if source_thread_id is None or source_thread_id == thread_id:
             return False
         return await self._conversation_store.exists(thread_id, request=request)
+
+    async def _with_stopped_results(
+        self, request: HttpRequest, run_input: Any, resume_from: str | None
+    ) -> Any:
+        """A resume with the results the thread was given as its run stopped, as if posted."""
+        if resume_from is None or self._step_store is None:
+            return run_input
+        thread_id = await self._source_thread_id(self._step_store(request), resume_from)
+        if thread_id is None:
+            return run_input
+        stored = await self._stored_conversation(request, thread_id)
+        results = stopped_results(stored, resume_from)
+        if not results:
+            return run_input
+        messages = with_stopped_results(run_input.messages, results)
+        return run_input.model_copy(update={"messages": messages})
 
     def _attachment_toolsets(
         self, store: AttachmentStore | None, request: HttpRequest, seen: set[str]

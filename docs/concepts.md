@@ -940,6 +940,7 @@ component's `data-threads-url`:
 | `<prefix>threads/` | `GET` | list the user's threads (metadata only) |
 | `<prefix>threads/<id>/` | `GET` | that thread's messages (server-side rehydration) and `guides_offered` ([Guides](guides.md)) |
 | `<prefix>threads/<id>/` | `PATCH` | rename (`{"title": "..."}`) |
+| `<prefix>threads/<id>/` | `PATCH` | store why the page started no further run (`{"stopped": {...}, "results": [...]}`; see [A run that met the page's limit](#a-run-that-met-the-pages-limit)) |
 | `<prefix>threads/<id>/` | `DELETE` | delete the thread |
 | `<prefix>threads/<id>/read/` | `POST` | mark the thread read (with a run store; see [Thread status](detached-runs.md#thread-status)) |
 | `<prefix>threads/<id>/children/` | `GET` | the thread's child sessions (with `child_threads=`; see [Delete a parent](detached-runs.md#delete-a-parent)) |
@@ -950,6 +951,62 @@ reads as `404`, never another user's history — and the view carries the same
 A thread id longer than the store's column is not found on the default store, so
 `GET` and `PATCH` answer `404` and `DELETE` its usual `204`; a store that refuses
 it with `IdentifierTooLongError` gets a `400` naming the field and its limit.
+
+### A run that met the page's limit
+
+A page answers its own tools' calls by starting the next run, and may stop after a number of such rounds. The results of the
+last round then reach nobody, as no run carries them. The page can store them, and why it stopped, without a run:
+
+```http
+PATCH <prefix>threads/t1/
+Content-Type: application/json
+
+{
+  "stopped": {"run_id": "r7", "reason": "round-limit", "limit": 10},
+  "results": [
+    {"id": "m9", "role": "tool", "toolCallId": "call-3", "content": "{\"colour\": \"blue\"}"}
+  ]
+}
+```
+
+| Key | What it is |
+| --- | --- |
+| `stopped.run_id` | the `runId` of the thread's last run, the one that left the calls open |
+| `stopped.reason` | `"round-limit"`, the only one there is |
+| `stopped.limit` | optional: the page's limit, a whole number above 0, for its notice |
+| `results` | optional: AG-UI tool messages with text `content`, at most one for each call. `error` is kept, and `metadata` is not |
+
+The answer is `200` with `{"thread_id": "t1", "stopped": {...}}`. From then on `GET <prefix>threads/<id>/` has the results
+among its `messages`, and the same `stopped` beside them:
+
+```json
+{
+  "thread_id": "t1",
+  "messages": ["..."],
+  "guides_offered": [],
+  "stopped": {"run_id": "r7", "reason": "round-limit", "limit": 10}
+}
+```
+
+The key is there only while it holds. The next run that starts on the thread takes it away, whether that run ends well or
+fails. So does your own code, if it changes how the thread ends. A thread without the key was stopped by the person, ended by
+itself, still has a run, or waits on an approval. The page has to say which runs met its limit: the server cannot see it, nor
+that the person pressed Stop.
+
+The next run reads the results as results. A client that posts the thread as it was given it posts them too, and
+[`resume/<run_id>/`](#which-run-a-resume-continues) of that run adds them to a post that lacks them. Where the post asks a
+stored prompt again, they go with the answer it replaces. A replay of the run from `threads/<id>/events/` ends with them.
+
+| Refused | Answer |
+| --- | --- |
+| a body that is not of this form, or that has a `title` too | `400 {"error"}` |
+| a result for a call that the run did not leave open, or that has another result by now | `400 {"error", "calls", "thread_id"}`, and nothing of the post is stored |
+| a thread that does not exist, or is another person's | `404 {"error": "not found"}` |
+| `run_id` is not the thread's last run, or that run goes on, failed or timed out; or your code changed how the thread ends, or took out [the record of the run](configuration.md#what-the-server-records-in-a-stored-thread) | `409 {"error", "thread_id"}` |
+| the run waits on an approval or a question, or left no call open | `409 {"error", "thread_id"}` |
+
+The same post sent again answers the same and changes nothing. A server from before 0.145.0 answers `400`, as for a rename
+without a title.
 
 ### A ready-made durable store
 

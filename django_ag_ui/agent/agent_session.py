@@ -939,6 +939,7 @@ class AgentSession:
                 messages = without_file_activities(messages, (FILE_ACTIVITY_TYPE,))
             new = (m.id for m in messages if m.id not in ahead)
             starts = (*self._starts, *islice(new, 1)) if ahead else self._starts
+            waits = tuple(one.tool_call_id for one in self._waiting if one.kind != "external")
             conversation = Conversation(
                 # The AG-UI wire shape is serialised here, not in the substrate.
                 thread_id=thread_id,
@@ -946,7 +947,12 @@ class AgentSession:
                     with_saved_run(
                         messages,
                         SavedRunMark(
-                            run_id, began=began, asked=asked, changed=self._changed, starts=starts
+                            run_id,
+                            began=began,
+                            asked=asked,
+                            changed=self._changed,
+                            starts=starts,
+                            waits=waits,
                         ),
                     )
                 ),
