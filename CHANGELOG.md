@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.145.0] — 2026-12-31
+
 ### Added
 
 - **A page can store the results of its tools, and that it met its limit of rounds, without starting a run.** The results of
@@ -7792,7 +7794,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...HEAD
+[0.145.0]: https://github.com/Artui/django-ag-ui/compare/v0.144.0...v0.145.0
 [0.144.0]: https://github.com/Artui/django-ag-ui/compare/v0.143.0...v0.144.0
 [0.143.0]: https://github.com/Artui/django-ag-ui/compare/v0.142.0...v0.143.0
 [0.142.0]: https://github.com/Artui/django-ag-ui/compare/v0.141.0...v0.142.0
