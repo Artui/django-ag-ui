@@ -3196,10 +3196,12 @@ messages the server keeps for itself. Each save by a run writes one that names t
 <p><code>last</code> is the id of the thread's last message at that save. The save at a run's start adds <code>"began": true</code>, and in
 <code>"asked"</code> the ids that were posted to runs that never ended. The save at its end writes neither, so a record that
 still says <code>began</code> is that of a run in progress, or of one that was killed.</p>
-<p>Three more keys are there only where they have something to say. <code>"said"</code> has a short digest of each prompt and answer, which is
-how the next run sees what your code deleted or reworded, <code>"changed"</code> lists those changes, and <code>"starts"</code> has the first
-message of each post that was added after turns it did not hold. Keep the record as it is when you save a thread: without
-it, the next run cannot tell what you changed, nor where such a post began.</p>
+<p>Some keys are there only where they have something to say. <code>"said"</code> has a short digest of each prompt and answer, which
+is how the next run sees what your code deleted or reworded, <code>"changed"</code> lists those changes, and <code>"starts"</code> has the
+first message of each post that was added after turns it did not hold. <code>"waits"</code> has the calls that wait on a person's
+answer, <code>"left"</code> those the page answers, and <code>"stopped"</code> why <a href="../concepts/#a-run-that-met-the-pages-limit">the page started no further
+run</a>. Keep the record as it is when you save a thread: without it, the next
+run cannot tell what you changed, nor where such a post began.</p>
 <p><code>"changed"</code> keeps the digest of a text that you deleted. It has no salt, so a short text, such as a phone number, can be
 guessed from it. Where that matters, delete the thread.</p>
 <p>What your code changes in the thread is kept, and the record goes on naming the run. Leave the record in place when you
@@ -3549,15 +3551,15 @@ disable the cap.</p>
 <p>The maximum number of runs <code>runs/</code> returns in one call, newest first. Defaults to
 <code>50</code>; set <code>0</code> to disable the cap.</p>
 <p>Much tighter than <code>THREAD_LIST_LIMIT</code> because the rows cost far more. A thread
-row is metadata the store already has; a run row is a <code>latest_snapshot</code> call —
-one query per run — whose whole message list stays resident while the response
-is built, since the row's <code>continuable</code> flag and its <code>preview</code> are both read
-from it. Left unbounded, one <code>GET runs/</code> on an account with a long history is
-<code>1 + N</code> queries and <code>N</code> transcripts in memory.</p>
-<p>The cap is applied <strong>before</strong> those snapshot loads, so the runs it drops cost
-nothing. The store's own <code>list_runs</code> is still unbounded — the <code>pydantic-ai-harness</code>
-step-store protocol has no limit to pass — so what this bounds is the expensive
-half.</p>
+row is metadata the store already has; a run row needs the run's latest snapshot,
+whose whole message list stays resident while the response is built, since the
+row's <code>continuable</code> flag and its <code>preview</code> are both read from it.</p>
+<p><code>DefaultStepStore</code> reads only the runs the cap keeps, in two queries, however many
+the owner has. So does any store with its <code>list_newest_runs</code>, which the
+<code>pydantic-ai-harness</code> step-store protocol does not have. From a store without it,
+all of the owner's runs are read and the cap is applied <strong>before</strong> the snapshots are
+loaded, one <code>latest_snapshot</code> call per run it keeps. With <code>0</code>, every store is read
+that way, with no cap: <code>1 + N</code> queries and <code>N</code> transcripts in memory.</p>
 <p>Unlike <code>threads/</code> there is no <code>?limit=</code> on this route: the protocol offers no
 offset either, so a smaller page would only be a client asking for less of a
 list it cannot page through.</p>

@@ -1254,6 +1254,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#a-run-that-met-the-pages-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A run that met the page's limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-ready-made-durable-store" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1657,6 +1668,17 @@
     <span class="md-ellipsis">
       
         Thread history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-run-that-met-the-pages-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A run that met the page's limit
       
     </span>
   </a>
@@ -2805,6 +2827,11 @@ component's <code>data-threads-url</code>:</p>
 </tr>
 <tr>
 <td><code>&lt;prefix&gt;threads/&lt;id&gt;/</code></td>
+<td><code>PATCH</code></td>
+<td>store why the page started no further run (<code>{"stopped": {...}, "results": [...]}</code>; see <a href="#a-run-that-met-the-pages-limit">A run that met the page's limit</a>)</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;threads/&lt;id&gt;/</code></td>
 <td><code>DELETE</code></td>
 <td>delete the thread</td>
 </tr>
@@ -2826,6 +2853,98 @@ reads as <code>404</code>, never another user's history — and the view carries
 A thread id longer than the store's column is not found on the default store, so
 <code>GET</code> and <code>PATCH</code> answer <code>404</code> and <code>DELETE</code> its usual <code>204</code>; a store that refuses
 it with <code>IdentifierTooLongError</code> gets a <code>400</code> naming the field and its limit.</p>
+<h3 id="a-run-that-met-the-pages-limit">A run that met the page's limit<a class="headerlink" href="#a-run-that-met-the-pages-limit" title="Permanent link">&para;</a></h3>
+<p>A page answers its own tools' calls by starting the next run, and may stop after a number of such rounds. The results of the
+last round then reach nobody, as no run carries them. The page can store them, and why it stopped, without a run:</p>
+<div class="language-http highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="err">PATCH &lt;prefix&gt;threads/t1/</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="err">Content-Type: application/json</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="err">{</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="err">  "stopped": {"run_id": "r7", "reason": "round-limit", "limit": 10},</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="err">  "results": [</span>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="err">    {"id": "m9", "role": "tool", "toolCallId": "call-3", "content": "{\"colour\": \"blue\"}"}</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="err">  ]</span>
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="err">}</span>
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stopped.run_id</code></td>
+<td>the <code>runId</code> of the thread's last run, the one that left the calls open</td>
+</tr>
+<tr>
+<td><code>stopped.reason</code></td>
+<td><code>"round-limit"</code>, the only one there is</td>
+</tr>
+<tr>
+<td><code>stopped.limit</code></td>
+<td>optional: the page's limit, a whole number above 0, for its notice</td>
+</tr>
+<tr>
+<td><code>results</code></td>
+<td>optional: AG-UI tool messages with text <code>content</code>, at most one for each call. <code>error</code> is kept, and <code>metadata</code> is not</td>
+</tr>
+</tbody>
+</table>
+<p>The answer is <code>200</code> with <code>{"thread_id": "t1", "stopped": {...}}</code>. From then on <code>GET &lt;prefix&gt;threads/&lt;id&gt;/</code> has the results
+among its <code>messages</code>, and the same <code>stopped</code> beside them:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="p">{</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="nt">"thread_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t1"</span><span class="p">,</span>
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span><span class="nt">"messages"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"..."</span><span class="p">],</span>
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">  </span><span class="nt">"guides_offered"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="w">  </span><span class="nt">"stopped"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"run_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"r7"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"round-limit"</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">}</span>
+</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>The key is there only while it holds. The next run that starts on the thread takes it away, whether that run ends well or
+fails. So does your own code, if it changes how the thread ends. A thread without the key was stopped by the person, ended by
+itself, still has a run, or waits on an approval. The page has to say which runs met its limit: the server cannot see it, nor
+that the person pressed Stop.</p>
+<p>The next run reads the results as results. A client that posts the thread as it was given it posts them too, and
+<a href="#which-run-a-resume-continues"><code>resume/&lt;run_id&gt;/</code></a> of that run adds them to a post that lacks them, until another run is
+saved: after that, post the results yourself. Where the post asks a stored prompt again, they go with the answer it
+replaces. The event stream of <code>threads/&lt;id&gt;/events/</code> ends with them, less their <code>error</code>, which that event has no field
+for. Its JSON page does not have them.</p>
+<p>Until the next run, the thread of a <a href="../detached-runs/">detached run</a> is still listed as <code>waiting</code>, with an <code>interrupts</code> entry
+for each call the run left, answered here or not. Go by <code>stopped</code> and the <code>messages</code> of the thread.</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a body that is not of this form, or that has a <code>title</code> too</td>
+<td><code>400 {"error"}</code></td>
+</tr>
+<tr>
+<td>a result for a call that the run did not leave open, or that has another result by now</td>
+<td><code>400 {"error", "calls", "thread_id"}</code>, and nothing of the post is stored</td>
+</tr>
+<tr>
+<td>a thread that does not exist, or is another person's</td>
+<td><code>404 {"error": "not found"}</code></td>
+</tr>
+<tr>
+<td><code>run_id</code> is not the thread's last run, or that run goes on, failed or timed out, which only a run store tells, and one whose server was killed before it stored the end counts as failed; or your code changed how the thread ends, or took out <a href="../configuration/#what-the-server-records-in-a-stored-thread">the record of the run</a></td>
+<td><code>409 {"error", "thread_id"}</code></td>
+</tr>
+<tr>
+<td>the run waits on an approval or a question, or left no call open</td>
+<td><code>409 {"error", "thread_id"}</code></td>
+</tr>
+</tbody>
+</table>
+<p>The same post sent again answers the same and changes nothing. Await the answer before you send the next run, or that run can save the
+thread without the results. A server from before 0.145.0 answers <code>400</code>, as for a rename
+without a title.</p>
 <h3 id="a-ready-made-durable-store">A ready-made durable store<a class="headerlink" href="#a-ready-made-durable-store" title="Permanent link">&para;</a></h3>
 <p>For cross-device, per-user history without writing your own model, opt into the
 <code>django_spec_agents.contrib.store</code> app: add <code>"django_spec_agents.contrib.store"</code> to

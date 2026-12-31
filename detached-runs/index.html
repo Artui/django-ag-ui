@@ -1855,7 +1855,8 @@ gives <code>interrupted</code>.</p>
 deletion of the stored thread does not show. Once the run has ended, the opening follows the
 stored thread:</p>
 <ul>
-<li><strong>A deleted thread's earlier turns do not come back.</strong> The replay shows the run's own new
+<li><strong>A deleted thread's earlier turns do not come back.</strong> <code>DefaultConversationStore</code> deletes the
+  log too, so nothing is replayed. With a store that leaves it, the replay shows the run's own new
   turn (the messages after the last answer the client posted) and what the run did. A run whose
   save failed, on a thread with no row, reads the same. <code>thread_activity_source=</code> is not asked
   for either.</li>
@@ -1871,6 +1872,8 @@ stored thread:</p>
 <li>A message added after the run's answer comes before that answer.</li>
 </ul>
 </li>
+<li><strong>Results <a href="../concepts/#a-run-that-met-the-pages-limit">a page stored as it stopped at its limit</a> end the replay</strong>, after what
+  the run did.</li>
 </ul>
 <p>A mount with no conversation store has no row to follow, so its replays always open with the
 logged thread.</p>
@@ -1947,8 +1950,11 @@ opens from the stored thread. If the run is killed, a resume of it can lose
 <a href="../stored-threads/#what-is-still-lost">parts of earlier turns</a>.</p>
 <p>During a rolling deploy, or after a rollback, a server still on 0.130.0 sends the new entry to
 the thread's owner with the run's other events, on the JSON page too.</p>
-<p><strong>Deleting a thread does not delete its runs' logs.</strong> After a deletion, this package still serves
-the thread's owner the last run, until its log is pruned:</p>
+<p><strong>Deleting a thread in <code>DefaultConversationStore</code> also deletes its runs' logs and step snapshots</strong>, once the owner has
+no other conversation with that id in any scope. A live run keeps its own. See <a href="https://artui.github.io/django-spec-agents/storage/#what-deleting-a-conversation-removes">What deleting a conversation
+removes</a>.</p>
+<p><strong>A conversation store of your own deletes neither.</strong> After a deletion there, and for a run that was live when its
+thread was deleted, this package still serves the thread's owner the last run, until its log is pruned:</p>
 <ul>
 <li>The stream sends that run's new turn and its events.</li>
 <li>The JSON page sends the same, with the new turn in the <code>input</code> of <code>RUN_STARTED</code>.</li>
@@ -1959,11 +1965,14 @@ the stream sends the logged thread too.</p>
 <p>If you must erase what a person deletes:</p>
 <ul>
 <li>Schedule the command, with an <code>--older-than</code> within the time you have to erase it. To erase at
-  once, delete the thread's <code>StoredRunLog</code> rows, by <code>owner_id</code> and <code>thread_id</code>.</li>
+  once, with a conversation store of your own, call django-spec-agents' <code>delete_thread_records</code> after the deletion. It
+  covers <code>DefaultRunStore</code> and <code>DefaultStepStore</code>.</li>
+<li>Threads deleted before django-spec-agents 0.77.0 left their logs and snapshots. The page above has a loop that
+  removes them.</li>
 <li>Cancel a live run and let it end before you delete its thread. A run that ends after the
   deletion saves the thread again.</li>
 <li>Remember the other copies. A step store's snapshots hold the run's history too, and the command
-  does not touch them.</li>
+  does not touch them. A step store of your own needs its own deletion.</li>
 </ul>
 <h3 id="upgrading-to-01440">Upgrading to 0.144.0<a class="headerlink" href="#upgrading-to-01440" title="Permanent link">&para;</a></h3>
 <p>Since 0.131.0 each run's log holds a copy of the thread the run began on. For an older log, a resume used to work the
@@ -2094,7 +2103,7 @@ and its <code>retry_after</code> in seconds. Nothing starts it later by itself. 
 </tr>
 <tr>
 <td>Work a named agent does</td>
-<td>The item ends <code>failed</code>, with the error's name in its <code>reason</code>. Its parent thread is sent no report.</td>
+<td>The item ends <code>failed</code>, with the error's name in its <code>reason</code>. Its parent thread is sent one report, that it failed and that none of it was done.</td>
 </tr>
 </tbody>
 </table>

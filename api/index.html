@@ -16515,8 +16515,11 @@ pydantic-ai-harness's tool guardrail and tool-call judge are innermost,
 so either may sort after audit.</p>
 <p>Recording is <strong>non-raising</strong>. A sink that throws is caught and logged to the
 <code>django_pydantic_agent.audit</code> Python logger, so a broken audit backend
-costs audit records rather than the run. Audit's own error hook re-raises
-what it is handed, and the exception the run sees is never changed by it.</p>
+costs audit records rather than the run. For a connector's tool that line has
+the error's class names and where it was raised, with no message or
+traceback, since either can quote a URL that holds a key. Audit's own error
+hook re-raises what it is handed, and the exception the run sees is never
+changed by it.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -17244,7 +17247,8 @@ and for a widget's call that was refused before anything cleared it.</p>
 
         <p>Writes audit events to the Python <code>logging</code> framework.</p>
 <p>Successful invocations log at <code>INFO</code>; failures log at <code>WARNING</code>
-with the error message included.</p>
+with the error message included. A connector's failed call logs only the
+error's class names: its message can quote a URL that holds a key.</p>
 
 
 
@@ -17914,8 +17918,9 @@ as a set, and a <code>limit</code> of zero or more.</p>
 <li><code>GET    &lt;prefix&gt;threads/</code>       → the user's threads, <strong>metadata only</strong>
   (<code>{"threads": [...]}</code>);</li>
 <li><code>GET    &lt;prefix&gt;threads/&lt;id&gt;/</code>  → that thread's messages
-  (<code>{"thread_id", "messages"}</code>);</li>
-<li><code>PATCH  &lt;prefix&gt;threads/&lt;id&gt;/</code>  → rename (body <code>{"title": "..."}</code>);</li>
+  (<code>{"thread_id", "messages"}</code>, and <code>stopped</code> where the page stored one);</li>
+<li><code>PATCH  &lt;prefix&gt;threads/&lt;id&gt;/</code>  → rename (body <code>{"title": "..."}</code>), or store why the
+  page started no further run (body <code>{"stopped": {...}, "results": [...]}</code>);</li>
 <li><code>DELETE &lt;prefix&gt;threads/&lt;id&gt;/</code>  → delete the thread (<code>204</code>).</li>
 </ul>
 <p>Every operation is scoped to the acting user: the store filters by owner, so
@@ -18442,9 +18447,10 @@ chain keeps its lineage, or its next run would act as the person alone.</p>
 <p>Override <code>conversation_deleted</code> and <code>conversation_unlinked</code> to change rows of your
 own in the same transaction. A deleted thread's attachments go when the outermost
 transaction commits, so a delete that is rolled back keeps them.</p>
-<p>Deleting the owner's last thread with an id, in any scope, also ends the wait a
-<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.contrib.store.default_run_store.DefaultRunStore"><code>DefaultRunStore</code></a>
-holds for that id: its run can no longer be resumed, and its logs are pruned by age.</p>
+<p>Deleting the owner's last thread with an id, in any scope, also deletes what the runs of
+that id stored: their steps, their logs, the wait of a parked one, and the messages queued
+for the thread. None can be resumed afterwards. A run that is live goes on and keeps its
+own rows, and approval claims stay.</p>
 <p>It is a <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.SearchableConversationStore"><code>SearchableConversationStore</code></a>
 too: <code>list_by_ids</code> and <code>list_by_title</code> are one query each, however many threads the
 owner has. A title is matched ignoring case as the database folds it, which on SQLite
@@ -18667,7 +18673,8 @@ one. A <code>run_id</code> refused there is reported at the length the client se
 against the room the prefix leaves.</p>
 <p>So are <code>claim_approval</code>, <code>release_approval</code> and <code>settle_approval</code>, over a store that
 hands an approval to one run, with the prefix on the run that asked and the one that answers,
-and <code>reopen_approval</code> over a store that has that too.</p>
+and <code>reopen_approval</code> over a store that has that too. <code>list_newest_runs</code> is forwarded
+the same way, with the prefix in the query, so its limit counts this scope's runs only.</p>
 <p><strong>Opt in explicitly.</strong> A transport does not wrap by itself: doing so from its
 namespace would orphan every run an existing single-endpoint project had
 already recorded, the moment it set one. For the same reason, adding a scope
