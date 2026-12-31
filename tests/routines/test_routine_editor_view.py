@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -33,7 +33,7 @@ from django_spec_agents.routines import (
     RoutineSweep,
     due_routines,
 )
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai_harness.step_persistence import RunRecord, StepEvent
@@ -273,7 +273,7 @@ def test_a_put_adding_a_tool_the_mount_does_not_offer_is_a_400() -> None:
     body = {**_DRAFT, "preapprovedTools": ["wipe_disk", "format_disk"]}
     response = _call("routine", ann, "put", body, routine_id=str(mine.pk))
     assert response.status_code == 400
-    assert "format_disk" in _json(response)["error"]
+    assert "format_disk" in _valid("error", response)["error"]
 
 
 def test_run_now_enqueues_a_firing_into_a_fresh_thread(queue: FakeQueue) -> None:
@@ -514,7 +514,7 @@ def test_a_routine_never_fired_has_no_runs() -> None:
 def test_a_broken_create_is_a_400(body: Any, status: int) -> None:
     response = _call("routines", person("ann"), "post", body)
     assert response.status_code == status
-    assert "error" in _json(response)
+    assert "error" in _valid("error", response)
 
 
 _LONG = "n" * (MAX_ROUTINE_NAME_LENGTH + 1)
@@ -560,7 +560,7 @@ def test_a_refusal_says_which_field_broke_which_rule(
 
 def test_a_draft_field_is_named_by_its_key_on_the_wire() -> None:
     view, defaults = _routes(id="a" * 256)["routines"]
-    refused = _json(view(request_as(person("ann"), "post", _DRAFT), **defaults))
+    refused = _valid("error", view(request_as(person("ann"), "post", _DRAFT), **defaults))
     assert (refused["field"], refused["code"]) == ("agentId", "agent_too_long")
 
 
@@ -581,14 +581,27 @@ def test_a_policys_own_refusal_sends_what_it_was_given(
 
     monkeypatch.setattr(TeamRoutinePolicy, "can_write", refuse)
     response = _call("routines", person("ann"), "post", _DRAFT)
-    assert (response.status_code, _json(response)) == (400, body)
+    assert (response.status_code, _valid("error", response)) == (400, body)
+
+
+@pytest.mark.parametrize("wrong", [{"field": 6}, {"code": 6}, {"params": [6]}])
+def test_the_contract_refuses_a_400_whose_field_code_or_params_has_the_wrong_type(
+    wrong: dict[str, Any],
+) -> None:
+    response = _call("routines", person("ann"), "post", {**_DRAFT, "name": _LONG})
+    assert response.status_code == 400
+    refused = _valid("error", response)
+    assert refused.keys() == {"error", "field", "code", "params"}
+    response.content = json.dumps({**refused, **wrong}).encode()
+    with pytest.raises(ValidationError, match="is not of type"):
+        _valid("error", response)
 
 
 @pytest.mark.parametrize("value", [5, "look"])
 def test_a_grant_that_is_not_a_list_is_a_400_naming_the_field(value: Any) -> None:
     response = _call("routines", person("ann"), "post", {**_DRAFT, "preapprovedTools": value})
     assert response.status_code == 400
-    assert "'preapprovedTools' must be a list" in _json(response)["error"]
+    assert "'preapprovedTools' must be a list" in _valid("error", response)["error"]
 
 
 def test_a_body_that_is_not_json_is_a_400() -> None:
@@ -597,7 +610,7 @@ def test_a_body_that_is_not_json_is_a_400() -> None:
     request.user = person("ann")
     response = view(request)
     assert response.status_code == 400
-    assert _json(response) == {
+    assert _valid("error", response) == {
         "error": "The request body must be a JSON object.",
         "code": "body_malformed",
     }
@@ -608,7 +621,7 @@ def test_a_patch_without_a_boolean_is_a_400() -> None:
     mine = routine(ann)
     response = _call("routine", ann, "patch", {"enabled": "no"}, routine_id=str(mine.pk))
     assert response.status_code == 400
-    refused = _json(response)
+    refused = _valid("error", response)
     assert (refused["field"], refused["code"]) == ("enabled", "enabled_malformed")
 
 
@@ -993,6 +1006,15 @@ def test_the_newest_run_says_how_it_ended_and_no_earlier_one_does(
         },
         {"threadId": "t0", **_UNTIMED},
     ]
+
+
+def test_the_contract_refuses_an_outcome_it_does_not_name(telling: FakeOutcomeQueue) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1")
+    telling.states["job-1"] = FiringState.FINISHED
+    telling.outcomes["job-1"] = cast(RunOutcome, "skipped")
+    with pytest.raises(ValidationError, match="'skipped' is not one of"):
+        _shown(_timed(), ann, mine)
 
 
 def test_a_firing_that_failed_before_it_had_a_thread_says_so(telling: FakeOutcomeQueue) -> None:
