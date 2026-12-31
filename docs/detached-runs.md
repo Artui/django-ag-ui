@@ -446,7 +446,10 @@ A resume that leaves a call unanswered is a `400` naming those calls in `unanswe
 before the thread is claimed, so the park stands and a full answer can follow; so is an
 answer to some of a parked thread's calls on the plain route.
 The mount saves the messages of a run that ends on open calls. For a parked run the
-route loads them only while the run store shows that run as its thread's `waiting` run.
+route loads them only while the run store shows that run as its thread's `waiting` run,
+or as its last run with no end recorded: a server that is killed just after a run asked
+leaves the thread `failed` with the reason `interrupted`, and
+[the answer is still taken](tool-approval.md#a-question-whose-run-was-killed).
 Any other run id is resumed from its last settled step or, where the post answers the
 browser calls a connected client's run ended on, [from those
 calls](concepts.md#conversation-persistence). One with neither answers `404`, and an

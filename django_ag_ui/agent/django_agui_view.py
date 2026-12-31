@@ -49,8 +49,10 @@ from django_spec_agents.persistence.types.attachment_store import AttachmentStor
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.types.run_end_reason import RunEndReason
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.run_store import RunStore
+from django_spec_agents.persistence.types.thread_run_state import ThreadRunState
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from django_spec_agents.persistence.utils import owner_id_for
 from django_spec_agents.policy.audit.null_audit_logger import NullAuditLogger
@@ -114,6 +116,7 @@ from django_ag_ui.agent.unheld_approvals import unheld_approvals
 from django_ag_ui.agent.unshown_ids import unshown_ids
 from django_ag_ui.agent.utils import (
     IDENTIFIER_TOO_LONG_CODE,
+    WAITING_MARK,
     a2ui_validator,
     answered_calls,
     claim_headless,
@@ -530,7 +533,8 @@ class DjangoAGUIView:
         message_history, source_messages, goes_on_from = prepared
         stored = await self._stored_conversation(request, run_input.thread_id)
         if await self._lost_its_chain(stored, run_input.thread_id) or (
-            stored is None and await self._answers_a_lost_thread(request, run_input, parked)
+            stored is None
+            and await self._answers_a_lost_thread(request, run_input, parked, message_history)
         ):
             body = {"error": "that thread cannot be run", "thread_id": run_input.thread_id}
             return JsonResponse(body, status=409)
@@ -803,7 +807,11 @@ class DjangoAGUIView:
         )
 
     async def _answers_a_lost_thread(
-        self, request: HttpRequest, run_input: Any, parked: bool
+        self,
+        request: HttpRequest,
+        run_input: Any,
+        parked: bool,
+        history: list[Any] | None = None,
     ) -> bool:
         """Whether a deleted thread's parked call is answered: its limits went with the thread."""
         kept = not isinstance(self._conversation_store, NullConversationStore)
@@ -812,6 +820,8 @@ class DjangoAGUIView:
         runs = self._owning_store(request)
         if parked or runs is None or not answered_calls(run_input):
             return parked
+        if not _asked_in(history or []).isdisjoint(answered_calls(run_input)):
+            return True
         thread_id = run_input.thread_id
         state = await runs.get(thread_id, request=request)
         if state is not None and state.status is ThreadRunStatus.WAITING:
@@ -939,12 +949,23 @@ class DjangoAGUIView:
     ) -> tuple[str | None, list[ToolCallPart]]:
         runs = self._owning_store(request)
         state = None if runs is None else await runs.get(thread_id, request=request)
-        if state is None or not self._hands_out(request):
+        if state is None or (answered and not self._hands_out(request)):
             return None, []
         assert self._step_store is not None
         asked_by, held = await held_approvals(self._step_store(request), thread_id, answered)
-        # With no run since the one that asked, nothing took its approvals, so none is given back.
-        return (None, []) if asked_by == state.last_run_id else (asked_by, held)
+        # With no run since the one that asked, none is given back, unless no park was recorded.
+        if asked_by == state.last_run_id and not await self._was_killed(request, state):
+            return None, []
+        return asked_by, held
+
+    async def _was_killed(self, request: HttpRequest, state: ThreadRunState) -> bool:
+        """Whether no end of the last run was recorded, and its thread was not deleted since."""
+        if state.reason is not RunEndReason.INTERRUPTED:
+            return False
+        store = self._conversation_store
+        return isinstance(store, NullConversationStore) or await store.exists(
+            state.thread_id, request=request
+        )
 
     def _hands_out(self, request: HttpRequest) -> bool:
         """Whether the step store hands an approval to one run, which it may not be able to."""
@@ -990,6 +1011,9 @@ class DjangoAGUIView:
             return None, None, None
         loaded = await self._load_resume_history(request, run_input, resume_from, parked=parked)
         if loaded is None:
+            holder = await self._holder(request, run_input)
+            if holder is not None:
+                return _busy(run_input.thread_id, holder)
             return JsonResponse({"error": "no resumable run", "run_id": resume_from}, status=404)
         message_history, source_thread_id = loaded
         if await self._would_overwrite_another_thread(
@@ -1009,6 +1033,14 @@ class DjangoAGUIView:
             starts = (*left.starts, *mark.starts)
             left = replace(left, changed=mark.changed, starts=starts)
         return message_history, row, left
+
+    async def _holder(self, request: HttpRequest, run_input: Any) -> str | None:
+        """The run that holds the thread of an answer: it may yet store the call it asked."""
+        runs = self._owning_store(request)
+        if runs is None or not answered_calls(run_input):
+            return None
+        state = await runs.get(run_input.thread_id, request=request)
+        return None if state is None else state.active_run_id
 
     async def _run_thread(
         self,
@@ -1862,6 +1894,12 @@ def _ran(event: dict[str, Any]) -> bool:
 
 def _pending(messages: Sequence[ModelMessage]) -> set[str]:
     return {call.tool_call_id for call in pending_tool_calls(messages)}
+
+
+def _asked_in(history: Sequence[ModelMessage]) -> set[str]:
+    """The calls the last response of ``history`` is marked as waiting on."""
+    last = next((m for m in reversed(history) if isinstance(m, ModelResponse)), None)
+    return set() if last is None else {*(last.metadata or {}).get(WAITING_MARK, ())}
 
 
 def _naming(run_input: Any, answers_run: str | None) -> Any:

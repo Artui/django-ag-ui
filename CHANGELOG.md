@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply, `threads/<id>/` already lists its prompt. It needs no migration. See
   [Which run a resume continues](https://artui.github.io/django-ag-ui/concepts/#which-run-a-resume-continues).
 
+- **A question can be answered after the server was killed as it asked it.** The person sees a question or an approval just
+  before the server records that the thread waits. If the server was killed in between, on a mount with a
+  `run_store=` and for a signed-in user, a resume with the answer was a `404`. Where the run had finished a step before it
+  asked, the answer was dropped with a warning or the resume ended in `RUN_ERROR`. Now the answer, the approval or the denial is taken and
+  the run goes on, as it did without a `run_store=`. An approval still runs its call once, and never after a denial.
+
+  The killed run holds its thread for up to 30 seconds. An answer sent in that time gets a `409` that names the run, where it
+  could be a `404`: send it again after that. It needs no migration. See
+  [A question whose run was killed](https://artui.github.io/django-ag-ui/tool-approval/#a-question-whose-run-was-killed).
+
 ## [0.145.0] — 2026-12-31
 
 ### Added

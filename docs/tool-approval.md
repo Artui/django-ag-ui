@@ -349,6 +349,17 @@ runs or is queued, and the call stays open for a resume of the right run. A resu
 that answers no waiting call goes on from that run, and the thread then no longer waits. This needs a
 `run_store=` and a signed-in user.
 
+<a id="a-question-whose-run-was-killed"></a>
+
+**A question whose run was killed can be answered all the same.** The person sees a question or an approval a moment
+before the server records that the thread waits for it. If the server stops in between, the thread reads as `failed` with
+the reason `interrupted`, not as waiting. A resume of that run with the answer, the approval or the denial is
+taken as if the thread waited, and so is an approval or a denial in a post of the whole thread. The dead run holds the thread for up to
+30 seconds more, and an answer sent meanwhile gets the `409` that names it: send it again after that. This needs a `step_store=`
+that keeps the call, and for an approval beside a `run_store=` one that
+[hands it to one run](#one-approval-runs-a-call-once). It does not bring back a wait that was recorded and then ended:
+once another run took it, or it was cleared or its thread deleted, the answer gets the `404`.
+
 **A resume of a [parked run](detached-runs.md#a-run-that-parks) is checked before it starts.** Each
 call it approves has to be one that run is waiting to have approved, and each call it denies has to be
 one that run left open. An approval of a call that waits for a result, and either answer for one that
@@ -418,7 +429,7 @@ Three kinds of mount do not have all of this:
   methods of django-spec-agents' `ApprovalClaiming`. Two approvals sent at the same moment both run the
   call there, and a resume can approve a call that was denied. A resume of a call that already ran, or
   failed, still gets the `404`, as the step store's record of the call shows it. Beside a `run_store=`, two approvals
-  still run the call once, and a run that ends gives none back. A store with those three
+  still run the call once, and a run that ends gives none back, so an approval that a killed run asked for gets the `404`. A store with those three
   but without `reopen_approval` has the rules above, except that an approval whose run is stopped while it
   is being settled is used up.
 - **An anonymous caller whose step store records nothing.** The approval is taken as it was sent, each

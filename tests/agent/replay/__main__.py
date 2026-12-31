@@ -16,7 +16,7 @@ from tests.agent.replay.decided import DECIDED
 from tests.agent.replay.lost_host_change import lost_host_change
 from tests.agent.replay.make_sequence import MODES, make_sequence
 from tests.agent.replay.told_story import told_story
-from tests.agent.replay.verdict import Verdict
+from tests.agent.replay.verdict import Verdict, took
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SHARDS = 4
@@ -79,9 +79,12 @@ def _named(names: set[str]) -> str:
 def _parted(plays: Plays, names: set[str]) -> list[str]:
     groups: dict[str, set[str]] = {}
     for name in names:
-        pair = zip(plays[name]["killed"], plays[name]["saved"], strict=False)
-        killed, saved = next((a["took"], b["took"]) for a, b in pair if a["took"] != b["took"])
+        both = zip(plays[name]["killed"], plays[name]["saved"], strict=False)
+        killed, saved = next(
+            pair for pair in ((took(a), took(b)) for a, b in both) if len({*pair}) > 1
+        )
         why = re.sub(r"Message \S+", "Message ID", f"killed {killed}; saved {saved}")
+        why = re.sub(r"past r\d+", "past a run that left steps", why)
         groups.setdefault(why, set()).add(name)
     return [f"  {len(named)} {why}: {_named(named)}" for why, named in sorted(groups.items())]
 
@@ -111,7 +114,10 @@ def _report(result: Comparison, against: str, before: Plays, now: Plays) -> str:
     )
     lines += ["Changes of a host that a later run loses now:", *(_host_changes(now) or ["  none"])]
     apart = result.now[Verdict.APART]
-    lines += ["Not compared now, as only one of the two plays was refused:", *_parted(now, apart)]
+    lines += [
+        "Not compared now, as only one of the two plays was refused a run or a resume:",
+        *_parted(now, apart),
+    ]
     lines.append(f"Different from {against}: {_named(set(result.changed))}")
     lines += [f"  {name} {'; '.join(found)}" for name, found in result.changed.items()]
     return "\n".join(lines)
