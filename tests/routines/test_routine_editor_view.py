@@ -18,6 +18,7 @@ from django_spec_agents import ToolGuard, ToolGuardConfig
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
+from django_spec_agents.contrib.store.models import StoredRun
 from django_spec_agents.headless.types.firing_queue import FiringQueue
 from django_spec_agents.headless.types.firing_state import FiringState
 from django_spec_agents.headless.types.outcome_firing_queue import OutcomeFiringQueue
@@ -37,7 +38,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai_harness.step_persistence import RunRecord, StepEvent
 
-from django_ag_ui import AGUIServer
+from django_ag_ui import AGUIServer, ScopedStepStore
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.routines.routine_editor_view import RoutineEditorView
@@ -52,6 +53,8 @@ from tests.routineapp.people import (
     request_as,
     routine,
 )
+from tests.rows_read import rows_read
+from tests.unlimited_store import UnlimitedStore
 
 pytestmark = pytest.mark.django_db
 
@@ -895,14 +898,14 @@ def test_a_sweep_passes_over_a_routine_deleted_after_it_was_found_due(
 _EIGHT = datetime(2026, 11, 23, 8, 0, tzinfo=UTC)
 
 
-def _timed() -> RoutineEditorView:
+def _timed(step_store: Any = DefaultStepStore) -> RoutineEditorView:
     return RoutineEditorView(
         TeamRoutine,
         agent_id="helper",
         guard=ToolGuard(_registry(), config=ToolGuardConfig()),
         tool_defs=lambda request: [],
         conversation_store=DefaultConversationStore(),
-        step_store=DefaultStepStore,
+        step_store=step_store,
     )
 
 
@@ -1065,14 +1068,43 @@ def test_a_queue_without_the_method_adds_nothing(queue: FakeQueue) -> None:
     assert _shown(_timed(), ann, mine) == [expected]
 
 
-def test_a_firing_without_a_thread_takes_no_time_from_a_run_without_one() -> None:
+@pytest.mark.parametrize("wrap", [lambda store: store, UnlimitedStore])
+def test_a_firing_without_a_thread_takes_no_time_from_a_run_without_one(wrap: Any) -> None:
     ann = person("ann")
     mine = routine(ann, last_run_id="job-1")
     _record_run(ann, "loose", None, _EIGHT)
-    assert _shown(_timed(), ann, mine) == [{"runId": "job-1", "threadId": None, **_UNTIMED}]
+    view = _timed(lambda request: wrap(DefaultStepStore(request)))
+    assert _shown(view, ann, mine) == [{"runId": "job-1", "threadId": None, **_UNTIMED}]
 
 
-def test_listing_more_runs_asks_no_more_queries() -> None:
+def test_the_runs_of_other_threads_cost_no_rows_and_no_queries() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-0", last_thread_id="t0")
+    for n in range(2):
+        _fired(ann, (f"t{n}", str(mine.pk)))
+        _record_run(ann, f"r{n}", f"t{n}", _EIGHT + timedelta(days=n))
+    costs = []
+    for others in (range(1), range(1, 30)):
+        for n in others:
+            _record_run(ann, f"other-{n}", f"o{n}", _EIGHT + timedelta(hours=n))
+        with CaptureQueriesContext(connection) as queries, rows_read(StoredRun) as read:
+            runs = _shown(_timed(), ann, mine)
+        assert None not in [run["startedAt"] for run in runs]
+        costs.append((len(runs), len(read), len(queries)))
+    assert costs[0][:2] == (2, 2)
+    assert costs[0] == costs[1]
+
+
+def test_a_firing_without_a_thread_reads_no_runs() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1")
+    _record_run(ann, "other", "o1", _EIGHT)
+    with rows_read(StoredRun) as read:
+        assert len(_shown(_timed(), ann, mine)) == 1
+    assert read == []
+
+
+def test_each_run_listed_costs_one_query_more() -> None:
     ann = person("ann")
     mine = routine(ann, last_run_id="job-0", last_thread_id="t0")
     counts = []
@@ -1081,11 +1113,58 @@ def test_listing_more_runs_asks_no_more_queries() -> None:
             _fired(ann, (f"t{n}", str(mine.pk)))
             _record_run(ann, f"r{n}", f"t{n}", _EIGHT + timedelta(days=n))
         with CaptureQueriesContext(connection) as queries:
-            runs = _shown(_timed(), ann, mine)
-        assert None not in [run["startedAt"] for run in runs]
-        counts.append((len(runs), len(queries)))
-    assert [shown for shown, _ in counts] == [2, 12]
-    assert counts[0][1] == counts[1][1]
+            counts.append((len(_shown(_timed(), ann, mine)), len(queries)))
+    [(few, before), (many, after)] = counts
+    assert (few, many, after - before) == (2, 12, 10)
+
+
+@pytest.mark.parametrize("scope", [None, "ours", "theirs"])
+def test_the_run_times_are_those_a_store_without_the_limited_read_gives(scope: str | None) -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    _fired(ann, ("t0", str(mine.pk)))
+    shared: dict[str | None, Any] = {None: DefaultStepStore}
+    for name in ("ours", "theirs"):
+        shared[name] = ScopedStepStore(DefaultStepStore, scope=name)
+    for hours, factory in enumerate(shared.values()):
+        for n in range(2):
+            at = _EIGHT + timedelta(days=n, hours=hours)
+            store = factory(request_as(ann))
+            for run_id, start in ((f"r{n}", at), (f"reply{n}", at + timedelta(minutes=30))):
+                record = RunRecord(run_id=run_id, conversation_id=f"t{n}", started_at=start)
+                async_to_sync(store.register_run)(record)
+            ended = StepEvent(
+                run_id=f"r{n}",
+                kind="run_completed",
+                step_index=0,
+                timestamp=at + timedelta(minutes=5),
+            )
+            async_to_sync(store.append_event)(ended)
+    factory = shared[scope]
+    runs = _shown(_timed(factory), ann, mine)
+    assert runs == _shown(_timed(lambda request: UnlimitedStore(factory(request))), ann, mine)
+    hour = 8 + list(shared).index(scope)
+    assert [(run["startedAt"], run["finishedAt"]) for run in runs] == [
+        (f"2026-11-24T{hour:02}:00:00+00:00", f"2026-11-24T{hour:02}:05:00+00:00"),
+        (f"2026-11-23T{hour:02}:00:00+00:00", None),
+    ]
+
+
+def test_a_store_without_the_limited_read_is_read_once() -> None:
+    ann = person("ann")
+    mine = routine(ann, last_run_id="job-1", last_thread_id="t1")
+    _fired(ann, ("t0", str(mine.pk)))
+    asked: list[dict[str, Any]] = []
+
+    class _Noting(DefaultStepStore):
+        list_newest_runs = None
+
+        async def list_runs(self, **narrowed: Any) -> list[RunRecord]:
+            asked.append(narrowed)
+            return await super().list_runs(**narrowed)
+
+    _shown(_timed(_Noting), ann, mine)
+    assert asked == [{}]
 
 
 async def _calls_drop_table(messages: list[ModelMessage], info: AgentInfo) -> Any:

@@ -1197,16 +1197,16 @@ The maximum number of runs `runs/` returns in one call, newest first. Defaults t
 `50`; set `0` to disable the cap.
 
 Much tighter than `THREAD_LIST_LIMIT` because the rows cost far more. A thread
-row is metadata the store already has; a run row is a `latest_snapshot` call —
-one query per run — whose whole message list stays resident while the response
-is built, since the row's `continuable` flag and its `preview` are both read
-from it. Left unbounded, one `GET runs/` on an account with a long history is
-`1 + N` queries and `N` transcripts in memory.
+row is metadata the store already has; a run row needs the run's latest snapshot,
+whose whole message list stays resident while the response is built, since the
+row's `continuable` flag and its `preview` are both read from it.
 
-The cap is applied **before** those snapshot loads, so the runs it drops cost
-nothing. The store's own `list_runs` is still unbounded — the `pydantic-ai-harness`
-step-store protocol has no limit to pass — so what this bounds is the expensive
-half.
+`DefaultStepStore` reads only the runs the cap keeps, in two queries, however many
+the owner has. So does any store with its `list_newest_runs`, which the
+`pydantic-ai-harness` step-store protocol does not have. From a store without it,
+all of the owner's runs are read and the cap is applied **before** the snapshots are
+loaded, one `latest_snapshot` call per run it keeps. With `0`, every store is read
+that way, with no cap: `1 + N` queries and `N` transcripts in memory.
 
 Unlike `threads/` there is no `?limit=` on this route: the protocol offers no
 offset either, so a smaller page would only be a client asking for less of a
