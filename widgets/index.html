@@ -1251,6 +1251,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-the-answer-lists" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the answer lists
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-an-open-page-sees" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1741,6 +1752,17 @@
     <span class="md-ellipsis">
       
         What is refused
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-answer-lists" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the answer lists
       
     </span>
   </a>
@@ -2571,17 +2593,48 @@ when:</p>
 <li>the person edited the arguments on the card. The agent has to call again, so the person sees a card for them;</li>
 <li>a value the widget refreshes is still in the drawing's data and would stop refreshing, because no call of this
   chat gave it. The answer names it. One the drawing leaves out is dropped;</li>
-<li>a button that worked is still drawn and no tool could be bound to it. The answer names it;</li>
+<li>a button that worked is still drawn and no tool could be bound to it. The answer names it. A component that
+  keeps its id is the same button, so giving it another action does not get past this;</li>
 <li>the model failed or ran out of time, or the throttle is spent;</li>
 <li>the save itself is refused, a frozen path on a shared widget for example;</li>
 <li>the widget changed while the recipe was written. The row is locked and compared before the write.</li>
 </ul>
+<h3 id="what-the-answer-lists">What the answer lists<a class="headerlink" href="#what-the-answer-lists" title="Permanent link">&para;</a></h3>
+<p>An update that is written answers with the widget's <code>id</code>, <code>title</code> and new <code>version</code>. A key is added for each
+of these that has something to list:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it lists</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>noLongerBound</code></td>
+<td>The data paths the old widget refreshed that the new one does not refresh there. The value was dropped, moved or written as text in a component</td>
+</tr>
+<tr>
+<td><code>newlyFrozen</code></td>
+<td>The data paths that are frozen now, where neither the path nor one around it was before</td>
+</tr>
+<tr>
+<td><code>newlyUnbound</code></td>
+<td>The actions the new drawing sends that no tool is bound to and that the old one did not send. A click on such a button does nothing</td>
+</tr>
+</tbody>
+</table>
 <div class="admonition note">
 <p class="admonition-title">A value that moves is not followed</p>
-<p>A path counts as lost when the new data still holds it and the new recipe freezes that path, one inside
-it or one around it. A value the agent moves to a new path and leaves frozen there, or writes as text
-in a component, is not caught while another stays bound or a button still works. The
-agent's answer lists the paths that are frozen now and were not before, as <code>newlyFrozen</code>.</p>
+<p>A path counts as lost, and the update is refused, when the new data still holds it and the new recipe
+freezes that path, one inside it or one around it. A value the agent moves to another path and leaves
+frozen there, or writes as text in a component, is not refused while another stays bound or a button still
+works. <code>noLongerBound</code> lists the path it left. It lists that path too when the value is refreshed at its new one.</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">A button under a new component id is a new button</p>
+<p>Nothing tells it from one the person asked to add, so it is not refused when no tool could be bound to it.
+<code>newlyUnbound</code> lists its action. A snapshot binds nothing, so each new action in one is listed.</p>
 </div>
 <h3 id="what-an-open-page-sees">What an open page sees<a class="headerlink" href="#what-an-open-page-sees" title="Permanent link">&para;</a></h3>
 <p>An open page is told the new <code>version</code> at its next refresh, and one with a web component that follows

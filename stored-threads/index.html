@@ -1263,13 +1263,60 @@ steps. The model's history decides only what the model reads, so a compaction ch
 request records it. Where a compaction removed that request, or left a summary ahead of it, which may tell of what is
 cut, the model reads the row up to the prompt instead. With no row, or where a call ahead of the prompt still waits, the
 history is cut at that request, if it still holds it, and the summary stays.</p>
+<p>So can a host that rewords or deletes a prompt or an answer. <code>split_saved_run</code> compares the row with what its last run
+stored, and <code>with_host_changes</code> makes the same change in the history of the run that is resumed. Where a summary may tell
+of the old text, or the history no longer says which text it was, the model reads the row instead, less what the host
+added, and a later compaction sums that up. The history records each change it follows, so that the row is not read again
+on the next run. A call and its result stay in the history together, since a model is refused one without the other,
+and go together where the row is read and no prompt is left ahead of them. A deleted answer that led to no call
+takes its reasoning with it. A prompt or an answer that the host added is not sent.</p>
+<p>With the first prompt gone, a call can open the history, and a sliding window then keeps its result, which was sent beside
+the next prompt, and drops the call. No run is resumed from such a history, and one resumed from before it would lose
+the turns between. So <code>drop_lone_results</code> takes the result out ahead of the run's next step.</p>
 <p>The row is saved twice in a run: once the run has a first step to resume it from, with the new turn, and as it ends,
 with the steps. <code>OnceResumable</code> finds that first step. It is not sooner, because a run killed before it cannot be
 resumed: the client goes on from the run before, and the row still has to be that run's. A run that was killed later
 missed the second save. It differs from a saved one only in where its steps come from: its log, not the row.</p>
-<p>A run that resumes nothing begins the thread from its post. Where the post holds neither the first message of the row
-nor an answer of it, that would replace a thread the client never showed it holds, so the first save is left out and
-only the run's end replaces the row. If the run is killed, the row stays, and a resume of it reads its log.</p>
+<p>A run that resumes nothing says with its post which part of the row it stands for. <code>shown_from</code> finds it:</p>
+<table>
+<thead>
+<tr>
+<th>The post holds</th>
+<th>It stands for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>one new prompt and nothing of the row</td>
+<td>no turn: it is added after the row</td>
+</tr>
+<tr>
+<td>anything else and nothing of the row</td>
+<td>the whole row</td>
+</tr>
+<tr>
+<td>turns of the row, and a start is at or before the first of them</td>
+<td>the turns from the last such start on</td>
+</tr>
+<tr>
+<td>turns of the row, and no start is</td>
+<td>the whole row</td>
+</tr>
+</tbody>
+</table>
+<p>A start is the first message of a post that was added to a row. The record in the row lists them in <code>starts</code>, since the
+client that sent such a post may go on to post only what followed it. The turns ahead of that part stay as they are, with
+what a host changed in them. The post replaces the part, as it replaces the whole row where there is no start. So a post
+without a prompt that a host put ahead is not taken for one since a lone prompt: no start is recorded before what it
+holds. A system or developer message and an activity do not count as held, and a prompt with the id of a stored answer is
+new. Where no id is known, a post that opens with the texts of a stored prompt and its answer holds those. So does one that
+has any stored prompt with its answer, since a host may have changed what is ahead of them: the part then begins at the
+nearest texts ahead of that turn which both have.</p>
+<p>The model reads the post alone. A resume of that run reads the row, where it has to, from the start on: <code>_first_read</code>
+finds it by the first prompt that the run's snapshot lists.</p>
+<p>Where a post holds neither the first message of its part nor an answer of it, as an edit of a later prompt posted alone, it
+would replace turns that the client never showed it holds. The first save is then left out, and only the run's end
+replaces them. If the run is killed, the row stays, and a resume of it reads its log.</p>
 <p>A record in the row, an activity of the type <code>SAVED_RUN_ACTIVITY_TYPE</code>, says who saved it. <code>split_saved_run</code> takes it
 out before anything reads the row, and no client is sent it.</p>
 <table>
@@ -1295,6 +1342,18 @@ out before anything reads the row, and no client is sent it.</p>
 <tr>
 <td><code>asked</code></td>
 <td>with <code>began</code>: the ids posted to runs that never ended, which may be posted again</td>
+</tr>
+<tr>
+<td><code>said</code></td>
+<td>the id of each prompt and answer in the row, with a digest of its text, about 56 bytes a message</td>
+</tr>
+<tr>
+<td><code>changed</code></td>
+<td>what a host had changed in the row before that save: the digests of the old texts, and of the one it left</td>
+</tr>
+<tr>
+<td><code>starts</code></td>
+<td>the first message of each post that was added after turns it did not hold, while the row has it</td>
 </tr>
 </tbody>
 </table>
@@ -1331,6 +1390,8 @@ it into messages. The first line that applies is used:</p>
 </tr>
 </tbody>
 </table>
+<p>The last three can hold a text from before a host changed the row, so <code>with_host_texts</code> makes the changes in <code>changed</code>
+again.</p>
 <p>Then <code>with_new_turn</code> puts the new turn on it. A prompt that is sent again cuts the thread there, a result has to answer
 a call that the thread holds, and an id that is taken gets a new one. Every route ends in that function.</p>
 <p>The last line of the table is the weak one. Nothing stored says what the run began on, so <code>with_history</code> has to guess it
@@ -1359,8 +1420,12 @@ leave the same thread.</p>
 <td><code>an_edited_prompt_loses_its_old_answer</code></td>
 </tr>
 <tr>
-<td>A prompt posted alone, naming no run, begins the thread anew</td>
-<td><code>a_prompt_posted_alone_begins_the_thread_anew</code></td>
+<td>A new prompt posted alone, naming no run, is added to the thread</td>
+<td><code>a_prompt_posted_alone_is_added_to_the_thread</code></td>
+</tr>
+<tr>
+<td>So are the posts of the turns since it: the ones before it stay</td>
+<td><code>the_turns_posted_since_a_prompt_alone_leave_the_ones_before</code></td>
 </tr>
 <tr>
 <td>A prompt replaced by a picture does not fall back to its old text</td>
@@ -1392,7 +1457,12 @@ leave the same thread.</p>
   that file is left out.</li>
 <li><strong>An edit that is posted twice around killed runs can lose the prompt after it</strong>, where the start was not saved, there
   is no log and the history was compacted. The answer to the edit can then stand under the old text.</li>
-<li><strong>The model can still read a prompt the host took out</strong>, until a compaction removes it from the history.</li>
+<li><strong>The model can still read a text the host changed</strong> where nothing recorded the change: the row was last saved by a
+  release before 0.143.0, or the host saved the thread without the record in it, which it gets from its store.</li>
+<li><strong>What is not the text of a prompt or an answer stays in what the model reads</strong>: a call and its result, a later answer
+  that quotes the old text, a file sent as bytes, and a conversation that the provider holds itself.</li>
+<li><strong>The model reads a prompt without its bytes</strong> where the row is read in place of a summary: a stored thread does not
+  hold the files that it was compacted with.</li>
 <li><strong>A note or a picture goes where the client posts its whole thread without it</strong>, also where the run it posts to is
   then killed. That is so for the note of a killed run, and for a picture where a prompt was asked again unchanged.</li>
 <li><strong>Where the host deleted a prompt and the client then edits it, the old answer stays</strong> with no prompt above it, until the
@@ -1405,6 +1475,18 @@ leave the same thread.</p>
   the answer to a question can cost the thread that question and its answer.</li>
 <li><strong>A prompt a host put ahead of the thread goes</strong> where the client posts its thread without it, that run is killed,
   and the next run resumes the one before. 0.136.0 lost it only when the posted run was saved.</li>
+<li><strong>The turns before a prompt posted alone go</strong> where the client then posts the turns since it and no start is recorded: the
+  host saved the thread without the record in it, or another branch was saved over the thread and a later run than the
+  prompt's own was then resumed. So they do where a release before 0.143.0 ran the prompt, was killed, and that run is
+  resumed: its log holds the prompt alone.</li>
+<li><strong>The turns before a prompt posted alone go where its run died before any of it was stored</strong> and the client then posts the
+  turns since it: nothing in the row tells that post from a whole thread under new ids. 0.142.0 lost them too.</li>
+<li><strong>A thread posted whole under new ids can be stored after the turns it repeats</strong> where the host reworded the turns before a
+  prompt posted alone. The turns since that prompt are replaced, and the reworded ones stay ahead of the client's old texts.</li>
+<li><strong>A later stored prompt that is sent alone, edited or not, and names no run replaces the thread</strong>, or the part of it since
+  a start. That was not decided.</li>
+<li><strong>A prompt from before a prompt posted alone cannot be edited on a run that began with that one</strong>: the run is refused, as
+  its history does not name the prompt.</li>
 <li><strong>The model reads an earlier prompt again</strong> where a resume posts it without its answer. 0.136.0 did so only on a turn
   without a picture. The stored thread does not change.</li>
 </ul>

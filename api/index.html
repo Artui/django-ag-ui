@@ -13665,7 +13665,9 @@ first take out its <code>pydantic_ai_file</code> and <code>pydantic_ai_uploaded_
 activities, as <code>DjangoAGUIView</code> does, or the client can give the model a file.</p>
 <p>Outside a resume, <code>stored_messages</code> is the thread's stored conversation: the
 save keeps each activity in it that the client left out of the messages it
-posted, as far as the posted turns agree with the stored ones.</p>
+posted, as far as the posted turns agree with the stored ones. Where the post shows
+none of its turns, or only those since such a post, the ones ahead stay. <code>stored_by</code> says
+where such posts began, and is the run that stored the thread, which may have been killed.</p>
 <p>With <code>park</code>, a run that ends on deferred calls it names finishes <code>WAITING</code>.</p>
 <p><code>guide_selection</code> is the run's django-spec-agents <code>GuideSelection</code> when the mount
 has guides, else <code>None</code>: what the run loads, offers and withholds, with each reason.</p>
