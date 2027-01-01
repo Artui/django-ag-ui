@@ -7,7 +7,13 @@ from asgiref.sync import markcoroutinefunction, sync_to_async
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import connector_unavailable_reason, credential_user
-from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
+from django_spec_agents.utils import (
+    AuthorizePredicate,
+    GetUser,
+    aauthorize,
+    auth_error_response,
+    sync_answer,
+)
 
 from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
@@ -72,7 +78,7 @@ class ConnectorListView:
         return [
             (
                 row,
-                policy.can_write(request, row),
+                sync_answer(policy.can_write(request, row)),
                 connector_unavailable_reason(policy, request, row),
             )
             for row in policy.visible(request)

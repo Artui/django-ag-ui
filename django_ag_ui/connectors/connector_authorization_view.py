@@ -14,7 +14,13 @@ from django.http import (
 )
 from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import credential_user
-from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
+from django_spec_agents.utils import (
+    AuthorizePredicate,
+    GetUser,
+    aauthorize,
+    auth_error_response,
+    sync_answer,
+)
 
 from django_ag_ui.agent.describe_error import describe_error
 from django_ag_ui.connectors.types.connector_mount import ConnectorMount
@@ -134,7 +140,8 @@ class ConnectorAuthorizationView:
 def _connector(mount: ConnectorMount, request: HttpRequest, connector_id: str) -> Any:
     """The visible connector, or a ``403`` on a shared credential ``can_write`` refuses."""
     connector = find(list(mount.policy.visible(request)), connector_id)
-    if credential_is_shared(connector) and not mount.policy.can_write(request, connector):
+    shared = credential_is_shared(connector)
+    if shared and not sync_answer(mount.policy.can_write(request, connector)):
         raise ConnectorRequestError("Only an editor connects a shared credential.", status=403)
     return connector
 

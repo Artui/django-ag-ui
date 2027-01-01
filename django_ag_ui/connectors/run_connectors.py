@@ -2,18 +2,23 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from asgiref.sync import sync_to_async
 from django.http import HttpRequest
 from django_spec_agents.connectors import (
+    ApprovedTool,
     ConnectorToolset,
+    connector_can_always_allow,
     connector_toolsets,
     connector_unavailable_reason,
+    snapshot_tool,
 )
 from django_spec_agents.types.connector_metadata_key import CONNECTOR_METADATA_KEY
+from django_spec_agents.utils import sync_answer
 from pydantic_ai import RunContext
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import (
     AbstractToolset,
     CombinedToolset,
@@ -32,7 +37,7 @@ _logger = logging.getLogger("django_ag_ui.connectors")
 @dataclass
 class RunConnectors:
     """One run's connector toolsets, and what each offered tool and view is stamped with.
-    `stamps=False` asks no `can_always_allow`; `views` stays `None` unless the mount has views.
+    `stamps=False` asks about no always-allow; `views` stays `None` unless the mount has views.
     """
 
     mount: ConnectorMount
@@ -82,17 +87,17 @@ class RunConnectors:
             _logger.error(message, connector_id, describe_error(error))
             return []
 
-    def _always_allow(self, connector_id: str, server_name: str) -> dict[str, bool]:
+    def _always_allow(self, connector_id: str, tool: ApprovedTool) -> dict[str, bool]:
         """A tool's `canAlwaysAllow`; a policy that raises leaves it out, for the write to say."""
         if not self.stamps:
             return {}
         row = self._rows[connector_id]
         try:
-            allowed = self.mount.policy.can_always_allow(self.request, row, server_name)
+            allowed = connector_can_always_allow(self.mount.policy, self.request, row, tool)
         except Exception as error:
             _logger.error(
                 "Whether %s of connector %s may be always allowed could not be read: %s.",
-                server_name,
+                tool.name,
                 row.name,
                 describe_error(error),
             )
@@ -102,7 +107,7 @@ class RunConnectors:
     def _provenance(self, row: Any) -> dict[str, Any]:
         return {
             "name": row.name,
-            "editable": self.mount.policy.can_write(self.request, row),
+            "editable": sync_answer(self.mount.policy.can_write(self.request, row)),
             "sharedCredential": credential_is_shared(row),
         }
 
@@ -114,7 +119,7 @@ class _Recording(WrapperToolset[Any]):
     views: dict[str, list[str]] | None = None
     needs_connect: dict[str, dict[str, Any]] = field(default_factory=dict)
     domains: Callable[[str], list[str]] = field(kw_only=True)
-    always_allow: Callable[[str, str], dict[str, bool]] = field(kw_only=True)
+    always_allow: Callable[[str, ApprovedTool], dict[str, bool]] = field(kw_only=True)
     answers: dict[str, dict[str, bool]] = field(default_factory=dict)
 
     async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
@@ -128,7 +133,8 @@ class _Recording(WrapperToolset[Any]):
         }
         unasked = {name: marker for name, marker in markers.items() if name not in self.answers}
         if unasked:
-            await sync_to_async(self._ask, thread_sensitive=True)(unasked)
+            live = {name: tools[name].tool_def for name in unasked}
+            await sync_to_async(self._ask, thread_sensitive=True)(unasked, live)
         for name, marker in markers.items():
             self.calls[name] = {
                 **self._named(marker["id"], marker["host"]),
@@ -140,12 +146,14 @@ class _Recording(WrapperToolset[Any]):
                 )
         return tools
 
-    def _ask(self, markers: dict[str, dict[str, str]]) -> None:
-        """Ask the policy about each tool by the server's own name, once a run; it may query."""
+    def _ask(self, markers: dict[str, dict[str, str]], live: dict[str, ToolDefinition]) -> None:
+        """Once a run, as the save would: the live tool by the server's own name. It may query."""
         for name, marker in markers.items():
             if self.names[marker["id"]]["editable"]:
                 server_name = name.removeprefix(f"{marker['prefix']}__")
-                self.answers[name] = self.always_allow(marker["id"], server_name)
+                self.answers[name] = self.always_allow(
+                    marker["id"], snapshot_tool(replace(live[name], name=server_name))
+                )
             else:
                 self.answers[name] = {"canAlwaysAllow": False}
 
@@ -179,17 +187,22 @@ class _Listed:
         """The policy's own; one without it raises here, which `getattr` reads as absent."""
         return self.policy.recheck_call
 
+    @property
+    def can_always_allow_tool(self) -> Any:
+        """As `recheck_call`: were it always here, the kernel would ask a policy that has none."""
+        return self.policy.can_always_allow_tool
+
     def unavailable_reason(self, request: HttpRequest, connector: Any) -> str | None:
         return connector_unavailable_reason(self.policy, request, connector)
 
     def can_write(self, request: HttpRequest, connector: Any) -> bool:
-        return self.policy.can_write(request, connector)
+        return sync_answer(self.policy.can_write(request, connector))
 
     def new_connector(self, request: HttpRequest) -> Any:
         return self.policy.new_connector(request)
 
     def can_always_allow(self, request: HttpRequest, connector: Any, tool_name: str) -> bool:
-        return self.policy.can_always_allow(request, connector, tool_name)
+        return sync_answer(self.policy.can_always_allow(request, connector, tool_name))
 
 
 __all__ = ["RunConnectors"]

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **"Always allow" can be offered for reading tools only. Opt in: add `can_always_allow_tool` to your connector
+  policy.** django-spec-agents 0.80.0 brought the method and said that it has no effect here until a release of
+  django-ag-ui passes it on. This is that release: runs, the connector editor and the approval card now ask
+  `can_always_allow_tool(request, connector, tool)` in place of `can_always_allow`. If your policy already has the
+  method, it decides from this upgrade on, so read it again first. The editor's test and the card ask about the
+  tool as the server lists it now, so a first review offers the choice before anything is approved, and a tool approved as
+  reading that now writes is not offered it. A save that always allows a tool anew is judged by what the server says
+  during the save, after `unavailable_reason`; a refusal is a `403` on `tools` and stores nothing. An always-allow
+  stored earlier that the method does not admit asks again, and a save that sends it back is refused until it is
+  sent with `alwaysAllowed: false`. A policy without the method is asked as before. See
+  [Always allow for reading tools only](https://artui.github.io/django-ag-ui/connectors/#always-allow-for-reading-tools-only).
+
+### Fixed
+
+- **An `async` `can_write` or `can_always_allow` on a connector policy no longer counts as a yes.** Both methods are
+  sync, and the coroutine that an `async def` returns is truthy, so the editor, the list, the sign-in of a shared
+  credential and a run's `editable` and `canAlwaysAllow` took it for a yes. Now it is a no. If a policy of yours has
+  one of them as `async def`, make it a plain `def`: until then nobody may edit a connector, or always allow a tool.
+
 ## [0.150.0] — 2027-01-01
 
 ### Added
