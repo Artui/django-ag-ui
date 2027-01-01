@@ -93,7 +93,8 @@ class RoutineEditorView:
 
     A policy may have a ``before_run_now(request, routine, thread_id)``. ``run/`` calls it with the
     locked row in the transaction of the firing, once every check has passed and before the
-    enqueue. A ``RoutineFiringRefusedError`` it raises is the ``409``; its return value is ignored.
+    enqueue. A ``RoutineFiringRefusedError`` it raises is the ``409``. It is never awaited, so an
+    ``async def`` is refused.
 
     ``runs/`` lists ``{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}``
     for each firing, newest first: the one the routine records, with its id, its queue's
