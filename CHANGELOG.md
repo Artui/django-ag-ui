@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A run whose body sends `tools` or `context` as `null`, or leaves either out, now runs.** AG-UI 1.0 allows
+  both, and the endpoint raised `TypeError` on them. A queued start sent that way runs in its worker too.
+  `messages: null` is still refused.
+
 ## [0.148.0] — 2027-01-01
 
 ### Changed
