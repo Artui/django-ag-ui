@@ -26,9 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking, if you have a named agent model: this release needs django-spec-agents 0.83.0, which calls the person who
   answers for an agent its steward, no longer its sponsor.** Rename the model's `sponsor` to `steward` and the policy's
-  `sponsor_valid` to `steward_valid`, run `makemigrations`, and **answer `y` when it asks whether the field was renamed**: a
-  migration that removes the column loses who answers for every agent. No old name works. The threads of a standing duty are
-  now read through `steward` here too. Without a named agent model, nothing is owed. See
+  `sponsor_valid` to `steward_valid`, run `makemigrations`, and answer `y` when it asks whether the field was renamed. **Check
+  that the migration has a `RenameField`**: one that removes the column loses who answers for every agent. No old name works.
+  The threads of a standing duty are now read through `steward` here too, so **django-ag-ui 0.118.0 to 0.151.0 fail beside
+  django-spec-agents 0.83.0** where routines run as named agents: upgrade both together, or hold django-spec-agents below
+  0.83.0 until you do. Without a named agent model, nothing is owed. See
   [Coming from sponsor](https://artui.github.io/django-spec-agents/named-agents/#coming-from-sponsor).
 
 ## [0.151.0] — 2027-01-01
