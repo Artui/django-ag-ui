@@ -269,6 +269,9 @@ async def test_a_caller_the_store_refuses_runs_without_a_thread(
         async def save(self, conversation: Conversation, *, request: Any) -> None:
             raise AssertionError("not reached")
 
+        async def save_existing(self, conversation: Conversation, **options: Any) -> bool:
+            raise AssertionError("not reached")
+
     await _MidRun(conversation_store=Refuses()).run("r1", [_user("u1", "hello")])
 
     assert (await _threads(), caplog.text) == ([], "")

@@ -259,8 +259,9 @@ The widget's row in the list and its `GET widgets/<id>/` then carry `"managed": 
 answers to a save and to a move leave it out, which does not mean that nobody manages the widget. The agent that reads
 the widget is not told.
 
-It is a label and locks nothing: `scopes` and `deletable` say what the caller may do. What happens when `managed`
-raises, and how a page of your own gets the same answer with `who_manages`, is as
+It is a label and locks nothing: `scopes` and `deletable` say what the caller may do. The reason, the link and the
+keys of your own that `Managed` can carry besides, what happens when `managed`
+raises, and how a page of your own gets the same answer with `who_manages`, are as
 [for a skill](user-skills.md#who-manages-a-skill).
 
 ### What the viewers get

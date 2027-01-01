@@ -252,11 +252,19 @@ class SkillPolicy:
 The skill's entry in the editor and in the `skills/` catalog then carries `"managed": {"by": "Northwind"}`, for a
 page to show as "Managed by Northwind". `None`, an empty name and a policy without the method leave the key out.
 
+`Managed` takes three more things, each optional and by keyword:
+
+| Argument | In the answer |
+| --- | --- |
+| `reason="..."` | `"reason"`, a sentence or two of plain text: why, or what to do to have the skill changed |
+| `link=ManagedLink(url="https://...", label="...")` | `"link": {"url", "label"}`, where to read more. A `url` that is not absolute `http` or `https`, or a blank label, leaves the link out |
+| `custom={...}` | `"custom"`, your own keys for your page. Everyone who sees the skill can read them. Values that are not JSON leave it out |
+
 - **It is a label and locks nothing.** `can_write` decides every write, so the team that manages a
   skill sees the label and may still edit it. No write can set it.
 - **It is asked for each skill in a list**, so keep it from running a query each time.
 - **A `managed` that raises costs only the label.** The list is still served, and a warning names the
-  skill and the type of the error. An `async def managed` counts as one that raises.
+  skill and the type of the error. An `async def managed` gives no label either, and django-spec-agents logs an error.
 
 **On an editor page of your own**, ask `who_manages`, which these routes use too:
 

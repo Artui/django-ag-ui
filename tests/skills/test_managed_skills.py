@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import gc
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import User
 from django.utils.functional import lazystr
-from django_spec_agents import Managed, who_manages
+from django_spec_agents import Managed, ManagedLink, who_manages
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.skills import StoredSkills
 from jsonschema import Draft202012Validator
@@ -139,6 +140,66 @@ def test_a_lazily_translated_name_is_served_as_text() -> None:
     assert _told(_ask(Lazy(), ann)["skills"]) == {"ann-notes": _BY}
 
 
+def _saying(**told: Any) -> Any:
+    """A policy whose every skill is managed by Northwind, with ``told`` besides."""
+
+    class Saying(TenantSkillPolicy):
+        def managed(self, request: Any, row: TenantSkill) -> Managed:
+            return Managed(by="Northwind", **told)
+
+    return Saying()
+
+
+def test_a_reason_a_link_and_the_apps_own_keys_are_served_with_the_name() -> None:
+    ann, _, _ = _acme()
+    link = ManagedLink(url="https://help.example/templates", label="About templates")
+    policy = _saying(reason=lazystr("Ask the desk."), link=link, custom={"templateId": 3})
+
+    expected = _BY | {
+        "reason": "Ask the desk.",
+        "link": {"url": "https://help.example/templates", "label": "About templates"},
+        "custom": {"templateId": 3},
+    }
+    assert _told(_ask(policy, ann)["skills"]) == {"ann-notes": expected}
+    assert _told(_ask(policy, ann, path="skills/"))["ann-notes"] == expected
+
+
+@pytest.mark.parametrize(
+    "told",
+    [
+        pytest.param({"reason": " "}, id="blank-reason"),
+        pytest.param({"reason": {"code": 7}}, id="reason-of-another-type"),
+        pytest.param({"link": "https://help.example"}, id="link-of-another-type"),
+        pytest.param({"link": ManagedLink(url="/help", label="Help")}, id="relative-link"),
+        pytest.param({"link": ManagedLink(url="javascript:x()", label="Help")}, id="script-link"),
+        pytest.param({"link": ManagedLink(url="https://a.example", label=" ")}, id="no-label"),
+        pytest.param({"custom": {"row": object()}}, id="not-json"),
+        pytest.param({"custom": {"share": float("nan")}}, id="not-a-number"),
+        pytest.param({"custom": ["a", "list"]}, id="no-object"),
+    ],
+)
+def test_a_part_that_cannot_be_served_costs_only_itself(told: dict[str, Any]) -> None:
+    ann, _, _ = _acme()
+    assert _told(_ask(_saying(**told), ann)["skills"]) == {"ann-notes": _BY}
+
+
+def test_an_answer_of_the_apps_own_type_may_have_only_a_name(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    @dataclass(frozen=True)
+    class Owner:
+        by: str
+
+    class Own(TenantSkillPolicy):
+        def managed(self, request: Any, row: TenantSkill) -> Any:
+            return Owner(by="Northwind")
+
+    ann, _, _ = _acme()
+
+    assert _told(_ask(Own(), ann)["skills"]) == {"ann-notes": _BY}
+    assert caplog.records == []
+
+
 class _Broken(TenantSkillPolicy):
     def managed(self, request: Any, row: TenantSkill) -> Managed:
         raise LookupError("a reason nobody else may see")
@@ -157,7 +218,7 @@ class _Unset(TenantSkillPolicy):
     ("policy", "logged"),
     [
         (_Broken, "LookupError"),
-        (_Async, "AttributeError"),
+        (_Async, None),
         (_Unset, None),
         (TenantSkillPolicy, None),
     ],
