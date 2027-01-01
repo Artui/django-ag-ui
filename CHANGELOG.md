@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run whose body sends `tools` or `context` as `null`, or leaves either out, now runs.** AG-UI 1.0 allows
   both, and the endpoint raised `TypeError` on them. A queued start sent that way runs in its worker too.
   `messages: null` is still refused.
+- **A widget refresh that crashed no longer makes the next one a `429`.** An unexpected error, such as one your `deps_factory`
+  raised, used up the person's refresh, so the widget could not be read again until the interval ended. Now the
+  next refresh passes at once, also after a crash while the browser's results were being put in, and after one in the agent's
+  `read_widget`. The error is raised as before. A tool that fails, a request that is cancelled and a worker that is
+  killed still cost the interval. While workers of this release and an earlier one run side by side, each release
+  counts its own interval, so a person may refresh a widget once on each. See
+  [What each viewer sees](https://artui.github.io/django-ag-ui/widgets/#what-each-viewer-sees).
 
 ## [0.148.0] — 2027-01-01
 

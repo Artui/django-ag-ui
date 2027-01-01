@@ -471,6 +471,20 @@ One viewer refreshes one widget once an interval: 60 seconds, or longer where th
 after an [update from the chat](#updating-from-the-chat), one refresh of that person's passes early, so
 they see what they changed.
 
+What a refresh that did not end well costs that person:
+
+| The refresh | The next one |
+| --- | --- |
+| A tool was refused or failed. The answer is a `200`, with the status on its paths | Waits for the interval |
+| It crashed: an unexpected error that is not a tool's, such as one your `deps_factory` raised | Passes at once, and runs the tools again |
+| The request was cancelled, for example as the person left or reloaded the page | Waits for the interval. Otherwise a page that reloads in a loop would run the tools each time |
+| The worker was killed | Waits for the interval, as nothing is left to give the refresh back |
+
+It is the same when the server crashes, is cancelled or is killed while it finishes a refresh with the
+browser's results. After a crash the page starts again with a new refresh, as those results are not kept.
+A crash gives back its own refresh: the server first checks that no other request has started one since.
+The check and the give-back are two cache commands, so one started just between them is given back too.
+
 ### Which version an answer is of
 
 A widget's `version` starts at 1 and goes up by one each time `save_widget` replaces its content.
@@ -552,7 +566,8 @@ of its value:
     The tool and the refresh route share one refresh an interval. After a question the page may get a
     `429` until the interval ends, and after a page's refresh the tool answers with the values that
     refresh read. The tool cannot ask the browser, so if it spends the refresh of a widget with
-    `client_tools` paths, the page fills those paths at its next one.
+    `client_tools` paths, the page fills those paths at its next one. A reading that crashed is given back,
+    and one that was cancelled is not, [as for the page](#what-each-viewer-sees).
 
 ### What else sees the call
 
