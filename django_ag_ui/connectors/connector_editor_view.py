@@ -114,7 +114,11 @@ class ConnectorEditorView:
         tools = await sync_to_async(self._reviewed, thread_sensitive=True)(request, connector, body)
         viewed = any("viewUri" in tool or tool.get("appOnly") for tool in tools)
         yeses = _new_yeses(connector, tools)
-        live = await self._server_tools(request, connector) if viewed or yeses else []
+        live: list[ToolDefinition] = []
+        if viewed or yeses:
+            refuse = sync_to_async(refuse_if_unavailable, thread_sensitive=True)
+            await refuse(self._policy, request, connector)
+            live = await self._server_tools(request, connector)
         await sync_to_async(self._update, thread_sensitive=True)(
             connector, body, tools, live, yeses
         )

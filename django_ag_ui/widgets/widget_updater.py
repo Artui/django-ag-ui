@@ -30,6 +30,9 @@ from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 from pydantic_ai.tools import ToolDefinition
 from typing_extensions import TypedDict
 
+from django_ag_ui.agent.publish_invalidation import publish_invalidation
+from django_ag_ui.agent.resource_invalidation import WIDGETS_KEY
+from django_ag_ui.agent.type_names import type_names
 from django_ag_ui.widgets.find_drawn_surfaces import find_drawn_surfaces
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.utils import (
@@ -37,6 +40,7 @@ from django_ag_ui.widgets.utils import (
     READ_WIDGET_TOOL_NAME,
     UPDATE_WIDGET_TOOL_NAME,
     WIDGET_REFUSAL,
+    may_save_own,
     may_write,
     newly_frozen,
     newly_unbound,
@@ -47,11 +51,16 @@ from django_ag_ui.widgets.utils import (
     shown_files,
     storable,
 )
+from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from django_ag_ui.widgets.widget_saver import WidgetSaver
 
 _logger = logging.getLogger(__name__)
 _MAY_NOT = "The person you are talking to may not change this widget."
+_SAVE_OWN = (
+    " They can save a new drawing of it as a widget of their own, so tell them that. Draw it with "
+    "render_a2ui first if you have not."
+)
 _MOVED = (
     "The widget changed after you read it, so nothing was written. Call read_widget again, draw "
     "the widget again with render_a2ui, then call update_widget with the new version and scope."
@@ -109,12 +118,14 @@ class WidgetUpdater:
         policy: WidgetPolicy[Any],
         *,
         saver: WidgetSaver,
+        refresher: WidgetRefresher,
         step_store: Callable[[HttpRequest], Any],
         find: Callable[[HttpRequest, str], AbstractWidget],
         files: Any = None,
     ) -> None:
         self._policy = policy
         self._saver = saver
+        self._refresher = refresher
         self._step_store = step_store
         self._find = find
         self._keep = getattr(files, "keep_for_widget", None)
@@ -161,11 +172,13 @@ class WidgetUpdater:
         )
 
     async def _offered(self, request: HttpRequest, widget_id: str) -> bool:
+        def writable() -> bool:
+            return may_write(self._policy, request, self._find(request, widget_id))
+
         try:
-            await sync_to_async(self._writable, thread_sensitive=True)(request, widget_id)
-        except (_NotUpdated, PermissionDenied):
+            return await sync_to_async(writable, thread_sensitive=True)()
+        except (WidgetRequestError, PermissionDenied):
             return False
-        return True
 
     async def _update(
         self, ctx: RunContext[Any], request: HttpRequest, thread_id: str, asked: _Arguments
@@ -193,18 +206,37 @@ class WidgetUpdater:
         written = await sync_to_async(self._write, thread_sensitive=True)(
             request, widget, asked, draft
         )
+        await self._announce(request, written)
         answer = {"id": str(written.pk), "title": written.title, "version": written.version}
         return answer | {key: names for key, names in _changes(widget, draft).items() if names}
+
+    async def _announce(self, request: HttpRequest, written: AbstractWidget) -> None:
+        """Once committed; the floor goes first, or a page that refreshes at once has to wait."""
+        try:
+            await self._refresher.let_one_through(request, written)
+        except Exception as error:
+            _logger.error(
+                "Widget %r was updated, but its refresh is still held back: %s.",
+                str(written.pk),
+                type_names(error),
+            )
+        key = f"{WIDGETS_KEY}/{written.pk}"
+        publish_invalidation(WIDGETS_KEY, key, reason="widget_updated")
 
     def _as_read(self, request: HttpRequest, asked: _Arguments) -> AbstractWidget:
         """The widget, if this person may replace it and it is still the one the agent read."""
         try:
-            widget = self._writable(request, asked["widget_id"])
+            widget = self._find(request, asked["widget_id"])
+            writable = may_write(self._policy, request, widget)
+        except WidgetRequestError:
+            raise _NotUpdated(WIDGET_REFUSAL) from None
         except PermissionDenied:
             _logger.warning(
                 "The widget policy refused person %s widget %r", request.user.pk, asked["widget_id"]
             )
             raise _NotUpdated(WIDGET_REFUSAL) from None
+        if not writable:
+            raise _NotUpdated(_MAY_NOT + self._own_offer(request, asked["widget_id"]))
         _refuse_moved(widget, asked)
         title = asked["title"]
         if title is not None and not (
@@ -213,14 +245,17 @@ class WidgetUpdater:
             raise _NotUpdated(_BAD_TITLE)
         return widget
 
-    def _writable(self, request: HttpRequest, widget_id: str) -> AbstractWidget:
+    def _own_offer(self, request: HttpRequest, widget_id: str) -> str:
+        """The sentence on saving their own, unless they may not or the policy cannot say."""
         try:
-            widget = self._find(request, widget_id)
-        except WidgetRequestError:
-            raise _NotUpdated(WIDGET_REFUSAL) from None
-        if not may_write(self._policy, request, widget):
-            raise _NotUpdated(_MAY_NOT)
-        return widget
+            return _SAVE_OWN if may_save_own(self._policy, request) else ""
+        except Exception as error:
+            _logger.warning(
+                "Whether a widget of their own can be saved beside %r is unknown: %s.",
+                widget_id,
+                type_names(error),
+            )
+            return ""
 
     async def _drawn(
         self, ctx: RunContext[Any], request: HttpRequest, thread_id: str, widget_id: str

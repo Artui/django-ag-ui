@@ -350,7 +350,7 @@ class DjangoAGUIView:
         if throttled is not None:
             return throttled
         try:
-            run_input = AGUIAdapter.build_run_input(request.body)
+            run_input = _parsed_run_input(request.body)
         except ValidationError as error:
             return JsonResponse(
                 {"error": "invalid RunAgentInput", "error_count": error.error_count()},
@@ -360,7 +360,7 @@ class DjangoAGUIView:
 
     async def serve(self, request: HttpRequest, run_input: Any) -> HttpResponseBase:
         """Serve a run from a server-built ``run_input``; the caller authorized and throttled."""
-        return await self._serve(request, run_input, None)
+        return await self._serve(request, _with_lists(run_input), None)
 
     async def _serve(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
@@ -478,7 +478,7 @@ class DjangoAGUIView:
         """Start a queued browser start's kept input on its claim, as its POST would have."""
         store = self._run_store
         assert store is not None
-        run_input = AGUIAdapter.build_run_input(json.dumps(stored.body).encode())
+        run_input = _parsed_run_input(json.dumps(stored.body).encode())
         try:
             run_input = await self._with_stopped_results(request, run_input, stored.resume_from)
             ready = await self._ready(
@@ -1863,6 +1863,17 @@ def _log_selection(run_input: Any, selection: Any) -> None:
         [guide.name for guide in selection.catalog],
         [f"{w.guide.name}:{w.reason}" for w in selection.withheld],
     )
+
+
+def _parsed_run_input(body: bytes) -> RunAgentInput:
+    """The run a body asks for, as `_with_lists` leaves it."""
+    return _with_lists(AGUIAdapter.build_run_input(body))
+
+
+def _with_lists(run_input: RunAgentInput) -> RunAgentInput:
+    """``tools`` and ``context`` as lists: AG-UI lets both be ``None``."""
+    lists = {"tools": run_input.tools or [], "context": run_input.context or []}
+    return run_input.model_copy(update=lists)
 
 
 def _unprefixed(run_input: Any) -> HttpResponseBase | None:

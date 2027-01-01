@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from asgiref.sync import async_to_sync
+from django_spec_agents.connectors import ApprovedTool, snapshot_tool
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.connectors import (
@@ -233,29 +234,88 @@ def test_removing_and_signing_out_are_not_refused() -> None:
     assert not TenantConnector.objects.exists()
 
 
-def test_saving_the_tool_choices_is_not_refused(server: list[str]) -> None:
+_HASH = snapshot_tool(
+    ToolDefinition(name="search", parameters_json_schema={"type": "object"})
+).schema_hash
+
+
+def _choice(**extra: Any) -> dict[str, Any]:
+    return {"name": "search", "schemaHash": _HASH, "allowed": True, "alwaysAllowed": False, **extra}
+
+
+def _stored(pk: Any) -> tuple[Any, ...]:
+    row = TenantConnector.objects.get(pk=pk)
+    return (row.name, row.approved_tools, row.allowed_tools, row.always_allowed_tools)
+
+
+def _reviewed(acme: Tenant, owner: Any) -> TenantConnector:
+    """Linear with `search` and `write` approved, allowed and always allowed."""
+    mine = connector(acme, "Linear", owner)
+    mine.set_approved_tools([ApprovedTool("search", _HASH), ApprovedTool("write", _HASH)])
+    mine.allowed_tools = mine.always_allowed_tools = ["search", "write"]
+    mine.save()
+    return mine
+
+
+@pytest.mark.parametrize("why", [_WHY, ""])
+@pytest.mark.parametrize(
+    "added",
+    [{"alwaysAllowed": True}, {"viewUri": "ui://linear/search"}, {"appOnly": True}],
+    ids=["a yes", "a view", "a tool for a view"],
+)
+def test_a_save_that_would_list_the_server_is_refused_with_the_reason(
+    server: list[str], added: dict[str, Any], why: str
+) -> None:
     ann, acme = _ann()
     mine = connector(acme, "Linear", ann)
-    tool = {"name": "search", "schemaHash": "h", "allowed": True, "alwaysAllowed": False}
-    mount = _mount(_Reasoned(Linear=_WHY))
-    response = _editor(mount, ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
+    before = _stored(mine.pk)
+    body = {"name": "Renamed", "tools": [_choice(**added)]}
+    response = _editor(_mount(_Reasoned(Linear=why)), ann, "put", body, str(mine.pk))
+    assert (response.status_code, json.loads(response.content)) == (409, {"error": why})
+    assert server == []
+    assert _stored(mine.pk) == before
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [[], [_choice()], [_choice(alwaysAllowed=True)]],
+    ids=["every tool", "a tool and a yes", "a tool, keeping a standing yes"],
+)
+def test_a_save_that_only_takes_away_or_renames_is_not_refused(
+    server: list[str], kept: list[dict[str, Any]]
+) -> None:
+    ann, acme = _ann()
+    mine = _reviewed(acme, ann)
+    body = {"name": "Renamed", "tools": kept}
+    mount = _mount(_Reasoned(Linear=_WHY, Renamed=_WHY))
+    response = _editor(mount, ann, "put", body, str(mine.pk))
     assert response.status_code == 200
     assert json.loads(response.content)["unavailableReason"] == _WHY
+    assert server == []
+    name, _, allowed, always = _stored(mine.pk)
+    assert (name, allowed) == ("Renamed", [tool["name"] for tool in kept])
+    assert always == [tool["name"] for tool in kept if tool["alwaysAllowed"]]
 
 
-def test_a_save_that_lists_the_server_still_calls_it(server: list[str]) -> None:
+def test_taking_away_is_refused_where_the_save_echoes_a_view(server: list[str]) -> None:
     ann, acme = _ann()
-    mine = connector(acme, "Linear", ann)
-    tool = {
-        "name": "search",
-        "schemaHash": "h",
-        "allowed": True,
-        "alwaysAllowed": False,
-        "appOnly": True,
-    }
-    mount = _mount(_Reasoned(Linear=_WHY))
-    _editor(mount, ann, "put", {"name": "Linear", "tools": [tool]}, str(mine.pk))
-    assert server == ["Linear"]
+    mine = _reviewed(acme, ann)
+    before = _stored(mine.pk)
+    body = {"name": "Linear", "tools": [_choice(viewUri=None)]}
+    response = _editor(_mount(_Reasoned(Linear=_WHY)), ann, "put", body, str(mine.pk))
+    assert (response.status_code, json.loads(response.content)) == (409, {"error": _WHY})
+    assert server == []
+    assert _stored(mine.pk) == before
+
+
+def test_a_save_that_lists_the_server_is_not_refused_without_a_reason(server: list[str]) -> None:
+    ann, acme = _ann()
+    mine = connector(acme, "Docs", ann)
+    body = {"name": "Docs", "tools": [_choice(alwaysAllowed=True)]}
+    response = _editor(_mount(_Reasoned(Linear=_WHY)), ann, "put", body, str(mine.pk))
+    assert response.status_code == 200
+    assert server == ["Docs"]
+    assert _stored(mine.pk)[3] == ["search"]
 
 
 _REQUESTS = [

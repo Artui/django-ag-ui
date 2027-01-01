@@ -99,7 +99,7 @@ widget's content must allow for it:
 
 | Asked for | What the widget holds |
 | --- | --- |
-| The list's `modes` | `new_widget`, its scope, its mode, the caller as `saved_by`, and `[]` as `operations` |
+| The list's `modes`, and [`maySaveOwn`](#their-own-version-of-a-widget-they-may-not-change) in a chat | `new_widget`, its scope, its mode, the caller as `saved_by`, and `[]` as `operations` |
 | The early answer to a live save | The same, with the title, the operations and the `catalog_id` of the surface |
 | The save itself | Everything, the recipe and actions included |
 
@@ -467,8 +467,9 @@ binding is read from the saved widget, so a tool sent with a click is ignored.
   wrote it.
 
 One viewer refreshes one widget once an interval: 60 seconds, or longer where the policy's
-`refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, one
-refresh passes early, so the viewer sees what they changed.
+`refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, and
+after an [update from the chat](#updating-from-the-chat), one refresh of that person's passes early, so
+they see what they changed.
 
 ### Which version an answer is of
 
@@ -527,6 +528,8 @@ only in what the saver gets. The person chooses the part:
 
 Every answer also has the widget's `id`, `title`, `scope`, `mode` and [`version`](#which-version-an-answer-is-of),
 and a snapshot's `savedAt` and `savedBy`. Text inside a component is part of the surface, so `widget` includes it.
+Except for `data`, the answer also tells the agent when this person
+[may not change the widget](#their-own-version-of-a-widget-they-may-not-change).
 
 For `data` and `both`, the tool refreshes a live widget first, as this person and with the same
 checks as the [refresh route](#which-tools-a-refresh-may-call). Each bound path then says what became
@@ -603,6 +606,29 @@ A page that was reloaded while the card waited no longer has its `widget` entry.
 answer finds the widget in the call it answers, and offers both tools for it. `read_widget` then gives what
 draws the widget and none of its data.
 
+### Their own version of a widget they may not change
+
+Someone who may see a shared widget and not change it has no `update_widget`. They can still ask for a
+change, and save what the agent draws as a new widget, as they can [save](#saving) any drawing of the chat.
+The saved widget stays as it is. `read_widget` adds two keys to what such a person's agent gets:
+
+| Key | What it says |
+| --- | --- |
+| `mayChange` | `false`: `can_write` does not admit this person for this widget |
+| `maySaveOwn` | `true` where `can_write` admits a new widget of theirs in some scope and mode, else `false` |
+
+Where `can_write` raises anything but `PermissionDenied` while these are read, the reading comes without both
+keys and a warning with the error's type is logged.
+
+The tool's description tells the agent what to do then: call the data tools, draw the widget they want, say
+that the saved one stays as it is, and say that they can save the new drawing. It also says to copy no value
+out of the saved widget, because a shared snapshot holds its saver's data. That is an instruction to a model
+and not a check: what a drawing holds is what the model put in it, so the person should look before they save.
+
+The person saves the drawing themselves, with the page's save button, and `can_write` decides then as for
+any save. An `update_widget` call of someone who lost the right while the card waited is refused, and the
+agent is told the same.
+
 ### The card
 
 The card names the widget and any new title, says that the latest drawing replaces it, and that **the
@@ -663,6 +689,39 @@ of these that has something to list:
 An open page is told the new `version` at its next refresh, and one with a web component that follows
 updates then fetches the widget again. An older one shows the old drawing until it is reloaded. A
 snapshot is never refreshed, so its new drawing shows on the next load.
+
+### Telling the page
+
+Once the update is written, the page that holds the chat gets one
+[`ag-ui-invalidate`](invalidation.md) event. Its keys are `widgets` and `widgets/<id>`, and its `reason` is
+`widget_updated`. An update that was refused, edited on the card or overtaken by another change sends
+none. Other people's open pages are not told. `WIDGETS_KEY` is the first key, for code of yours that
+writes a widget and [publishes the same](invalidation.md#naming-what-moved).
+
+```js
+chat.addEventListener("ag-ui-invalidate", ({ detail: { keys } }) => {
+  if (!keys.includes("widgets")) return;
+  for (const list of document.querySelectorAll("ag-ui-widgets")) list.reload();
+  for (const widget of document.querySelectorAll("ag-ui-widget")) {
+    if (keys.includes(`widgets/${widget.getAttribute("widget-id")}`)) widget.refresh();
+  }
+});
+```
+
+The server lets this person's next refresh through at once, even when the page or `read_widget` refreshed the
+widget a moment ago. The new drawing replaces the old one, with anything typed into it. An id is unique within
+one widget model, so a page with two mounts should look only at the widgets of the chat that sent the event.
+
+!!! warning "The web component may still hold the new drawing back"
+    Measured with the web component 0.86.0:
+
+    - `refresh()` on an `<ag-ui-widget>` keeps to the element's own clock. Within `minRefreshSeconds` of its last
+      refresh it resolves at once and sends nothing. The request goes out when that time has passed, and the new
+      drawing shows then.
+    - `refresh()` does nothing for a snapshot, nor for a widget that refreshes no path. Each shows its new drawing
+      when it is loaded again.
+    - `reload()` on `<ag-ui-widgets>` reads the list again, a new title included, and leaves each card as it is
+      drawn.
 
 The files the new drawing shows are kept with the widget. Those of the person who approved that it no longer
 shows are released. A file that a first author's drawing showed stays until the widget is deleted.

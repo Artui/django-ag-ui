@@ -6,6 +6,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.surface_actions import surface_actions
@@ -158,6 +159,14 @@ def may_write(policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractW
         return False
 
 
+def may_save_own(policy: WidgetPolicy[Any], request: HttpRequest) -> bool:
+    """Whether the policy admits a new widget of this caller's, in some scope and mode."""
+    try:
+        return any(offered_modes(policy, request).values())
+    except PermissionDenied:
+        return False
+
+
 def lost_paths(widget: AbstractWidget, recipe: Recipe, data: Any) -> list[str]:
     """What ``widget`` refreshes, ``data`` still holds and ``recipe`` freezes, whole or in part."""
     old = readable_recipe(widget)
@@ -297,6 +306,7 @@ __all__ = [
     "lost_buttons",
     "lost_paths",
     "may_save",
+    "may_save_own",
     "may_write",
     "newly_frozen",
     "newly_unbound",
