@@ -632,6 +632,9 @@ The saved widget stays as it is. `read_widget` adds two keys to what such a pers
 | `mayChange` | `false`: `can_write` does not admit this person for this widget |
 | `maySaveOwn` | `true` where `can_write` admits a new widget of theirs in some scope and mode, else `false` |
 
+Where `can_write` raises anything but `PermissionDenied` while these are read, the reading comes without both
+keys and a warning with the error's type is logged.
+
 The tool's description tells the agent what to do then: call the data tools, draw the widget they want, say
 that the saved one stays as it is, and say that they can save the new drawing. It also says to copy no value
 out of the saved widget, because a shared snapshot holds its saver's data. That is an instruction to a model

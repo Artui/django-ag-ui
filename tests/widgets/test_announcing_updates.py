@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django_spec_agents.contrib.store.default_attachment_store import DefaultAttachmentStore
 
 from django_ag_ui.agent.resource_invalidation import INVALIDATE_EVENT_NAME
@@ -11,7 +12,16 @@ from django_ag_ui.widgets import widget_updater
 from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget
 from tests.widgetapp.people import TOTAL, person, saved, send
-from tests.widgets.test_updating import KEEPS_RUNS, Chat, Meanwhile, events, steps, updating
+from tests.widgets.test_updating import (
+    KEEPS_RUNS,
+    Chat,
+    Meanwhile,
+    events,
+    results,
+    steps,
+    stored,
+    updating,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -89,6 +99,35 @@ async def test_one_refresh_passes_right_after_an_update() -> None:
 
     assert before == [429]
     assert [await refresh(), await refresh()] == [200, 429]
+
+
+async def test_an_update_stored_while_the_cache_is_down_still_answers_and_announces(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ana = await person("ana")
+    widget = await saved(ana)
+    talk = Chat(ana, widget, *steps(widget))
+    await talk.ask()
+    backend = type(caches["default"])
+    delete = backend.adelete
+
+    async def down(self: Any, key: str, version: Any = None) -> bool:
+        if ":wait:" in key:
+            raise ConnectionError("redis://user:hunter2@cache refused")
+        return await delete(self, key, version)
+
+    monkeypatch.setattr(backend, "adelete", down)
+    answered = await talk.answer()
+
+    assert (await stored(widget))["version"] == 2
+    said = json.loads(results(answered)["u-1"])
+    assert said == {"id": str(widget.pk), "title": widget.title, "version": 2}
+    assert announced(answered) == [
+        {"keys": ["widgets", f"widgets/{widget.pk}"], "reason": "widget_updated"}
+    ]
+    (logged,) = [r.getMessage() for r in caplog.records if r.name == widget_updater.__name__]
+    assert str(widget.pk) in logged and "ConnectionError" in logged
+    assert "hunter2" not in caplog.text
 
 
 async def test_the_page_hears_of_it_once_the_new_version_is_stored_and_a_refresh_would_pass(

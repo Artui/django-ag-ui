@@ -360,7 +360,7 @@ class DjangoAGUIView:
 
     async def serve(self, request: HttpRequest, run_input: Any) -> HttpResponseBase:
         """Serve a run from a server-built ``run_input``; the caller authorized and throttled."""
-        return await self._serve(request, run_input, None)
+        return await self._serve(request, _with_lists(run_input), None)
 
     async def _serve(
         self, request: HttpRequest, run_input: Any, resume_from: str | None
@@ -1866,8 +1866,12 @@ def _log_selection(run_input: Any, selection: Any) -> None:
 
 
 def _parsed_run_input(body: bytes) -> RunAgentInput:
-    """The run a body asks for, where ``tools`` and ``context`` are lists even if it sent none."""
-    run_input = AGUIAdapter.build_run_input(body)
+    """The run a body asks for, as `_with_lists` leaves it."""
+    return _with_lists(AGUIAdapter.build_run_input(body))
+
+
+def _with_lists(run_input: RunAgentInput) -> RunAgentInput:
+    """``tools`` and ``context`` as lists: AG-UI lets both be ``None``."""
     lists = {"tools": run_input.tools or [], "context": run_input.context or []}
     return run_input.model_copy(update=lists)
 
