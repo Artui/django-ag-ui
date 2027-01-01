@@ -199,6 +199,10 @@ class AgentSession:
     none of its turns, or only those since such a post, the ones ahead stay. ``stored_by`` says
     where such posts began, and is the run that stored the thread, which may have been killed.
 
+    ``thread_stored`` says that the caller found their thread stored as they prepared the run. If it
+    is deleted after that, the run does not save it anew, where the store has ``save_existing``.
+    Without it, the run looks for the thread as it begins.
+
     With ``park``, a run that ends on deferred calls it names finishes ``WAITING``.
 
     ``guide_selection`` is the run's django-spec-agents ``GuideSelection`` when the mount
@@ -230,6 +234,7 @@ class AgentSession:
         goes_on_from: RunThread | None = None,
         stored_messages: list[Message] | None = None,
         stored_by: RunThread | None = None,
+        thread_stored: bool = False,
         model: Any = None,
         instructions: str | None = None,
         toolsets: list[Any] | None = None,
@@ -304,7 +309,7 @@ class AgentSession:
         self._config = config
         self._conversation_store = conversation_store
         self._save_existing = getattr(conversation_store, "save_existing", None)
-        self._was_stored: bool | None = None
+        self._was_stored: bool | None = thread_stored or None
         self._deleted = False
         self._persist_partial = persist_partial
         self._mentions = tuple(m for m in mentions if not isinstance(m, AgentMentionSource))
@@ -980,7 +985,7 @@ class AgentSession:
 
     async def _look_for_thread(self) -> None:
         """Note whether the thread is stored as the run begins; the save asks where this cannot."""
-        if not callable(self._save_existing):
+        if self._was_stored or not callable(self._save_existing):
             return
         try:
             self._was_stored = await self._thread_is_stored()

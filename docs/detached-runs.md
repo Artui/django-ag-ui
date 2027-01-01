@@ -287,8 +287,8 @@ If you must erase what a person deletes:
   removes them.
 - Cancel a live run and let it end before you delete its thread. With a conversation store that has `save_existing`, such as
   `DefaultConversationStore`, a run that ends after the deletion does not save the thread again, but its log and snapshots
-  stay. With any other store it saves the thread too. Cancel a queued run as well: one that a worker takes up after the
-  deletion makes the thread anew.
+  stay, and a run that is still queued ends as `cancelled` when a worker takes it up. With any other store both save the thread
+  too, so cancel a queued run as well.
 - Remember the other copies. A step store's snapshots hold the run's history too, and the command
   does not touch them. For `DefaultStepStore`, schedule [`agent_store_prune_runs`](https://artui.github.io/django-spec-agents/storage/#pruning-the-runs-of-old-threads)
   too. A step store of your own needs its own deletion.
@@ -738,7 +738,7 @@ is optional; given, the run counts against the child-session budgets as well.
 
 Deleting a thread with `DefaultConversationStore` ends its wait in a `DefaultRunStore`, so an answer
 to a call it parked is a `404` and runs nothing. A queued answer whose thread is deleted before a
-worker takes it runs nothing either.
+worker takes it runs nothing either: the run ends as `cancelled`.
 
 A thread can also go without ending its wait: your own code deletes the rows, or a store of yours
 does not end it. A child's limits were kept on its thread and are gone with it, so on a mount with

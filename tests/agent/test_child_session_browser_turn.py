@@ -28,6 +28,7 @@ from django_ag_ui.agent.agui_headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedRequestFactory, authenticated_user
+from tests.queued_by_an_older_release import queued_by_an_older_release
 
 _PARENT = ThreadRef("t-parent", "planner")
 _LINEAGE = ChildLineageRecord(root=_PARENT, depth=1, tools=["lookup", "write"], gated=["write"])
@@ -282,10 +283,11 @@ async def test_an_answer_to_a_kept_childs_parked_call_keeps_its_parents_limits(r
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("older", [False, True], ids=["", "older release"])
 @pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
 @pytest.mark.parametrize("route", ["resume", "endpoint"])
 async def test_a_queued_answer_is_refused_when_its_child_went_before_a_worker_took_it(
-    route: str, kept: bool
+    route: str, kept: bool, older: bool
 ) -> None:
     class _Late:
         def enqueue(self, *args: Any, **options: Any) -> str:
@@ -309,7 +311,10 @@ async def test_a_queued_answer_is_refused_when_its_child_went_before_a_worker_to
     if not kept:
         await _delete_child(server)
 
-    with nullcontext() if kept else pytest.raises(LookupError, match="resumes"):
+    if older:
+        await queued_by_an_older_release()
+    raises = older and not kept
+    with pytest.raises(LookupError, match="resumes") if raises else nullcontext():
         await queue.work()
 
     assert calls == (["write k1"] if kept else [])

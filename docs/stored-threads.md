@@ -98,6 +98,9 @@ meanwhile refuses it, a deleted thread is not found, and the same post sent twic
 overtaken three times is refused. The write names no parent and no lineage, since it would undo an unlink made since the
 read.
 
+Once the results are stored, `settle_stop` asks the run store to stop waiting on the calls they answer, so that the thread is
+[not listed as waiting](concepts.md#a-run-that-met-the-pages-limit).
+
 A store without `save_existing` is saved to with `save`. What that leaves, between the last read and the write:
 
 - A run that saves its start has it overwritten. Its next save puts it right, and if it is killed first, its log has the
@@ -109,10 +112,23 @@ were posted to it. Without a run store nothing tells that a run has begun until 
 
 ## A thread deleted during a run
 
-A run asks the conversation store whether its thread exists as it begins. If it does, or once the run has saved it, each
+A run knows whether its thread was stored. If the view, or the headless start, loaded the thread as it prepared the run, it
+was. Otherwise the run asks the conversation store as it begins. If the thread was stored, or once the run has saved it, each
 later save is a `save_existing` that asks only whether the thread still exists. So a thread that is deleted stays deleted,
 however the run ends, and a new thread, or a fork, is made by the first save. Any other change costs the run nothing: it
 replaces the row as before.
+
+A `load` may open a thread to a person who does not own it, and what that person's run saves is a thread of their own. So
+`stored_for_caller` counts a loaded thread only if it names the caller as its owner, or `exists` finds it, which is the
+owner's as every write is.
+
+A queued start keeps with the run's input, as `thread_stored`, that the thread was stored when it was enqueued. If the thread is
+gone when a worker takes the run up, no model is asked: the run is finished as `cancelled`, as one that a person cancelled in
+the queue is. If it goes in the instant after that, before the worker has read it, the run fails with a `LookupError`, since
+the limits of a child session went with its thread.
+
+An answer of an [`AnswersServer`](answers.md) is a stored thread too. One that is deleted while it is written again stays
+deleted, and the next request for it runs anew.
 
 A run whose save finds the thread deleted records no wait either, so an approval or a question it ended on can no longer be
 answered. Its log and step snapshots are the stores' own: `DefaultConversationStore` leaves those of a live run.
@@ -120,8 +136,9 @@ answered. Its log and step snapshots are the stores' own: `DefaultConversationSt
 What is left:
 
 - With a store that lacks `save_existing`, a thread deleted during a run comes back when the run saves.
-- A thread deleted before the run asks is a new one to it, and its first save makes it. That is so between the start reading
-  the thread and the run beginning, and for a queued run until a worker takes it up.
+- A thread deleted before the start reads it is a new one to the run, and its first save makes it: a person wrote to it again.
+- A run that was queued by 0.150.0 or older makes a thread that was deleted in the queue anew, since its input does not say
+  that the thread was stored.
 - A new thread that no save has reached cannot be deleted, so its first save makes it.
 
 ## Where a resumed run's thread comes from
