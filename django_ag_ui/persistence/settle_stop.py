@@ -12,7 +12,7 @@ from django_spec_agents.persistence.types.settling_run_store import SettlingRunS
 _logger = logging.getLogger(__name__)
 
 # A page is told that a run finished before the run store is: about a second in all.
-_PAUSES = (0.05, 0.1, 0.2, 0.6)
+_PAUSES = (0, 0.05, 0.1, 0.2, 0.6)
 
 
 async def settle_stop(
@@ -28,13 +28,13 @@ async def settle_stop(
         return
     store = cast("SettlingRunStore", runs)
     try:
-        for pause in (*_PAUSES, None):
+        for pause in _PAUSES:
+            await asyncio.sleep(pause)
             if await store.settle_waiting(thread_id, run_id, tool_call_ids, request=request):
                 return
             state = await store.get(thread_id, request=request)
-            if pause is None or state is None or state.active_run_id != run_id:
+            if state is None or state.active_run_id != run_id:
                 return
-            await asyncio.sleep(pause)
     except Exception as error:
         _logger.error(
             "django-ag-ui: a stopped run's calls are still listed as waiting (%s)",
