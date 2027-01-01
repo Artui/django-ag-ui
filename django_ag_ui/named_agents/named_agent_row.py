@@ -10,6 +10,8 @@ from django_spec_agents.utils import is_unawaited
 from django_ag_ui.named_agents.utils import MAX_TEXT_LENGTHS, admits
 from django_ag_ui.widgets.utils import person_name
 
+_STOPPED = ("Its own work was stopped", "Its own work failed too often in a row")
+
 
 def named_agent_row(
     policy: Any, request: HttpRequest, agent: Any, *, can_mention: bool, editable: bool
@@ -23,7 +25,7 @@ def named_agent_row(
         "handle": agent.handle,
         **texts,
         "state": state,
-        "pausedReason": agent.paused_reason if state == "paused" else "",
+        "pausedReason": _paused_reason(agent, in_full=can_write) if state == "paused" else "",
         "ownTools": list(agent.charter_tools),
         "canMention": can_mention,
         "canWrite": can_write,
@@ -51,6 +53,14 @@ def _state(agent: Any) -> str:
     if agent.enabled:
         return "on"
     return "paused" if _text(agent.paused_reason).strip() else "off"
+
+
+def _paused_reason(agent: Any, *, in_full: bool) -> str:
+    """After its first words, a reason django-spec-agents wrote may quote the agent's limits."""
+    reason = _text(agent.paused_reason)
+    if in_full:
+        return reason
+    return next((f"{said}." for said in _STOPPED if reason.startswith(f"{said}:")), reason)
 
 
 def _sponsor(policy: Any, request: HttpRequest, agent: Any) -> str:

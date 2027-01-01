@@ -53,12 +53,25 @@ def test_an_amount_a_new_agent_starts_with_is_sent_as_the_row_holds_it(
     assert answered(send(editor, "post", DRAFT), 201)["limits"]["runUsd"] == "0.1000"
 
 
+def _raises(error: Exception) -> Any:
+    def new_agent(self: Any, request: Any) -> Any:
+        raise error
+
+    return new_agent
+
+
+def test_a_policy_that_says_why_no_more_are_made_is_quoted_and_the_list_still_read(
+    editor: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(DeskPolicy, "new_agent", _raises(ValidationError("Five at most.")))
+
+    assert answered(send(editor))["canCreate"] is False
+    assert answered(send(editor, "post", DRAFT), 400) == {"error": "Five at most."}
+
+
 def test_who_may_not_create_is_told_so_and_refused(
     member: Any, editor: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def denies(self: Any, request: Any) -> Any:
-        raise PermissionDenied
-
     async def waits(self: Any, request: HttpRequest) -> DeskAgent:
         return DeskAgent(sponsor=request.user)
 
@@ -69,7 +82,7 @@ def test_who_may_not_create_is_told_so_and_refused(
         assert _stored() == []
 
     refused(member)
-    for hook in (denies, waits):
+    for hook in (_raises(PermissionDenied()), _raises(NotPermitted("no")), waits):
         monkeypatch.setattr(DeskPolicy, "new_agent", hook)
         refused(editor)
     monkeypatch.setattr(DeskPolicy, "new_agent", lambda self, request: DeskAgent())
@@ -267,3 +280,18 @@ def test_a_refusal_without_words_still_says_something(
     monkeypatch.setattr(DeskPolicy, "provision", provision)
 
     assert answered(send(editor, "post", DRAFT), 403)["error"]
+
+
+@pytest.mark.parametrize("hook", ["sponsor_name", "row_extras"])
+def test_a_write_that_was_saved_is_never_answered_as_refused(
+    editor: Any, monkeypatch: pytest.MonkeyPatch, hook: str
+) -> None:
+    def refuses(self: Any, request: Any, agent: Any) -> Any:
+        raise PermissionDenied("no")
+
+    agent = desk_agent("weekly", editor)
+    monkeypatch.setattr(DeskPolicy, hook, refuses, raising=False)
+
+    with pytest.raises(RuntimeError, match="was saved"):
+        send(editor, "put", DRAFT, to=agent)
+    assert DeskAgent.objects.get().name == DRAFT["name"]

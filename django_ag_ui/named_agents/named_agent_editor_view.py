@@ -130,13 +130,20 @@ class NamedAgentEditorView:
         if request.method in _WRITES and request.content_type != "application/json":
             return JsonResponse({"error": "a write must be application/json"}, status=415)
         try:
-            if named_agent_id is not None:
-                return self._item(request, named_agent_id)
-            return self._list(request) if request.method == "GET" else self._create(request)
+            if request.method == "GET":
+                return self._list(request)
+            if named_agent_id is None:
+                written = self._create(request)
+            else:
+                written = self._change(request, named_agent_id)
         except ValidationError as error:
             return refusal(error)
         except (PermissionDenied, NotPermitted) as error:
             return JsonResponse({"error": str(error) or _REFUSED}, status=403)
+        if written is None:
+            return JsonResponse({"error": "not found"}, status=404)
+        status = 201 if request.method == "POST" else 200
+        return JsonResponse(self._written_row(request, written), status=status)
 
     def _methods(self, named_agent_id: str | None) -> list[str]:
         if named_agent_id is not None:
@@ -145,30 +152,29 @@ class NamedAgentEditorView:
 
     def _list(self, request: HttpRequest) -> HttpResponseBase:
         rows = self._rows(request, self._visible(request))
-        body = {"agents": rows, "canCreate": self._editable and self._may_create(request)}
+        body = {"agents": rows, "canCreate": self._editable and self._offers_create(request)}
         if any(row["canSetLimits"] for row in rows):
             body["grantable"] = grantable_entries(self._guard, self._tool_defs(request))
         return JsonResponse(body)
 
-    def _create(self, request: HttpRequest) -> HttpResponseBase:
+    def _create(self, request: HttpRequest) -> Any:
         if not self._may_create(request):
             raise PermissionDenied("You may not create a named agent.")
         draft = read_draft(read_body(request))
-        agent = create_named_agent(self._model, request, draft, agent_id=self._agent_id)
-        return JsonResponse(self._row(request, agent), status=201)
+        return create_named_agent(self._model, request, draft, agent_id=self._agent_id)
 
-    def _item(self, request: HttpRequest, named_agent_id: str) -> HttpResponseBase:
+    def _change(self, request: HttpRequest, named_agent_id: str) -> Any:
+        """The agent as written, or ``None`` where the caller sees no such agent."""
         seen = self._visible(request)
         agent = next((each for each in seen if str(each.pk) == named_agent_id), None)
         if agent is None:
-            return JsonResponse({"error": "not found"}, status=404)
+            return None
         if not admits(self._policy(), "can_write", request, agent):
             raise PermissionDenied("You may not change this agent.")
         try:
-            written = self._write(request, agent)
+            return self._write(request, agent)
         except self._model.DoesNotExist:
-            return JsonResponse({"error": "not found"}, status=404)
-        return JsonResponse(self._row(request, written))
+            return None
 
     def _write(self, request: HttpRequest, agent: Any) -> Any:
         body = read_body(request)
@@ -205,23 +211,33 @@ class NamedAgentEditorView:
     def _policy(self) -> Any:
         return self._model.agent_policy()
 
+    def _offers_create(self, request: HttpRequest) -> bool:
+        """A policy that refuses by raising offers no create, and the list is still read."""
+        try:
+            return self._may_create(request)
+        except (PermissionDenied, NotPermitted, ValidationError):
+            return False
+
     def _may_create(self, request: HttpRequest) -> bool:
         """Whether the policy starts a new agent for this caller, and would let them save it."""
         policy = self._policy()
         make = getattr(policy, "new_agent", None)
         if not callable(make):
             return False
-        try:
-            agent = make(request)
-        except PermissionDenied:
-            return False
+        agent = make(request)
         if agent is None or is_unawaited(policy, "new_agent", agent):
             return False
         agent.agent_id = self._agent_id
         return admits(policy, "can_write", request, agent)
 
-    def _row(self, request: HttpRequest, agent: Any) -> dict[str, Any]:
-        return self._rows(request, [agent])[0]
+    def _written_row(self, request: HttpRequest, agent: Any) -> dict[str, Any]:
+        """Django answers a ``PermissionDenied`` with a ``403``, and this write was not refused."""
+        try:
+            return self._rows(request, [agent])[0]
+        except PermissionDenied as error:
+            raise RuntimeError(
+                "The agent was saved, and its policy then refused its row"
+            ) from error
 
     def _rows(self, request: HttpRequest, agents: list[Any]) -> list[dict[str, Any]]:
         policy, reached = self._policy(), self._reached(request, agents)

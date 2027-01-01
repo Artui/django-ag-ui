@@ -4,8 +4,9 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from django_spec_agents.named_agents.utils import settle_duty
 
-from tests.agentapp.desk import DRAFT, BareDeskPolicy, answered, desk_agent, send
+from tests.agentapp.desk import DRAFT, BareDeskPolicy, answered, desk_agent, rows, send
 from tests.agentapp.models import DeskAgent
 
 pytestmark = pytest.mark.django_db
@@ -112,3 +113,27 @@ def test_an_editor_who_may_not_set_limits_changes_none(
     row = _row()
     assert (row["charter_run_usd"], row["charter_day_usd"]) == (None, None)
     assert row["charter_tools"] == []
+
+
+@pytest.mark.parametrize(
+    ("stop", "said"),
+    [(True, "Its own work was stopped"), (False, "Its own work failed too often in a row")],
+)
+@pytest.mark.parametrize("editable", [True, False])
+def test_why_an_agent_was_paused_tells_its_limits_to_its_editors_only(
+    member: Any, editor: Any, stop: bool, said: str, editable: bool
+) -> None:
+    desk_agent("weekly", editor, charter_max_failures=1)
+    settle_duty(DeskAgent, "weekly", "spent $3.50 of $0.07", stop)
+
+    def reason(user: Any) -> str:
+        return rows(user, named_agent_editor=editable)["weekly"]["pausedReason"]
+
+    assert reason(member) == f"{said}."
+    assert reason(editor) == (f"{said}: spent $3.50 of $0.07" if editable else f"{said}.")
+
+
+def test_a_reason_of_the_hosts_own_is_shown_to_everyone(member: Any) -> None:
+    desk_agent("weekly", member, enabled=False, paused_reason="Audit: until Monday")
+
+    assert rows(member)["weekly"]["pausedReason"] == "Audit: until Monday"

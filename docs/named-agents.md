@@ -96,7 +96,7 @@ the model leaves out `name`, `description` or `instructions`: an editor could no
 
 | To | Your policy's method |
 | --- | --- |
-| see an agent, its instructions, its sponsor's name and its tools | `visible` |
+| see an agent, its instructions, its sponsor's name, its tools and why it is paused | `visible` |
 | have it work for them | `can_mention` |
 | change its texts, turn it on and off, and read its limits | `can_write` |
 | create one | `new_agent`, and `can_write` of what it returns |
@@ -105,16 +105,21 @@ the model leaves out `name`, `description` or `instructions`: an editor could no
 
 - **Everyone who sees an agent sees its instructions**, since it could repeat them to anyone who asks. Only
   its limits are kept to those who may write it.
+- **Everyone who sees a paused agent reads why.** django-spec-agents may quote a limit in a reason it writes, so
+  those who may not write the agent get only its first words, such as "Its own work was stopped." A reason that
+  your code puts in `paused_reason` is shown as it is.
 - **An agent someone sees and may not write is a `403`** on a write, and one they do not see a `404`.
 - **Let whoever may create an agent write it too.** A client expects to edit what it just made.
 - Each write goes through django-spec-agents' own function, which asks your policy again about the locked row
   and calls your `after_write`, if you have one.
 - **Write every method as a plain `def`.** An `async def` is never awaited, and its answer counts as a no.
 
-`canMention` is true where a mention of the agent really reaches it: the mount has an
+`canMention` is true where a run finds the agent that this person mentions: the mount has an
 [`agent_mention_source`](mentions.md#agents-under), or another `AgentMentionSource`, among its `mentions=`, your
 policy's `can_mention` agrees, and that source finds the agent for this person. For an agent that is off,
-which no source finds, `can_mention` decides.
+which no source finds, `can_mention` decides. The list does not check two things that the agent also needs to
+get the work: the mount's `DelegationToolset`, and your policy's `can_delegate`. If `can_delegate` may refuse
+someone, have `can_mention` refuse them too.
 
 ## What your policy may add
 
