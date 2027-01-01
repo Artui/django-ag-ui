@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 import pytest
+from django.contrib.sessions.backends.cache import SessionStore
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import HttpRequest
 from django_spec_agents.agent.types.agent_deps import AgentDeps
@@ -19,6 +20,8 @@ from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.persistence.django_session_conversation_store import (
     DjangoSessionConversationStore,
 )
+from django_spec_agents.persistence.null_conversation_store import NullConversationStore
+from django_spec_agents.persistence.scoped_conversation_store import ScopedConversationStore
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
@@ -81,6 +84,37 @@ async def _settled(server: AGUIServer, thread_id: str) -> None:
     raise AssertionError("the run never settled")
 
 
+def _scoped(store: Any) -> ScopedConversationStore:
+    return ScopedConversationStore(store, scope="desk")
+
+
+class _SessionlessStore(DjangoSessionConversationStore):
+    """A project's subclass that keeps its threads in a dict and reads no session."""
+
+    def __init__(self) -> None:
+        self.kept: dict[str, Conversation] = {}
+
+    def _load(self, thread_id: str, request: HttpRequest) -> Conversation | None:
+        return self.kept.get(thread_id)
+
+    def _save(self, conversation: Conversation, request: HttpRequest) -> None:
+        self.kept[conversation.thread_id] = conversation
+
+    def _exists(self, thread_id: str, request: HttpRequest) -> bool:
+        return thread_id in self.kept
+
+
+class _SessionServer(AGUIServer):
+    """Gives a headless run a session, one per principal."""
+
+    sessions: dict[Any, Any]
+
+    def headless_request(self, principal: Any) -> HttpRequest:
+        request = super().headless_request(principal)
+        request.session = self.sessions.setdefault(principal.pk, SessionStore())
+        return request
+
+
 @pytest.mark.parametrize(
     ("overrides", "reason"),
     [
@@ -89,6 +123,14 @@ async def _settled(server: AGUIServer, thread_id: str) -> None:
         ({"step_store": None}, "no step_store="),
         ({"conversation_store": None}, "keeps nothing"),
         ({"conversation_store": DjangoSessionConversationStore()}, "browser session"),
+        (
+            {"conversation_store": _scoped(DjangoSessionConversationStore())},
+            "browser session",
+        ),
+        (
+            {"conversation_store": _scoped(_scoped(DjangoSessionConversationStore()))},
+            "browser session",
+        ),
     ],
 )
 def test_a_mount_that_cannot_own_a_headless_run_is_refused_at_startup(
@@ -96,6 +138,50 @@ def test_a_mount_that_cannot_own_a_headless_run_is_refused_at_startup(
 ) -> None:
     with pytest.raises(ImproperlyConfigured, match=reason):
         AGUIHeadlessRunner(_server(**overrides))
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("store", "seen"),
+    [
+        pytest.param(NullConversationStore, [1, 1], id="keeps-nothing"),
+        pytest.param(_SessionlessStore, [1, 3], id="reads-no-session"),
+    ],
+)
+async def test_a_scoped_store_whose_headless_runs_work_is_not_refused(
+    store: Any, seen: list[int]
+) -> None:
+    model = _Model()
+    server = _server(model, conversation_store=_scoped(store()))
+    runner = AGUIHeadlessRunner(server)
+
+    for prompt in ("one", "two"):
+        await runner.start("helper", prompt, authenticated_user(), timeout=5, thread_id="t1")
+        await _settled(server, "t1")
+
+    assert model.seen == seen
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_scoped_session_store_is_not_refused_where_the_host_gives_a_session() -> None:
+    model = _Model()
+    server = _SessionServer(
+        ToolRegistry(),
+        model=model.build(),
+        conversation_store=_scoped(DjangoSessionConversationStore()),
+        step_store=DefaultStepStore,
+        run_store=DefaultRunStore(),
+        config=build_ag_ui_config(heartbeat_seconds=0),
+        id="helper",
+    )
+    server.sessions = {}
+    runner = AGUIHeadlessRunner(server)
+
+    for prompt in ("one", "two"):
+        await runner.start("helper", prompt, authenticated_user(), timeout=5, thread_id="t1")
+        await _settled(server, "t1")
+
+    assert model.seen == [1, 3]
 
 
 def test_two_mounts_may_not_share_an_id() -> None:

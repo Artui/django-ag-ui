@@ -48,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A mount whose headless runs could never work no longer starts.** It is one on a `ScopedConversationStore` over
+  the `DjangoSessionConversationStore`, used by an `AGUIHeadlessRunner` or with `firing_queue=`, that does not
+  override `headless_request`. Each headless run of it failed, since its request has no session. **If yours is
+  refused**, use a store that writes to a model, such as `DefaultConversationStore`, or override
+  `headless_request` to give the request a session. The same store without the scope was refused already. See
+  [Detached runs](https://artui.github.io/django-ag-ui/detached-runs/).
 - **`can_mention` is asked about fewer agents.** A search asks only about those that match, until it has
   50, and a run only about those the conversation mentions. Both asked about every visible agent.
 - **The mount's wrapper of your skill policy passes every optional method on**, also one that a later django-spec-agents

@@ -871,7 +871,8 @@ class AGUIServer:
                 ("its conversation store keeps nothing", isinstance(store, NullConversationStore)),
                 (
                     "its conversation store needs a browser session",
-                    isinstance(store, DjangoSessionConversationStore),
+                    isinstance(store, DjangoSessionConversationStore)
+                    or self._needs_a_scoped_session(),
                 ),
             )
             if refused
@@ -1326,12 +1327,21 @@ class AGUIServer:
             )
         ]
 
+    def _needs_a_scoped_session(self) -> bool:
+        """Whether no session reaches the scoped session store; a subclass may not read one."""
+        given = getattr(self.headless_request, "__func__", None) is not AGUIServer.headless_request
+        inner = self._under_scopes(self._conversation_store)
+        return type(inner) is DjangoSessionConversationStore and not given
+
     @staticmethod
-    def _in_session(store: object) -> bool:
-        """Whether ``store`` writes to the session, also under the scope the docs put over it."""
+    def _under_scopes(store: object) -> object:
         while isinstance(store, ScopedConversationStore):
             store = getattr(store, "_inner", None)
-        return isinstance(store, DjangoSessionConversationStore)
+        return store
+
+    def _in_session(self, store: object) -> bool:
+        """Whether ``store`` writes to the session, also under the scope the docs put over it."""
+        return isinstance(self._under_scopes(store), DjangoSessionConversationStore)
 
     def _build_patterns(self) -> list[URLPattern]:
         endpoint = path("", self._view, name="endpoint")
