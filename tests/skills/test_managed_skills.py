@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import gc
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -167,6 +168,8 @@ def test_a_reason_a_link_and_the_apps_own_keys_are_served_with_the_name() -> Non
     "told",
     [
         pytest.param({"reason": " "}, id="blank-reason"),
+        pytest.param({"reason": {"code": 7}}, id="reason-of-another-type"),
+        pytest.param({"link": "https://help.example"}, id="link-of-another-type"),
         pytest.param({"link": ManagedLink(url="/help", label="Help")}, id="relative-link"),
         pytest.param({"link": ManagedLink(url="javascript:x()", label="Help")}, id="script-link"),
         pytest.param({"link": ManagedLink(url="https://a.example", label=" ")}, id="no-label"),
@@ -178,6 +181,23 @@ def test_a_reason_a_link_and_the_apps_own_keys_are_served_with_the_name() -> Non
 def test_a_part_that_cannot_be_served_costs_only_itself(told: dict[str, Any]) -> None:
     ann, _, _ = _acme()
     assert _told(_ask(_saying(**told), ann)["skills"]) == {"ann-notes": _BY}
+
+
+def test_an_answer_of_the_apps_own_type_may_have_only_a_name(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    @dataclass(frozen=True)
+    class Owner:
+        by: str
+
+    class Own(TenantSkillPolicy):
+        def managed(self, request: Any, row: TenantSkill) -> Any:
+            return Owner(by="Northwind")
+
+    ann, _, _ = _acme()
+
+    assert _told(_ask(Own(), ann)["skills"]) == {"ann-notes": _BY}
+    assert caplog.records == []
 
 
 class _Broken(TenantSkillPolicy):

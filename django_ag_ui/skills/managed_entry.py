@@ -6,7 +6,7 @@ from typing import Any
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import HttpRequest
-from django_spec_agents.types.managed import Managed
+from django_spec_agents.types.managed_link import ManagedLink
 from django_spec_agents.utils import who_manages
 
 from django_ag_ui.agent.type_names import type_names
@@ -22,16 +22,21 @@ def managed_entry(policy: object, request: HttpRequest, row: Any) -> dict[str, d
         return {}
     if managed is None or not managed.by.strip():
         return {}
-    link = managed.link and {"url": managed.link.url, "label": managed.link.label}
-    reason = managed.reason if managed.reason and managed.reason.strip() else None
-    told = {"by": managed.by, "reason": reason, "link": link, "custom": _custom(managed, row)}
+    # A host's own type may have only `by`, or a field of its own under one of these names.
+    reason, link = getattr(managed, "reason", None), getattr(managed, "link", None)
+    told = {
+        "by": managed.by,
+        "reason": reason if isinstance(reason, str) and reason.strip() else None,
+        "link": {"url": link.url, "label": link.label} if isinstance(link, ManagedLink) else None,
+        "custom": _custom(getattr(managed, "custom", None), row),
+    }
     return {"managed": {key: value for key, value in told.items() if value is not None}}
 
 
-def _custom(managed: Managed, row: Any) -> dict[str, Any] | None:
+def _custom(custom: object, row: Any) -> dict[str, Any] | None:
     """The app's own keys, unless they would fail the whole answer."""
     try:
-        sent = json.loads(json.dumps(managed.custom, cls=DjangoJSONEncoder, allow_nan=False))
+        sent = json.loads(json.dumps(custom, cls=DjangoJSONEncoder, allow_nan=False))
         if sent is not None and not isinstance(sent, dict):
             raise TypeError
     except Exception as error:
