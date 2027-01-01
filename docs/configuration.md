@@ -4,14 +4,28 @@ Configuration comes in two halves, split on a simple line: **objects are passed,
 values are settings.**
 
 **Collaborators are constructor arguments.** Toolsets, capabilities, stores, an
-agent factory, an MCP server — you build them and hand them to `AGUIServer`:
+agent factory, an MCP server — you build them and hand them to `AGUIServer`.
+The conversation store below keeps threads in a model, so add its app and run
+`manage.py migrate`:
+
+```python
+# settings.py
+INSTALLED_APPS = [
+    # ...
+    "django_spec_agents.contrib.store",
+]
+```
 
 ```python
 # urls.py
+from django_spec_agents.contrib.store.default_conversation_store import (
+    DefaultConversationStore,
+)
+
 agent = AGUIServer(
     registry,
     toolsets=[weather_toolset],
-    conversation_store=DjangoSessionConversationStore(),
+    conversation_store=DefaultConversationStore(),
     mcp_server=internal_mcp,
 )
 urlpatterns = [path("agent/", agent.urls)]
@@ -696,20 +710,14 @@ default) keeps the server stateless using
 [`NullConversationStore`][django_ag_ui.NullConversationStore] — the conversation
 lives entirely in the client's posted history.
 
-The package ships
-[`DjangoSessionConversationStore`][django_ag_ui.DjangoSessionConversationStore]
-(session-backed, no migration) and an abstract
+The package ships an abstract
 [`ModelConversationStore`][django_ag_ui.ModelConversationStore] base you can
 subclass with your own model. See
 [Conversation persistence](concepts.md#conversation-persistence).
 
-```python
-AGUIServer(registry, conversation_store=DjangoSessionConversationStore())
-```
-
 For a ready-made **durable, cross-device** store, opt into the
 `django_spec_agents.contrib.store` app instead of writing your own model — add it to
-`INSTALLED_APPS`, run `migrate`, and point the setting at its store:
+`INSTALLED_APPS`, run `migrate`, and pass its store:
 
 ```python
 INSTALLED_APPS = [
@@ -734,6 +742,28 @@ The base package ships no model, so projects that don't opt in get no migration.
 When an active (non-`Null`) store is passed, `AGUIServer` mounts the
 **thread-history drawer** endpoints automatically — see
 [Thread history](concepts.md#thread-history).
+
+### The session store does not keep a chat's threads
+
+[`DjangoSessionConversationStore`][django_ag_ui.DjangoSessionConversationStore] needs
+no migration, but a run saves its thread while the response streams, and Django's
+`SessionMiddleware` has saved the session before that. So the thread is gone after every
+run: `threads/` does not list it and `threads/<id>/` answers 404.
+
+Django's system checks warn of a mount on that store, or on a `ScopedConversationStore`
+over it, as `django_ag_ui.W003`. It is a warning, never an error, and the mount still
+serves, but `manage.py check --fail-level WARNING` fails on it. Use
+`DefaultConversationStore` or a `ModelConversationStore` of your own. If you subclass the
+session store so that it saves the session itself, silence the check. That silences it for
+every mount in the project:
+
+```python title="settings.py"
+SILENCED_SYSTEM_CHECKS = ["django_ag_ui.W003"]
+```
+
+An [`AnswersServer`][django_ag_ui.AnswersServer] on that store is warned of as
+`django_ag_ui.W002` instead
+([Which stores keep an answer](answers.md#which-stores-keep-an-answer)).
 
 ### What the server records in a stored thread
 

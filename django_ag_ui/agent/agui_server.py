@@ -20,6 +20,8 @@ from ag_ui.core import (
     ToolsCapabilities,
     TransportCapabilities,
 )
+from django.core.checks import CheckMessage
+from django.core.checks import Warning as CheckWarning
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
 from django.urls import URLPattern, path
@@ -40,6 +42,7 @@ from django_spec_agents.persistence.django_session_conversation_store import (
 )
 from django_spec_agents.persistence.null_attachment_store import NullAttachmentStore
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
+from django_spec_agents.persistence.scoped_conversation_store import ScopedConversationStore
 from django_spec_agents.persistence.types.attachment_store import AttachmentStore
 from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
 from django_spec_agents.persistence.types.conversation import Conversation
@@ -57,6 +60,7 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize
 
 from django_ag_ui.agent.cancel_view import CancelView
 from django_ag_ui.agent.capabilities_view import CapabilitiesView
+from django_ag_ui.agent.checked_pattern import CheckedPattern
 from django_ag_ui.agent.claim_lapsed_error import ClaimLapsedError
 from django_ag_ui.agent.django_agui_view import DjangoAGUIView
 from django_ag_ui.agent.events_view import EventsView
@@ -103,6 +107,7 @@ from django_ag_ui.skills.skill_registry import SkillRegistry
 from django_ag_ui.skills.skills_view import SkillsView
 
 DEFAULT_NAMESPACE = "ag_ui"
+SESSION_THREADS_CHECK_ID = "django_ag_ui.W003"
 
 
 class AGUIServer:
@@ -161,7 +166,10 @@ class AGUIServer:
       ``threads/<id>/events/`` opens with for a client that rejoins a run; without
       one, a restored thread is the model's message history and nothing else,
       which is where a pushed chart is missing from. See
-      [`ThreadActivitySource`][django_ag_ui.ThreadActivitySource].
+      [`ThreadActivitySource`][django_ag_ui.ThreadActivitySource]. A
+      ``DjangoSessionConversationStore`` never keeps a run's thread, so a system check,
+      ``django_ag_ui.W003``, warns of a mount on one, also under a
+      ``ScopedConversationStore``.
     - ``attachments`` / ``attachment`` — the attachment store is not a
       ``NullAttachmentStore`` (``attachments/`` + ``attachments/<id>/``, the
       composer's ``data-attachments-url``).
@@ -1282,9 +1290,32 @@ class AGUIServer:
             **self._policy,
         )
 
+    def _session_store_warnings(self) -> list[CheckMessage]:
+        if not self._in_session(self._conversation_store):
+            return []
+        return [
+            CheckWarning(
+                f"AGUIServer {self.namespace!r}: DjangoSessionConversationStore never keeps a "
+                "chat's thread, because Django saves the session before the run ends, so the "
+                "thread is gone after every run.",
+                hint="Use a store that writes to a model, such as DefaultConversationStore of "
+                "django_spec_agents.contrib.store, or silence "
+                f"{SESSION_THREADS_CHECK_ID} when a subclass saves the session itself.",
+                id=SESSION_THREADS_CHECK_ID,
+            )
+        ]
+
+    @staticmethod
+    def _in_session(store: object) -> bool:
+        """Whether ``store`` writes to the session, also under the scope the docs put over it."""
+        while isinstance(store, ScopedConversationStore):
+            store = getattr(store, "_inner", None)
+        return isinstance(store, DjangoSessionConversationStore)
+
     def _build_patterns(self) -> list[URLPattern]:
-        patterns = [
-            path("", self._view, name="endpoint"),
+        endpoint = path("", self._view, name="endpoint")
+        patterns: list[URLPattern] = [
+            CheckedPattern(endpoint, self._session_store_warnings),
             path(
                 "tools/",
                 ToolsView(

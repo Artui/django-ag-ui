@@ -621,8 +621,9 @@ The implementations:
   callback entirely.
 - [`DjangoSessionConversationStore`][django_ag_ui.DjangoSessionConversationStore]
   — stores conversations in the Django session, namespaced by `thread_id` within
-  the logged-in user's session (no migration). Durability spans that browser
-  session.
+  the logged-in user's session (no migration). It does not keep a chat's threads:
+  a run saves after Django has saved the session
+  ([why, and the check that warns](configuration.md#the-session-store-does-not-keep-a-chats-threads)).
 - [`ModelConversationStore`][django_ag_ui.ModelConversationStore] — an abstract
   base for model-backed (or any synchronous) store. It provides the async
   wrapping (`sync_to_async`) and per-request owner scoping; a subclass
