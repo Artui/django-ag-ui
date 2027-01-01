@@ -7,6 +7,134 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.151.0] — 2027-01-01
+
+### Added
+
+- **The mention menu shows a named agent's name and its description, and finds it by name or handle.**
+  `agent_mention_source` showed and searched the handle only. A match now has `shown_name()` as its
+  label and the agent's `description`, its id stays the handle, and agents are listed by name. Where
+  two names read the same, the handle stands beside each. The run's agent is told the name, quoted, with the
+  handle it hands work to. An agent without a name or a description reads as before. **Nothing is owed.** If a
+  page or a test of yours reads a match's `label` as the handle, read its `id`. If you override
+  `shown_name()` to read a related row, select that row in your policy's `visible`, or each search
+  costs a query per agent. See [Agents under `@`](https://artui.github.io/django-ag-ui/mentions/#agents-under).
+- **The receipt and the report of a handed-over task carry the agent's name**, for an agent whose name says more than its
+  handle. The receipt that `delegate_to` answers has `shown_name` beside `handle`, and the report's `task` metadata has
+  `agentHandle` and `shownName`. `agentName` is still the id of the mount that ran the task. An agent without such a name has
+  none of these keys. **Nothing is owed.** See
+  [A message no user wrote says where it came from](https://artui.github.io/django-ag-ui/detached-runs/#a-message-no-user-wrote-says-where-it-came-from).
+- **`agent_mention_source(find=...)` orders and searches the agents your way**, for a customer with many.
+  `find(request, query, agents)` answers which of the visible, enabled agents match, best first. The
+  policy still decides who is listed. See
+  [Order and search](https://artui.github.io/django-ag-ui/mentions/#order-and-search).
+- **A person can read a skill they may use and not change.** `GET skills/editor/?include=readonly` adds to the editor's list the
+  skills that the policy's `visible` shows and its `can_write` does not admit, each with `"editable": false`. Every write
+  to one is still a `404`, and a request without the parameter is answered as before, so an older page offers no edit
+  that fails. **Check your `visible`**: whoever it shows a skill to can now read the whole text of it, where the editor sent
+  it only to those who may write it. See
+  [Skills the caller may only read](https://artui.github.io/django-ag-ui/user-skills/#skills-the-caller-may-only-read).
+- **A skill and a widget can say who manages them.** Where the policy has a `managed` method that answers
+  `Managed(by="Northwind")`, the skill's entries in the editor and in the catalog, and the widget's row and fetch, carry
+  `"managed": {"by": "Northwind"}`. `Managed` also takes a `reason`, a `link` (`ManagedLink(url, label)`, an absolute `http` or
+  `https` address) and `custom`, your own keys as JSON values, and each is served where it is given and can be shown. **Whoever
+  sees the row can read all of them**, `custom` too. It is a label: `can_write` still decides every write. A policy without
+  the method needs no change, and one that raises costs only the label. An editor page of your own gets the same answer from
+  django-spec-agents' `who_manages(policy, request, row)`. See
+  [Who manages a skill](https://artui.github.io/django-ag-ui/user-skills/#who-manages-a-skill).
+- **"Always allow" can be offered for reading tools only. Opt in: add `can_always_allow_tool` to your connector
+  policy.** django-spec-agents 0.80.0 brought the method and said that it has no effect here until a release of
+  django-ag-ui passes it on. This is that release: runs, the connector editor and the approval card now ask
+  `can_always_allow_tool(request, connector, tool)` in place of `can_always_allow`. If your policy already has the
+  method, it decides from this upgrade on, so read it again first. The editor's test and the card ask about the
+  tool as the server lists it now, so a first review offers the choice before anything is approved, and a tool approved as
+  reading that now writes is not offered it. A save that always allows a tool anew is judged by what the server says
+  during the save, after `unavailable_reason`; a refusal is a `403` on `tools` and stores nothing. An always-allow
+  stored earlier that the method does not admit asks again, and a save that sends it back is refused until it is
+  sent with `alwaysAllowed: false`. A policy without the method is asked as before. See
+  [Always allow for reading tools only](https://artui.github.io/django-ag-ui/connectors/#always-allow-for-reading-tools-only).
+
+### Changed
+
+- **A mount whose headless runs could never work no longer starts.** It is one on a `ScopedConversationStore`, not a
+  subclass of it, over the `DjangoSessionConversationStore`, used by an `AGUIHeadlessRunner` or with `firing_queue=`, that does not
+  override `headless_request`. Each headless run of it failed, since its request has no session. **If yours is
+  refused**, use a store that writes to a model, such as `DefaultConversationStore`, or override
+  `headless_request` to give the request a session. The same store without the scope was refused already. See
+  [Detached runs](https://artui.github.io/django-ag-ui/detached-runs/).
+- **`can_mention` is asked about fewer agents.** A search asks only about those that match, until it has
+  50, and a run only about those the conversation mentions. Both asked about every visible agent.
+- **The mount's wrapper of your skill policy passes every optional method on**, also one that a later django-spec-agents
+  adds, and has none that your policy lacks. It named each one before, and answered `None` for a missing one.
+
+### Fixed
+
+- **An `async def can_mention` no longer lets everyone mention every visible agent.** The policy's method
+  is sync, and the coroutine an `async def` returns counted as a yes. It is now a no, so such a
+  policy lists nobody: make the method a plain `def`.
+- **The stream of a cancelled answer says that it was cancelled.** An answer that was cancelled, or that passed
+  `RUN_TIMEOUT_SECONDS`, ended its stream with a bare `RUN_FINISHED`, so someone who followed it from another tab saw the cut
+  text as a finished answer. The event now carries `"outcome": {"type": "cancelled"}`, live and replayed. So does a cancelled
+  headless run, such as a routine's or a child thread's, whether it was started, queued for a worker or resumed. Pydantic AI
+  sends the outcome only to a client that declared AG-UI 1.0, and the input of these runs, which the server builds, declared
+  nothing. A finished run ends as before, except that a headless run that leaves calls for a client to execute now also names them
+  in `pendingToolCallIds`. A run a browser starts is unchanged: it goes by what that browser declared. Every release of
+  agents-web-components accepts the new ending. If you follow these runs with a client of your own on `@ag-ui/client`, it must be
+  1.0 or later: 0.0.x refuses the `cancelled` outcome. See
+  [Detached answers](https://artui.github.io/django-ag-ui/answers/#detached-answers) and
+  [Cancel a run](https://artui.github.io/django-ag-ui/detached-runs/#cancel-a-run).
+- **A yes or no method of a skill or widget policy written as `async def` no longer counts as a yes.** The coroutine was never
+  awaited, and being truthy it offered a write, a move or a mode, and let `DELETE widgets/<id>/` through for everyone who
+  saw the widget. `can_write`, `allows_shared_snapshot` and `keeps_viewer` now count as a no then. **If one of yours is
+  `async def`, make it a plain method**, or nobody may write.
+- **An error in a policy no longer ends a run about a saved widget.** To decide whether to offer `update_widget`, a run asks
+  the policy's `visible` and `can_write`, and any error but `PermissionDenied` from them failed the whole run. It is a no now: the run
+  goes on without the tool, and a warning names the widget and the error's type.
+- **An `async` `can_write` or `can_always_allow` on a connector policy no longer counts as a yes.** Both methods are
+  sync, and the coroutine that an `async def` returns is truthy, so the editor, the list, the sign-in of a shared
+  credential and a run's `editable` and `canAlwaysAllow` took it for a yes. Now it is a no. If a policy of yours has
+  one of them as `async def`, make it a plain `def`: until then nobody may edit a connector, or always allow a tool.
+- **A conversation whose page met its limit is no longer listed as waiting.** When the page stored the last results with
+  `PATCH threads/<id>/`, the thread of a detached run stayed `waiting` in `threads/`, with an `interrupts` entry for each call,
+  though nobody had anything to answer. Now a call whose result is stored leaves the list, and with none left the thread is
+  `idle`. `stopped` on the thread, the same post sent again and a resume of that run work as before, and of two resumes
+  one runs. With `DefaultRunStore` you owe nothing. A run store of your own needs django-spec-agents' optional
+  `settle_waiting`, and without it the thread is listed as before. A thread that was stored before you upgrade stays listed
+  until its next run. See
+  [A run that met the page's limit](https://artui.github.io/django-ag-ui/concepts/#a-run-that-met-the-pages-limit).
+- **A conversation deleted while the agent answers stays deleted.** The run's next save made it anew, with all its messages.
+  Now a run saves a thread that was there when it was started, or that it has saved itself, only if it still exists. That holds
+  for a run that ends, fails, is cancelled, resumes another or runs detached, and for an answer of an `AnswersServer` that is
+  deleted while it is written again. A queued run whose thread is deleted before a worker takes it up asks no model and ends as
+  `cancelled`; a queued answer to an approval there used to fail the job with a `LookupError`. The `prepare=` of
+  `DjangoAGUIView.start_headless` may return a third value, whether the thread is stored; with two it is not known to
+  be, and you owe nothing. A new thread and a fork are stored as before,
+  and a rename or an edit meanwhile costs a run nothing. A run that ends on an approval or a question after the delete
+  leaves no wait, so an answer to it is a `404`. You owe nothing with `DefaultConversationStore`, or a
+  `ScopedConversationStore` over it. **If you wrap it in a class that
+  forwards the rest with `__getattr__`, define `save_existing` there too**: most saves of a run now go through that, past your
+  `save`, and what yours did, such as redacting a text, is not done. A subclass of `DefaultConversationStore` that overrides
+  only `save` still has each save of a run go through it, and a deleted thread comes back there until it overrides
+  `save_existing` too. A conversation store of your own without `save_existing`
+  is used as before, and a deleted thread still comes back there. To change that, give it the method, as
+  django-spec-agents' `ConditionalConversationStore` describes, or a `ModelConversationStore` the `_store_existing` hook. Three things are left: a headless
+  start given `parent=`, `lineage=` or `routine_id=`, or the enqueue of one, stores a thread that is deleted as it is linked
+  anew, without its old messages, and the run saves into it; a run that an
+  earlier release queued still makes a thread anew that was deleted in the queue, and a live run's log and step snapshots outlive
+  the thread. See
+  [A thread deleted during a run](https://artui.github.io/django-ag-ui/stored-threads/#a-thread-deleted-during-a-run).
+- **Storing that a run met the page's limit no longer overwrites another write.** A run that saved, a delete, or an edit of
+  yours between the last read and the save of `PATCH threads/<id>/` was lost until that run's next save. With
+  a store that has `save_existing` the post is now judged again by the thread as it is, so it is stored beside your edit, or
+  refused with the `409` or `404` that it already had. Linking a headless run's thread to its parent, lineage or
+  routine no longer undoes an edit or an unlink made at that moment either, and does not put back the messages of a
+  thread deleted then, though it may store that thread anew, empty. If the thread changes at each of three tries to
+  link it, the start fails with a `RuntimeError` and no link is written.
+- **A page can go on from a headless run that was queued on a mount with `inbound_queue=`, also once another run has saved its
+  thread.** That resume was a `500`. While 0.150.0 and 0.151.0 processes run side by side, a 0.150.0 process that
+  resumes a headless run which 0.151.0 queued on a stored thread, after another run saved that thread, fails with a
+  `KeyError: 'input'`; finish the deploy and it resumes.
+
 ## [0.150.0] — 2027-01-01
 
 ### Added
@@ -7931,7 +8059,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.150.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.151.0...HEAD
+[0.151.0]: https://github.com/Artui/django-ag-ui/compare/v0.150.0...v0.151.0
 [0.150.0]: https://github.com/Artui/django-ag-ui/compare/v0.149.0...v0.150.0
 [0.149.0]: https://github.com/Artui/django-ag-ui/compare/v0.148.0...v0.149.0
 [0.148.0]: https://github.com/Artui/django-ag-ui/compare/v0.147.0...v0.148.0

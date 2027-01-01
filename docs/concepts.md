@@ -635,7 +635,12 @@ The implementations:
 
 When a non-null store is configured, the view persists the run's full message
 history when the run finishes streaming, scoped to the authenticated user
-(`owner_id`).
+(`owner_id`). A thread deleted while its run goes on stays deleted if the store has
+[`save_existing`](https://artui.github.io/django-spec-agents/storage/#saving-a-thread-only-if-nobody-changed-it), as
+`DefaultConversationStore` and a `ScopedConversationStore` over one do. With any other store, the run's save makes it
+anew. A run calls `save_existing` and not `save` for a thread that is stored. A subclass of `DefaultConversationStore` that
+overrides `save` alone has no `save_existing`, so your `save` sees every save, and a thread deleted during a run comes back:
+override both to keep it deleted.
 
 **A message a run streams is stored under the id the stream announced.** An
 answer is stored under the `messageId` of its `TEXT_MESSAGE_START`, a response
@@ -1001,8 +1006,12 @@ saved: after that, post the results yourself. Where the post asks a stored promp
 replaces. The event stream of `threads/<id>/events/` ends with them, less their `error`, which that event has no field
 for. Its JSON page does not have them.
 
-Until the next run, the thread of a [detached run](detached-runs.md) is still listed as `waiting`, with an `interrupts` entry
-for each call the run left, answered here or not. Go by `stopped` and the `messages` of the thread.
+The thread of a [detached run](detached-runs.md) waits on the calls that the run left, and `GET <prefix>threads/` lists them
+as its `interrupts`. A call whose result is stored this way leaves that list, and with none left the thread is listed as
+`idle`. Its last run can still be resumed, once. This takes a run store with `settle_waiting`, which django-spec-agents'
+`DefaultRunStore` has from 0.81.0 on. With another one the thread stays listed as `waiting` until its next run, so go by
+`stopped` and the `messages` of the thread there. It does too where that write fails, which is logged: the results are stored
+all the same, and the same post sent again tries it once more.
 
 | Refused | Answer |
 | --- | --- |

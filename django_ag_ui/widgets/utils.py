@@ -8,6 +8,7 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
+from django_spec_agents.utils import sync_answer
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.surface_actions import surface_actions
 from django_spec_agents.widgets.actions.utils import surface_components
@@ -146,13 +147,14 @@ def may_save(
     **content: Any,
 ) -> bool:
     """Whether the policy lets this caller write a new widget of this scope and mode at all."""
-    return policy.can_write(request, blank_widget(policy, request, scope, mode, **content))
+    blank = blank_widget(policy, request, scope, mode, **content)
+    return bool(sync_answer(policy.can_write(request, blank)))
 
 
 def may_write(policy: WidgetPolicy[Any], request: HttpRequest, widget: AbstractWidget) -> bool:
     """Whether the policy admits a write of ``widget``; no if it reads a recipe nobody can."""
     try:
-        return bool(policy.can_write(request, widget))
+        return bool(sync_answer(policy.can_write(request, widget)))
     except RecipeError:
         if widget.mode != WidgetMode.LIVE or readable_recipe(widget) is not None:
             raise
@@ -264,8 +266,10 @@ def offered_modes(policy: WidgetPolicy[Any], request: HttpRequest) -> dict[str, 
     for scope in WidgetScope:
         modes = [mode for mode in WidgetMode if may_save(policy, request, scope, mode)]
         shared = scope is WidgetScope.SHARED and WidgetMode.SNAPSHOT in modes
-        if shared and not policy.allows_shared_snapshot(
-            request, blank_widget(policy, request, scope, WidgetMode.SNAPSHOT)
+        if shared and not sync_answer(
+            policy.allows_shared_snapshot(
+                request, blank_widget(policy, request, scope, WidgetMode.SNAPSHOT)
+            )
         ):
             modes.remove(WidgetMode.SNAPSHOT)
         offered[str(scope)] = [str(mode) for mode in modes]
@@ -285,11 +289,11 @@ def row_rights(
     moved = copy.copy(widget)
     if widget.scope == WidgetScope.SHARED:
         moved.scope = WidgetScope.PERSONAL
-        allowed = policy.keeps_viewer(request, moved)
+        allowed = sync_answer(policy.keeps_viewer(request, moved))
     else:
         moved.scope = WidgetScope.SHARED
-        allowed = policy.can_write(request, moved) and (
-            live or policy.allows_shared_snapshot(request, moved)
+        allowed = sync_answer(policy.can_write(request, moved)) and (
+            live or sync_answer(policy.allows_shared_snapshot(request, moved))
         )
         if allowed and recipe is not None and recipe.frozen:
             return rights | {"shareRefused": "frozen_path"}

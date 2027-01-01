@@ -70,19 +70,19 @@ class _RacedSessionStore(_Raced, DjangoSessionConversationStore):
 
 
 class _AskedTwiceStore(DefaultConversationStore):
-    """Fails the second time it is asked whether a thread is stored."""
+    """Fails the second time it is asked whether the fork is stored."""
 
     asked = 0
 
     async def exists(self, thread_id: str, *, request: Any) -> bool:
-        self.asked += 1
+        self.asked += thread_id == "t2"
         if self.asked == 2:
             raise RuntimeError("the store is down")
         return await super().exists(thread_id, request=request)
 
 
 class _HungSecondLookStore(DefaultConversationStore):
-    """Hangs on the second time it is asked whether a thread is stored, and says so."""
+    """Hangs on the second time it is asked whether the fork is stored, and says so."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -90,7 +90,7 @@ class _HungSecondLookStore(DefaultConversationStore):
         self.hung = asyncio.Event()
 
     async def exists(self, thread_id: str, *, request: Any) -> bool:
-        self.asked += 1
+        self.asked += thread_id == "t2"
         if self.asked == 2:
             self.hung.set()
             await asyncio.sleep(60)

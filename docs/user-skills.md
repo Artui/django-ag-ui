@@ -9,7 +9,7 @@ Hand `AGUIServer` the model's policy and the mount does three things with it:
 - every run gets the caller's stored skills as deferred capabilities, and optionally
   the tools to author them;
 - with `skill_editor=True`, a `skills/editor/` endpoint lists, creates, updates and
-  turns off or on the skills the caller may write.
+  turns off or on the skills the caller may write, and shows those they may only read.
 
 ## The model and its policy
 
@@ -17,7 +17,9 @@ The runtime ships an abstract model and a protocol; the tenant relation and the 
 are yours. A `SkillPolicy` answers three questions: which skills a request sees
 (`visible`), whether it may save one (`can_write`), and where a new one goes
 (`new_skill`). The three optional methods below it, `scope`, `place` and `name_taken`,
-let people [share a skill and take it back](#sharing-a-skill-and-taking-it-back).
+let people [share a skill and take it back](#sharing-a-skill-and-taking-it-back). A fourth, `managed`,
+says [who manages a skill](#who-manages-a-skill). Write `can_write` as a plain method: an
+`async def` one counts as a no.
 
 ```python
 from django.conf import settings
@@ -137,7 +139,8 @@ that are user-invocable. A stored entry is
 {"name": "triage", "title": "triage", "description": "Sort the inbox."}
 ```
 
-and never carries a `prompt`. Picking it sends `/triage`. A registry skill wins a name
+and never carries a `prompt`. It also carries `managed` where the policy says
+[who manages it](#who-manages-a-skill). Picking it sends `/triage`. A registry skill wins a name
 both hold.
 
 A model-invocable skill is offered to the model as a deferred capability, which it
@@ -154,11 +157,12 @@ joins that run's instructions.
     django-ag-ui adds and how to configure it.
 
 `skill_editor=True` mounts `skills/editor/` and `skills/editor/<id>/`. They are the one
-place a skill's body reaches the browser, and only for a skill the caller may write.
+place a skill's body reaches the browser, and only for a skill that `visible` shows the caller.
 
 | Request | Answer |
 | --- | --- |
 | `GET skills/editor/` | `{"skills": [skill, ...]}`, every skill the caller sees and `can_write` admits, disabled ones included, and `createScopes` where the policy can place a skill |
+| `GET skills/editor/?include=readonly` | the same, with the skills the caller sees and `can_write` does not admit, [each marked as read only](#skills-the-caller-may-only-read) |
 | `POST skills/editor/` with a whole skill, and optionally `scope` | `201` and the created skill |
 | `PUT skills/editor/<id>/` with a whole skill | `200` and the replaced skill (a rename is allowed; a `scope` is ignored) |
 | `PATCH skills/editor/<id>/` with `{"enabled": false}` or `{"enabled": true}` | `200` and the skill, turned off or back on |
@@ -213,6 +217,67 @@ cross-site write without a token is refused with `403` whatever its content type
 an explicit `csrf_exempt=True` on the server exempts it; the server's unstated default
 does not. Its writes must also be `application/json`, and are refused with `415`
 otherwise.
+
+### Skills the caller may only read
+
+A person may use a skill that they may not change, such as a company skill. `GET
+skills/editor/?include=readonly` lists those too, disabled ones included, each with `"editable": false` and its
+whole text. An entry without `editable` is one the caller may write.
+
+- **Whoever `visible` shows a skill can read its body this way.** Leave a skill out of `visible` if
+  its text is not for that person.
+- **Every write to it is refused** with a `404`, as before. `editable` only tells a page what to offer.
+- **It offers no move**: where the policy can place a skill, its `scopes` is `[]`.
+- **A request that does not ask gets none of them.** A page older than this offers Edit on every skill it is
+  sent, so the plain list stays as it was.
+- **To copy one**, a page sends its text in an ordinary `POST`. The copy is a new skill from
+  `new_skill`, and later changes of the original do not reach it. Where `visible` yields a person's own
+  skills first, as the example above does, a copy of the same name takes the original's place for them.
+
+The mount's `get_user`, `authorize` and `require_authenticated` apply as on every request here.
+
+### Who manages a skill
+
+A skill that one team keeps for others can say so. Give the policy a `managed` method:
+
+```python
+from django_spec_agents import Managed
+
+
+class SkillPolicy:
+    def managed(self, request, row):
+        return Managed(by="Northwind") if row.from_vendor else None
+```
+
+The skill's entry in the editor and in the `skills/` catalog then carries `"managed": {"by": "Northwind"}`, for a
+page to show as "Managed by Northwind". `None`, an empty name and a policy without the method leave the key out.
+
+`Managed` takes three more things, each optional and by keyword:
+
+| Argument | In the answer |
+| --- | --- |
+| `reason="..."` | `"reason"`, a sentence or two of plain text: why, or what to do to have the skill changed |
+| `link=ManagedLink(url="https://...", label="...")` | `"link": {"url", "label"}`, where to read more. A `url` that is not absolute `http` or `https`, or a blank label, leaves the link out |
+| `custom={...}` | `"custom"`, your own keys for your page. Everyone who sees the skill can read them. Values that are not JSON leave it out |
+
+- **It is a label and locks nothing.** `can_write` decides every write, so the team that manages a
+  skill sees the label and may still edit it. No write can set it.
+- **It is asked for each skill in a list**, so keep it from running a query each time.
+- **A `managed` that raises costs only the label.** The list is still served, and a warning names the
+  skill and the type of the error. An `async def managed` gives no label either, and django-spec-agents logs an error.
+
+**On an editor page of your own**, ask `who_manages`, which these routes use too:
+
+```python
+from django_spec_agents import who_manages
+
+managed = who_manages(Skill.skill_policy(), request, skill)
+label = None if managed is None else f"Managed by {managed.by}"
+```
+
+It answers `None` for a policy without the method. Unlike the routes it lets an error of `managed` through. Ask only
+about a skill that `visible` shows the caller. It may run a query, so call it off the event loop. It works the
+same for a [widget](widgets.md#who-manages-a-widget) and its policy.
 
 ### Sharing a skill and taking it back
 

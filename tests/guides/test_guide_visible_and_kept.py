@@ -176,8 +176,8 @@ async def test_a_kept_guide_is_still_hidden_by_guide_visible() -> None:
     assert not _offered(seen.infos[-1].instructions or "", _AGENDA)
 
 
-async def _unchanged(run_input: Any) -> tuple[Any, list[Any]]:
-    return run_input, []
+async def _unchanged(run_input: Any) -> tuple[Any, list[Any], bool]:
+    return run_input, [], False
 
 
 @pytest.mark.django_db(transaction=True)

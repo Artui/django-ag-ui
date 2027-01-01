@@ -199,6 +199,10 @@ class AgentSession:
     none of its turns, or only those since such a post, the ones ahead stay. ``stored_by`` says
     where such posts began, and is the run that stored the thread, which may have been killed.
 
+    ``thread_stored`` says that the caller found their thread stored as they prepared the run. If it
+    is deleted after that, the run does not save it anew, where the store has ``save_existing``.
+    Without it, the run looks for the thread as it begins.
+
     With ``park``, a run that ends on deferred calls it names finishes ``WAITING``.
 
     ``guide_selection`` is the run's django-spec-agents ``GuideSelection`` when the mount
@@ -230,6 +234,7 @@ class AgentSession:
         goes_on_from: RunThread | None = None,
         stored_messages: list[Message] | None = None,
         stored_by: RunThread | None = None,
+        thread_stored: bool = False,
         model: Any = None,
         instructions: str | None = None,
         toolsets: list[Any] | None = None,
@@ -303,6 +308,9 @@ class AgentSession:
         self._audit_logger = audit_logger
         self._config = config
         self._conversation_store = conversation_store
+        self._save_existing = getattr(conversation_store, "save_existing", None)
+        self._was_stored: bool | None = thread_stored or None
+        self._deleted = False
         self._persist_partial = persist_partial
         self._mentions = tuple(m for m in mentions if not isinstance(m, AgentMentionSource))
         self._agents = tuple(m for m in mentions if isinstance(m, AgentMentionSource))
@@ -548,6 +556,7 @@ class AgentSession:
         transcript: RunTranscript,
     ) -> AsyncIterator[BaseEvent]:
         """Pass ``events`` through, persisting the exchange if the run errors."""
+        await self._look_for_thread()
         finalize = self._on_error(transcript)
         async for event in events:
             if isinstance(event, RunErrorEvent):
@@ -883,6 +892,9 @@ class AgentSession:
             compacted = _is_compacted(result.all_messages())
             new = strip_binary_content(transcript.with_streamed_steps(dumped, compacted=compacted))
             await save(self._with_offered(self._prior_messages(), new))
+            if self._deleted:
+                # The delete ended the thread's waits, so this run leaves none to answer.
+                self._ended, self._waiting = None, ()
 
         return _on_complete
 
@@ -928,7 +940,6 @@ class AgentSession:
         self, *, began: bool = False
     ) -> Callable[[list[Message]], Awaitable[None]] | None:
         """A closure persisting AG-UI messages to the configured store."""
-        store: ConversationStore = self._conversation_store
         if not self._persists():
             return None
         thread_id: str = self._run_input.thread_id
@@ -937,7 +948,6 @@ class AgentSession:
         if self._from is not None:
             asked = (*self._from.asked, *asked)
         owner_id = saved_owner(self._request)
-        request = self._request
         ahead = {message.id for message in self._ahead}
 
         async def _save(messages: list[Message]) -> None:
@@ -967,11 +977,40 @@ class AgentSession:
                 owner_id=owner_id,
             )
             try:
-                await store.save(conversation, request=request)
+                await self._save_thread(conversation)
             except AnonymousOperationError:
                 return
 
         return _save
+
+    async def _look_for_thread(self) -> None:
+        """Note whether the thread is stored as the run begins; the save asks where this cannot."""
+        if self._was_stored or not callable(self._save_existing):
+            return
+        try:
+            self._was_stored = await self._thread_is_stored()
+        except AnonymousOperationError:
+            return
+        except Exception:
+            _logger.exception("run %s could not look for its thread", self._run_input.run_id)
+
+    async def _thread_is_stored(self) -> bool:
+        thread_id = self._run_input.thread_id
+        return await self._conversation_store.exists(thread_id, request=self._request)
+
+    async def _save_thread(self, conversation: Conversation) -> None:
+        """Save the thread, unless it was stored before and is deleted now."""
+        store, request = self._conversation_store, self._request
+        if not callable(self._save_existing):
+            await store.save(conversation, request=request)
+            return
+        if self._was_stored is None:
+            self._was_stored = await self._thread_is_stored()
+        if self._was_stored:
+            self._deleted = not await self._save_existing(conversation, request=request)
+            return
+        await store.save(conversation, request=request)
+        self._was_stored = True
 
     def _run_finalizer(self, transcript: RunTranscript) -> Callable[..., Awaitable[None]]:
         """Persist the partial exchange and audit the run, given a reason."""

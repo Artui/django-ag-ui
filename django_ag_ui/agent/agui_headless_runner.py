@@ -28,7 +28,7 @@ from pydantic_ai._cancel import provide_run_deadline
 from pydantic_ai.capabilities import AbstractCapability
 
 from django_ag_ui.agent.agui_server import AGUIServer
-from django_ag_ui.constants import QUEUED_RUN_LEASE, RUN_HEADLESS_SPEC
+from django_ag_ui.constants import QUEUED_RUN_LEASE, RUN_HEADLESS_SPEC, SERVER_RUN_PROTOCOL
 
 
 class AGUIHeadlessRunner:
@@ -376,6 +376,7 @@ class AGUIHeadlessRunner:
         run_input = RunAgentInput(
             thread_id=thread_id or uuid.uuid4().hex,
             run_id=run_id or uuid.uuid4().hex,
+            protocol_version=SERVER_RUN_PROTOCOL,
             state=None,
             messages=[] if answers else [_prompt(prompt, mark)],
             tools=[],

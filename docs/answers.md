@@ -186,6 +186,12 @@ is. `throttle` does not apply to it. It answers:
 | `403` | The answer is shared and this reader may not cancel it. |
 | `404` | The skill is unknown, `subject` refuses the reader, or the answer has no run in progress. A run that has stored its answer is no longer in progress. |
 
+**How the stream ends.** The stream of a run that is cancelled, or that passes
+`RUN_TIMEOUT_SECONDS`, ends with a `RUN_FINISHED` whose `outcome` is `{"type": "cancelled"}`,
+for the reader who started it, one who follows it and one who replays it later. The text
+before it is cut and is not stored, so do not show it as the answer. A run that completed ends
+with `{"type": "success"}`.
+
 **Who may cancel.** A person may always cancel the run of their own per-principal answer,
 whatever `can_regenerate` says. A shared answer's run may have other readers waiting on it,
 so only a reader whom the skill's `can_regenerate` admits may cancel it. A shared skill

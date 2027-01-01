@@ -18,6 +18,7 @@ from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from tests.agent.is_start_save import is_start_save
 from tests.agent.test_a_killed_run_is_read_from_its_log import _Played
 from tests.agent.test_agent_session import _RecordingStore
+from tests.patch_saves import patch_saves
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -60,14 +61,13 @@ async def test_the_thread_is_saved_at_the_first_request_and_at_the_end(
     played = _Played()
     store = played._player._worker.conversations
     saves: list[tuple[bool, list[str]]] = []
-    save = store.save
 
-    async def seen(conversation: Any, **options: Any) -> Any:
+    async def seen(save: Any, conversation: Any, **options: Any) -> Any:
         shown = [m["role"] for m in conversation.messages if m["role"] != "activity"]
         saves.append((is_start_save(conversation), shown))
         return await save(conversation, **options)
 
-    monkeypatch.setattr(store, "save", seen)
+    patch_saves(monkeypatch, seen, store)
 
     await played.run("r0", None, "u1", "draw draw A0")
 
@@ -78,9 +78,9 @@ async def test_the_thread_is_saved_at_the_first_request_and_at_the_end(
 def _dies_once_its_row_is_saved(monkeypatch: pytest.MonkeyPatch, played: _Played) -> None:
     """The worker dies as soon as the row of a run's start is stored: nothing later is kept."""
     worker = played._player._worker
-    save, append = worker.conversations.save, worker.runs.append
+    append = worker.runs.append
 
-    async def saved(conversation: Any, **options: Any) -> Any:
+    async def saved(save: Any, conversation: Any, **options: Any) -> Any:
         stored = await save(conversation, **options)
         worker.gone = worker.gone or (worker.killed and is_start_save(conversation))
         return stored
@@ -88,7 +88,7 @@ def _dies_once_its_row_is_saved(monkeypatch: pytest.MonkeyPatch, played: _Played
     async def appended(run_id: str, events: Any, **options: Any) -> Any:
         return None if worker.gone else await append(run_id, events, **options)
 
-    monkeypatch.setattr(worker.conversations, "save", saved)
+    patch_saves(monkeypatch, saved, worker.conversations)
     monkeypatch.setattr(worker.runs, "append", appended)
 
 

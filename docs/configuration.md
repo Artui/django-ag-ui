@@ -1155,8 +1155,8 @@ DJANGO_AG_UI = {
 The value is passed as `timeout=` to pydantic-ai on every run of the endpoint. A run
 that passes it is cancelled rather than failed: the stream ends with `RUN_FINISHED`,
 carrying a `cancelled` outcome for a client that declared AG-UI 1.0 on
-`RunAgentInput.protocolVersion` and a bare `RUN_FINISHED` for any other, never a
-`RUN_ERROR`. Calls in flight come back as interrupted, the partial transcript is
+`RunAgentInput.protocolVersion`, and for an answer or a headless run, which no client
+posts. Any other client gets a bare `RUN_FINISHED`, never a `RUN_ERROR`. Calls in flight come back as interrupted, the partial transcript is
 stored, and the run is audited as `cancelled: run timed out`.
 
 Override it per endpoint with `build_ag_ui_config(run_timeout_seconds=...)`. A negative

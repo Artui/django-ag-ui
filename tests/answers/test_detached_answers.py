@@ -75,6 +75,17 @@ async def _cancel(server: AnswersServer, user: int = 1, subject: str = "42") -> 
     return response.status_code, json.loads(response.content)
 
 
+def _text(chunk: Any) -> str:
+    return chunk if isinstance(chunk, str) else chunk.decode()
+
+
+def _end(body: str) -> dict[str, Any]:
+    """The stream's last event, without the run's ids, its time and its token usage."""
+    last = [line for line in body.splitlines() if line.startswith("data:")][-1]
+    event = json.loads(last.removeprefix("data:"))
+    return {k: v for k, v in event.items() if k not in ("threadId", "runId", "timestamp", "usage")}
+
+
 async def _regenerated(server: AnswersServer, model: _Model) -> dict[str, Any]:
     """A stored first answer, with the model held for the regenerate that follows."""
     await _drain(await _post(server))
@@ -151,6 +162,53 @@ async def test_a_cancel_ends_a_detached_run_and_keeps_the_previous_answer(
     assert answered == (202, {"thread_id": first["thread_id"], "cancel_requested": True})
     assert kept == first
     assert (await _cancel(server))[0] == 404
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("live", [True, False])
+@pytest.mark.parametrize("kind", ["own", "shared"])
+async def test_a_cancelled_answers_stream_ends_with_the_cancelled_outcome(
+    kind: str, live: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_owner, "_WATCH_SECONDS", 0.01)  # how often a cancel is looked for
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300, live_reattach=live)
+    server = _server(_Model(hold=True), kind, detach=True, config=config)
+    started = await _started(await _post(server))
+    followed = await _follow(server, Accept="text/event-stream")
+
+    assert (await _cancel(server))[0] == 202
+    rest = "".join([_text(chunk) async for chunk in started])
+    alongside = await asyncio.wait_for(_drain(followed), timeout=10)
+    assert (await _settled(server))["status"] == 404
+    replayed = await _drain(await _follow(server, Accept="text/event-stream"))
+
+    for body in (rest, alongside, replayed):
+        assert _end(body) == {"type": "RUN_FINISHED", "outcome": {"type": "cancelled"}}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kind", ["own", "shared"])
+async def test_an_answer_past_its_timeout_ends_with_the_cancelled_outcome(kind: str) -> None:
+    config = build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=0.2)
+    server = _server(_Model(hold=True), kind, config=config)
+
+    posted = await asyncio.wait_for(_drain(await _post(server)), timeout=10)
+    replayed = await _drain(await _follow(server, Accept="text/event-stream"))
+
+    for body in (posted, replayed):
+        assert _end(body) == {"type": "RUN_FINISHED", "outcome": {"type": "cancelled"}}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kind", ["own", "shared"])
+async def test_a_finished_answers_stream_ends_with_the_success_outcome(kind: str) -> None:
+    server = _server(_Model(), kind, detach=True)
+
+    posted = await _drain(await _post(server))
+    replayed = await _drain(await _follow(server, Accept="text/event-stream"))
+
+    for body in (posted, replayed):
+        assert _end(body) == {"type": "RUN_FINISHED", "outcome": {"type": "success"}}
 
 
 @pytest.mark.django_db(transaction=True)

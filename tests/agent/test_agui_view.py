@@ -287,6 +287,30 @@ async def test_anonymous_is_served_when_authentication_is_waived() -> None:
     assert isinstance(response, StreamingHttpResponse)
 
 
+class _OpensToEveryone(DefaultConversationStore):
+    """``load`` shows ``t1`` to everyone; the rest refuses an anonymous visitor."""
+
+    async def load(self, thread_id: str, *, request: Any) -> Conversation | None:
+        return Conversation(thread_id, messages=[], owner_id="someone")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_anonymous_visitor_runs_on_a_thread_load_opens_to_everyone() -> None:
+    view = DjangoAGUIView(
+        _registry(),
+        model=TestModel(call_tools=[]),
+        conversation_store=_OpensToEveryone(),
+        require_authenticated=False,
+    )
+    request = _post(_run_input("hi"), anonymous=True)
+    request.user = AnonymousUser()
+
+    response = await view(request)
+
+    assert response.status_code == 200
+    assert "RUN_FINISHED" in await _drain(response)
+
+
 async def test_authenticated_user_passes_the_gate() -> None:
     view = DjangoAGUIView(_registry(), model=TestModel())
     request = _post(_run_input("hi"))

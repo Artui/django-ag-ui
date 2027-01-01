@@ -285,8 +285,10 @@ If you must erase what a person deletes:
   covers `DefaultRunStore` and `DefaultStepStore`.
 - Threads deleted before django-spec-agents 0.77.0 left their logs and snapshots. The page above has a loop that
   removes them.
-- Cancel a live run and let it end before you delete its thread. A run that ends after the
-  deletion saves the thread again.
+- Cancel a live run and let it end before you delete its thread. With a conversation store that has `save_existing`, such as
+  `DefaultConversationStore`, a run that ends after the deletion does not save the thread again, but its log and snapshots
+  stay, and a run that is still queued ends as `cancelled` when a worker takes it up. With any other store both save the thread
+  too, so cancel a queued run as well.
 - Remember the other copies. A step store's snapshots hold the run's history too, and the command
   does not touch them. For `DefaultStepStore`, schedule [`agent_store_prune_runs`](https://artui.github.io/django-spec-agents/storage/#pruning-the-runs-of-old-threads)
   too. A step store of your own needs its own deletion.
@@ -369,6 +371,14 @@ nothing has changed. An `after` or `limit` that is not a whole number in range g
 next time it renews its lease, about every ten seconds. A thread
 with no run in progress gets a `404`. The route is checked by CSRF unless the mount
 says otherwise.
+
+The cancelled run's stream, and each replay of it, ends with `RUN_FINISHED`. Its `outcome` is
+`{"type": "cancelled"}` when the run's client declared AG-UI 1.0 on
+`RunAgentInput.protocolVersion`, and absent when it did not, since an older client refuses the
+outcome. What counts is the client that started the run, not the one that follows it. A
+[headless run](#start-a-headless-run) has no such client and always carries the outcome, so
+follow one with `@ag-ui/client` 1.0 or later. A queued run cancelled before a worker takes it
+up has no events, and its stream closes on a `RUN_ERROR`.
 
 A single sub-agent task of the run, rather than the whole run, is steered, answered or
 cancelled through `threads/<id>/tasks/`: see [Task controls](subagents.md#task-controls).
@@ -460,7 +470,8 @@ started [gave it back](tool-approval.md#one-approval-runs-a-call-once). On a dja
 `ResumableRunStore` (`DefaultRunStore` is one) the resume claims the thread only while
 it is still parked on that run, in the claim's one conditional update, so of two resumes
 of one park the approved call runs once: the other answers `409` naming the run that
-holds the thread, or `404` once it has ended.
+holds the thread, or `404` once it has ended. A thread that is `idle` because [the page stored the results of its
+calls](concepts.md#a-run-that-met-the-pages-limit) is resumed the same way, once.
 
 ## Thread status
 
@@ -707,7 +718,9 @@ wake then hands the model ride the run's enqueued-messages activity, and each of
 entries carries the `metadata` its part was built with: `origin` is `"task_output"` for a
 child's report or `"task_question"` for its question, and `task` names it (`taskId`,
 `threadId`, `agentName`, `outcome` on a report, `questionId` on a question, and `body`, the
-plain text). The entry's `content` stays in the framed form the model saw:
+plain text). `agentName` is the id of the mount that ran the child. A child that acts as a
+[named agent](mentions.md#agents-under), or that one started, also has `agentHandle` and `shownName` where the agent
+has a name of its own. The entry's `content` stays in the framed form the model saw:
 
 ```json
 {"role": "user", "content": "<task_output …>all done</task_output>",
@@ -725,7 +738,7 @@ is optional; given, the run counts against the child-session budgets as well.
 
 Deleting a thread with `DefaultConversationStore` ends its wait in a `DefaultRunStore`, so an answer
 to a call it parked is a `404` and runs nothing. A queued answer whose thread is deleted before a
-worker takes it runs nothing either.
+worker takes it runs nothing either: the run ends as `cancelled`.
 
 A thread can also go without ending its wait: your own code deletes the rows, or a store of yours
 does not end it. A child's limits were kept on its thread and are gone with it, so on a mount with
@@ -740,6 +753,14 @@ when one of your hooks reads state that your middleware sets, or
 [to tell runs apart](recipes.md#tell-runs-apart).
 The request has no posted input: `body` and `read()` give `b""`, and `POST` and `FILES` are
 empty. An empty body still fails `json.loads`, so a hook that parses it checks first.
+
+`AGUIHeadlessRunner`, and a mount with `firing_queue=`, refuse at startup a mount whose headless runs cannot
+work. Without a session there is nowhere for a `DjangoSessionConversationStore` to keep a thread, so that
+store is refused, also inside a `ScopedConversationStore`. Inside one it is accepted if your
+`headless_request` override gives the request a session, and a subclass of it is always accepted there. A
+subclass of `ScopedConversationStore` over the session store is accepted too, since it may keep such a thread elsewhere. A
+`ScopedConversationStore` over a `NullConversationStore` is accepted too: its headless runs complete and keep
+no history, so each run sees its own prompt alone.
 
 ### Work a named agent does
 

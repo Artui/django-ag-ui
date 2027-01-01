@@ -56,6 +56,12 @@ a ``route_id``, which picks the guides a run offers and loads."""
 DETACH_PROP = "detach"
 """The ``RunAgentInput.forwardedProps`` key by which a client asks its run to outlive it."""
 
+SERVER_RUN_PROTOCOL = "1.0"
+"""The AG-UI version declared on a run input the server builds, which no client posted.
+
+Pydantic AI sends a cancelled run's ``cancelled`` outcome only to a run input that declares
+1.0. Every web component release that follows such a run reads it with a 1.0 client."""
+
 RUN_LEASE = timedelta(seconds=30)
 """How long a run's claim on its thread holds unless its owner renews it."""
 
@@ -67,6 +73,9 @@ QUEUED_RUN_LEASE = timedelta(minutes=10)
 
 QUEUED_INPUT_EVENT = "ag_ui.queued_input"
 """The CUSTOM event name a queued start logs what its worker needs under, ahead of the run."""
+
+THREAD_STORED = "thread_stored"
+"""The key under which that event says that the run's thread was stored when it was enqueued."""
 
 THREAD_BEFORE_RUN_EVENT = "ag_ui.thread_before_run"
 """The CUSTOM event name a run logs the thread it began on under; no client is sent it."""
@@ -285,7 +294,9 @@ __all__ = [
     "QUEUED_RUN_LEASE",
     "RUN_HEADLESS_SPEC",
     "RUN_LEASE",
+    "SERVER_RUN_PROTOCOL",
     "THREAD_BEFORE_RUN_EVENT",
+    "THREAD_STORED",
     "NAMED_BY_SERVER_FIELD",
     "SENT_BY_TOOL_FIELD",
     "A2UI_SCHEMA_CONTEXT_DESCRIPTION",

@@ -25,6 +25,7 @@ from tests.agent.team_mount import TeamMount
 from tests.agent.worker_queue import WorkerQueue
 from tests.agentapp.models import TeamAgent, TeamWork, UnruledAgent
 from tests.agentapp.team import named_agent
+from tests.queued_by_an_older_release import queued_by_an_older_release
 from tests.routineapp.models import ShiftRoutine, TeamRoutine
 from tests.routineapp.people import duty, person, routine
 
@@ -289,10 +290,11 @@ async def test_a_queued_answer_that_names_an_earlier_run_is_refused() -> None:
     assert queue.enqueued == []
 
 
+@pytest.mark.parametrize("older", [False, True], ids=["", "older release"])
 @pytest.mark.parametrize("kept", [True, False], ids=["kept", "deleted"])
 @pytest.mark.parametrize("route", ["resume", "endpoint"])
 async def test_a_queued_answer_is_refused_when_its_thread_went_as_it_waited_for_a_worker(
-    route: str, kept: bool
+    route: str, kept: bool, older: bool
 ) -> None:
     did: list[Any] = []
     mount, queue = _queued_mount(did)
@@ -305,7 +307,10 @@ async def test_a_queued_answer_is_refused_when_its_thread_went_as_it_waited_for_
     if not kept:
         await _forget(mount, ann)
 
-    with nullcontext() if kept else pytest.raises(LookupError, match="resumes"):
+    if older:
+        await queued_by_an_older_release()
+    raises = older and not kept
+    with pytest.raises(LookupError, match="resumes") if raises else nullcontext():
         await queue.work()
     assert did == ([(("agent", "triage"),)] if kept else [])
 

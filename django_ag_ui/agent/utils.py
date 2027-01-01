@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
 from datetime import timedelta
+from functools import partial
 from typing import Any, cast
 
 from ag_ui.core import Message, ToolMessage
@@ -247,6 +248,13 @@ def parked_run(state: ThreadRunState | None) -> str | None:
     return state.last_run_id
 
 
+def settled_run(store: RunStore, state: ThreadRunState | None) -> str | None:
+    """An idle thread's last run, if its wait may be settled: a ``resumes=`` claim tells."""
+    if state is None or state.status is not ThreadRunStatus.IDLE:
+        return None
+    return state.last_run_id if callable(getattr(store, "settle_waiting", None)) else None
+
+
 def left_open(
     state: ThreadRunState | None, answered: Collection[str], *, answering: bool
 ) -> tuple[str, ...]:
@@ -284,20 +292,23 @@ async def claim_headless(
     unanswered = left_open(state, answers or (), answering=True)
     if unanswered:
         raise PartialAnswerError(thread_id, unanswered)
-    resumes = parked_run(state)
+    settled = settled_run(store, state)
+    resumes = parked_run(state) or settled
     if admit is not None:
         now = await store.get(thread_id, request=request)
         if now is not None and now.active_run_id is not None:
             raise ThreadBusyError(thread_id, now.active_run_id)
         await admit(request)
+    claim_for = partial(claim_thread, store, thread_id, run_id, request=request, lease=lease)
     try:
-        claim = await claim_thread(
-            store, thread_id, run_id, request=request, lease=lease, resumes=resumes
-        )
+        claim = await claim_for(resumes=resumes)
     except RunNotParkedError as error:
-        if error.active_run_id is None:
+        if error.active_run_id is not None:
+            raise ThreadBusyError(thread_id, error.active_run_id) from error
+        now = await store.get(thread_id, request=request)
+        if settled is None or settled_run(store, now) != settled:
             raise
-        raise ThreadBusyError(thread_id, error.active_run_id) from error
+        resumes, claim = None, await claim_for()
     if not claim.claimed:
         raise ThreadBusyError(thread_id, claim.active_run_id)
     return resumes is not None
@@ -348,6 +359,7 @@ __all__ = [
     "is_queued_input",
     "kept_for_worker",
     "queued_record",
+    "settled_run",
     "ERROR_CODE",
     "EscapedCancelError",
     "IDENTIFIER_TOO_LONG_CODE",

@@ -96,12 +96,12 @@ class _Server:
 class _Page:
     """A signed-in member's page: its editor requests and its runs, on one mount."""
 
-    def __init__(self, user: Any, row: Any, *, signed_in: bool = True) -> None:
+    def __init__(self, user: Any, row: Any, *, signed_in: bool = True, policy: Any = None) -> None:
         self.user, self.row = user, row
         store = MemoryStore()
         if signed_in:
             store.held[(row.pk, user.pk)] = "token"
-        self.mount = ConnectorMount(TenantConnectorPolicy(), store, FakeFlow())
+        self.mount = ConnectorMount(policy or TenantConnectorPolicy(), store, FakeFlow())
 
     async def editor(self, method: str, body: Any = None, *path: str) -> Any:
         view = ConnectorEditorView(self.mount, csrf_exempt=False)
@@ -127,6 +127,10 @@ class _Page:
 
     async def run(self, name: str) -> str:
         """`asked` when the run ended on an approval, `ran` when the call was made."""
+        return "asked" if await self.parked(name) else "ran"
+
+    async def parked(self, name: str) -> list[dict[str, Any]]:
+        """The interrupts a run that calls `name` ended on."""
 
         async def stream(messages: list[Any], info: AgentInfo) -> Any:
             if any(isinstance(part, ToolReturnPart) for m in messages for part in m.parts):
@@ -153,7 +157,7 @@ class _Page:
         request.user = self.user
         frames = _frames(await _drain(await view(request)))
         finished = next(frame for frame in frames if frame["type"] == "RUN_FINISHED")
-        return "asked" if (finished.get("outcome") or {}).get("interrupts") else "ran"
+        return (finished.get("outcome") or {}).get("interrupts") or []
 
     async def hints(self) -> dict[str, bool | None]:
         await self.row.arefresh_from_db()

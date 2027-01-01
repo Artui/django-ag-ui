@@ -14,7 +14,7 @@ from django_spec_agents.persistence.types.run_store import RunStore
 from django_ag_ui.agent.thread_busy_error import ThreadBusyError
 from django_ag_ui.agent.types.stored_browser_input import StoredBrowserInput
 from django_ag_ui.agent.utils import claim_thread, give_back, kept_for_worker, queued_record
-from django_ag_ui.constants import QUEUED_RUN_LEASE, RUN_HEADLESS_SPEC
+from django_ag_ui.constants import QUEUED_RUN_LEASE, RUN_HEADLESS_SPEC, THREAD_STORED
 
 
 class QueuedBrowserStart:
@@ -72,7 +72,7 @@ class QueuedBrowserStart:
     async def stored(
         runs: RunStore, run_id: str, request: HttpRequest
     ) -> StoredBrowserInput | None:
-        """The input kept for a queued ``run_id``; one from 0.137.0 or older names no approvals."""
+        """The input kept for a queued ``run_id``; an older release's lacks some keys."""
         value = await kept_for_worker(runs, run_id, request)
         if value is None or "input" not in value:
             return None
@@ -82,6 +82,7 @@ class QueuedBrowserStart:
             value["resume_parked"],
             asked_by=value.get("asked_by"),
             asked_calls=tuple(value.get("asked_calls", ())),
+            thread_stored=value.get(THREAD_STORED, False),
         )
 
 
@@ -93,6 +94,7 @@ def _record(stored: StoredBrowserInput, mark: int | None) -> dict[str, Any]:
         "asked_by": stored.asked_by,
         "asked_calls": list(stored.asked_calls),
         "inbox_mark": mark,
+        THREAD_STORED: stored.thread_stored,
     }
     return queued_record(value)
 

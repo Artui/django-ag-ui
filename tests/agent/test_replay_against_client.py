@@ -30,15 +30,19 @@ from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
+from django_ag_ui.agent import run_owner
 from django_ag_ui.agent.agui_server import AGUIServer
+from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.agent.messages_before_run import messages_before_run
 from django_ag_ui.agent.replay_head import replay_head
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import SENT_BY_TOOL_FIELD
+from tests.agent import test_a_cancelled_runs_last_event as cancelled
 from tests.agent.test_events_view import _body, _drain, _factory, _Gate, _route, _settled, _started
 from tests.agent.test_reattach import _logged, _start, _Steps
 from tests.agent.test_replay_head import SUBAGENT_RUN, log_of
 from tests.agent.test_tool_messages_are_stored import said, thought
+from tests.authed_request_factory import authenticated_user
 from tests.stored_messages import load_messages
 
 _HARNESS = Path(__file__).parent.parent / "fixtures" / "replay_verify"
@@ -212,6 +216,25 @@ async def test_a_replay_opened_mid_run_tails_it_to_the_end(tmp_path: Path) -> No
         assert result["ok"], result.get("error")
         contents = [m.get("content") for m in result["messages"]]
         assert contents == ["hi", "partial answer and the rest"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_cancelled_headless_runs_outcome_passes_the_real_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_owner, "_WATCH_SECONDS", 0.01)  # how often a cancel is looked for
+    held = cancelled._Held()
+    server, _, _ = cancelled._mount(held)
+    await AGUIHeadlessRunner(server).start(
+        "a", "go", authenticated_user(), timeout=60, thread_id="t1"
+    )
+
+    live, replayed = await cancelled._cancelled(server, held)
+
+    assert '"outcome":{"type":"cancelled"}' in live
+    cases = {"live": {"streams": [live]}, "replayed": {"streams": [replayed]}}
+    results = _verify(cases, tmp_path)["results"]
+    assert [results[name]["ok"] for name in cases] == [True, True], results
 
 
 def _sse(events: list[dict[str, Any]]) -> str:

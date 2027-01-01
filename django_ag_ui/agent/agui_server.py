@@ -89,6 +89,7 @@ from django_ag_ui.constants import (
     CONTRACT_VERSION,
     RUN_LEASE,
     SURFACE_ROUTES,
+    THREAD_STORED,
 )
 from django_ag_ui.mentions.checked_mentions import checked_mentions
 from django_ag_ui.mentions.mentions_view import MentionsView
@@ -96,6 +97,7 @@ from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.stored_for_caller import stored_for_caller
 from django_ag_ui.persistence.thread_read_view import ThreadReadView
 from django_ag_ui.persistence.threads_view import ThreadsView
 from django_ag_ui.persistence.transcribe_view import TranscribeView
@@ -108,6 +110,8 @@ from django_ag_ui.skills.skills_view import SkillsView
 
 DEFAULT_NAMESPACE = "ag_ui"
 SESSION_THREADS_CHECK_ID = "django_ag_ui.W003"
+# A link that another write overtook is tried again on the thread as it then is.
+_LINK_TRIES = 3
 
 
 class AGUIServer:
@@ -394,10 +398,10 @@ class AGUIServer:
     **Connectors.** ``connectors`` takes a
     [`ConnectorMount`][django_ag_ui.connectors.ConnectorMount]: every run gets the caller's
     enabled connectors' approved tools after the MCP bridge, each call asking the user
-    unless it is always allowed and ``can_always_allow`` admits it, and
-    each call's ``TOOL_CALL_START`` and approval name the connector. ``connector_editor=True``
-    mounts the editor, CSRF-checked unless ``csrf_exempt=True``. See
-    [Connectors](connectors.md).
+    unless it is always allowed and the policy's ``can_always_allow_tool``, or
+    ``can_always_allow`` where it has none, admits it, and each call's ``TOOL_CALL_START``
+    and approval name the connector. ``connector_editor=True`` mounts the editor,
+    CSRF-checked unless ``csrf_exempt=True``. See [Connectors](connectors.md).
 
     **Saved widgets.** ``widgets`` takes a [`WidgetMount`][django_ag_ui.widgets.WidgetMount]:
     ``widgets/`` saves the surfaces the agent drew, then lists, refreshes and pins them for
@@ -871,7 +875,8 @@ class AGUIServer:
                 ("its conversation store keeps nothing", isinstance(store, NullConversationStore)),
                 (
                     "its conversation store needs a browser session",
-                    isinstance(store, DjangoSessionConversationStore),
+                    isinstance(store, DjangoSessionConversationStore)
+                    or self._needs_a_scoped_session(),
                 ),
             )
             if refused
@@ -902,13 +907,19 @@ class AGUIServer:
 
         view = self._view
 
-        async def prepare(claimed: Any) -> tuple[Any, list[Any]]:
-            conversation = await self._link(request, claimed.thread_id, parent, lineage, routine_id)
+        async def prepare(claimed: Any) -> tuple[Any, list[Any], bool]:
+            thread_id, run_id = claimed.thread_id, claimed.run_id
+            held = adopt and await self._queued_on_stored(request, run_id)
+            links = (parent, lineage, routine_id)
+            conversation = await self._link(request, thread_id, *links, held=held)
+            if held and conversation is None:
+                raise LookupError(f"thread {thread_id!r} was deleted")
             stored_lineage = view.child_capabilities(conversation)
             stored = [] if conversation is None else read_row(conversation)
             history, _ = split_saved_run(stored)
             filled = claimed.model_copy(update={"messages": [*history, *claimed.messages]})
-            return filled, stored_lineage
+            own = await stored_for_caller(self._conversation_store, conversation, request)
+            return filled, stored_lineage, own
 
         return await view.start_headless(
             request,
@@ -950,26 +961,42 @@ class AGUIServer:
             admit=self._view.admit_headless,
         )
         try:
-            await self._link(request, thread_id, parent, lineage, routine_id)
-            if inbox_mark is not None:
-                kept = queued_record({"inbox_mark": inbox_mark})
-                await store.append(run_id, [kept], request=request)
+            thread = await self._link(request, thread_id, parent, lineage, routine_id)
+            kept: dict[str, Any] = {} if inbox_mark is None else {"inbox_mark": inbox_mark}
+            if await stored_for_caller(self._conversation_store, thread, request):
+                kept[THREAD_STORED] = True
+            if kept:
+                await store.append(run_id, [queued_record(kept)], request=request)
         except BaseException:
             await self.abandon_queued(request, thread_id, run_id, release=parked)
             raise
         return parked
 
     async def take_up_queued(self, request: HttpRequest, thread_id: str, run_id: str) -> bool:
-        """Renew a queued run's claim for the worker; ``False``, finished, if it was cancelled."""
+        """Renew a queued run's claim for the worker.
+
+        ``False`` if the run was cancelled, or its thread was deleted since it was enqueued: it is
+        then finished as cancelled.
+        """
         store = self._run_store
         assert store is not None
         if not await store.renew(thread_id, run_id, request=request, lease=RUN_LEASE):
             raise ClaimLapsedError(thread_id, run_id)
         state = await store.get(thread_id, request=request)
-        if state is not None and state.cancel_requested:
+        cancelled = state is not None and state.cancel_requested
+        if cancelled or (
+            await self._queued_on_stored(request, run_id)
+            and not await self._conversation_store.exists(thread_id, request=request)
+        ):
             await store.finish(thread_id, run_id, RunOutcome.CANCELLED, request=request)
             return False
         return True
+
+    async def _queued_on_stored(self, request: HttpRequest, run_id: str) -> bool:
+        """Whether the run's thread was stored as it was enqueued; an older release kept no word."""
+        assert self._run_store is not None
+        kept = await kept_for_worker(self._run_store, run_id, request)
+        return kept is not None and kept.get(THREAD_STORED) is True
 
     async def queued_input(self, request: HttpRequest, run_id: str) -> StoredBrowserInput | None:
         """The input a queued browser start kept for ``run_id``; ``None`` for any other run."""
@@ -1104,22 +1131,58 @@ class AGUIServer:
         parent: ThreadRef | None,
         lineage: ChildLineageRecord | None,
         routine_id: str | None,
+        *,
+        held: bool = False,
     ) -> Conversation | None:
         store = self._conversation_store
         conversation = await store.load(thread_id, request=request)
         # routine_id: test_a_firing_names_its_routine_on_its_thread_and_later_runs_keep_it
         if parent is None and lineage is None and routine_id is None:
             return conversation
+
+        def linked(thread: Conversation) -> Conversation:
+            return dataclasses.replace(
+                thread,
+                parent=parent or thread.parent,
+                lineage=lineage or thread.lineage,
+                routine_id=routine_id or thread.routine_id,
+            )
+
+        save_existing = getattr(store, "save_existing", None)
+        if conversation is not None and callable(save_existing):
+            links = {"parent": parent, "lineage": lineage, "routine_id": routine_id}
+            written, conversation = await self._save_link(
+                request, save_existing, conversation, links, held
+            )
+            if written is not None:
+                return linked(written)
+        if conversation is None and held:
+            return None
         if conversation is None:
             conversation = Conversation(thread_id, messages=[], owner_id=owner_id_for(request))
-        linked = dataclasses.replace(
-            conversation,
-            parent=parent or conversation.parent,
-            lineage=lineage or conversation.lineage,
-            routine_id=routine_id or conversation.routine_id,
-        )
-        await store.save(linked, request=request)
-        return linked
+        await store.save(linked(conversation), request=request)
+        return linked(conversation)
+
+    async def _save_link(
+        self,
+        request: HttpRequest,
+        save_existing: Callable[..., Awaitable[bool]],
+        read: Conversation,
+        links: dict[str, Any],
+        held: bool,
+    ) -> tuple[Conversation | None, Conversation | None]:
+        """The thread written on, or else the one to save plainly: it is gone, or never holds."""
+        for _ in range(_LINK_TRIES):
+            given = dataclasses.replace(read, **links)
+            if await save_existing(given, request=request, unchanged_since=read):
+                return read, None
+            now = await self._conversation_store.load(read.thread_id, request=request)
+            if now is None:
+                return None, None if held else dataclasses.replace(read, messages=[])
+            if now.messages == read.messages:
+                return None, now
+            read = now
+        raise RuntimeError(f"thread {read.thread_id!r} changed at every try to link it")
 
     async def request_cancel(self, thread_id: str, *, request: HttpRequest) -> bool:
         """Record a cancel for the thread's live run, for its owner to act on."""
@@ -1305,12 +1368,23 @@ class AGUIServer:
             )
         ]
 
+    def _needs_a_scoped_session(self) -> bool:
+        """Whether no session reaches the scoped session store; a subclass of either may route."""
+        given = getattr(self.headless_request, "__func__", None) is not AGUIServer.headless_request
+        inner: object = self._conversation_store
+        while type(inner) is ScopedConversationStore:
+            inner = getattr(inner, "_inner", None)
+        return type(inner) is DjangoSessionConversationStore and not given
+
     @staticmethod
-    def _in_session(store: object) -> bool:
-        """Whether ``store`` writes to the session, also under the scope the docs put over it."""
+    def _under_scopes(store: object) -> object:
         while isinstance(store, ScopedConversationStore):
             store = getattr(store, "_inner", None)
-        return isinstance(store, DjangoSessionConversationStore)
+        return store
+
+    def _in_session(self, store: object) -> bool:
+        """Whether ``store`` writes to the session, also under the scope the docs put over it."""
+        return isinstance(self._under_scopes(store), DjangoSessionConversationStore)
 
     def _build_patterns(self) -> list[URLPattern]:
         endpoint = path("", self._view, name="endpoint")
