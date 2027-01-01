@@ -467,8 +467,9 @@ binding is read from the saved widget, so a tool sent with a click is ignored.
   wrote it.
 
 One viewer refreshes one widget once an interval: 60 seconds, or longer where the policy's
-`refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, one
-refresh passes early, so the viewer sees what they changed.
+`refresh_interval` says so. Sooner is a `429` with `Retry-After`. After a click that ended `ok`, and
+after an [update from the chat](#updating-from-the-chat), one refresh of that person's passes early, so
+they see what they changed.
 
 ### Which version an answer is of
 
@@ -685,6 +686,39 @@ of these that has something to list:
 An open page is told the new `version` at its next refresh, and one with a web component that follows
 updates then fetches the widget again. An older one shows the old drawing until it is reloaded. A
 snapshot is never refreshed, so its new drawing shows on the next load.
+
+### Telling the page
+
+Once the update is written, the page that holds the chat gets one
+[`ag-ui-invalidate`](invalidation.md) event. Its keys are `widgets` and `widgets/<id>`, and its `reason` is
+`widget_updated`. An update that was refused, edited on the card or overtaken by another change sends
+none. Other people's open pages are not told. `WIDGETS_KEY` is the first key, for code of yours that
+writes a widget and [publishes the same](invalidation.md#naming-what-moved).
+
+```js
+chat.addEventListener("ag-ui-invalidate", ({ detail: { keys } }) => {
+  if (!keys.includes("widgets")) return;
+  for (const list of document.querySelectorAll("ag-ui-widgets")) list.reload();
+  for (const widget of document.querySelectorAll("ag-ui-widget")) {
+    if (keys.includes(`widgets/${widget.getAttribute("widget-id")}`)) widget.refresh();
+  }
+});
+```
+
+The server lets this person's next refresh through at once, even when the page or `read_widget` refreshed the
+widget a moment ago. The new drawing replaces the old one, with anything typed into it. An id is unique within
+one widget model, so a page with two mounts should look only at the widgets of the chat that sent the event.
+
+!!! warning "The web component may still hold the new drawing back"
+    Measured with the web component 0.86.0:
+
+    - `refresh()` on an `<ag-ui-widget>` keeps to the element's own clock. Within `minRefreshSeconds` of its last
+      refresh it resolves at once and sends nothing. The request goes out when that time has passed, and the new
+      drawing shows then.
+    - `refresh()` does nothing for a snapshot, nor for a widget that refreshes no path. Each shows its new drawing
+      when it is loaded again.
+    - `reload()` on `<ag-ui-widgets>` reads the list again, a new title included, and leaves each card as it is
+      drawn.
 
 The files the new drawing shows are kept with the widget. Those of the person who approved that it no longer
 shows are released. A file that a first author's drawing showed stays until the widget is deleted.

@@ -335,6 +335,8 @@ subclass it to change the model or point at another OpenAI-compatible server.
 
 ::: django_ag_ui.ROUTINES_KEY
 
+::: django_ag_ui.WIDGETS_KEY
+
 ## Internal helpers
 
 These are not part of the public re-export surface but are referenced from the

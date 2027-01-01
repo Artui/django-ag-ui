@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for the same reason says so too. For `maySaveOwn` the policy's `can_write` is asked about a new widget that has no
   content yet, as it already is for the list's `modes`. See
   [Their own version](https://artui.github.io/django-ag-ui/widgets/#their-own-version-of-a-widget-they-may-not-change).
+- **The page hears of a widget the chat updated.** An `update_widget` that was approved and written sends one `ag_ui.invalidate`
+  with the keys `widgets` and `widgets/<id>` and the reason `widget_updated`, and one that wrote nothing sends none. The
+  person's next refresh of that widget then passes at once, where an earlier refresh made it a `429`. `WIDGETS_KEY` is
+  exported. **Check a page that treats any non-empty `invalidated` list as "refetch only these"**: it gets one after
+  an update now, so it no longer refetches everything for that run. The web component's own clock can still hold a
+  refresh back. See [Telling the page](https://artui.github.io/django-ag-ui/widgets/#telling-the-page).
 
 ## [0.148.0] — 2027-01-01
 

@@ -30,6 +30,8 @@ from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 from pydantic_ai.tools import ToolDefinition
 from typing_extensions import TypedDict
 
+from django_ag_ui.agent.publish_invalidation import publish_invalidation
+from django_ag_ui.agent.resource_invalidation import WIDGETS_KEY
 from django_ag_ui.widgets.find_drawn_surfaces import find_drawn_surfaces
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.utils import (
@@ -48,6 +50,7 @@ from django_ag_ui.widgets.utils import (
     shown_files,
     storable,
 )
+from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from django_ag_ui.widgets.widget_request_error import WidgetRequestError
 from django_ag_ui.widgets.widget_saver import WidgetSaver
 
@@ -114,12 +117,14 @@ class WidgetUpdater:
         policy: WidgetPolicy[Any],
         *,
         saver: WidgetSaver,
+        refresher: WidgetRefresher,
         step_store: Callable[[HttpRequest], Any],
         find: Callable[[HttpRequest, str], AbstractWidget],
         files: Any = None,
     ) -> None:
         self._policy = policy
         self._saver = saver
+        self._refresher = refresher
         self._step_store = step_store
         self._find = find
         self._keep = getattr(files, "keep_for_widget", None)
@@ -200,8 +205,15 @@ class WidgetUpdater:
         written = await sync_to_async(self._write, thread_sensitive=True)(
             request, widget, asked, draft
         )
+        await self._announce(request, written)
         answer = {"id": str(written.pk), "title": written.title, "version": written.version}
         return answer | {key: names for key, names in _changes(widget, draft).items() if names}
+
+    async def _announce(self, request: HttpRequest, written: AbstractWidget) -> None:
+        """Once committed; the floor goes first, or a page that refreshes at once has to wait."""
+        await self._refresher.let_one_through(request, written)
+        key = f"{WIDGETS_KEY}/{written.pk}"
+        publish_invalidation(WIDGETS_KEY, key, reason="widget_updated")
 
     def _as_read(self, request: HttpRequest, asked: _Arguments) -> AbstractWidget:
         """The widget, if this person may replace it and it is still the one the agent read."""
