@@ -23,7 +23,8 @@ agent = AGUIServer(registry, id="helper", routine_model=Routine, run_store=...)
 
 `routine_model` takes an `AbstractRoutine` subclass whose `routine_policy()` returns a
 `RoutinePolicy` (`visible`, `can_write`, `can_run`, `new_routine`); a model without one,
-or a mount without `id=`, is refused at construction. Firings themselves are
+or a mount without `id=`, is refused at construction. The policy may also have a
+[`before_run_now`](#know-who-pressed-run-now), which only this package calls. Firings themselves are
 django-spec-agents': the project schedules `run_due_routines`, which enqueues the firing
 spec on the model's `routine_sweep()` queue, and each firing runs headless into a fresh
 thread owned by the routine's `requester`, the person it runs for, through the mount's
@@ -179,6 +180,46 @@ firing's thread started: the firing itself, whatever a person asked there later.
 parked for approval ended when it began to wait. A time the store does not hold is `null`,
 as for a firing no worker has taken up yet: no other date stands in for it. However many
 firings are listed, the times take two reads of the store.
+
+### Know who pressed run now
+
+`can_run` is asked for a scheduled firing and for run now alike, and gets no request. To tell a
+person's run now apart, add a `before_run_now` method to your policy. It is optional: a policy
+without it behaves as before.
+
+```python
+from django.http import HttpRequest
+from django_spec_agents.routines import RoutineFiringRefusedError, RoutinePolicy
+
+
+class TeamRoutinePolicy(RoutinePolicy[Routine]):
+    ...  # visible, can_write, can_run and new_routine
+
+    def before_run_now(self, request: HttpRequest, routine: Routine, thread_id: str) -> None:
+        if runs_left_today(request.user) == 0:
+            raise RoutineFiringRefusedError("You have no runs left today.")
+        ManualRun.objects.create(routine=routine, thread_id=thread_id, pressed_by=request.user)
+```
+
+`ManualRun` and `runs_left_today` are yours. `thread_id` is the conversation the firing will run
+in, the `threadId` of the `202`. There is no run id yet: the `202` carries it, and the routine
+keeps it as `last_run_id`.
+
+- **When it runs.** Once for each `POST routines/<id>/run/` that passed every check above, `can_run`
+  included, just before the firing is enqueued. A scheduled firing never calls it, nor does
+  any other route. It is a plain `def`, and its return value is ignored.
+- **It is inside the transaction that fires the routine**, on the default database, and
+  `routine` is the row locked for it. Keep it quick, and do outside work, such as an email or a
+  call to another service, in `transaction.on_commit`.
+- **To refuse, raise `RoutineFiringRefusedError`**: a `409` with its text in `error`.
+  Nothing is enqueued, and what the method wrote before is rolled back. Any other
+  exception rolls back too and is answered as elsewhere in the editor: a `PermissionDenied` is
+  a `403`, and one the editor does not know is raised.
+- **What it writes is kept only if the firing is.** When the enqueue or the save after it fails,
+  its writes to the default database are rolled back. The queued firing is rolled back with them
+  only if your queue keeps it in that database, or sends it on that database's commit, as
+  django-spec-agents asks of a queue. Any other queue may already have sent it, and its worker may
+  start before the method's writes can be read.
 
 ### Deleting a routine
 

@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to `DefaultConversationStore`, or `django_ag_ui.W003` is silenced in `SILENCED_SYSTEM_CHECKS`. A subclass of
   `AGUIServer` is warned of too; `AnswersServer` keeps its own `django_ag_ui.W002`. The examples on the configuration
   page use `DefaultConversationStore`.
+- **A routine policy can know who pressed run now.** `can_run` gets no request, so a project could not tell a person's run
+  now from a scheduled firing. A policy may now have a `before_run_now(request, routine, thread_id)`, called for
+  `POST routines/<id>/run/` only, with the thread id that the `202` then carries. It runs after every other check and before
+  the enqueue, in the same transaction, so what it writes is rolled back when the firing cannot be enqueued. It refuses by
+  raising `RoutineFiringRefusedError`, a `409` with its text. A policy without the method needs no change. See
+  [Know who pressed run now](https://artui.github.io/django-ag-ui/routines/#know-who-pressed-run-now).
 
 ### Fixed
 
