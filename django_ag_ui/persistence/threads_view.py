@@ -33,6 +33,7 @@ from django_ag_ui.config.types.ag_ui_config import AGUIConfig
 from django_ag_ui.persistence.ends_on_run import ends_on_run
 from django_ag_ui.persistence.fresh_list_response import fresh_list_response
 from django_ag_ui.persistence.read_stop_post import read_stop_post
+from django_ag_ui.persistence.settle_stop import settle_stop
 from django_ag_ui.persistence.split_guides_offered import split_guides_offered
 from django_ag_ui.persistence.split_saved_run import split_saved_run
 from django_ag_ui.persistence.store_stop import store_stop
@@ -281,11 +282,13 @@ class ThreadsView:
         )
         return with_activities(sent, activities)
 
+    def _owning_store(self, request: HttpRequest) -> RunStore | None:
+        """The run store, for a caller whose runs it keeps."""
+        return None if owner_id_for(request) is None else self._run_store
+
     async def _run_state(self, request: HttpRequest, thread_id: str) -> ThreadRunState | None:
-        """The thread's run state, for a caller whose runs the run store keeps."""
-        if self._run_store is None or owner_id_for(request) is None:
-            return None
-        return await self._run_store.get(thread_id, request=request)
+        runs = self._owning_store(request)
+        return None if runs is None else await runs.get(thread_id, request=request)
 
     async def _stopped(
         self, thread_id: str, mark: SavedRunMark | None, request: HttpRequest
@@ -312,7 +315,11 @@ class ThreadsView:
             # After the thread: a run that ends between the two is then seen, and refuses this.
             return stored, await self._run_state(request, thread_id)
 
-        return await store_stop(self._store, thread_id, post, read, request=request)
+        answer = await store_stop(self._store, thread_id, post, read, request=request)
+        if answer.status_code == 200:
+            runs, calls = self._owning_store(request), [one.tool_call_id for one in post.results]
+            await settle_stop(runs, thread_id, post.run_id, calls, request=request)
+        return answer
 
     async def _rename(
         self, request: HttpRequest, thread_id: str, title: str | None

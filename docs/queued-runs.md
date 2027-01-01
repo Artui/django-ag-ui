@@ -47,7 +47,9 @@ detached one is queued when its mount has a queue too: see
   The start claims the thread only while it is still parked on the run it read, so of two
   answers to one park one is enqueued: the other raises `ThreadBusyError` naming the run
   that holds the thread, or django-spec-agents' `RunNotParkedError` once that run has
-  ended. A thread that is not waiting takes a plain claim, as it always did.
+  ended. A thread that is not waiting takes a plain claim, as it always did, unless
+  [the page stored the results of its calls](concepts.md#a-run-that-met-the-pages-limit):
+  that one is claimed as a parked one is.
 
 ## What the worker does
 

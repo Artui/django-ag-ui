@@ -460,7 +460,8 @@ started [gave it back](tool-approval.md#one-approval-runs-a-call-once). On a dja
 `ResumableRunStore` (`DefaultRunStore` is one) the resume claims the thread only while
 it is still parked on that run, in the claim's one conditional update, so of two resumes
 of one park the approved call runs once: the other answers `409` naming the run that
-holds the thread, or `404` once it has ended.
+holds the thread, or `404` once it has ended. A thread that is `idle` because [the page stored the results of its
+calls](concepts.md#a-run-that-met-the-pages-limit) is resumed the same way, once.
 
 ## Thread status
 
