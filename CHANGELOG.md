@@ -14,13 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A mount can list its named agents, and let people create and edit them.** `AGUIServer(named_agents=NamedAgent)` serves
   `named-agents/`, the agents of your `AbstractNamedAgent` model that run on this mount and that the policy's `visible`
   shows. Add `named_agent_editor=True` and those whom `can_write` admits change an agent's name, description and instructions, turn
-  it on and off, and answer for one whose sponsor left. Creating needs the policy's `new_agent`, and limits its `can_set_limits`.
+  it on and off, and answer for one whose steward left. Creating needs the policy's `new_agent`, and limits its `can_set_limits`.
   Everyone who sees an agent reads its instructions; only its limits are kept to those who may write it, also where
-  the reason it was paused quotes one. **Opt in**: a mount without `named_agents=` is unchanged. The sponsor is shown by full name,
-  else by user name, which may be an email address: a `sponsor_name(request, agent)` on the policy says
+  the reason it was paused quotes one. **Opt in**: a mount without `named_agents=` is unchanged. The steward is shown by full name,
+  else by user name, which may be an email address: a `steward_name(request, agent)` on the policy says
   something else. A `row_extras(request, agent)` adds keys of your own to an agent's row, each with an underscore in its name. The [agents directory](https://artui.github.io/django-ag-ui/agents-directory/)
   gives the address as `named_agents_url`, and the capabilities document names the surface `named-agents`. No element of
   agents-web-components reads it yet. See [Named agents](https://artui.github.io/django-ag-ui/named-agents/).
+
+### Changed
+
+- **Breaking, if you have a named agent model: this release needs django-spec-agents 0.83.0, which calls the person who
+  answers for an agent its steward, no longer its sponsor.** Rename the model's `sponsor` to `steward` and the policy's
+  `sponsor_valid` to `steward_valid`, run `makemigrations`, and answer `y` when it asks whether the field was renamed. **Check
+  that the migration has a `RenameField`**: one that removes the column loses who answers for every agent. No old name works.
+  The threads of a standing duty are now read through `steward` here too, so **django-ag-ui 0.118.0 to 0.151.0 fail beside
+  django-spec-agents 0.83.0** where routines run as named agents: upgrade both together, or hold django-spec-agents below
+  0.83.0 until you do. Without a named agent model, nothing is owed. See
+  [Coming from sponsor](https://artui.github.io/django-spec-agents/named-agents/#coming-from-sponsor).
 
 ## [0.151.0] — 2027-01-01
 

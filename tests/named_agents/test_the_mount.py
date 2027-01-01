@@ -118,7 +118,7 @@ def test_a_caller_with_no_user_answers_for_nothing(monkeypatch: pytest.MonkeyPat
         visible=lambda request: DeskAgent.objects.all(),
         can_mention=lambda request, agent: True,
         can_write=lambda request, agent: True,
-        sponsor_valid=lambda agent: True,
+        steward_valid=lambda agent: True,
     )
     monkeypatch.setattr(DeskAgent, "policy", writes)
     agent = desk_agent("weekly")

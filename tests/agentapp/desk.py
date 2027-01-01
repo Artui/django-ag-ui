@@ -36,15 +36,15 @@ class BareDeskPolicy:
     def can_write(self, request: HttpRequest, agent: DeskAgent) -> bool:
         return request.user.is_staff
 
-    def sponsor_valid(self, agent: DeskAgent) -> bool:
-        return agent.sponsor.last_name != "Gone"
+    def steward_valid(self, agent: DeskAgent) -> bool:
+        return agent.steward.last_name != "Gone"
 
 
 class DeskPolicy(BareDeskPolicy):
     """Staff create too, and a superuser among them sets the limits."""
 
     def new_agent(self, request: HttpRequest) -> DeskAgent | None:
-        return DeskAgent(sponsor=request.user) if request.user.is_staff else None
+        return DeskAgent(steward=request.user) if request.user.is_staff else None
 
     def provision(self, request: HttpRequest, agent: DeskAgent) -> None:
         agent.identity_key = User.objects.create_user(f"bot-{agent.handle}").username
@@ -53,11 +53,11 @@ class DeskPolicy(BareDeskPolicy):
         return request.user.is_superuser
 
 
-def desk_agent(handle: str, sponsor: User | None = None, **fields: Any) -> DeskAgent:
+def desk_agent(handle: str, steward: User | None = None, **fields: Any) -> DeskAgent:
     User.objects.create_user(f"bot-{handle}")
     fields.setdefault("agent_id", "helper")
     return DeskAgent.objects.create(
-        handle=handle, sponsor=sponsor, identity_key=f"bot-{handle}", **fields
+        handle=handle, steward=steward, identity_key=f"bot-{handle}", **fields
     )
 
 
@@ -100,7 +100,7 @@ def answered(response: Any, status: int = 200) -> dict[str, Any]:
     """The JSON of an answer, held to the contract's schema for its status."""
     assert response.status_code == status, response.content
     body = json.loads(response.content)
-    conflict = "needsSponsor" if status == 409 else "error"
+    conflict = "needsSteward" if status == 409 else "error"
     entry = ("list" if "agents" in body else "agent") if status < 400 else conflict
     schema = {"$ref": f"#/$defs/{entry}", "$defs": _SCHEMA["$defs"]}
     Draft202012Validator(schema).validate(body)

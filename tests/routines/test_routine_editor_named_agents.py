@@ -54,7 +54,7 @@ def _listed(user: Any) -> dict[str, dict[str, Any]]:
 
 @pytest.fixture
 def ann() -> User:
-    """Sponsors the agent ``triage``."""
+    """Stewards the agent ``triage``."""
     ann = person("ann")
     named_agent("triage", ann, charter_tools=["look"])
     return ann
@@ -155,7 +155,7 @@ def test_the_list_names_the_actor_and_marks_a_standing_duty(ann: User) -> None:
     }
 
 
-def test_a_duty_is_its_agents_sponsors_whatever_the_policy_answers(
+def test_a_duty_is_its_agents_stewards_whatever_the_policy_answers(
     ann: User, bob: User, queue: FakeQueue
 ) -> None:
     row = duty("triage", "locked-watch", team="elsewhere")

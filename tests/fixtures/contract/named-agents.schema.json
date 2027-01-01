@@ -26,7 +26,7 @@
           "description": "Why it was paused. Required, and not empty, when state is paused; absent or empty otherwise.",
           "type": "string"
         },
-        "sponsor": {
+        "steward": {
           "description": "Who answers for it, as a name to show. Empty or absent for nobody.",
           "type": "string"
         },
@@ -192,13 +192,13 @@
       },
       "additionalProperties": true
     },
-    "needsSponsor": {
+    "needsSteward": {
       "description": "The 409 of turning on an agent nobody answers for.",
       "type": "object",
       "required": ["error", "code"],
       "properties": {
         "error": { "type": "string" },
-        "code": { "const": "needs_sponsor" }
+        "code": { "const": "needs_steward" }
       },
       "additionalProperties": true
     }

@@ -39,7 +39,7 @@ def test_an_editor_reads_an_agent_whole(admin: Any, editor: Any) -> None:
             "instructions": "Be brief.",
             "state": "on",
             "pausedReason": "",
-            "sponsor": "Eve Ray",
+            "steward": "Eve Ray",
             "ownTools": ["list_invoices"],
             "canMention": False,
             "canWrite": True,
@@ -159,16 +159,16 @@ def test_a_name_the_model_words_itself_is_sent_beside_the_stored_one(
     assert (row["name"], row.get("shownName")) == (name, shown)
 
 
-def test_an_agent_nobody_answers_for_has_no_sponsor(member: Any) -> None:
+def test_an_agent_nobody_answers_for_has_no_steward(member: Any) -> None:
     desk_agent("weekly")
 
-    assert "sponsor" not in rows(member)["weekly"]
+    assert "steward" not in rows(member)["weekly"]
 
 
-def test_a_sponsor_without_a_full_name_is_shown_by_the_user_name(member: Any) -> None:
+def test_a_steward_without_a_full_name_is_shown_by_the_user_name(member: Any) -> None:
     desk_agent("weekly", member)
 
-    assert rows(member)["weekly"]["sponsor"] == "mo"
+    assert rows(member)["weekly"]["steward"] == "mo"
 
 
 def test_more_agents_cost_no_more_queries(admin: Any) -> None:
@@ -179,20 +179,20 @@ def test_more_agents_cost_no_more_queries(admin: Any) -> None:
             answered(send(admin, mentions=[agent_mention_source(DeskAgent)]))
         return len(queries)
 
-    desk_agent("first", User.objects.create_user("sponsor-0"))
+    desk_agent("first", User.objects.create_user("steward-0"))
     for_one = cost()
     for number in range(1, 5):
-        desk_agent(f"more-{number}", User.objects.create_user(f"sponsor-{number}"))
+        desk_agent(f"more-{number}", User.objects.create_user(f"steward-{number}"))
 
-    # The agents, the agents again as the mention source finds them, and their sponsors.
+    # The agents, the agents again as the mention source finds them, and their stewards.
     assert (for_one, cost()) == (3, 3)
 
 
-def test_a_sponsor_the_policy_selected_is_not_read_again(
+def test_a_steward_the_policy_selected_is_not_read_again(
     admin: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desk_agent("first", admin)
-    joined = DeskAgent.objects.select_related("sponsor")
+    joined = DeskAgent.objects.select_related("steward")
     monkeypatch.setattr(DeskPolicy, "visible", lambda self, request: joined.all())
     with CaptureQueriesContext(connection) as queries:
         answered(send(admin))

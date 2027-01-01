@@ -53,7 +53,7 @@ async def test_a_firings_thread_row_names_its_routine() -> None:
     assert rows == {"fired": named, "own": None, "mine": None, "chat": None, "gone": None}
 
 
-async def test_a_standing_dutys_thread_names_it_to_the_agents_sponsor_alone() -> None:
+async def test_a_standing_dutys_thread_names_it_to_the_agents_steward_alone() -> None:
     ann, bob = await sync_to_async(person)("ann"), await sync_to_async(person)("bob")
     await sync_to_async(named_agent)("triage", ann)
     watch = await sync_to_async(duty)("triage")
