@@ -107,7 +107,8 @@ the model leaves out `name`, `description` or `instructions`: an editor could no
   its limits are kept to those who may write it.
 - **Everyone who sees a paused agent reads why.** django-spec-agents may quote a limit in a reason it writes, so
   those who may not write the agent get only its first words, such as "Its own work was stopped." A reason that
-  your code puts in `paused_reason` is shown as it is.
+  your code puts in `paused_reason` is shown as it is. One that django-spec-agents writes when the sponsor left never holds their
+  name: the row has the sponsor beside it, worded as [below](#who-answers-for-an-agent).
 - **An agent someone sees and may not write is a `403`** on a write, and one they do not see a `404`.
 - **Let whoever may create an agent write it too.** A client expects to edit what it just made.
 - Each write goes through django-spec-agents' own function, which asks your policy again about the locked row

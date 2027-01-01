@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
-from django.http import HttpRequest
+from django.http import Http404, HttpRequest
 from django_service_specs import NotPermitted
 
 from tests.agentapp.desk import DRAFT, BareDeskPolicy, DeskPolicy, answered, desk_agent, send
@@ -282,16 +282,25 @@ def test_a_refusal_without_words_still_says_something(
     assert answered(send(editor, "post", DRAFT), 403)["error"]
 
 
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        (PermissionDenied("no"), RuntimeError),
+        (Http404("no"), RuntimeError),
+        (NotPermitted("no"), NotPermitted),
+        (ValidationError("no"), ValidationError),
+    ],
+)
 @pytest.mark.parametrize("hook", ["sponsor_name", "row_extras"])
 def test_a_write_that_was_saved_is_never_answered_as_refused(
-    editor: Any, monkeypatch: pytest.MonkeyPatch, hook: str
+    editor: Any, monkeypatch: pytest.MonkeyPatch, hook: str, error: Any, raised: Any
 ) -> None:
     def refuses(self: Any, request: Any, agent: Any) -> Any:
-        raise PermissionDenied("no")
+        raise error
 
     agent = desk_agent("weekly", editor)
     monkeypatch.setattr(DeskPolicy, hook, refuses, raising=False)
 
-    with pytest.raises(RuntimeError, match="was saved"):
+    with pytest.raises(raised):
         send(editor, "put", DRAFT, to=agent)
     assert DeskAgent.objects.get().name == DRAFT["name"]

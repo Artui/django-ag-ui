@@ -10,6 +10,7 @@ from django_spec_agents.utils import is_unawaited
 from django_ag_ui.named_agents.utils import MAX_TEXT_LENGTHS, admits
 from django_ag_ui.widgets.utils import person_name
 
+_UNSPONSORED = "No one may answer for it now."
 _STOPPED = ("Its own work was stopped", "Its own work failed too often in a row")
 
 
@@ -56,8 +57,10 @@ def _state(agent: Any) -> str:
 
 
 def _paused_reason(agent: Any, *, in_full: bool) -> str:
-    """After its first words, a reason django-spec-agents wrote may quote the agent's limits."""
+    """What django-spec-agents wrote may name the sponsor as ``str()`` does, or quote a limit."""
     reason = _text(agent.paused_reason)
+    if reason.endswith(f" is its sponsor. {_UNSPONSORED}"):
+        return _UNSPONSORED
     if in_full:
         return reason
     return next((f"{said}." for said in _STOPPED if reason.startswith(f"{said}:")), reason)

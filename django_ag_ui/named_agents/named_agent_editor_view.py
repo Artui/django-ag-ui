@@ -6,7 +6,7 @@ from typing import Any
 from asgiref.sync import async_to_sync
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db.models import prefetch_related_objects
-from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
+from django.http import Http404, HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
 from django_service_specs import NotPermitted
 from django_spec_agents import ToolGuard
@@ -231,10 +231,10 @@ class NamedAgentEditorView:
         return admits(policy, "can_write", request, agent)
 
     def _written_row(self, request: HttpRequest, agent: Any) -> dict[str, Any]:
-        """Django answers a ``PermissionDenied`` with a ``403``, and this write was not refused."""
+        """Django answers either error below with a refusal, and this write was not refused."""
         try:
             return self._rows(request, [agent])[0]
-        except PermissionDenied as error:
+        except (PermissionDenied, Http404) as error:
             raise RuntimeError(
                 "The agent was saved, and its policy then refused its row"
             ) from error
