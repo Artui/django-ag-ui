@@ -93,3 +93,11 @@ def test_a_reason_saved_before_the_word_changed_does_not_name_the_steward_either
     DeskAgent.objects.filter(pk=agent.pk).update(paused_reason=said)
 
     assert rows(editor)["weekly"]["pausedReason"] == "No one may answer for it now."
+
+
+def test_a_reason_of_the_projects_own_is_shown_whole(editor: Any) -> None:
+    agent = desk_agent("weekly", User.objects.create_user("gus@example.com"), enabled=False)
+    said = "The desk closed. No one may answer for it now."
+    DeskAgent.objects.filter(pk=agent.pk).update(paused_reason=said)
+
+    assert rows(editor)["weekly"]["pausedReason"] == said
