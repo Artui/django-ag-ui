@@ -242,7 +242,7 @@ def __getattr__(name: str) -> type:
 
         return SkillEditorView
     if name == "NamedAgentEditorView":
-        from django_ag_ui.agent.named_agents.named_agent_editor_view import (  # noqa: PLC0415 - needs the app registry
+        from django_ag_ui.named_agents.named_agent_editor_view import (  # noqa: PLC0415 - needs the app registry
             NamedAgentEditorView,
         )
 

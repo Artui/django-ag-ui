@@ -75,7 +75,7 @@ def test_a_model_the_other_settings_name_too_is_mounted(monkeypatch: pytest.Monk
 def test_named_agents_without_the_specs_extra_are_refused_naming_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    view = "django_ag_ui.agent.named_agents.named_agent_editor_view"
+    view = "django_ag_ui.named_agents.named_agent_editor_view"
     monkeypatch.setitem(sys.modules, "django_service_specs", None)
     monkeypatch.delitem(sys.modules, view, raising=False)
 

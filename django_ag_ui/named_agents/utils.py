@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import json
-import logging
 import re
 from decimal import Decimal
-from inspect import isawaitable
 from typing import Any
 
 from django.core.exceptions import ValidationError
@@ -24,21 +22,6 @@ _WIRE_KEY = {field: key for key, field in _CEILINGS.items()} | {"charter_tools":
 _REQUEST_KEYS = {*MAX_TEXT_LENGTHS, *_WIRE_KEY.values(), "enabled", "answerForIt", "limits"}
 _AMOUNT = re.compile(r"[0-9]{1,8}([.][0-9]{1,4})?")
 _NOT_AN_OBJECT = "The request body must be a JSON object."
-
-_logger = logging.getLogger("django_ag_ui.named_agents")
-
-
-def is_unawaited(owner: object, hook: str, answer: Any) -> bool:
-    """Whether the sync ``hook`` gave an awaitable, so no answer: it is then closed and logged."""
-    if not isawaitable(answer):
-        return False
-    sync_answer(answer)
-    _logger.error(
-        "%s.%s is async, and this hook is sync, so its answer was not used: write it with def.",
-        type(owner).__qualname__,
-        hook,
-    )
-    return True
 
 
 def admits(policy: Any, hook: str, request: HttpRequest, agent: Any) -> bool:
@@ -134,7 +117,6 @@ def _read_amount(key: str, limits: dict[str, Any]) -> Decimal | None:
 __all__ = [
     "MAX_TEXT_LENGTHS",
     "admits",
-    "is_unawaited",
     "read_body",
     "read_draft",
     "read_limits",

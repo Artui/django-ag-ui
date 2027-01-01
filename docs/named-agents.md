@@ -206,4 +206,4 @@ These are `can_write`, `can_set_limits`, `can_mention`, `sponsor_name` and `row_
 `shown_name()`. `sponsor_valid` is not asked for the list. Do not `defer()` the fields of the agent: the list
 sends nearly all of them.
 
-See [`NamedAgentEditorView`][django_ag_ui.agent.named_agents.named_agent_editor_view.NamedAgentEditorView] in the API reference.
+See [`NamedAgentEditorView`][django_ag_ui.named_agents.named_agent_editor_view.NamedAgentEditorView] in the API reference.

@@ -772,7 +772,7 @@ class AGUIServer:
     def _mount_named_agents(self, model: Any, *, editable: bool, others: Mapping[str, Any]) -> Any:
         """The view of ``named_agents=``; ``others`` are the settings whose rows name an agent."""
         try:
-            from django_ag_ui.agent.named_agents.named_agent_editor_view import (  # noqa: PLC0415 - needs the app registry
+            from django_ag_ui.named_agents.named_agent_editor_view import (  # noqa: PLC0415 - needs the app registry
                 NamedAgentEditorView,
             )
         except ImportError as error:

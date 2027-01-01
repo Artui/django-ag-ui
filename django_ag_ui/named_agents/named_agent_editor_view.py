@@ -19,24 +19,29 @@ from django_spec_agents.named_agents import (
     update_named_agent,
 )
 from django_spec_agents.types.agent_principal_kind import AGENT_PRINCIPAL_KIND
-from django_spec_agents.utils import AuthorizePredicate, GetUser, auth_error_response, authorize
+from django_spec_agents.utils import (
+    AuthorizePredicate,
+    GetUser,
+    auth_error_response,
+    authorize,
+    is_unawaited,
+)
 from pydantic_ai.tools import ToolDefinition
 
-from django_ag_ui.agent.named_agents.named_agent_row import named_agent_row
-from django_ag_ui.agent.named_agents.utils import (
+from django_ag_ui.mentions.resolve_from_source import resolve_from_source
+from django_ag_ui.mentions.types.agent_mention_source import AgentMentionSource
+from django_ag_ui.mentions.types.mention_ref import MentionRef
+from django_ag_ui.mentions.types.mention_source import MentionSource
+from django_ag_ui.named_agents.named_agent_row import named_agent_row
+from django_ag_ui.named_agents.utils import (
     MAX_TEXT_LENGTHS,
     admits,
-    is_unawaited,
     read_body,
     read_draft,
     read_limits,
     read_switch,
     refusal,
 )
-from django_ag_ui.mentions.resolve_from_source import resolve_from_source
-from django_ag_ui.mentions.types.agent_mention_source import AgentMentionSource
-from django_ag_ui.mentions.types.mention_ref import MentionRef
-from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.routines.utils import grantable_entries
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})

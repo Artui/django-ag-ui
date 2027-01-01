@@ -458,7 +458,7 @@ type = "layers"
 containers = ["django_ag_ui"]
 layers = [
     "answers",
-    "agent : connectors : mentions : persistence : reject_async_throttle : routines : skills : widgets",
+    "agent : connectors : mentions : named_agents : persistence : reject_async_throttle : routines : skills : widgets",
     "check_no_dotted_paths | check_removed_settings | config | contrib | integrations | resolve_csrf_exempt | warn_if_csrf_unstated",
     "conf | constants",
 ]

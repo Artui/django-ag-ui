@@ -5,8 +5,9 @@ from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
+from django_spec_agents.utils import is_unawaited
 
-from django_ag_ui.agent.named_agents.utils import MAX_TEXT_LENGTHS, admits, is_unawaited
+from django_ag_ui.named_agents.utils import MAX_TEXT_LENGTHS, admits
 from django_ag_ui.widgets.utils import person_name
 
 
