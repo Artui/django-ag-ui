@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Someone who may not change a shared widget is told that they can have their own version.** They could always save a new
+  drawing of the chat as a widget of their own, but the agent did not know, and only said that it could not change the widget. Now
+  `read_widget` adds `mayChange: false` and `maySaveOwn` for a person whom `can_write` refuses, and its description tells the
+  agent to draw the widget they want from the data tools and to say that they can save it. An `update_widget` call refused
+  for the same reason says so too. For `maySaveOwn` the policy's `can_write` is asked about a new widget that has no
+  content yet, as it already is for the list's `modes`. See
+  [Their own version](https://artui.github.io/django-ag-ui/widgets/#their-own-version-of-a-widget-they-may-not-change).
+
 ## [0.148.0] — 2027-01-01
 
 ### Changed

@@ -99,7 +99,7 @@ widget's content must allow for it:
 
 | Asked for | What the widget holds |
 | --- | --- |
-| The list's `modes` | `new_widget`, its scope, its mode, the caller as `saved_by`, and `[]` as `operations` |
+| The list's `modes`, and [`maySaveOwn`](#their-own-version-of-a-widget-they-may-not-change) in a chat | `new_widget`, its scope, its mode, the caller as `saved_by`, and `[]` as `operations` |
 | The early answer to a live save | The same, with the title, the operations and the `catalog_id` of the surface |
 | The save itself | Everything, the recipe and actions included |
 
@@ -527,6 +527,8 @@ only in what the saver gets. The person chooses the part:
 
 Every answer also has the widget's `id`, `title`, `scope`, `mode` and [`version`](#which-version-an-answer-is-of),
 and a snapshot's `savedAt` and `savedBy`. Text inside a component is part of the surface, so `widget` includes it.
+Except for `data`, the answer also tells the agent when this person
+[may not change the widget](#their-own-version-of-a-widget-they-may-not-change).
 
 For `data` and `both`, the tool refreshes a live widget first, as this person and with the same
 checks as the [refresh route](#which-tools-a-refresh-may-call). Each bound path then says what became
@@ -602,6 +604,26 @@ an earlier step than the call and a later one than the reading.
 A page that was reloaded while the card waited no longer has its `widget` entry. The run that carries the
 answer finds the widget in the call it answers, and offers both tools for it. `read_widget` then gives what
 draws the widget and none of its data.
+
+### Their own version of a widget they may not change
+
+Someone who may see a shared widget and not change it has no `update_widget`. They can still ask for a
+change, and save what the agent draws as a new widget, as they can [save](#saving) any drawing of the chat.
+The saved widget stays as it is. `read_widget` adds two keys to what such a person's agent gets:
+
+| Key | What it says |
+| --- | --- |
+| `mayChange` | `false`: `can_write` does not admit this person for this widget |
+| `maySaveOwn` | `true` where `can_write` admits a new widget of theirs in some scope and mode, else `false` |
+
+The tool's description tells the agent what to do then: call the data tools, draw the widget they want, say
+that the saved one stays as it is, and say that they can save the new drawing. It also says to copy no value
+out of the saved widget, because a shared snapshot holds its saver's data. That is an instruction to a model
+and not a check: what a drawing holds is what the model put in it, so the person should look before they save.
+
+The person saves the drawing themselves, with the page's save button, and `can_write` decides then as for
+any save. An `update_widget` call of someone who lost the right while the card waited is refused, and the
+agent is told the same.
 
 ### The card
 

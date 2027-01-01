@@ -37,6 +37,7 @@ from django_ag_ui.widgets.utils import (
     READ_WIDGET_TOOL_NAME,
     UPDATE_WIDGET_TOOL_NAME,
     WIDGET_REFUSAL,
+    may_save_own,
     may_write,
     newly_frozen,
     newly_unbound,
@@ -52,6 +53,10 @@ from django_ag_ui.widgets.widget_saver import WidgetSaver
 
 _logger = logging.getLogger(__name__)
 _MAY_NOT = "The person you are talking to may not change this widget."
+_SAVE_OWN = (
+    " They can save a new drawing of it as a widget of their own, so tell them that. Draw it with "
+    "render_a2ui first if you have not."
+)
 _MOVED = (
     "The widget changed after you read it, so nothing was written. Call read_widget again, draw "
     "the widget again with render_a2ui, then call update_widget with the new version and scope."
@@ -161,11 +166,13 @@ class WidgetUpdater:
         )
 
     async def _offered(self, request: HttpRequest, widget_id: str) -> bool:
+        def writable() -> bool:
+            return may_write(self._policy, request, self._find(request, widget_id))
+
         try:
-            await sync_to_async(self._writable, thread_sensitive=True)(request, widget_id)
-        except (_NotUpdated, PermissionDenied):
+            return await sync_to_async(writable, thread_sensitive=True)()
+        except (WidgetRequestError, PermissionDenied):
             return False
-        return True
 
     async def _update(
         self, ctx: RunContext[Any], request: HttpRequest, thread_id: str, asked: _Arguments
@@ -199,27 +206,24 @@ class WidgetUpdater:
     def _as_read(self, request: HttpRequest, asked: _Arguments) -> AbstractWidget:
         """The widget, if this person may replace it and it is still the one the agent read."""
         try:
-            widget = self._writable(request, asked["widget_id"])
+            widget = self._find(request, asked["widget_id"])
+            writable = may_write(self._policy, request, widget)
+        except WidgetRequestError:
+            raise _NotUpdated(WIDGET_REFUSAL) from None
         except PermissionDenied:
             _logger.warning(
                 "The widget policy refused person %s widget %r", request.user.pk, asked["widget_id"]
             )
             raise _NotUpdated(WIDGET_REFUSAL) from None
+        if not writable:
+            own = _SAVE_OWN if may_save_own(self._policy, request) else ""
+            raise _NotUpdated(_MAY_NOT + own)
         _refuse_moved(widget, asked)
         title = asked["title"]
         if title is not None and not (
             title.strip() and len(title) <= QUOTED_CHARS and storable(title)
         ):
             raise _NotUpdated(_BAD_TITLE)
-        return widget
-
-    def _writable(self, request: HttpRequest, widget_id: str) -> AbstractWidget:
-        try:
-            widget = self._find(request, widget_id)
-        except WidgetRequestError:
-            raise _NotUpdated(WIDGET_REFUSAL) from None
-        if not may_write(self._policy, request, widget):
-            raise _NotUpdated(_MAY_NOT)
         return widget
 
     async def _drawn(
