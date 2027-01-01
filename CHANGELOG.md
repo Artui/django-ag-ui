@@ -22,11 +22,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `find(request, query, agents)` answers which of the visible, enabled agents match, best first. The
   policy still decides who is listed. See
   [Order and search](https://artui.github.io/django-ag-ui/mentions/#order-and-search).
+- **A person can read a skill they may use and not change.** `GET skills/editor/?include=readonly` adds to the editor's list the
+  skills that the policy's `visible` shows and its `can_write` does not admit, each with `"editable": false`. Every write
+  to one is still a `404`, and a request without the parameter is answered as before, so an older page offers no edit
+  that fails. **Check your `visible`**: whoever it shows a skill to can now read the whole text of it, where the editor sent
+  it only to those who may write it. See
+  [Skills the caller may only read](https://artui.github.io/django-ag-ui/user-skills/#skills-the-caller-may-only-read).
+- **A skill and a widget can say who manages them.** Where the policy has a `managed` method that answers
+  `Managed(by="Northwind")`, the skill's entries in the editor and in the catalog, and the widget's row and fetch, carry
+  `"managed": {"by": "Northwind"}`. It is a label: `can_write` still decides every write. A policy without the method needs
+  no change, and one that raises costs only the label. An editor page of your own gets the same answer from
+  django-spec-agents' `who_manages(policy, request, row)`. See
+  [Who manages a skill](https://artui.github.io/django-ag-ui/user-skills/#who-manages-a-skill).
 
 ### Changed
 
 - **`can_mention` is asked about fewer agents.** A search asks only about those that match, until it has
   50, and a run only about those the conversation mentions. Both asked about every visible agent.
+- **The mount's wrapper of your skill policy passes every optional method on**, also one that a later django-spec-agents
+  adds, and has none that your policy lacks. It named each one before, and answered `None` for a missing one.
 
 ### Fixed
 
@@ -44,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.0 or later: 0.0.x refuses the `cancelled` outcome. See
   [Detached answers](https://artui.github.io/django-ag-ui/answers/#detached-answers) and
   [Cancel a run](https://artui.github.io/django-ag-ui/detached-runs/#cancel-a-run).
+- **A yes or no method of a skill or widget policy written as `async def` no longer counts as a yes.** The coroutine was never
+  awaited, and being truthy it offered a write, a move or a mode, and let `DELETE widgets/<id>/` through for everyone who
+  saw the widget. `can_write`, `allows_shared_snapshot` and `keeps_viewer` now count as a no then. **If one of yours is
+  `async def`, make it a plain method**, or nobody may write.
+- **An error in a policy no longer ends a run about a saved widget.** To decide whether to offer `update_widget`, a run asks
+  the policy's `visible` and `can_write`, and any error but `PermissionDenied` from them failed the whole run. It is a no now: the run
+  goes on without the tool, and a warning names the widget and the error's type.
 
 ## [0.150.0] — 2027-01-01
 

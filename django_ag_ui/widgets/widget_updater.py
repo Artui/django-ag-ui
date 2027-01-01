@@ -179,6 +179,14 @@ class WidgetUpdater:
             return await sync_to_async(writable, thread_sensitive=True)()
         except (WidgetRequestError, PermissionDenied):
             return False
+        except Exception as error:
+            _logger.warning(
+                "Whether person %s may change widget %r is unknown, so they may not: %s.",
+                request.user.pk,
+                widget_id,
+                type_names(error),
+            )
+            return False
 
     async def _update(
         self, ctx: RunContext[Any], request: HttpRequest, thread_id: str, asked: _Arguments

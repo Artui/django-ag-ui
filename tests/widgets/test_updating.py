@@ -30,6 +30,7 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.constants import A2UI_SCHEMA_CONTEXT_DESCRIPTION
+from django_ag_ui.widgets import widget_updater
 from tests.agent.worker_queue import WorkerQueue
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget, WidgetPin
 from tests.widgetapp.people import (
@@ -351,6 +352,39 @@ async def test_a_right_to_write_that_ends_during_the_run_ends_the_offer(
     await talk.ask()
 
     assert ["update_widget" in offered for offered in talk.offered] == [True, False]
+
+
+@pytest.mark.parametrize("hook", ["can_write", "visible"])
+async def test_a_policy_that_fails_offers_no_tool_and_ends_no_run(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, hook: str
+) -> None:
+    ana = await person("ana")
+    widget = await saved(ana)
+    talk = Chat(ana, widget)
+
+    def fails(self: OwnerWidgetPolicy, *asked: Any) -> Any:
+        raise LookupError("a reason nobody else may see")
+
+    monkeypatch.setattr(OwnerWidgetPolicy, hook, fails)
+    await talk.ask()
+
+    assert "read_widget" in talk.offered[0]
+    assert "update_widget" not in talk.offered[0]
+    (logged,) = [r.getMessage() for r in caplog.records if r.name == widget_updater.__name__]
+    assert str(widget.pk) in logged and logged.endswith(": LookupError.")
+    assert "a reason" not in caplog.text
+
+
+async def test_an_async_can_write_offers_no_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def yes(self: OwnerWidgetPolicy, *asked: Any) -> bool:
+        return True
+
+    ana = await person("ana")
+    talk = Chat(ana, await saved(ana))
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", yes)
+    await talk.ask()
+
+    assert "update_widget" not in talk.offered[0]
 
 
 async def test_a_policy_that_denies_the_person_offers_no_tool_and_ends_no_run(

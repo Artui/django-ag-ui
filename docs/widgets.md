@@ -222,6 +222,7 @@ that would only be refused:
 | --- | --- |
 | `scopes` | The scopes they may move it to: `["shared"]`, `["personal"]`, or `[]` where they may not move it |
 | `deletable` | `true` where `can_write` lets them delete it, else `false` |
+| `managed` | [Who manages the widget](#who-manages-a-widget), where the policy says so |
 | `shareRefused` | `"frozen_path"` where they could share this live widget if none of its paths were frozen. Otherwise the key is absent, also for someone who could not share it anyway |
 
 These are hints, and the server checks every request again. The policy may answer differently by
@@ -235,7 +236,32 @@ query for each widget.
 `can_write` is also asked of a widget whose recipe this release cannot read, where `get_recipe()`
 raises `RecipeError`. A policy that lets that error through does not lose its list: the row has
 `deletable: false`. The `DELETE` itself still fails, so catch the error in `can_write` to let
-someone delete such a widget. Any other error of the policy fails the list.
+someone delete such a widget. Any other error of these methods fails the list.
+
+Write `can_write`, `keeps_viewer` and `allows_shared_snapshot` as plain methods. An `async def` one counts
+as a no.
+
+### Who manages a widget
+
+A widget that one team keeps for others can say so. Give the policy a `managed` method, which
+`WidgetPolicy` answers with `None`:
+
+```python
+from django_spec_agents import Managed
+
+
+class MyWidgetPolicy(WidgetPolicy):
+    def managed(self, request, row):
+        return Managed(by="Northwind") if row.from_vendor else None
+```
+
+The widget's row in the list and its `GET widgets/<id>/` then carry `"managed": {"by": "Northwind"}`. The
+answers to a save and to a move leave it out, which does not mean that nobody manages the widget. The agent that reads
+the widget is not told.
+
+It is a label and locks nothing: `scopes` and `deletable` say what the caller may do. What happens when `managed`
+raises, and how a page of your own gets the same answer with `who_manages`, is as
+[for a skill](user-skills.md#who-manages-a-skill).
 
 ### What the viewers get
 
@@ -610,7 +636,8 @@ an earlier step than the call and a later one than the reading.
 
 - The run's context names a widget, as for [`read_widget`](#asking-the-chat-about-a-widget), and the
   person did not choose to share its `data` alone.
-- The policy's `visible` and `can_write` admit the person. This is asked again at each step of the run.
+- The policy's `visible` and `can_write` admit the person. This is asked again at each step of the run. An
+  error from either is a no: the run goes on without the tool, and a warning names the widget and the error's type.
 - A person started the run. A routine, a headless run and a turn in a child session's thread never have
   the tool. A detached run that a worker starts for the browser does.
 - No tool of yours, and none the page declares, is called `update_widget`. Such a tool keeps the name, and

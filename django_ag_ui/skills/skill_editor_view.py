@@ -20,7 +20,15 @@ from django_spec_agents.skills import (
     enable_skill,
     update_skill,
 )
-from django_spec_agents.utils import AuthorizePredicate, GetUser, auth_error_response, authorize
+from django_spec_agents.utils import (
+    AuthorizePredicate,
+    GetUser,
+    auth_error_response,
+    authorize,
+    sync_answer,
+)
+
+from django_ag_ui.skills.managed_entry import managed_entry
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FLAGS = (("userInvocable", "user_invocable"), ("modelInvocable", "model_invocable"))
@@ -38,7 +46,8 @@ class SkillEditorView:
     authoring tools apply:
 
     - ``GET    skills/editor/``      → ``{"skills": [...]}``, every skill the
-      caller sees *and* ``can_write`` admits, disabled ones included;
+      caller sees *and* ``can_write`` admits, disabled ones included. With
+      ``?include=readonly`` also those it does not admit, each ``"editable": false``;
     - ``POST   skills/editor/``      → create from a whole skill (``201``);
     - ``PUT    skills/editor/<id>/`` → replace name, description, body and flags;
     - ``PATCH  skills/editor/<id>/`` → ``{"enabled": false}`` turns it off,
@@ -59,6 +68,9 @@ class SkillEditorView:
     may move it to, and the list ``createScopes``, those a create may use with
     ``new_skill``'s own first. Neither asks about names, reserved names or the scanner:
     only the write does, so its refusal gives the reason.
+
+    When the policy's ``managed`` names who manages a skill, its entry carries
+    ``{"managed": {"by": "..."}}``. That is a label: ``can_write`` decides every write.
 
     The authentication seam and closed default are
     [`ThreadsView`][django_ag_ui.ThreadsView]'s. Like the threads endpoints it is
@@ -106,7 +118,7 @@ class SkillEditorView:
 
     def _collection(self, request: HttpRequest) -> HttpResponseBase:
         if request.method == "GET":
-            skills = [self._entry(request, skill) for skill in self._writable(request)]
+            skills = self._listed(request)
             if not self._places():
                 return JsonResponse({"skills": skills})
             return JsonResponse({"skills": skills, **self._create_scopes(request)})
@@ -114,7 +126,7 @@ class SkillEditorView:
             body = _body(request)
             asked = {"scope": body["scope"]} if "scope" in body else {}
             skill = create_skill(self._policy, request, _draft(body), **asked)
-            return JsonResponse(self._entry(request, skill), status=201)
+            return JsonResponse(self._labelled(request, skill), status=201)
         return HttpResponseNotAllowed(["GET", "POST"])
 
     def _item(self, request: HttpRequest, skill_id: str) -> HttpResponseBase:
@@ -132,7 +144,7 @@ class SkillEditorView:
         """Replace, move or switch ``skill``, and return its entry as written."""
         body = _body(request)
         if request.method == "PUT":
-            return self._entry(request, update_skill(self._policy, request, skill, _draft(body)))
+            return self._labelled(request, update_skill(self._policy, request, skill, _draft(body)))
         if ("scope" in body) == ("enabled" in body):
             raise InvalidSkillError("PATCH takes exactly one of 'scope' and 'enabled'.")
         if "scope" in body:
@@ -140,21 +152,41 @@ class SkillEditorView:
                 request, change_skill_scope(self._policy, request, skill, body["scope"])
             )
         switch = enable_skill if _enabled(body) else disable_skill
-        return self._entry(request, switch(self._policy, request, skill))
+        return self._labelled(request, switch(self._policy, request, skill))
 
     def _moved(self, request: HttpRequest, skill: Any) -> dict[str, Any]:
         """The entry after a move, which offers no other when the skill left the caller's reach."""
-        entry = self._entry(request, skill)
-        if "scopes" in entry and all(each.pk != skill.pk for each in self._writable(request)):
-            entry["scopes"] = []
-        return entry
+        if any(each.pk == skill.pk for each in self._writable(request)):
+            return self._labelled(request, skill)
+        return self._entry(request, skill, movable=False)
+
+    def _listed(self, request: HttpRequest) -> list[dict[str, Any]]:
+        """An older component offers Edit on all it gets, so the read-only ones are asked for."""
+        asked = request.GET.get("include") == "readonly"
+        entries = []
+        for skill in self._policy.visible(request):
+            if self._may_write(request, skill):
+                entries.append(self._labelled(request, skill))
+            elif asked:
+                entry = self._labelled(request, skill, movable=False)
+                entries.append(entry | {"editable": False})
+        return entries
 
     def _writable(self, request: HttpRequest) -> list[Any]:
         """Every skill the caller sees that ``can_write`` admits: the only ones it may touch."""
         visible = self._policy.visible(request)
-        return [skill for skill in visible if self._policy.can_write(request, skill)]
+        return [skill for skill in visible if self._may_write(request, skill)]
 
-    def _entry(self, request: HttpRequest, skill: Any) -> dict[str, Any]:
+    def _may_write(self, request: HttpRequest, skill: Any) -> bool:
+        return bool(sync_answer(self._policy.can_write(request, skill)))
+
+    def _labelled(
+        self, request: HttpRequest, skill: Any, *, movable: bool = True
+    ) -> dict[str, Any]:
+        entry = self._entry(request, skill, movable=movable)
+        return entry | managed_entry(self._policy, request, skill)
+
+    def _entry(self, request: HttpRequest, skill: Any, *, movable: bool = True) -> dict[str, Any]:
         """The wire entry, with ``scope`` and ``scopes`` when the policy's optional methods say."""
         entry = _editor_entry(skill)
         scope = self._scope(request, skill)
@@ -163,7 +195,9 @@ class SkillEditorView:
         entry["scope"] = scope
         if self._places():
             entry["scopes"] = [
-                each for each in _SCOPES if each != scope and self._may_move(request, skill, each)
+                each
+                for each in _SCOPES
+                if movable and each != scope and self._may_move(request, skill, each)
             ]
         return entry
 
@@ -179,7 +213,7 @@ class SkillEditorView:
         placed = self._placed(request, skill, scope)
         if placed is None:
             return False
-        return scope == "personal" or self._policy.can_write(request, placed)
+        return scope == "personal" or self._may_write(request, placed)
 
     def _placed(self, request: HttpRequest, skill: Any, scope: SkillScope) -> Any:
         """An unsaved copy of ``skill`` in ``scope``, or ``None`` when the policy refuses."""
@@ -207,7 +241,7 @@ class SkillEditorView:
         offered = [
             each
             for each, made in placed.items()
-            if made is not None and self._policy.can_write(request, made)
+            if made is not None and self._may_write(request, made)
         ]
         return {"createScopes": sorted(offered, key=lambda each: each != default)}
 

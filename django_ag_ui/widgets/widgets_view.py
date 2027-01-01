@@ -11,7 +11,13 @@ from django.db import NotSupportedError, router, transaction
 from django.db.models import QuerySet, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
-from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
+from django_spec_agents.utils import (
+    AuthorizePredicate,
+    GetUser,
+    aauthorize,
+    auth_error_response,
+    sync_answer,
+)
 from django_spec_agents.widgets.abstract_widget import AbstractWidget
 from django_spec_agents.widgets.actions.run_widget_action import run_widget_action
 from django_spec_agents.widgets.actions.types.action_status import ActionStatus
@@ -25,6 +31,7 @@ from django_spec_agents.widgets.widget_write_refused_error import WidgetWriteRef
 
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.reject_async_throttle import reject_async_throttle
+from django_ag_ui.skills.managed_entry import managed_entry
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
 from django_ag_ui.widgets.utils import (
     offered_modes,
@@ -170,8 +177,8 @@ class WidgetsView:
             return JsonResponse(await self._act(request, widget))
         if request.method == "GET":
             shown = await self._refresher.last_shown(request, widget)
-            detail = sync_to_async(self._detail, thread_sensitive=True)
-            return JsonResponse(await detail(request, widget, shown))
+            fetched = sync_to_async(self._fetched, thread_sensitive=True)
+            return JsonResponse(await fetched(request, widget, shown))
         if request.method == "PATCH":
             return JsonResponse(await _kept(await self._move(request, widget)))
         change = self._delete if action is None else self._pin
@@ -281,6 +288,7 @@ class WidgetsView:
                 "updatedAt": widget.saved_at.isoformat(),
             }
             | row_rights(self._policy, request, widget)
+            | managed_entry(self._policy, request, widget)
             for widget in widgets
         ]
         return {"widgets": rows, "modes": offered_modes(self._policy, request)}
@@ -299,6 +307,10 @@ class WidgetsView:
                 return widget
         raise WidgetRequestError(404, "not found")
 
+    def _fetched(self, request: HttpRequest, widget: AbstractWidget, shown: Any) -> dict[str, Any]:
+        detail = self._detail(request, widget, shown)
+        return detail | managed_entry(self._policy, request, widget)
+
     def _detail(self, request: HttpRequest, widget: AbstractWidget, shown: Any) -> dict[str, Any]:
         return widget_row(widget) | {
             "pinned": widget.pk in self._pinned(request),
@@ -311,7 +323,7 @@ class WidgetsView:
         }
 
     def _delete(self, request: HttpRequest, widget: AbstractWidget) -> None:
-        if not self._policy.can_write(request, widget):
+        if not sync_answer(self._policy.can_write(request, widget)):
             raise WidgetRequestError(403, "this caller may not delete the widget")
         with transaction.atomic(using=router.db_for_write(type(widget))):
             if self._release is not None:

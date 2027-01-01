@@ -101,6 +101,30 @@
         "shareRefused": {
           "description": "The one thing that keeps this caller from sharing the widget: frozen_path, some of its data was fixed when it was saved. Absent where nothing does, and where the caller could not share it anyway. An element says nothing for a word it does not know.",
           "type": "string"
+        },
+        "managed": {
+          "description": "Who manages the row, as skill-editor.md says under Who manages a row. A label: it locks nothing. Absent for an ordinary row.",
+          "type": "object",
+          "required": ["by"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "reason": { "type": "string" },
+            "link": {
+              "description": "Where to read more. An element opens it only when the person picks it, and only an absolute http or https URL.",
+              "type": "object",
+              "required": ["url", "label"],
+              "properties": {
+                "url": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://" },
+                "label": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": true
+            },
+            "custom": {
+              "description": "The app's own keys, kept as served for the page and never drawn.",
+              "type": "object"
+            }
+          },
+          "additionalProperties": true
         }
       },
       "additionalProperties": true
@@ -143,7 +167,8 @@
         "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
         "minRefreshSeconds": { "type": "integer", "minimum": 0 },
-        "version": { "type": "integer", "minimum": 1 }
+        "version": { "type": "integer", "minimum": 1 },
+        "managed": { "$ref": "#/$defs/row/properties/managed" }
       },
       "additionalProperties": true
     },
