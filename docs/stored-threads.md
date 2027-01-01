@@ -114,13 +114,18 @@ were posted to it. Without a run store nothing tells that a run has begun until 
 
 A run knows whether its thread was stored. If the view, or the headless start, loaded the thread as it prepared the run, it
 was. Otherwise the run asks the conversation store as it begins. If the thread was stored, or once the run has saved it, each
-later save is a `save_existing` that asks only whether the thread still exists. So a thread that is deleted stays deleted,
-however the run ends, and a new thread, or a fork, is made by the first save. Any other change costs the run nothing: it
-replaces the row as before.
+later save is a `save_existing` that asks only whether the thread still exists. So a thread that is deleted during the run
+stays deleted, however the run ends, and a new thread, or a fork, is made by the first save. Any other change costs the run
+nothing: it replaces the row as before.
 
 A `load` may open a thread to a person who does not own it, and what that person's run saves is a thread of their own. So
 `stored_for_caller` counts a loaded thread only if it names the caller as its owner, or `exists` finds it, which is the
-owner's as every write is.
+owner's as every write is. An anonymous visitor whom `exists` refuses has none.
+
+A headless run given a parent, lineage or routine writes it on the thread first, with a `save_existing` that holds only
+while the messages are as it read them. Where they changed, it reads the thread and tries again, and if they change at each
+of three tries the start fails with a `RuntimeError` and no link is written. Where the save is refused and they did not
+change, as for a thread that `load` opens to someone who does not own it, the thread is saved with `save`.
 
 A queued start keeps with the run's input, as `thread_stored`, that the thread was stored when it was enqueued. If the thread is
 gone when a worker takes the run up, no model is asked: the run is finished as `cancelled`, as one that a person cancelled in
@@ -136,6 +141,8 @@ answered. Its log and step snapshots are the stores' own: `DefaultConversationSt
 What is left:
 
 - With a store that lacks `save_existing`, a thread deleted during a run comes back when the run saves.
+- A thread deleted as a headless start, or its enqueue, links it is stored anew, without its old messages, and the run
+  saves into it. A worker of a run queued on a stored thread does not do this.
 - A thread deleted before the start reads it is a new one to the run, and its first save makes it: a person wrote to it again.
 - A run that was queued by 0.150.0 or older makes a thread that was deleted in the queue anew, since its input does not say
   that the thread was stored.

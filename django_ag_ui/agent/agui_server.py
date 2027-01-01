@@ -110,6 +110,8 @@ from django_ag_ui.skills.skills_view import SkillsView
 
 DEFAULT_NAMESPACE = "ag_ui"
 SESSION_THREADS_CHECK_ID = "django_ag_ui.W003"
+# A link that another write overtook is tried again on the thread as it then is.
+_LINK_TRIES = 3
 
 
 class AGUIServer:
@@ -1146,13 +1148,14 @@ class AGUIServer:
                 routine_id=routine_id or thread.routine_id,
             )
 
-        if conversation is not None:
+        save_existing = getattr(store, "save_existing", None)
+        if conversation is not None and callable(save_existing):
             links = {"parent": parent, "lineage": lineage, "routine_id": routine_id}
-            given = dataclasses.replace(conversation, **links)
-            if await self._save_link(request, conversation, given, linked(conversation)):
-                return linked(conversation)
-            now = await store.load(thread_id, request=request)
-            conversation = now or (None if held else dataclasses.replace(conversation, messages=[]))
+            written, conversation = await self._save_link(
+                request, save_existing, conversation, links, held
+            )
+            if written is not None:
+                return linked(written)
         if conversation is None and held:
             return None
         if conversation is None:
@@ -1161,15 +1164,25 @@ class AGUIServer:
         return linked(conversation)
 
     async def _save_link(
-        self, request: HttpRequest, read: Conversation, given: Conversation, linked: Conversation
-    ) -> bool:
-        """Save the links ``given``; those ``linked`` adds would undo an unlink since ``read``."""
-        store = self._conversation_store
-        save_existing = getattr(store, "save_existing", None)
-        if callable(save_existing):
-            return await save_existing(given, request=request, unchanged_since=read)
-        await store.save(linked, request=request)
-        return True
+        self,
+        request: HttpRequest,
+        save_existing: Callable[..., Awaitable[bool]],
+        read: Conversation,
+        links: dict[str, Any],
+        held: bool,
+    ) -> tuple[Conversation | None, Conversation | None]:
+        """The thread written on, or else the one to save plainly: it is gone, or never holds."""
+        for _ in range(_LINK_TRIES):
+            given = dataclasses.replace(read, **links)
+            if await save_existing(given, request=request, unchanged_since=read):
+                return read, None
+            now = await self._conversation_store.load(read.thread_id, request=request)
+            if now is None:
+                return None, None if held else dataclasses.replace(read, messages=[])
+            if now.messages == read.messages:
+                return None, now
+            read = now
+        raise RuntimeError(f"thread {read.thread_id!r} changed at every try to link it")
 
     async def request_cancel(self, thread_id: str, *, request: HttpRequest) -> bool:
         """Record a cancel for the thread's live run, for its owner to act on."""
@@ -1356,9 +1369,11 @@ class AGUIServer:
         ]
 
     def _needs_a_scoped_session(self) -> bool:
-        """Whether no session reaches the scoped session store; a subclass may not read one."""
+        """Whether no session reaches the scoped session store; a subclass of either may route."""
         given = getattr(self.headless_request, "__func__", None) is not AGUIServer.headless_request
-        inner = self._under_scopes(self._conversation_store)
+        inner: object = self._conversation_store
+        while type(inner) is ScopedConversationStore:
+            inner = getattr(inner, "_inner", None)
         return type(inner) is DjangoSessionConversationStore and not given
 
     @staticmethod
