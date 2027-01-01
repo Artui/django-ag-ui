@@ -159,7 +159,8 @@ deletion of the stored thread does not show. Once the run has ended, the opening
 stored thread:
 
 - **A deleted thread's earlier turns do not come back.** `DefaultConversationStore` deletes the
-  log too, so nothing is replayed. With a store that leaves it, the replay shows the run's own new
+  log too, so nothing is replayed: the stream is one `RUN_ERROR` with the message `the run ended
+  without finishing`, and the JSON page has no events. With a store that leaves it, the replay shows the run's own new
   turn (the messages after the last answer the client posted) and what the run did. A run whose
   save failed, on a thread with no row, reads the same. `thread_activity_source=` is not asked
   for either.
@@ -287,7 +288,8 @@ If you must erase what a person deletes:
 - Cancel a live run and let it end before you delete its thread. A run that ends after the
   deletion saves the thread again.
 - Remember the other copies. A step store's snapshots hold the run's history too, and the command
-  does not touch them. A step store of your own needs its own deletion.
+  does not touch them. For `DefaultStepStore`, schedule [`agent_store_prune_runs`](https://artui.github.io/django-spec-agents/storage/#pruning-the-runs-of-old-threads)
+  too. A step store of your own needs its own deletion.
 
 ### Upgrading to 0.144.0
 
@@ -573,6 +575,9 @@ thread started the child. It is the parent's AG-UI run id: the mount hands that 
 pydantic-ai as the agent run's own, so `RunContext.run_id` is the id the client saw. A
 wake that resumes a child parked on a question names the parked run the same way. A
 queued start carries `parent_run_id`, and a routine firing's `routine_id`, to the worker.
+A child's start carries its limits too, and its budget only if it has one. A worker on
+django-spec-agents 0.77 or older refuses a start with a budget, so replace every worker before you
+turn on `enforce_budget`.
 
 Each row of `GET <mount>threads/` carries that link as `parent`, with or without a run
 store: `{"thread_id": "...", "scope": "..."}` for a child, where `scope` is the parent's

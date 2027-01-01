@@ -93,6 +93,8 @@ async def test_a_thread_deleted_through_the_default_store_replays_nothing() -> N
     deleted = await _route(server, "thread")(delete, thread_id="t1")
 
     assert (deleted.status_code, json.loads(await _page(server))["events"]) == (204, [])
+    [event] = await _replayed(server)
+    assert (event["type"], event["message"]) == ("RUN_ERROR", "the run ended without finishing")
 
 
 @pytest.mark.django_db(transaction=True)

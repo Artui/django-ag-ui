@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The floor is now django-spec-agents 0.79.0**, where it was 0.77.0. **Run `migrate`, then replace the workers, then the
+  other processes.** Two migrations add columns and indexes to the step store's tables. On PostgreSQL they block
+  writes to those tables while they run, and the first blocks reads too. See
+  [Upgrading to 0.78](https://artui.github.io/django-spec-agents/storage/#upgrading-to-078). What else changes here:
+  - If you come from django-spec-agents 0.76 or older, follow
+    [Upgrading to 0.77](https://artui.github.io/django-spec-agents/storage/#upgrading-to-077) too. After `migrate`, an
+    approval sent to a process still on the old release fails with an `IntegrityError`. Its call does not run, and the
+    person can approve again.
+  - **Replace every worker before you turn on `WorkQueue(enforce_budget=True)`.** A worker on django-spec-agents 0.77 refuses
+    a start that has a budget, and the run never begins. It is off by default.
+  - A connector whose server dies before or during a call no longer ends the run: the model is told that the call failed.
+  - `LoggingAuditLogger` prints only the error's class names for a connector's failed call, where it printed the message. An
+    alert that matches the message has to match the class name.
+  - The `[connectors]` extra needs `fastmcp-slim` 4.0.6 or later.
+  - The new command `agent_store_prune_runs --older-than 90d` deletes the step records of old threads. Nothing is pruned
+    unless you run it.
+
+### Fixed
+
+- **A queued start of a child session is taken by a worker that still runs the release before.** With django-spec-agents
+  0.78 or later, each such start named a `budget`, also where none was set, and a worker on 0.77 refused it, so the run
+  never began. Now the start names a budget only if it has one. This covers every queued start of a thread with a stored
+  lineage, such as a routine's that acts as an agent.
+
+### Documentation
+
+- **The detached runs page says what a replay of a deleted thread answers**: one `RUN_ERROR` on the stream, and no events on
+  the JSON page. See [Once the run has ended](https://artui.github.io/django-ag-ui/detached-runs/#once-the-run-has-ended).
+
 ## [0.147.0] — 2026-12-31
 
 ### Added

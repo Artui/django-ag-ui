@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -131,7 +131,12 @@ async def test_a_queued_start_holds_its_thread_before_it_returns() -> None:
         "timeout": 7,
         "thread_id": "t1",
         "parent": {"thread_id": "t-parent", "scope": "planner"},
-        "lineage": asdict(_LINEAGE),
+        "lineage": {
+            "root": {"thread_id": "t-parent", "scope": "planner"},
+            "depth": 1,
+            "tools": ["lookup"],
+            "gated": [],
+        },
         "run_id": started.run_id,
         "answers": None,
         "inbox_mark": 0,
@@ -140,6 +145,20 @@ async def test_a_queued_start_holds_its_thread_before_it_returns() -> None:
         "prompt_metadata": None,
     }
     assert started == HeadlessStart(thread_id="t1", run_id=started.run_id)
+
+
+@pytest.mark.parametrize("kept", [{}, {"budget": "1.50"}], ids=["none", "budget"])
+@pytest.mark.django_db(transaction=True)
+async def test_a_queued_lineage_names_a_budget_only_when_it_has_one(kept: dict[str, Any]) -> None:
+    _, runner, queue = _runner_and_queue()
+    lineage = replace(_LINEAGE, **kept)
+
+    await runner.start("helper", "hi", authenticated_user(), timeout=5, lineage=lineage)
+
+    [(_, params, _)] = queue.enqueued
+    sent = params["lineage"]
+    assert {key: sent[key] for key in sent if key == "budget"} == kept
+    assert ChildLineageRecord.from_json(sent) == lineage
 
 
 @pytest.mark.django_db(transaction=True)

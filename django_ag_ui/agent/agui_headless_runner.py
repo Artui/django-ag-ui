@@ -345,6 +345,9 @@ class AGUIHeadlessRunner:
             None if prompt_metadata is None else dict(prompt_metadata),
         )
         params = dataclasses.asdict(firing)
+        if lineage is not None:
+            # A worker of an older release refuses a start that names a field it does not know.
+            params["lineage"] = lineage.to_json()
         try:
             await sync_to_async(queue.enqueue)(self._spec_name, params, actor=principal)
         except BaseException:
