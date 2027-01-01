@@ -1856,7 +1856,8 @@ deletion of the stored thread does not show. Once the run has ended, the opening
 stored thread:</p>
 <ul>
 <li><strong>A deleted thread's earlier turns do not come back.</strong> <code>DefaultConversationStore</code> deletes the
-  log too, so nothing is replayed. With a store that leaves it, the replay shows the run's own new
+  log too, so nothing is replayed: the stream is one <code>RUN_ERROR</code> with the message <code>the run ended
+  without finishing</code>, and the JSON page has no events. With a store that leaves it, the replay shows the run's own new
   turn (the messages after the last answer the client posted) and what the run did. A run whose
   save failed, on a thread with no row, reads the same. <code>thread_activity_source=</code> is not asked
   for either.</li>
@@ -1972,7 +1973,8 @@ the stream sends the logged thread too.</p>
 <li>Cancel a live run and let it end before you delete its thread. A run that ends after the
   deletion saves the thread again.</li>
 <li>Remember the other copies. A step store's snapshots hold the run's history too, and the command
-  does not touch them. A step store of your own needs its own deletion.</li>
+  does not touch them. For <code>DefaultStepStore</code>, schedule <a href="https://artui.github.io/django-spec-agents/storage/#pruning-the-runs-of-old-threads"><code>agent_store_prune_runs</code></a>
+  too. A step store of your own needs its own deletion.</li>
 </ul>
 <h3 id="upgrading-to-01440">Upgrading to 0.144.0<a class="headerlink" href="#upgrading-to-01440" title="Permanent link">&para;</a></h3>
 <p>Since 0.131.0 each run's log holds a copy of the thread the run began on. For an older log, a resume used to work the
@@ -2282,7 +2284,11 @@ before it returns, so <code>DefaultChildSessionIndex</code> lists the child unde
 thread started the child. It is the parent's AG-UI run id: the mount hands that id to
 pydantic-ai as the agent run's own, so <code>RunContext.run_id</code> is the id the client saw. A
 wake that resumes a child parked on a question names the parked run the same way. A
-queued start carries <code>parent_run_id</code>, and a routine firing's <code>routine_id</code>, to the worker.</p>
+queued start carries <code>parent_run_id</code>, and a routine firing's <code>routine_id</code>, to the worker.
+A child's start carries its limits too, and its budget only if it has one. Turn on
+<code>enforce_budget</code> once every process, web processes included, runs django-spec-agents 0.78 or later.
+An older worker refuses a start with a budget, and an older process does not count its runs and can
+save the thread without its budget.</p>
 <p>Each row of <code>GET &lt;mount&gt;threads/</code> carries that link as <code>parent</code>, with or without a run
 store: <code>{"thread_id": "...", "scope": "..."}</code> for a child, where <code>scope</code> is the parent's
 agent id or <code>ScopedConversationStore</code> scope (<code>null</code> in an unscoped store), and <code>null</code> for
