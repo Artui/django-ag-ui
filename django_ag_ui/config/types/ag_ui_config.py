@@ -189,9 +189,9 @@ class AGUIConfig:
     """The longest a run may take, in seconds, or ``None`` for no bound.
 
     Passed as ``timeout=`` to every run. A run that passes it is cancelled, ends with
-    ``RUN_FINISHED`` (carrying a ``cancelled`` outcome for a client that declared AG-UI
-    1.0, bare for any other), and keeps the partial transcript. ``None`` and ``0`` mean
-    no bound."""
+    ``RUN_FINISHED`` (carrying a ``cancelled`` outcome for an answer, a headless run or a
+    client that declared AG-UI 1.0, bare for any other), and keeps the partial transcript.
+    ``None`` and ``0`` mean no bound."""
 
     run_context: RunContextConfig
     """What client-supplied context reaches the model: the host page's own

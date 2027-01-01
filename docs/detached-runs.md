@@ -370,6 +370,14 @@ next time it renews its lease, about every ten seconds. A thread
 with no run in progress gets a `404`. The route is checked by CSRF unless the mount
 says otherwise.
 
+The cancelled run's stream, and each replay of it, ends with `RUN_FINISHED`. Its `outcome` is
+`{"type": "cancelled"}` when the run's client declared AG-UI 1.0 on
+`RunAgentInput.protocolVersion`, and absent when it did not, since an older client refuses the
+outcome. What counts is the client that started the run, not the one that follows it. A
+[headless run](#start-a-headless-run) has no such client and always carries the outcome, so
+follow one with `@ag-ui/client` 1.0 or later. A queued run cancelled before a worker takes it
+up has no events, and its stream closes on a `RUN_ERROR`.
+
 A single sub-agent task of the run, rather than the whole run, is steered, answered or
 cancelled through `threads/<id>/tasks/`: see [Task controls](subagents.md#task-controls).
 
