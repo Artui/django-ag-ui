@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import json
 import uuid
 from collections.abc import Callable
@@ -7,7 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from asgiref.sync import async_to_sync
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
@@ -35,6 +36,8 @@ from django_spec_agents.routines import (
 )
 from django_spec_agents.utils import AuthorizePredicate, GetUser, auth_error_response, authorize
 from pydantic_ai.tools import ToolDefinition
+
+from django_ag_ui.agent.utils import is_async_hook
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FIRED_FIELDS = ["last_run_id", "last_thread_id"]
@@ -88,6 +91,11 @@ class RoutineEditorView:
     the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``. A
     ``400`` adds ``field``, ``code`` and ``params`` where the ``InvalidRoutineError`` has them.
 
+    A policy may have a ``before_run_now(request, routine, thread_id)``. ``run/`` calls it with the
+    locked row in the transaction of the firing, once every check has passed and before the
+    enqueue. A ``RoutineFiringRefusedError`` it raises is the ``409``. It is never awaited, so an
+    ``async def`` is refused.
+
     ``runs/`` lists ``{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}``
     for each firing, newest first: the one the routine records, with its id, its queue's
     ``state`` (left out when the queue cannot say) and, once finished, the ``outcome`` of a queue
@@ -118,6 +126,11 @@ class RoutineEditorView:
     ) -> None:
         policy = model.routine_policy()
         assert policy is not None
+        if is_async_hook(getattr(policy, "before_run_now", None)):
+            raise ImproperlyConfigured(
+                f"{type(policy).__name__}.before_run_now is declared 'async def', but run now "
+                "calls it synchronously, so its refusal would be lost; declare it 'def'."
+            )
         self._model = model
         self._policy = policy
         self._agent_id = agent_id
@@ -262,6 +275,9 @@ class RoutineEditorView:
             self._require_idle(sweep, locked)
             try:
                 owner = authorize_firing(self._policy, locked)
+                before_run_now = getattr(self._policy, "before_run_now", None)
+                if callable(before_run_now):
+                    _refuse_coroutine(before_run_now(request, locked, thread_id))
             except RoutineFiringRefusedError as refused:
                 raise _Refused(409, {"error": str(refused)}) from refused
             params = {"routine_id": locked.pk, "thread_id": thread_id}
@@ -391,6 +407,16 @@ async def _runs_of(store: Any, threads: list[str]) -> list[Any]:
     if not callable(getattr(store, "list_newest_runs", None)):
         return await store.list_runs()
     return [run for thread in threads for run in await store.list_runs(conversation_id=thread)]
+
+
+def _refuse_coroutine(returned: object) -> None:
+    """``is_async_hook`` misses one behind a wrapper: test_an_async_hook_behind_a_plain_*."""
+    if inspect.iscoroutine(returned):
+        returned.close()
+        raise ImproperlyConfigured(
+            "before_run_now returned a coroutine, which run now never awaits, so its refusal "
+            "would be lost; declare it 'def'."
+        )
 
 
 def _require_confirmed(

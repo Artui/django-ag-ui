@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.150.0] — 2027-01-01
+
+### Added
+
+- **A routine policy can know who pressed run now.** `can_run` gets no request, so a project could not tell a person's run
+  now from a scheduled firing. A policy may now have a `before_run_now(request, routine, thread_id)`, called for
+  `POST routines/<id>/run/` only, with the thread id that the `202` then carries. It runs after every other check and before
+  the enqueue, in the same transaction, so what it writes is rolled back when the firing cannot be enqueued. It refuses by
+  raising `RoutineFiringRefusedError`, a `409` with its text. An `async def` is refused at construction. A policy without the
+  method needs no change. See
+  [Know who pressed run now](https://artui.github.io/django-ag-ui/routines/#know-who-pressed-run-now).
+
+### Fixed
+
+- **A widget refresh that crashed no longer makes the next one a `429`.** An unexpected error, such as one your `deps_factory`
+  raised, used up the person's refresh, so the widget could not be read again until the interval ended. Now the
+  next refresh passes at once, also after a crash while the browser's results were being put in, and after one in the agent's
+  `read_widget`. The error is raised as before. A tool that fails, a request that is cancelled and a worker that is
+  killed still cost the interval. While workers of this release and an earlier one run side by side, each release
+  counts its own interval, so a person may refresh a widget once on each. See
+  [What each viewer sees](https://artui.github.io/django-ag-ui/widgets/#what-each-viewer-sees).
+
 ## [0.149.0] — 2027-01-01
 
 ### Added
@@ -7909,7 +7931,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.149.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.150.0...HEAD
+[0.150.0]: https://github.com/Artui/django-ag-ui/compare/v0.149.0...v0.150.0
 [0.149.0]: https://github.com/Artui/django-ag-ui/compare/v0.148.0...v0.149.0
 [0.148.0]: https://github.com/Artui/django-ag-ui/compare/v0.147.0...v0.148.0
 [0.147.0]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...v0.147.0

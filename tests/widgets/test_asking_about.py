@@ -31,6 +31,7 @@ from django_ag_ui.agent.headless_runner import AGUIHeadlessRunner
 from django_ag_ui.answers.read_only_tools import ReadOnlyTools
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.connectors import ConnectorMount
+from django_ag_ui.widgets import widget_refresher
 from tests.agent.test_tools_view import _rows_spec
 from tests.agent.worker_queue import WorkerQueue
 from tests.connectorapp.models import TenantConnectorPolicy
@@ -304,6 +305,23 @@ async def test_a_reading_and_a_refresh_share_one_interval() -> None:
     assert orders.called == ["ana"]
     assert again["paths"][0]["status"] == "ok"
     assert refreshed.status_code == 429
+
+
+async def test_a_reading_that_crashed_leaves_the_page_its_refresh(monkeypatch: Any) -> None:
+    ana, orders = await person("ana"), Orders()
+    server, widget = serve(orders, model=READS), await saved(ana)
+    crashed = []
+
+    async def crash(*args: Any, **options: Any) -> Any:
+        crashed.append(args)
+        raise RuntimeError("crashed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(widget_refresher, "replay_tool_call", crash)
+        await chat(server, ana, **about(widget))
+    refreshed = await send(server, ana, "post", f"widgets/{widget.pk}/refresh/")
+
+    assert (len(crashed), refreshed.status_code, orders.called) == (1, 200, ["ana"])
 
 
 class Held(Orders):

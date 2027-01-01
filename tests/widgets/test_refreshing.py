@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 from types import SimpleNamespace
@@ -8,7 +9,9 @@ from typing import Any
 import pytest
 from asgiref.sync import sync_to_async
 from django.core.cache import cache
+from django.core.cache.backends.base import BaseCache
 from django.core.exceptions import PermissionDenied
+from django_spec_agents.agent.types.agent_deps import AgentDeps
 from django_spec_agents.policy.guard.types.tool_guard_config import ToolGuardConfig
 from django_spec_agents.widgets.save_widget import save_widget
 from django_spec_agents.widgets.types.widget_draft import WidgetDraft
@@ -17,9 +20,11 @@ from django_spec_agents.widgets.types.widget_scope import WidgetScope
 
 from django_ag_ui.config.build_ag_ui_config import build_ag_ui_config
 from django_ag_ui.widgets import widget_refresher
+from django_ag_ui.widgets.widget_refresher import WidgetRefresher
 from tests.widgetapp.models import Widget
 from tests.widgetapp.people import (
     DATA,
+    READ,
     TOTAL,
     Orders,
     person,
@@ -432,3 +437,188 @@ async def test_a_path_a_failed_call_stopped_is_not_logged_as_one_that_gave_no_va
 
     assert body["paths"] == [{"path": "/total", "status": "failed"}]
     assert [r for r in caplog.records if r.name == "django_ag_ui.widgets"] == []
+
+
+def _crash_once(monkeypatch: Any, meanwhile: Any = None) -> None:
+    """The next evaluation, of either leg, awaits ``meanwhile`` and raises; later ones run."""
+    evaluate = WidgetRefresher._evaluate
+
+    async def crash(*args: Any) -> Any:
+        monkeypatch.setattr(WidgetRefresher, "_evaluate", evaluate)
+        if meanwhile is not None:
+            await meanwhile()
+        raise RuntimeError("crashed")
+
+    monkeypatch.setattr(WidgetRefresher, "_evaluate", crash)
+
+
+def _cached(kind: str) -> str:
+    """The one key of this kind, without the prefix Django puts before it."""
+    [key] = [key for key in cache._cache if f":{kind}:" in key]
+    return key.split(":", 2)[2]
+
+
+@pytest.mark.parametrize("step", ["readable_recipe", "replay_tool_call", "_answer"])
+async def test_a_refresh_that_crashed_at_any_step_does_not_hold_back_the_next(
+    monkeypatch: Any, step: str
+) -> None:
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana)
+
+    def crash(*args: Any, **options: Any) -> Any:
+        raise RuntimeError("crashed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(widget_refresher, step, crash)
+        with pytest.raises(RuntimeError, match="crashed"):
+            await _refresh(server, ana, widget)
+    answers = [await _refresh(server, ana, widget) for _ in range(2)]
+
+    assert [answer.status_code for answer in answers] == [200, 429]
+
+
+async def test_a_deps_factory_that_raised_once_does_not_hold_back_the_next_refresh() -> None:
+    ana, raised = await person("ana"), []
+
+    def deps(request: Any) -> AgentDeps:
+        if not raised:
+            raised.append(request)
+            raise RuntimeError("crashed")
+        return AgentDeps(user=request.user)
+
+    server, widget = serve(deps_factory=deps), await saved(ana)
+
+    with pytest.raises(RuntimeError, match="crashed"):
+        await _refresh(server, ana, widget)
+
+    assert (await _refresh(server, ana, widget)).status_code == 200
+
+
+async def test_a_crash_while_finishing_does_not_hold_back_the_next_refresh(
+    monkeypatch: Any,
+) -> None:
+    ana, orders = await person("ana"), Orders()
+    server = serve(orders, mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+    await _refresh(server, ana, widget)
+    _crash_once(monkeypatch)
+
+    with pytest.raises(RuntimeError, match="crashed"):
+        await _refresh(server, ana, widget, {"clientResults": {}})
+    after = await _refresh(server, ana, widget)
+
+    assert (after.status_code, orders.called) == (200, ["ana", "ana"])
+
+
+@pytest.mark.parametrize("body", [None, {"clientResults": {}}])
+async def test_a_crash_frees_no_wait_another_request_took_meanwhile(
+    monkeypatch: Any, body: Any
+) -> None:
+    """The clock stands still, so the two waits end at the same time and only their ids differ."""
+    monkeypatch.setattr(widget_refresher, "time", SimpleNamespace(time=lambda: 1000.0))
+    ana, orders = await person("ana"), Orders()
+    server = serve(orders, mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+    others = []
+
+    async def meanwhile() -> None:
+        await cache.adelete(_cached("wait"))
+        others.append((await _refresh(server, ana, widget)).status_code)
+
+    if body is not None:
+        await _refresh(server, ana, widget)
+    _crash_once(monkeypatch, meanwhile)
+
+    with pytest.raises(RuntimeError, match="crashed"):
+        await _refresh(server, ana, widget, body)
+    after = await _refresh(server, ana, widget)
+
+    assert (others, after.status_code) == ([200], 429)
+    assert orders.called == ["ana", "ana"]
+
+
+async def test_a_tool_that_failed_still_spends_the_refresh() -> None:
+    ana, orders = await person("ana"), Orders()
+    server, widget = serve(orders), await saved(ana)
+    orders.fails = RuntimeError("down")
+
+    answers = [await _refresh(server, ana, widget) for _ in range(2)]
+
+    assert [answer.status_code for answer in answers] == [200, 429]
+    assert orders.called == ["ana"]
+
+
+async def test_a_cancelled_refresh_stays_spent() -> None:
+    ana, orders, started = await person("ana"), Orders(), asyncio.Event()
+
+    async def hang() -> None:
+        if not started.is_set():
+            started.set()
+            await asyncio.Event().wait()
+
+    orders.toolset.add_function(hang, name="hang", metadata=READ)
+    server = serve(orders)
+    bound = recipe(reads("c1", "hang"), paths={"/total": (["c1"], "calls.c1")})
+    widget = await saved(ana, {"total": 1}, recipe=bound)
+
+    leaving = asyncio.ensure_future(_refresh(server, ana, widget))
+    await asyncio.wait_for(started.wait(), 10)
+    leaving.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await leaving
+
+    assert (await _refresh(server, ana, widget)).status_code == 429
+
+
+async def test_a_crash_is_raised_even_where_the_cache_cannot_give_the_wait_back(
+    monkeypatch: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana)
+    _crash_once(monkeypatch)
+
+    async def down(*args: Any, **options: Any) -> Any:
+        raise ConnectionError("redis://user:hunter2@cache refused")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(BaseCache, "adelete", down)
+        with pytest.raises(RuntimeError, match="crashed"):
+            await _refresh(server, ana, widget)
+
+    assert f"The wait of widget {widget.pk} could not be given back: ConnectionError" in caplog.text
+    assert "hunter2" not in caplog.text
+
+
+async def test_a_leg_that_began_on_an_older_release_still_finishes_and_names_no_wait(
+    monkeypatch: Any,
+) -> None:
+    ana, server = await person("ana"), serve(mount={"client_tools": ["read_page"]})
+    widget = await saved(ana, PAGE, recipe=CLIENT)
+    await _refresh(server, ana, widget)
+    key = _cached("pending")
+    older = {name: kept for name, kept in (await cache.aget(key)).items() if name != "wait"}
+    await cache.aset(key, older)
+
+    finished = await _refresh(server, ana, widget, {"clientResults": {"c2": {"title": "Mine"}}})
+    await cache.aset(key, older)
+    _crash_once(monkeypatch)
+    with pytest.raises(RuntimeError, match="crashed"):
+        await _refresh(server, ana, widget, {"clientResults": {}})
+
+    assert finished.status_code == 200
+    assert (await _refresh(server, ana, widget)).status_code == 429
+
+
+async def test_the_wait_of_an_older_release_is_neither_read_nor_replaced() -> None:
+    """It is a number under ``floor``, and a worker of that release subtracts from what it reads."""
+    ana, server = await person("ana"), serve()
+    widget = await saved(ana)
+    await _refresh(server, ana, widget)
+    older = _cached("wait").replace(":wait:", ":floor:")
+    cache.clear()
+    await cache.aset(older, 1000.0)
+
+    answers = [await _refresh(server, ana, widget) for _ in range(2)]
+
+    assert [answer.status_code for answer in answers] == [200, 429]
+    assert await cache.aget(older) == 1000.0

@@ -112,7 +112,7 @@ async def test_an_update_stored_while_the_cache_is_down_still_answers_and_announ
     delete = backend.adelete
 
     async def down(self: Any, key: str, version: Any = None) -> bool:
-        if ":floor:" in key:
+        if ":wait:" in key:
             raise ConnectionError("redis://user:hunter2@cache refused")
         return await delete(self, key, version)
 
