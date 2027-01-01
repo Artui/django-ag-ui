@@ -635,7 +635,9 @@ class DjangoAGUIView:
         run_input: Any,
         *,
         timeout: float,
-        prepare: Callable[[Any], Awaitable[tuple[Any, Sequence[Any], bool]]],
+        prepare: Callable[
+            [Any], Awaitable[tuple[Any, Sequence[Any]] | tuple[Any, Sequence[Any], bool]]
+        ],
         capabilities: Sequence[Any] = (),
         adopt: bool = False,
         answers: Mapping[str, str] | None = None,
@@ -645,7 +647,7 @@ class DjangoAGUIView:
     ) -> RunOwner:
         """Claim the thread (``adopt``: it is already held), ``prepare`` the input, then start.
 
-        ``prepare`` answers the input, its capabilities, and whether the caller's thread is stored.
+        ``prepare`` answers the input, capabilities and, if it knows, whether the thread is stored.
         """
         self._preflight_identifiers(request, run_input, None)
         store = self._run_store
@@ -663,7 +665,8 @@ class DjangoAGUIView:
                 admit=self.admit_headless,
             )
         try:
-            run_input, prepared, thread_stored = await prepare(run_input)
+            answer = await prepare(run_input)
+            run_input, prepared, thread_stored = (*answer, False) if len(answer) == 2 else answer
             run_input, a2ui = await self._headless_a2ui(request, run_input)
             capabilities = [*prepared, *capabilities]
             hidden = await self._hidden_guides(request)
