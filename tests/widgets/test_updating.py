@@ -1381,7 +1381,7 @@ async def test_only_a_run_a_person_started_is_offered_the_tool() -> None:
     )
 
     async def as_it_is(run_input: Any) -> Any:
-        return run_input, []
+        return run_input, [], False
 
     await talk.server._view.start_headless(request, run_input, timeout=10, prepare=as_it_is)
     await asyncio.gather(*talk.server._view._owners)

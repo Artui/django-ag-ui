@@ -74,6 +74,9 @@ QUEUED_RUN_LEASE = timedelta(minutes=10)
 QUEUED_INPUT_EVENT = "ag_ui.queued_input"
 """The CUSTOM event name a queued start logs what its worker needs under, ahead of the run."""
 
+THREAD_STORED = "thread_stored"
+"""The key under which that event says that the run's thread was stored when it was enqueued."""
+
 THREAD_BEFORE_RUN_EVENT = "ag_ui.thread_before_run"
 """The CUSTOM event name a run logs the thread it began on under; no client is sent it."""
 
@@ -293,6 +296,7 @@ __all__ = [
     "RUN_LEASE",
     "SERVER_RUN_PROTOCOL",
     "THREAD_BEFORE_RUN_EVENT",
+    "THREAD_STORED",
     "NAMED_BY_SERVER_FIELD",
     "SENT_BY_TOOL_FIELD",
     "A2UI_SCHEMA_CONTEXT_DESCRIPTION",

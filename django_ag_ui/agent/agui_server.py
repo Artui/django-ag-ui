@@ -89,6 +89,7 @@ from django_ag_ui.constants import (
     CONTRACT_VERSION,
     RUN_LEASE,
     SURFACE_ROUTES,
+    THREAD_STORED,
 )
 from django_ag_ui.mentions.checked_mentions import checked_mentions
 from django_ag_ui.mentions.mentions_view import MentionsView
@@ -96,6 +97,7 @@ from django_ag_ui.mentions.types.mention_source import MentionSource
 from django_ag_ui.persistence.attachments_view import AttachmentsView
 from django_ag_ui.persistence.null_transcription_backend import NullTranscriptionBackend
 from django_ag_ui.persistence.split_saved_run import split_saved_run
+from django_ag_ui.persistence.stored_for_caller import stored_for_caller
 from django_ag_ui.persistence.thread_read_view import ThreadReadView
 from django_ag_ui.persistence.threads_view import ThreadsView
 from django_ag_ui.persistence.transcribe_view import TranscribeView
@@ -902,13 +904,19 @@ class AGUIServer:
 
         view = self._view
 
-        async def prepare(claimed: Any) -> tuple[Any, list[Any]]:
-            conversation = await self._link(request, claimed.thread_id, parent, lineage, routine_id)
+        async def prepare(claimed: Any) -> tuple[Any, list[Any], bool]:
+            thread_id, run_id = claimed.thread_id, claimed.run_id
+            held = adopt and await self._queued_on_stored(request, run_id)
+            links = (parent, lineage, routine_id)
+            conversation = await self._link(request, thread_id, *links, held=held)
+            if held and conversation is None:
+                raise LookupError(f"thread {thread_id!r} was deleted")
             stored_lineage = view.child_capabilities(conversation)
             stored = [] if conversation is None else read_row(conversation)
             history, _ = split_saved_run(stored)
             filled = claimed.model_copy(update={"messages": [*history, *claimed.messages]})
-            return filled, stored_lineage
+            own = await stored_for_caller(self._conversation_store, conversation, request)
+            return filled, stored_lineage, own
 
         return await view.start_headless(
             request,
@@ -950,26 +958,42 @@ class AGUIServer:
             admit=self._view.admit_headless,
         )
         try:
-            await self._link(request, thread_id, parent, lineage, routine_id)
-            if inbox_mark is not None:
-                kept = queued_record({"inbox_mark": inbox_mark})
-                await store.append(run_id, [kept], request=request)
+            thread = await self._link(request, thread_id, parent, lineage, routine_id)
+            kept: dict[str, Any] = {} if inbox_mark is None else {"inbox_mark": inbox_mark}
+            if await stored_for_caller(self._conversation_store, thread, request):
+                kept[THREAD_STORED] = True
+            if kept:
+                await store.append(run_id, [queued_record(kept)], request=request)
         except BaseException:
             await self.abandon_queued(request, thread_id, run_id, release=parked)
             raise
         return parked
 
     async def take_up_queued(self, request: HttpRequest, thread_id: str, run_id: str) -> bool:
-        """Renew a queued run's claim for the worker; ``False``, finished, if it was cancelled."""
+        """Renew a queued run's claim for the worker.
+
+        ``False`` if the run was cancelled, or its thread was deleted since it was enqueued: it is
+        then finished as cancelled.
+        """
         store = self._run_store
         assert store is not None
         if not await store.renew(thread_id, run_id, request=request, lease=RUN_LEASE):
             raise ClaimLapsedError(thread_id, run_id)
         state = await store.get(thread_id, request=request)
-        if state is not None and state.cancel_requested:
+        cancelled = state is not None and state.cancel_requested
+        if cancelled or (
+            await self._queued_on_stored(request, run_id)
+            and not await self._conversation_store.exists(thread_id, request=request)
+        ):
             await store.finish(thread_id, run_id, RunOutcome.CANCELLED, request=request)
             return False
         return True
+
+    async def _queued_on_stored(self, request: HttpRequest, run_id: str) -> bool:
+        """Whether the run's thread was stored as it was enqueued; an older release kept no word."""
+        assert self._run_store is not None
+        kept = await kept_for_worker(self._run_store, run_id, request)
+        return kept is not None and kept.get(THREAD_STORED) is True
 
     async def queued_input(self, request: HttpRequest, run_id: str) -> StoredBrowserInput | None:
         """The input a queued browser start kept for ``run_id``; ``None`` for any other run."""
@@ -1104,6 +1128,8 @@ class AGUIServer:
         parent: ThreadRef | None,
         lineage: ChildLineageRecord | None,
         routine_id: str | None,
+        *,
+        held: bool = False,
     ) -> Conversation | None:
         store = self._conversation_store
         conversation = await store.load(thread_id, request=request)
@@ -1125,7 +1151,9 @@ class AGUIServer:
             if await self._save_link(request, conversation, given, linked(conversation)):
                 return linked(conversation)
             now = await store.load(thread_id, request=request)
-            conversation = now or dataclasses.replace(conversation, messages=[])
+            conversation = now or (None if held else dataclasses.replace(conversation, messages=[]))
+        if conversation is None and held:
+            return None
         if conversation is None:
             conversation = Conversation(thread_id, messages=[], owner_id=owner_id_for(request))
         await store.save(linked(conversation), request=request)

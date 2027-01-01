@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from typing import Any
+from typing import Any, cast
 
 from django.http import HttpRequest
 from django.utils import timezone
 from django_spec_agents.persistence.preflight_identifiers import preflight_identifiers
+from django_spec_agents.persistence.types.conditional_conversation_store import (
+    ConditionalConversationStore,
+)
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_meta import ConversationMetaList
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
+from django_spec_agents.persistence.utils import offer
 
 from django_ag_ui.answers.types.answer_record import AnswerRecord
 from django_ag_ui.answers.types.answer_run import AnswerRun
@@ -26,6 +30,8 @@ class AnswerConversations:
 
     def __init__(self, store: ConversationStore) -> None:
         self._store = store
+        if callable(getattr(store, "save_existing", None)):
+            offer(self, save_existing=self._save_existing)
 
     async def load(self, thread_id: str, *, request: HttpRequest) -> Conversation | None:
         conversation = await self._store.load(thread_id, request=request)
@@ -54,25 +60,25 @@ class AnswerConversations:
         return record is not None and _run_id(record) == run_id
 
     async def save(self, conversation: Conversation, *, request: HttpRequest) -> None:
-        run, shared = AnswerRun.of(request), SharedAnswerRun.of(request)
-        if run is not None:
-            failed = run.failed if shared is None else shared.failed
-            record = {
-                "failed_tools": sorted(set(failed)),
-                "generated_at": timezone.now().isoformat(),
-                "run_id": run.run_id,
-                "completed": True,
-            }
-            message = {
-                "id": RECORD_ID,
-                "role": "developer",
-                "content": "",
-                "metadata": {RECORD_KEY: record},
-            }
-            conversation = dataclasses.replace(
-                conversation, messages=[*conversation.messages, message]
-            )
-        await self._store.save(conversation, request=request)
+        await self._store.save(_with_record(conversation, request), request=request)
+
+    async def _save_existing(
+        self,
+        conversation: Conversation,
+        *,
+        request: HttpRequest,
+        unchanged_since: Conversation | None = None,
+    ) -> bool:
+        if unchanged_since is not None:
+            # As ``load`` gave it, so without the record that the stored answer ends on.
+            stored = await self._store.load(conversation.thread_id, request=request)
+            record = None if stored is None else _record(stored)
+            if record is not None:
+                read = [*unchanged_since.messages, record]
+                unchanged_since = dataclasses.replace(unchanged_since, messages=read)
+        return await cast("ConditionalConversationStore", self._store).save_existing(
+            _with_record(conversation, request), request=request, unchanged_since=unchanged_since
+        )
 
     async def delete(self, thread_id: str, *, request: HttpRequest) -> None:
         await self._store.delete(thread_id, request=request)
@@ -88,6 +94,27 @@ class AnswerConversations:
 
     async def rename(self, thread_id: str, title: str, *, request: HttpRequest) -> None:
         await self._store.rename(thread_id, title, request=request)
+
+
+def _with_record(conversation: Conversation, request: HttpRequest) -> Conversation:
+    """``conversation`` ending on the record of the answer run that saves it, if one does."""
+    run, shared = AnswerRun.of(request), SharedAnswerRun.of(request)
+    if run is None:
+        return conversation
+    failed = run.failed if shared is None else shared.failed
+    record = {
+        "failed_tools": sorted(set(failed)),
+        "generated_at": timezone.now().isoformat(),
+        "run_id": run.run_id,
+        "completed": True,
+    }
+    message = {
+        "id": RECORD_ID,
+        "role": "developer",
+        "content": "",
+        "metadata": {RECORD_KEY: record},
+    }
+    return dataclasses.replace(conversation, messages=[*conversation.messages, message])
 
 
 def _content(message: dict[str, Any]) -> dict[str, Any]:
