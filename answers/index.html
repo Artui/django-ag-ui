@@ -1710,6 +1710,11 @@ is. <code>throttle</code> does not apply to it. It answers:</p>
 </tr>
 </tbody>
 </table>
+<p><strong>How the stream ends.</strong> The stream of a run that is cancelled, or that passes
+<code>RUN_TIMEOUT_SECONDS</code>, ends with a <code>RUN_FINISHED</code> whose <code>outcome</code> is <code>{"type": "cancelled"}</code>,
+for the reader who started it, one who follows it and one who replays it later. The text
+before it is cut and is not stored, so do not show it as the answer. A run that completed ends
+with <code>{"type": "success"}</code>.</p>
 <p><strong>Who may cancel.</strong> A person may always cancel the run of their own per-principal answer,
 whatever <code>can_regenerate</code> says. A shared answer's run may have other readers waiting on it,
 so only a reader whom the skill's <code>can_regenerate</code> admits may cancel it. A shared skill

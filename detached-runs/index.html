@@ -1970,8 +1970,10 @@ the stream sends the logged thread too.</p>
   covers <code>DefaultRunStore</code> and <code>DefaultStepStore</code>.</li>
 <li>Threads deleted before django-spec-agents 0.77.0 left their logs and snapshots. The page above has a loop that
   removes them.</li>
-<li>Cancel a live run and let it end before you delete its thread. A run that ends after the
-  deletion saves the thread again.</li>
+<li>Cancel a live run and let it end before you delete its thread. With a conversation store that has <code>save_existing</code>, such as
+  <code>DefaultConversationStore</code>, a run that ends after the deletion does not save the thread again, but its log and snapshots
+  stay, and a run that is still queued ends as <code>cancelled</code> when a worker takes it up. With any other store both save the thread
+  too, so cancel a queued run as well.</li>
 <li>Remember the other copies. A step store's snapshots hold the run's history too, and the command
   does not touch them. For <code>DefaultStepStore</code>, schedule <a href="https://artui.github.io/django-spec-agents/storage/#pruning-the-runs-of-old-threads"><code>agent_store_prune_runs</code></a>
   too. A step store of your own needs its own deletion.</li>
@@ -2043,6 +2045,13 @@ nothing has changed. An <code>after</code> or <code>limit</code> that is not a w
 next time it renews its lease, about every ten seconds. A thread
 with no run in progress gets a <code>404</code>. The route is checked by CSRF unless the mount
 says otherwise.</p>
+<p>The cancelled run's stream, and each replay of it, ends with <code>RUN_FINISHED</code>. Its <code>outcome</code> is
+<code>{"type": "cancelled"}</code> when the run's client declared AG-UI 1.0 on
+<code>RunAgentInput.protocolVersion</code>, and absent when it did not, since an older client refuses the
+outcome. What counts is the client that started the run, not the one that follows it. A
+<a href="#start-a-headless-run">headless run</a> has no such client and always carries the outcome, so
+follow one with <code>@ag-ui/client</code> 1.0 or later. A queued run cancelled before a worker takes it
+up has no events, and its stream closes on a <code>RUN_ERROR</code>.</p>
 <p>A single sub-agent task of the run, rather than the whole run, is steered, answered or
 cancelled through <code>threads/&lt;id&gt;/tasks/</code>: see <a href="../subagents/#task-controls">Task controls</a>.</p>
 <h2 id="start-a-headless-run">Start a headless run<a class="headerlink" href="#start-a-headless-run" title="Permanent link">&para;</a></h2>
@@ -2164,7 +2173,8 @@ started <a href="../tool-approval/#one-approval-runs-a-call-once">gave it back</
 <code>ResumableRunStore</code> (<code>DefaultRunStore</code> is one) the resume claims the thread only while
 it is still parked on that run, in the claim's one conditional update, so of two resumes
 of one park the approved call runs once: the other answers <code>409</code> naming the run that
-holds the thread, or <code>404</code> once it has ended.</p>
+holds the thread, or <code>404</code> once it has ended. A thread that is <code>idle</code> because <a href="../concepts/#a-run-that-met-the-pages-limit">the page stored the results of its
+calls</a> is resumed the same way, once.</p>
 <h2 id="thread-status">Thread status<a class="headerlink" href="#thread-status" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
 <p class="admonition-title">The contract</p>
@@ -2399,7 +2409,9 @@ wake then hands the model ride the run's enqueued-messages activity, and each of
 entries carries the <code>metadata</code> its part was built with: <code>origin</code> is <code>"task_output"</code> for a
 child's report or <code>"task_question"</code> for its question, and <code>task</code> names it (<code>taskId</code>,
 <code>threadId</code>, <code>agentName</code>, <code>outcome</code> on a report, <code>questionId</code> on a question, and <code>body</code>, the
-plain text). The entry's <code>content</code> stays in the framed form the model saw:</p>
+plain text). <code>agentName</code> is the id of the mount that ran the child. A child that acts as a
+<a href="../mentions/#agents-under">named agent</a>, or that one started, also has <code>agentHandle</code> and <code>shownName</code> where the agent
+has a name of its own. The entry's <code>content</code> stays in the framed form the model saw:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">{</span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"user"</span><span class="p">,</span><span class="w"> </span><span class="nt">"content"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;task_output …&gt;all done&lt;/task_output&gt;"</span><span class="p">,</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w"> </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"origin"</span><span class="p">:</span><span class="w"> </span><span class="s2">"task_output"</span><span class="p">,</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">              </span><span class="nt">"task"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"taskId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"threadId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"c1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"agentName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"helper"</span><span class="p">,</span>
@@ -2412,7 +2424,7 @@ mount with no queue raises <code>ImproperlyConfigured</code> rather than run unb
 is optional; given, the run counts against the child-session budgets as well.</p>
 <p>Deleting a thread with <code>DefaultConversationStore</code> ends its wait in a <code>DefaultRunStore</code>, so an answer
 to a call it parked is a <code>404</code> and runs nothing. A queued answer whose thread is deleted before a
-worker takes it runs nothing either.</p>
+worker takes it runs nothing either: the run ends as <code>cancelled</code>.</p>
 <p>A thread can also go without ending its wait: your own code deletes the rows, or a store of yours
 does not end it. A child's limits were kept on its thread and are gone with it, so on a mount with
 <code>inbound_queue=</code> an answer to such a call is a <code>409</code>, for a person's own conversation too, since the
@@ -2425,6 +2437,13 @@ when one of your hooks reads state that your middleware sets, or
 <a href="../recipes/#tell-runs-apart">to tell runs apart</a>.
 The request has no posted input: <code>body</code> and <code>read()</code> give <code>b""</code>, and <code>POST</code> and <code>FILES</code> are
 empty. An empty body still fails <code>json.loads</code>, so a hook that parses it checks first.</p>
+<p><code>AGUIHeadlessRunner</code>, and a mount with <code>firing_queue=</code>, refuse at startup a mount whose headless runs cannot
+work. Without a session there is nowhere for a <code>DjangoSessionConversationStore</code> to keep a thread, so that
+store is refused, also inside a <code>ScopedConversationStore</code>. Inside one it is accepted if your
+<code>headless_request</code> override gives the request a session, and a subclass of it is always accepted there. A
+subclass of <code>ScopedConversationStore</code> over the session store is accepted too, since it may keep such a thread elsewhere. A
+<code>ScopedConversationStore</code> over a <code>NullConversationStore</code> is accepted too: its headless runs complete and keep
+no history, so each run sees its own prompt alone.</p>
 <h3 id="work-a-named-agent-does">Work a named agent does<a class="headerlink" href="#work-a-named-agent-does" title="Permanent link">&para;</a></h3>
 <p>django-spec-agents runs a work item, a task for a <a href="../mentions/#agents-under">named agent</a>, in a
 thread of its own. The thread's stored lineage has a <strong>chain</strong>: the agent first, and the person it

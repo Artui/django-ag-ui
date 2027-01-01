@@ -1274,7 +1274,9 @@ detached one is queued when its mount has a queue too: see
   The start claims the thread only while it is still parked on the run it read, so of two
   answers to one park one is enqueued: the other raises <code>ThreadBusyError</code> naming the run
   that holds the thread, or django-spec-agents' <code>RunNotParkedError</code> once that run has
-  ended. A thread that is not waiting takes a plain claim, as it always did.</li>
+  ended. A thread that is not waiting takes a plain claim, as it always did, unless
+  <a href="../concepts/#a-run-that-met-the-pages-limit">the page stored the results of its calls</a>:
+  that one is claimed as a parked one is.</li>
 </ul>
 <h2 id="what-the-worker-does">What the worker does<a class="headerlink" href="#what-the-worker-does" title="Permanent link">&para;</a></h2>
 <p>The worker's runner is called with the claimed <code>run_id</code> and takes the claim up rather than
@@ -1282,9 +1284,11 @@ claim the thread again. The claim waits for it for <code>queued_lease=</code> (t
 runner says otherwise); a worker that comes later raises
 <a class="autorefs autorefs-internal" title="ClaimLapsedError" href="../api/#django_ag_ui.agent.claim_lapsed_error.ClaimLapsedError"><code>ClaimLapsedError</code></a> and does not
 run. A child's run composes its stored lineage on the worker, its first run as much as any
-later one. Both paths write the same lease and log, but for one entry: on a mount with an
-inbound queue, the claim keeps the inbox mark taken at the start as the log's first entry,
-which the events replay skips. After the run, the worker wakes the thread for mail newer
+later one. Both paths write the same lease and log, but for one entry: the claim keeps what the
+worker needs to know as the log's first entry, which the events replay skips. That is the inbox
+mark taken at the start, on a mount with an inbound queue, and that the thread was stored. If the
+person deleted that thread before a worker takes the run up, the run ends as <code>cancelled</code>, as one
+cancelled in the queue does, and <a href="../stored-threads/#a-thread-deleted-during-a-run">the thread stays deleted</a>. After the run, the worker wakes the thread for mail newer
 than that mark, so mail that arrives while the firing waits in the queue wakes it too
 (<code>run_headless</code> does not hand the runner the firing's <code>inbox_mark</code>, so the worker reads it
 back from the log). A worker that dies mid-run is not run again:
@@ -1306,7 +1310,7 @@ to detach (<code>forwardedProps.detach</code>) is queued rather than run in the 
    <code>ResumableRunStore</code>) finishes the refused run as an error instead.</li>
 <li>The run's whole <code>RunAgentInput</code> as the client sent it (client tools, state, context,
    <code>forwardedProps</code>, an A2UI catalog) is kept as the first entry of the run's log, with
-   the run it resumes, if any, and the thread's inbox mark. A resume of a parked run
+   the run it resumes, if any, the thread's inbox mark, and whether the thread was stored. A resume of a parked run
    records that it was parked while the thread still says so.</li>
 <li>The start enqueues a <code>HeadlessFiring</code> with the claimed <code>run_id</code> and answers
    <code>200 {"thread_id", "run_id"}</code>. The client reads the run from

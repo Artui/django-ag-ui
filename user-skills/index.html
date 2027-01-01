@@ -579,6 +579,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#skills-the-caller-may-only-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skills the caller may only read
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-manages-a-skill" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who manages a skill
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#sharing-a-skill-and-taking-it-back" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1225,6 +1247,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#skills-the-caller-may-only-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skills the caller may only read
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-manages-a-skill" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who manages a skill
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#sharing-a-skill-and-taking-it-back" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1297,14 +1341,16 @@ Hand <code>AGUIServer</code> the model's policy and the mount does three things 
 <li>every run gets the caller's stored skills as deferred capabilities, and optionally
   the tools to author them;</li>
 <li>with <code>skill_editor=True</code>, a <code>skills/editor/</code> endpoint lists, creates, updates and
-  turns off or on the skills the caller may write.</li>
+  turns off or on the skills the caller may write, and shows those they may only read.</li>
 </ul>
 <h2 id="the-model-and-its-policy">The model and its policy<a class="headerlink" href="#the-model-and-its-policy" title="Permanent link">&para;</a></h2>
 <p>The runtime ships an abstract model and a protocol; the tenant relation and the rules
 are yours. A <code>SkillPolicy</code> answers three questions: which skills a request sees
 (<code>visible</code>), whether it may save one (<code>can_write</code>), and where a new one goes
 (<code>new_skill</code>). The three optional methods below it, <code>scope</code>, <code>place</code> and <code>name_taken</code>,
-let people <a href="#sharing-a-skill-and-taking-it-back">share a skill and take it back</a>.</p>
+let people <a href="#sharing-a-skill-and-taking-it-back">share a skill and take it back</a>. A fourth, <code>managed</code>,
+says <a href="#who-manages-a-skill">who manages a skill</a>. Write <code>can_write</code> as a plain method: an
+<code>async def</code> one counts as a no.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.conf</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">models</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">F</span><span class="p">,</span> <span class="n">Q</span>
@@ -1409,7 +1455,8 @@ enabled ones <code>list_visible_skills</code> resolves (one per name, the first 
 that are user-invocable. A stored entry is</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">,</span><span class="w"> </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Sort the inbox."</span><span class="p">}</span>
 </span></code></pre></div>
-<p>and never carries a <code>prompt</code>. Picking it sends <code>/triage</code>. A registry skill wins a name
+<p>and never carries a <code>prompt</code>. It also carries <code>managed</code> where the policy says
+<a href="#who-manages-a-skill">who manages it</a>. Picking it sends <code>/triage</code>. A registry skill wins a name
 both hold.</p>
 <p>A model-invocable skill is offered to the model as a deferred capability, which it
 loads when <code>/triage</code> asks for it. A skill that is user-invocable but not
@@ -1424,7 +1471,7 @@ that conforms to it (<a href="https://artui.github.io/agents-web-components/cont
 django-ag-ui adds and how to configure it.</p>
 </div>
 <p><code>skill_editor=True</code> mounts <code>skills/editor/</code> and <code>skills/editor/&lt;id&gt;/</code>. They are the one
-place a skill's body reaches the browser, and only for a skill the caller may write.</p>
+place a skill's body reaches the browser, and only for a skill that <code>visible</code> shows the caller.</p>
 <table>
 <thead>
 <tr>
@@ -1436,6 +1483,10 @@ place a skill's body reaches the browser, and only for a skill the caller may wr
 <tr>
 <td><code>GET skills/editor/</code></td>
 <td><code>{"skills": [skill, ...]}</code>, every skill the caller sees and <code>can_write</code> admits, disabled ones included, and <code>createScopes</code> where the policy can place a skill</td>
+</tr>
+<tr>
+<td><code>GET skills/editor/?include=readonly</code></td>
+<td>the same, with the skills the caller sees and <code>can_write</code> does not admit, <a href="#skills-the-caller-may-only-read">each marked as read only</a></td>
 </tr>
 <tr>
 <td><code>POST skills/editor/</code> with a whole skill, and optionally <code>scope</code></td>
@@ -1518,6 +1569,72 @@ cross-site write without a token is refused with <code>403</code> whatever its c
 an explicit <code>csrf_exempt=True</code> on the server exempts it; the server's unstated default
 does not. Its writes must also be <code>application/json</code>, and are refused with <code>415</code>
 otherwise.</p>
+<h3 id="skills-the-caller-may-only-read">Skills the caller may only read<a class="headerlink" href="#skills-the-caller-may-only-read" title="Permanent link">&para;</a></h3>
+<p>A person may use a skill that they may not change, such as a company skill. <code>GET
+skills/editor/?include=readonly</code> lists those too, disabled ones included, each with <code>"editable": false</code> and its
+whole text. An entry without <code>editable</code> is one the caller may write.</p>
+<ul>
+<li><strong>Whoever <code>visible</code> shows a skill can read its body this way.</strong> Leave a skill out of <code>visible</code> if
+  its text is not for that person.</li>
+<li><strong>Every write to it is refused</strong> with a <code>404</code>, as before. <code>editable</code> only tells a page what to offer.</li>
+<li><strong>It offers no move</strong>: where the policy can place a skill, its <code>scopes</code> is <code>[]</code>.</li>
+<li><strong>A request that does not ask gets none of them.</strong> A page older than this offers Edit on every skill it is
+  sent, so the plain list stays as it was.</li>
+<li><strong>To copy one</strong>, a page sends its text in an ordinary <code>POST</code>. The copy is a new skill from
+  <code>new_skill</code>, and later changes of the original do not reach it. Where <code>visible</code> yields a person's own
+  skills first, as the example above does, a copy of the same name takes the original's place for them.</li>
+</ul>
+<p>The mount's <code>get_user</code>, <code>authorize</code> and <code>require_authenticated</code> apply as on every request here.</p>
+<h3 id="who-manages-a-skill">Who manages a skill<a class="headerlink" href="#who-manages-a-skill" title="Permanent link">&para;</a></h3>
+<p>A skill that one team keeps for others can say so. Give the policy a <code>managed</code> method:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">Managed</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">SkillPolicy</span><span class="p">:</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">managed</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>        <span class="k">return</span> <span class="n">Managed</span><span class="p">(</span><span class="n">by</span><span class="o">=</span><span class="s2">"Northwind"</span><span class="p">)</span> <span class="k">if</span> <span class="n">row</span><span class="o">.</span><span class="n">from_vendor</span> <span class="k">else</span> <span class="kc">None</span>
+</span></code></pre></div>
+<p>The skill's entry in the editor and in the <code>skills/</code> catalog then carries <code>"managed": {"by": "Northwind"}</code>, for a
+page to show as "Managed by Northwind". <code>None</code>, an empty name and a policy without the method leave the key out.</p>
+<p><code>Managed</code> takes three more things, each optional and by keyword:</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>In the answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reason="..."</code></td>
+<td><code>"reason"</code>, a sentence or two of plain text: why, or what to do to have the skill changed</td>
+</tr>
+<tr>
+<td><code>link=ManagedLink(url="https://...", label="...")</code></td>
+<td><code>"link": {"url", "label"}</code>, where to read more. A <code>url</code> that is not absolute <code>http</code> or <code>https</code>, or a blank label, leaves the link out</td>
+</tr>
+<tr>
+<td><code>custom={...}</code></td>
+<td><code>"custom"</code>, your own keys for your page. Everyone who sees the skill can read them. Values that are not JSON leave it out</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>It is a label and locks nothing.</strong> <code>can_write</code> decides every write, so the team that manages a
+  skill sees the label and may still edit it. No write can set it.</li>
+<li><strong>It is asked for each skill in a list</strong>, so keep it from running a query each time.</li>
+<li><strong>A <code>managed</code> that raises costs only the label.</strong> The list is still served, and a warning names the
+  skill and the type of the error. An <code>async def managed</code> gives no label either, and django-spec-agents logs an error.</li>
+</ul>
+<p><strong>On an editor page of your own</strong>, ask <code>who_manages</code>, which these routes use too:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">who_manages</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">managed</span> <span class="o">=</span> <span class="n">who_manages</span><span class="p">(</span><span class="n">Skill</span><span class="o">.</span><span class="n">skill_policy</span><span class="p">(),</span> <span class="n">request</span><span class="p">,</span> <span class="n">skill</span><span class="p">)</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">label</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">managed</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"Managed by </span><span class="si">{</span><span class="n">managed</span><span class="o">.</span><span class="n">by</span><span class="si">}</span><span class="s2">"</span>
+</span></code></pre></div>
+<p>It answers <code>None</code> for a policy without the method. Unlike the routes it lets an error of <code>managed</code> through. Ask only
+about a skill that <code>visible</code> shows the caller. It may run a query, so call it off the event loop. It works the
+same for a <a href="../widgets/#who-manages-a-widget">widget</a> and its policy.</p>
 <h3 id="sharing-a-skill-and-taking-it-back">Sharing a skill and taking it back<a class="headerlink" href="#sharing-a-skill-and-taking-it-back" title="Permanent link">&para;</a></h3>
 <p>A policy with both <code>scope</code> and <code>place</code> can move a skill, and the editor then says what the
 caller may do. A policy without either, or where one is <code>None</code>, sends neither key:</p>
@@ -1526,22 +1643,22 @@ caller may do. A policy without either, or where one is <code>None</code>, sends
 <li><strong><code>createScopes</code></strong>, beside <code>skills</code> in the list: the scopes a create may name, the one
   <code>new_skill</code> gives first, <code>[]</code> when the caller may create nowhere.</li>
 </ul>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">"skills"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">    </span><span class="p">{</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"42"</span><span class="p">,</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">,</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Sort the inbox."</span><span class="p">,</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">      </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Read every unread message, then ..."</span><span class="p">,</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">      </span><span class="nt">"userInvocable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">      </span><span class="nt">"modelInvocable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="w">      </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="w">      </span><span class="nt">"scope"</span><span class="p">:</span><span class="w"> </span><span class="s2">"personal"</span><span class="p">,</span>
-</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="w">      </span><span class="nt">"scopes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"shared"</span><span class="p">]</span>
-</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="w">  </span><span class="p">],</span>
-</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="w">  </span><span class="nt">"createScopes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"personal"</span><span class="p">,</span><span class="w"> </span><span class="s2">"shared"</span><span class="p">]</span>
-</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="p">}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="nt">"skills"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">    </span><span class="p">{</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"42"</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Sort the inbox."</span><span class="p">,</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="w">      </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Read every unread message, then ..."</span><span class="p">,</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">      </span><span class="nt">"userInvocable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="w">      </span><span class="nt">"modelInvocable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="w">      </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">      </span><span class="nt">"scope"</span><span class="p">:</span><span class="w"> </span><span class="s2">"personal"</span><span class="p">,</span>
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="w">      </span><span class="nt">"scopes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"shared"</span><span class="p">]</span>
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="w">  </span><span class="p">],</span>
+</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="w">  </span><span class="nt">"createScopes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"personal"</span><span class="p">,</span><span class="w"> </span><span class="s2">"shared"</span><span class="p">]</span>
+</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>Both are worked out by asking <code>place</code> on an unsaved copy, then <code>can_write</code> of the result,
 except that taking a skill back does not ask <code>can_write</code> about the result. A scope that
@@ -1583,7 +1700,7 @@ without it fails rather than quietly running without the caller's skills. An
 <h2 id="telling-the-page">Telling the page<a class="headerlink" href="#telling-the-page" title="Permanent link">&para;</a></h2>
 <p>When the authoring tools (<code>skill_authoring=True</code>) write a stored skill during a run, the
 stream carries a <code>CUSTOM</code> event once the write commits:</p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CUSTOM"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ag_ui.skills_changed"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">}}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CUSTOM"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ag_ui.skills_changed"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"triage"</span><span class="p">}}</span>
 </span></code></pre></div>
 <p>The name is <code>SKILLS_CHANGED_EVENT_NAME</code>. The page refetches its catalog on it. The
 event names the skill and never carries its body. A write the policy refuses sends
@@ -1594,15 +1711,15 @@ the thread that writes, inside the write's transaction, the way a connector tool
 <code>announce_connector_changed</code> (see <a href="../connectors/">Connectors</a>) and a routine tool publishes
 its keys (see <a href="../routines/">Routines</a>). The event streams once the write commits, and not
 at all if it rolls back; outside a run the call does nothing:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.skills</span><span class="w"> </span><span class="kn">import</span> <span class="n">announce_skill_changed</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_skill</span><span class="p">(</span><span class="n">skill</span><span class="p">:</span> <span class="n">MySkill</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>        <span class="n">skill</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>        <span class="n">skill</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>        <span class="n">announce_skill_changed</span><span class="p">(</span><span class="n">skill</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">transaction</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui.skills</span><span class="w"> </span><span class="kn">import</span> <span class="n">announce_skill_changed</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rename_skill</span><span class="p">(</span><span class="n">skill</span><span class="p">:</span> <span class="n">MySkill</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>        <span class="n">skill</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>        <span class="n">skill</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">update_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>        <span class="n">announce_skill_changed</span><span class="p">(</span><span class="n">skill</span><span class="p">)</span>
 </span></code></pre></div>
 <p>An async tool runs this through <code>sync_to_async(..., thread_sensitive=True)</code>.</p>
 <p>The editor's own writes send no event: there is no run stream to carry one, and its

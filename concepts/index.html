@@ -2524,7 +2524,12 @@ and an <code>owner_id</code> for authorization scoping.</p>
 </ul>
 <p>When a non-null store is configured, the view persists the run's full message
 history when the run finishes streaming, scoped to the authenticated user
-(<code>owner_id</code>).</p>
+(<code>owner_id</code>). A thread deleted while its run goes on stays deleted if the store has
+<a href="https://artui.github.io/django-spec-agents/storage/#saving-a-thread-only-if-nobody-changed-it"><code>save_existing</code></a>, as
+<code>DefaultConversationStore</code> and a <code>ScopedConversationStore</code> over one do. With any other store, the run's save makes it
+anew. A run calls <code>save_existing</code> and not <code>save</code> for a thread that is stored. A subclass of <code>DefaultConversationStore</code> that
+overrides <code>save</code> alone has no <code>save_existing</code>, so your <code>save</code> sees every save, and a thread deleted during a run comes back:
+override both to keep it deleted.</p>
 <p><strong>A message a run streams is stored under the id the stream announced.</strong> An
 answer is stored under the <code>messageId</code> of its <code>TEXT_MESSAGE_START</code>, a response
 that only called tools under the <code>parentMessageId</code> its <code>TOOL_CALL_START</code>s named,
@@ -2912,8 +2917,12 @@ that the person pressed Stop.</p>
 saved: after that, post the results yourself. Where the post asks a stored prompt again, they go with the answer it
 replaces. The event stream of <code>threads/&lt;id&gt;/events/</code> ends with them, less their <code>error</code>, which that event has no field
 for. Its JSON page does not have them.</p>
-<p>Until the next run, the thread of a <a href="../detached-runs/">detached run</a> is still listed as <code>waiting</code>, with an <code>interrupts</code> entry
-for each call the run left, answered here or not. Go by <code>stopped</code> and the <code>messages</code> of the thread.</p>
+<p>The thread of a <a href="../detached-runs/">detached run</a> waits on the calls that the run left, and <code>GET &lt;prefix&gt;threads/</code> lists them
+as its <code>interrupts</code>. A call whose result is stored this way leaves that list, and with none left the thread is listed as
+<code>idle</code>. Its last run can still be resumed, once. This takes a run store with <code>settle_waiting</code>, which django-spec-agents'
+<code>DefaultRunStore</code> has from 0.81.0 on. With another one the thread stays listed as <code>waiting</code> until its next run, so go by
+<code>stopped</code> and the <code>messages</code> of the thread there. It does too where that write fails, which is logged: the results are stored
+all the same, and the same post sent again tries it once more.</p>
 <table>
 <thead>
 <tr>

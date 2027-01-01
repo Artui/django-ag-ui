@@ -3537,8 +3537,8 @@ endpoint already warns when it is served that way.</p>
 <p>The value is passed as <code>timeout=</code> to pydantic-ai on every run of the endpoint. A run
 that passes it is cancelled rather than failed: the stream ends with <code>RUN_FINISHED</code>,
 carrying a <code>cancelled</code> outcome for a client that declared AG-UI 1.0 on
-<code>RunAgentInput.protocolVersion</code> and a bare <code>RUN_FINISHED</code> for any other, never a
-<code>RUN_ERROR</code>. Calls in flight come back as interrupted, the partial transcript is
+<code>RunAgentInput.protocolVersion</code>, and for an answer or a headless run, which no client
+posts. Any other client gets a bare <code>RUN_FINISHED</code>, never a <code>RUN_ERROR</code>. Calls in flight come back as interrupted, the partial transcript is
 stored, and the run is audited as <code>cancelled: run timed out</code>.</p>
 <p>Override it per endpoint with <code>build_ag_ui_config(run_timeout_seconds=...)</code>. A negative
 value raises <code>ImproperlyConfigured</code>.</p>

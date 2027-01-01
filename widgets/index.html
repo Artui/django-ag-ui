@@ -1034,6 +1034,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#who-manages-a-widget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who manages a widget
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-the-viewers-get" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1557,6 +1568,17 @@
     <span class="md-ellipsis">
       
         What a row offers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-manages-a-widget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who manages a widget
       
     </span>
   </a>
@@ -2228,6 +2250,10 @@ that would only be refused:</p>
 <td><code>true</code> where <code>can_write</code> lets them delete it, else <code>false</code></td>
 </tr>
 <tr>
+<td><code>managed</code></td>
+<td><a href="#who-manages-a-widget">Who manages the widget</a>, where the policy says so</td>
+</tr>
+<tr>
 <td><code>shareRefused</code></td>
 <td><code>"frozen_path"</code> where they could share this live widget if none of its paths were frozen. Otherwise the key is absent, also for someone who could not share it anyway</td>
 </tr>
@@ -2242,7 +2268,26 @@ query for each widget.</p>
 <p><code>can_write</code> is also asked of a widget whose recipe this release cannot read, where <code>get_recipe()</code>
 raises <code>RecipeError</code>. A policy that lets that error through does not lose its list: the row has
 <code>deletable: false</code>. The <code>DELETE</code> itself still fails, so catch the error in <code>can_write</code> to let
-someone delete such a widget. Any other error of the policy fails the list.</p>
+someone delete such a widget. Any other error of these methods fails the list.</p>
+<p>Write <code>can_write</code>, <code>keeps_viewer</code> and <code>allows_shared_snapshot</code> as plain methods. An <code>async def</code> one counts
+as a no.</p>
+<h3 id="who-manages-a-widget">Who manages a widget<a class="headerlink" href="#who-manages-a-widget" title="Permanent link">&para;</a></h3>
+<p>A widget that one team keeps for others can say so. Give the policy a <code>managed</code> method, which
+<code>WidgetPolicy</code> answers with <code>None</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents</span><span class="w"> </span><span class="kn">import</span> <span class="n">Managed</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">MyWidgetPolicy</span><span class="p">(</span><span class="n">WidgetPolicy</span><span class="p">):</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">managed</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">,</span> <span class="n">row</span><span class="p">):</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>        <span class="k">return</span> <span class="n">Managed</span><span class="p">(</span><span class="n">by</span><span class="o">=</span><span class="s2">"Northwind"</span><span class="p">)</span> <span class="k">if</span> <span class="n">row</span><span class="o">.</span><span class="n">from_vendor</span> <span class="k">else</span> <span class="kc">None</span>
+</span></code></pre></div>
+<p>The widget's row in the list and its <code>GET widgets/&lt;id&gt;/</code> then carry <code>"managed": {"by": "Northwind"}</code>. The
+answers to a save and to a move leave it out, which does not mean that nobody manages the widget. The agent that reads
+the widget is not told.</p>
+<p>It is a label and locks nothing: <code>scopes</code> and <code>deletable</code> say what the caller may do. The reason, the link and the
+keys of your own that <code>Managed</code> can carry besides, what happens when <code>managed</code>
+raises, and how a page of your own gets the same answer with <code>who_manages</code>, are as
+<a href="../user-skills/#who-manages-a-skill">for a skill</a>.</p>
 <h3 id="what-the-viewers-get">What the viewers get<a class="headerlink" href="#what-the-viewers-get" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>A shared widget is listed, not pinned.</strong> Sharing puts it in the list of everyone your policy's
@@ -2276,22 +2321,22 @@ permission the customers lack does not refresh for them either.</p>
 <a href="../configuration/#conversation_store"><code>conversation_store=</code></a> a reloaded chat shows no surface to
 save. One line puts them back, <code>thread_activity_source=</code>, also for a client that
 <a href="../detached-runs/#read-a-runs-events">rejoins a run</a>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">DrawnSurfaces</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="n">registry</span><span class="p">,</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">thread_activity_source</span><span class="o">=</span><span class="n">DrawnSurfaces</span><span class="p">(</span><span class="n">DefaultStepStore</span><span class="p">),</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">widgets</span><span class="o">=</span><span class="n">WidgetMount</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span> <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">),</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_ag_ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">DrawnSurfaces</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">agent</span> <span class="o">=</span> <span class="n">AGUIServer</span><span class="p">(</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">registry</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">conversation_store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">step_store</span><span class="o">=</span><span class="n">DefaultStepStore</span><span class="p">,</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">thread_activity_source</span><span class="o">=</span><span class="n">DrawnSurfaces</span><span class="p">(</span><span class="n">DefaultStepStore</span><span class="p">),</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="n">widgets</span><span class="o">=</span><span class="n">WidgetMount</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span> <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">),</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">)</span>
 </span></code></pre></div>
 <p><a class="autorefs autorefs-internal" title="DrawnSurfaces" href="../api/#django_ag_ui.DrawnSurfaces"><code>DrawnSurfaces</code></a> finds each surface in the caller's own stored runs, as
 a save does, and places it after the tool message that drew it. Pass it the same object as
 <code>step_store=</code>. Where that is a wrapped store, name it once and use the name in both places:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">steps</span> <span class="o">=</span> <span class="n">ScopedStepStore</span><span class="p">(</span><span class="n">DefaultStepStore</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"internal"</span><span class="p">)</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">step_store</span><span class="o">=</span><span class="n">steps</span><span class="p">,</span> <span class="n">thread_activity_source</span><span class="o">=</span><span class="n">DrawnSurfaces</span><span class="p">(</span><span class="n">steps</span><span class="p">))</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">steps</span> <span class="o">=</span> <span class="n">ScopedStepStore</span><span class="p">(</span><span class="n">DefaultStepStore</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"internal"</span><span class="p">)</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">AGUIServer</span><span class="p">(</span><span class="n">registry</span><span class="p">,</span> <span class="n">step_store</span><span class="o">=</span><span class="n">steps</span><span class="p">,</span> <span class="n">thread_activity_source</span><span class="o">=</span><span class="n">DrawnSurfaces</span><span class="p">(</span><span class="n">steps</span><span class="p">))</span>
 </span></code></pre></div>
 <ul>
 <li>A surface drawn twice under one tool call id comes back once, as it was last drawn.</li>
@@ -2320,12 +2365,12 @@ a save does, and places it after the tool message that drew it. Pass it the same
 <p>A refresh calls a tool only when it is known to read: it carries <code>readOnlyHint</code>, and nothing
 asks a person before it runs. A tool with no hint is never called, so a value that came from
 one stays frozen. Name such a tool yourself if it only reads:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">WidgetMount</span><span class="p">(</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">read_only_tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"list_orders"</span><span class="p">],</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="n">client_tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"read_selection"</span><span class="p">],</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">WidgetMount</span><span class="p">(</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">read_only_tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"list_orders"</span><span class="p">],</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">client_tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"read_selection"</span><span class="p">],</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="p">)</span>
 </span></code></pre></div>
 <p><code>client_tools</code> names tools the <strong>browser</strong> runs, again only those that read. Their values take
 two requests: the first answers with the calls to make, and the page posts the results in the
@@ -2335,7 +2380,7 @@ viewer's own connectors, the same permissions, tool guard and audit logger.</p>
 <h3 id="how-many-calls-a-widget-may-make">How many calls a widget may make<a class="headerlink" href="#how-many-calls-a-widget-may-make" title="Permanent link">&para;</a></h3>
 <p>A live widget reads at most 8 different calls. A path that needs one more is frozen when the widget
 is saved. Raise the limit for larger widgets, up to 50:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">WidgetMount</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span> <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span> <span class="n">call_limit</span><span class="o">=</span><span class="mi">12</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">WidgetMount</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span> <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span> <span class="n">call_limit</span><span class="o">=</span><span class="mi">12</span><span class="p">)</span>
 </span></code></pre></div>
 <p>A limit outside 1 to 50 is refused when the mount is built. The limit applies to a save only: a
 widget saved under a higher one still refreshes after you lower it.</p>
@@ -2354,23 +2399,23 @@ called. Pass the capability itself instead.</p>
 A saved widget has no agent, so a button does something only if it was <strong>bound to a tool</strong> when
 the widget was saved live. By default none is: a click answers <code>unavailable</code>, and the answer to a
 save lists the button as <code>unbound</code>. Bind buttons in either of two ways, or both:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.widgets.actions.types.action_binding</span><span class="w"> </span><span class="kn">import</span> <span class="n">ActionBinding</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">WidgetMount</span><span class="p">(</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="c1"># A model may bind a button to one of these tools, and to no other.</span>
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">action_tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"set_invoice_status"</span><span class="p">],</span>
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    <span class="c1"># You bind the button that sends "mark_paid" yourself. No model is asked about it.</span>
-</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="n">actions</span><span class="o">=</span><span class="p">{</span>
-</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>        <span class="s2">"mark_paid"</span><span class="p">:</span> <span class="n">ActionBinding</span><span class="p">(</span>
-</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>            <span class="n">tool</span><span class="o">=</span><span class="s2">"set_invoice_status"</span><span class="p">,</span>
-</span><span id="__span-6-12"><a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>            <span class="n">toolset</span><span class="o">=</span><span class="s2">"invoices"</span><span class="p">,</span>
-</span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>            <span class="n">fixed</span><span class="o">=</span><span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"paid"</span><span class="p">},</span>
-</span><span id="__span-6-14"><a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a>            <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s2">"invoice"</span><span class="p">:</span> <span class="s2">"/invoice"</span><span class="p">},</span>
-</span><span id="__span-6-15"><a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a>        <span class="p">),</span>
-</span><span id="__span-6-16"><a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a>    <span class="p">},</span>
-</span><span id="__span-6-17"><a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">django_spec_agents.widgets.actions.types.action_binding</span><span class="w"> </span><span class="kn">import</span> <span class="n">ActionBinding</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">WidgetMount</span><span class="p">(</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="c1"># A model may bind a button to one of these tools, and to no other.</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">action_tools</span><span class="o">=</span><span class="p">[</span><span class="s2">"set_invoice_status"</span><span class="p">],</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="c1"># You bind the button that sends "mark_paid" yourself. No model is asked about it.</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="n">actions</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>        <span class="s2">"mark_paid"</span><span class="p">:</span> <span class="n">ActionBinding</span><span class="p">(</span>
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>            <span class="n">tool</span><span class="o">=</span><span class="s2">"set_invoice_status"</span><span class="p">,</span>
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>            <span class="n">toolset</span><span class="o">=</span><span class="s2">"invoices"</span><span class="p">,</span>
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>            <span class="n">fixed</span><span class="o">=</span><span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"paid"</span><span class="p">},</span>
+</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a>            <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s2">"invoice"</span><span class="p">:</span> <span class="s2">"/invoice"</span><span class="p">},</span>
+</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a>        <span class="p">),</span>
+</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a>    <span class="p">},</span>
+</span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="p">)</span>
 </span></code></pre></div>
 <ul>
 <li><code>action_tools</code> are tools that <strong>write</strong>. One that only reads is never bound. The recipe's model
@@ -2402,18 +2447,18 @@ twice runs the tool twice.</p>
 <h3 id="one-click">One click<a class="headerlink" href="#one-click" title="Permanent link">&para;</a></h3>
 <p>For work such as an approval queue, a button can run its tool on the click alone. Name its action in
 <code>one_click</code>, beside the binding you wrote for it:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">WidgetMount</span><span class="p">(</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">actions</span><span class="o">=</span><span class="p">{</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>        <span class="s2">"approve"</span><span class="p">:</span> <span class="n">ActionBinding</span><span class="p">(</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>            <span class="n">tool</span><span class="o">=</span><span class="s2">"approve_invoice"</span><span class="p">,</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>            <span class="n">toolset</span><span class="o">=</span><span class="s2">"invoices"</span><span class="p">,</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>            <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s2">"invoice"</span><span class="p">:</span> <span class="s2">"/invoice"</span><span class="p">,</span> <span class="s2">"amount"</span><span class="p">:</span> <span class="s2">"/amount"</span><span class="p">},</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>        <span class="p">),</span>
-</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>    <span class="p">},</span>
-</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>    <span class="n">one_click</span><span class="o">=</span><span class="p">[</span><span class="s2">"approve"</span><span class="p">],</span>
-</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">WidgetMount</span><span class="p">(</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>    <span class="n">model</span><span class="o">=</span><span class="n">Widget</span><span class="p">,</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="n">pins</span><span class="o">=</span><span class="n">WidgetPin</span><span class="p">,</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">actions</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>        <span class="s2">"approve"</span><span class="p">:</span> <span class="n">ActionBinding</span><span class="p">(</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>            <span class="n">tool</span><span class="o">=</span><span class="s2">"approve_invoice"</span><span class="p">,</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>            <span class="n">toolset</span><span class="o">=</span><span class="s2">"invoices"</span><span class="p">,</span>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>            <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s2">"invoice"</span><span class="p">:</span> <span class="s2">"/invoice"</span><span class="p">,</span> <span class="s2">"amount"</span><span class="p">:</span> <span class="s2">"/amount"</span><span class="p">},</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>        <span class="p">),</span>
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="p">},</span>
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>    <span class="n">one_click</span><span class="o">=</span><span class="p">[</span><span class="s2">"approve"</span><span class="p">],</span>
+</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="p">)</span>
 </span></code></pre></div>
 <ul>
 <li>Only a binding you wrote runs this way. A name that <code>actions</code> does not hold is refused when the
@@ -2639,7 +2684,8 @@ an earlier step than the call and a later one than the reading.</p>
 <ul>
 <li>The run's context names a widget, as for <a href="#asking-the-chat-about-a-widget"><code>read_widget</code></a>, and the
   person did not choose to share its <code>data</code> alone.</li>
-<li>The policy's <code>visible</code> and <code>can_write</code> admit the person. This is asked again at each step of the run.</li>
+<li>The policy's <code>visible</code> and <code>can_write</code> admit the person. This is asked again at each step of the run. An
+  error from either is a no: the run goes on without the tool, and a warning names the widget and the error's type.</li>
 <li>A person started the run. A routine, a headless run and a turn in a child session's thread never have
   the tool. A detached run that a worker starts for the browser does.</li>
 <li>No tool of yours, and none the page declares, is called <code>update_widget</code>. Such a tool keeps the name, and
@@ -2756,13 +2802,13 @@ snapshot is never refreshed, so its new drawing shows on the next load.</p>
 <code>widget_updated</code>. An update that was refused, edited on the card or overtaken by another change sends
 none. Other people's open pages are not told. <code>WIDGETS_KEY</code> is the first key, for code of yours that
 writes a widget and <a href="../invalidation/#naming-what-moved">publishes the same</a>.</p>
-<div class="language-js highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nx">chat</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">"ag-ui-invalidate"</span><span class="p">,</span><span class="w"> </span><span class="p">({</span><span class="w"> </span><span class="nx">detail</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">keys</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">})</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">keys</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="s2">"widgets"</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="p">;</span>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">list</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelectorAll</span><span class="p">(</span><span class="s2">"ag-ui-widgets"</span><span class="p">))</span><span class="w"> </span><span class="nx">list</span><span class="p">.</span><span class="nx">reload</span><span class="p">();</span>
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">widget</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelectorAll</span><span class="p">(</span><span class="s2">"ag-ui-widget"</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">keys</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="sb">`widgets/</span><span class="si">${</span><span class="nx">widget</span><span class="p">.</span><span class="nx">getAttribute</span><span class="p">(</span><span class="s2">"widget-id"</span><span class="p">)</span><span class="si">}</span><span class="sb">`</span><span class="p">))</span><span class="w"> </span><span class="nx">widget</span><span class="p">.</span><span class="nx">refresh</span><span class="p">();</span>
-</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">  </span><span class="p">}</span>
-</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="p">});</span>
+<div class="language-js highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nx">chat</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">"ag-ui-invalidate"</span><span class="p">,</span><span class="w"> </span><span class="p">({</span><span class="w"> </span><span class="nx">detail</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">keys</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">})</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">keys</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="s2">"widgets"</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="p">;</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">list</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelectorAll</span><span class="p">(</span><span class="s2">"ag-ui-widgets"</span><span class="p">))</span><span class="w"> </span><span class="nx">list</span><span class="p">.</span><span class="nx">reload</span><span class="p">();</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">widget</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelectorAll</span><span class="p">(</span><span class="s2">"ag-ui-widget"</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">keys</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="sb">`widgets/</span><span class="si">${</span><span class="nx">widget</span><span class="p">.</span><span class="nx">getAttribute</span><span class="p">(</span><span class="s2">"widget-id"</span><span class="p">)</span><span class="si">}</span><span class="sb">`</span><span class="p">))</span><span class="w"> </span><span class="nx">widget</span><span class="p">.</span><span class="nx">refresh</span><span class="p">();</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="p">});</span>
 </span></code></pre></div>
 <p>The server lets this person's next refresh through at once, even when the page or <code>read_widget</code> refreshed the
 widget a moment ago. The new drawing replaces the old one, with anything typed into it. An id is unique within

@@ -10150,7 +10150,8 @@ the catalog also lists the caller's stored skills: the enabled ones
 <code>list_visible_skills</code> resolves, one per name, that are user-invocable.
 A stored entry carries <code>name</code>, <code>title</code> (the name) and <code>description</code>,
 and never a <code>prompt</code>: a pick sends <code>/name</code> and the body loads on the
-server. A code-registered skill wins a name both hold. See
+server. It also carries <code>managed</code> when the policy says who manages it.
+A code-registered skill wins a name both hold. See
 <a href="../user-skills/">User skills</a>.</p>
 
 
@@ -10225,7 +10226,8 @@ name, size, count, reserved-name and <code>can_write</code> rules are the same o
 authoring tools apply:</p>
 <ul>
 <li><code>GET    skills/editor/</code>      → <code>{"skills": [...]}</code>, every skill the
-  caller sees <em>and</em> <code>can_write</code> admits, disabled ones included;</li>
+  caller sees <em>and</em> <code>can_write</code> admits, disabled ones included. With
+  <code>?include=readonly</code> also those it does not admit, each <code>"editable": false</code>;</li>
 <li><code>POST   skills/editor/</code>      → create from a whole skill (<code>201</code>);</li>
 <li><code>PUT    skills/editor/&lt;id&gt;/</code> → replace name, description, body and flags;</li>
 <li><code>PATCH  skills/editor/&lt;id&gt;/</code> → <code>{"enabled": false}</code> turns it off,
@@ -10245,6 +10247,8 @@ that broke the rule, when one did.</p>
 may move it to, and the list <code>createScopes</code>, those a create may use with
 <code>new_skill</code>'s own first. Neither asks about names, reserved names or the scanner:
 only the write does, so its refusal gives the reason.</p>
+<p>When the policy's <code>managed</code> names who manages a skill, its entry carries
+<code>{"managed": {"by": "..."}}</code>. That is a label: <code>can_write</code> decides every write.</p>
 <p>The authentication seam and closed default are
 <a class="autorefs autorefs-internal" title="ThreadsView" href="#django_ag_ui.ThreadsView"><code>ThreadsView</code></a>'s. Like the threads endpoints it is
 CSRF-checked by default, unlike the threads endpoints: an unstated <code>csrf_exempt</code>
@@ -11640,17 +11644,29 @@ what the browser wrote, so a <code>resolve</code> never answers with them.</p>
 
 <a href="#django_ag_ui.agent_mention_source" class="headerlink" title="Permanent link">&para;</a></h2>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">agent_mention_source</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"agents"</span><span class="p">,</span> <span class="n">trigger</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"@"</span><span class="p">,</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Agents"</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgentMentionSource</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"agents"</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">trigger</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"@"</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Agents"</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">find</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">HttpRequest</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgentMentionSource</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
 
-        <p>The named agents of <code>model</code> a person may mention, by handle.</p>
+        <p>The named agents of <code>model</code> a person may mention, by name or by handle.</p>
 <p><code>model</code> is your django-spec-agents <code>AbstractNamedAgent</code> subclass, and its
 <code>agent_policy()</code> decides both halves: an agent is offered, and resolves, when it is
 <code>visible(request)</code>, enabled, and <code>can_mention(request, agent)</code> allows it. Any other reads
 as not found. Raises <code>ImproperlyConfigured</code> for a model with no policy.</p>
+<p>A match shows the agent's <code>shown_name()</code> and its <code>description</code>, and its id is the handle.
+Agents whose names read the same show their handles too.</p>
+<p><code>find(request, query, agents)</code> replaces how the list is searched and ordered: it answers
+those of <code>agents</code> that match, best first. <code>agents</code> are the visible, enabled ones, already
+loaded, in the order of their names; any other it answers is left out. It is sync, and an
+<code>async def</code> raises <code>ImproperlyConfigured</code>. See
+<a href="../mentions/#order-and-search">Order and search</a>.</p>
 <p>Two sources cannot share a trigger. To find people and agents under one <code>@</code>, see
 <a href="../mentions/#agents-under">Agents under <code>@</code></a>.</p>
 
@@ -12391,10 +12407,10 @@ See <a href="../routines/">Routines</a>.</p>
       dataclass
   " href="#django_ag_ui.connectors.ConnectorMount"><code>ConnectorMount</code></a>: every run gets the caller's
 enabled connectors' approved tools after the MCP bridge, each call asking the user
-unless it is always allowed and <code>can_always_allow</code> admits it, and
-each call's <code>TOOL_CALL_START</code> and approval name the connector. <code>connector_editor=True</code>
-mounts the editor, CSRF-checked unless <code>csrf_exempt=True</code>. See
-<a href="../connectors/">Connectors</a>.</p>
+unless it is always allowed and the policy's <code>can_always_allow_tool</code>, or
+<code>can_always_allow</code> where it has none, admits it, and each call's <code>TOOL_CALL_START</code>
+and approval name the connector. <code>connector_editor=True</code> mounts the editor,
+CSRF-checked unless <code>csrf_exempt=True</code>. See <a href="../connectors/">Connectors</a>.</p>
 <p><strong>Saved widgets.</strong> <code>widgets</code> takes a <a class="autorefs autorefs-internal" title="WidgetMount
 
 
@@ -12711,7 +12727,9 @@ attachment store, the A2UI tool when enabled, the routine tools with
 
     <div class="doc doc-contents ">
 
-        <p>Renew a queued run's claim for the worker; <code>False</code>, finished, if it was cancelled.</p>
+        <p>Renew a queued run's claim for the worker.</p>
+<p><code>False</code> if the run was cancelled, or its thread was deleted since it was enqueued: it is
+then finished as cancelled.</p>
 
 
     </div>
@@ -13455,19 +13473,22 @@ silences it.</p>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">run_input</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">prepare</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]]]],</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">capabilities</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">adopt</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">answers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">parent_run_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">after_finish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">RunOutcome</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="kc">None</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">outlives_caller</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RunOwner</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">prepare</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>        <span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]]</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="p">],</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">capabilities</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">adopt</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">answers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">parent_run_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">after_finish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">RunOutcome</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="kc">None</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">outlives_caller</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RunOwner</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Claim the thread (<code>adopt</code>: it is already held), <code>prepare</code> the input, then start.</p>
+<p><code>prepare</code> answers the input, capabilities and, if it knows, whether the thread is stored.</p>
 
 
     </div>
@@ -13699,6 +13720,9 @@ save keeps each activity in it that the client left out of the messages it
 posted, as far as the posted turns agree with the stored ones. Where the post shows
 none of its turns, or only those since such a post, the ones ahead stay. <code>stored_by</code> says
 where such posts began, and is the run that stored the thread, which may have been killed.</p>
+<p><code>thread_stored</code> says that the caller found their thread stored as they prepared the run. If it
+is deleted after that, the run does not save it anew, where the store has <code>save_existing</code>.
+Without it, the run looks for the thread as it begins.</p>
 <p>With <code>park</code>, a run that ends on deferred calls it names finishes <code>WAITING</code>.</p>
 <p><code>guide_selection</code> is the run's django-spec-agents <code>GuideSelection</code> when the mount
 has guides, else <code>None</code>: what the run loads, offers and withholds, with each reason.</p>
@@ -15859,9 +15883,9 @@ is not behind a proxy pays nothing for this.</p>
 
         <p>The longest a run may take, in seconds, or <code>None</code> for no bound.</p>
 <p>Passed as <code>timeout=</code> to every run. A run that passes it is cancelled, ends with
-<code>RUN_FINISHED</code> (carrying a <code>cancelled</code> outcome for a client that declared AG-UI
-1.0, bare for any other), and keeps the partial transcript. <code>None</code> and <code>0</code> mean
-no bound.</p>
+<code>RUN_FINISHED</code> (carrying a <code>cancelled</code> outcome for an answer, a headless run or a
+client that declared AG-UI 1.0, bare for any other), and keeps the partial transcript.
+<code>None</code> and <code>0</code> mean no bound.</p>
 
     </div>
 
@@ -17716,10 +17740,12 @@ single-endpoint project the moment it set one.</p>
 only when the inner store has it; <code>preflight_identifiers</code> skips one without.
 <code>unlink_parent</code> is offered the same way, only over an
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.UnlinkableConversationStore"><code>UnlinkableConversationStore</code></a>.
+So is <code>save_existing</code>, over a
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.ConditionalConversationStore"><code>ConditionalConversationStore</code></a>.
 <code>list_by_ids</code> and <code>list_by_title</code> are offered only over a
 <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.SearchableConversationStore"><code>SearchableConversationStore</code></a>,
 and the inner store is told the scope, so their <code>limit</code> counts this scope alone.
-A <code>thread_id</code> refused there or by <code>save</code> is reported at the length the
+A <code>thread_id</code> refused there or by a save is reported at the length the
 client sent, against the room the prefix leaves.</p>
 <p>The scope is invisible on the wire. Thread ids are echoed back to the client
 unchanged; only the storage key carries the prefix.</p>
@@ -17813,9 +17839,11 @@ within the same browser session too. See
 
 
         <p>Conversation persistence in the Django session, needing no migration.</p>
-<p>Conversations are namespaced by <code>thread_id</code> inside the user's own session,
-so owner scoping is implicit and durability lasts as long as that browser
-session. For cross-device or audited persistence, use a model-backed store.</p>
+<p>Conversations are namespaced by <code>thread_id</code> inside the user's own session, so owner
+scoping is implicit. What is saved before the response starts is kept for as long as that
+session. <strong>What is saved while a response streams is lost</strong>: <code>SessionMiddleware</code> has
+saved the session by then. A chat that streams its answers needs a model-backed store, as
+does one kept across devices.</p>
 
 
 
@@ -17892,6 +17920,13 @@ are offered the same way, only by a subclass that defines both synchronous hooks
 <code>_list_by_ids(thread_ids, owner_id)</code> and
 <code>_list_by_title(text, owner_id, limit, thread_id_prefix)</code>. The hooks get the ids
 as a set, and a <code>limit</code> of zero or more.</p>
+<p><code>save_existing</code> (see
+<a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.ConditionalConversationStore"><code>ConditionalConversationStore</code></a>)
+is offered only by a subclass that defines a synchronous
+<code>_store_existing(conversation, owner_id, unchanged_since)</code> hook, which checks and
+writes in one transaction and answers whether it wrote. A class that overrides <code>save</code>
+below the one with the hook is not offered it, since it would pass that <code>save</code> by:
+define the hook again, or <code>save_existing</code>, beside it.</p>
 <p>Example:</p>
 <div class="language-text highlight"><pre><span></span><code>class MyStore(ModelConversationStore):
     def _fetch(self, thread_id, owner_id):
@@ -18481,6 +18516,8 @@ those instead.</p>
 <code>unlink_parent</code> writes NULL to the thread's parent columns and its lineage,
 and leaves its place in the list alone, as a rename does. A thread that acts through a
 chain keeps its lineage, or its next run would act as the person alone.</p>
+<p>It is a <a class="autorefs autorefs-external" href="https://artui.github.io/django-spec-agents/reference/persistence/#django_spec_agents.ConditionalConversationStore"><code>ConditionalConversationStore</code></a>
+too: <code>save_existing</code> takes the thread's lock, compares, and then saves as <code>save</code> does.</p>
 <p>Override <code>conversation_deleted</code> and <code>conversation_unlinked</code> to change rows of your
 own in the same transaction. A deleted thread's attachments go when the outermost
 transaction commits, so a delete that is rolled back keeps them.</p>
