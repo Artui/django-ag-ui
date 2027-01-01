@@ -17,8 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     [Upgrading to 0.77](https://artui.github.io/django-spec-agents/storage/#upgrading-to-077) too. After `migrate`, an
     approval sent to a process still on the old release fails with an `IntegrityError`. Its call does not run, and the
     person can approve again.
-  - **Replace every worker before you turn on `WorkQueue(enforce_budget=True)`.** A worker on django-spec-agents 0.77 refuses
-    a start that has a budget, and the run never begins. It is off by default.
+  - **Turn on `WorkQueue(enforce_budget=True)` once every process, web processes included, runs this release.** It is off by
+    default. A worker on django-spec-agents 0.77 refuses a start that has a budget, and the run never begins. Any process on
+    0.77 does not count its runs, and can save a thread without its budget, so its later runs have none.
+  - Code of yours that writes to `DefaultStepStore` itself: a snapshot or an event you read now carries its
+    `idempotency_key`, so set it to `None` on a copy you change and save again, or the store drops it as a repeat. And
+    `register_run` raises `ValueError` for a record whose `registration_id` is not the stored run's.
   - A connector whose server dies before or during a call no longer ends the run: the model is told that the call failed.
   - `LoggingAuditLogger` prints only the error's class names for a connector's failed call, where it printed the message. An
     alert that matches the message has to match the class name.

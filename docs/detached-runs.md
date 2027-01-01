@@ -575,9 +575,10 @@ thread started the child. It is the parent's AG-UI run id: the mount hands that 
 pydantic-ai as the agent run's own, so `RunContext.run_id` is the id the client saw. A
 wake that resumes a child parked on a question names the parked run the same way. A
 queued start carries `parent_run_id`, and a routine firing's `routine_id`, to the worker.
-A child's start carries its limits too, and its budget only if it has one. A worker on
-django-spec-agents 0.77 or older refuses a start with a budget, so replace every worker before you
-turn on `enforce_budget`.
+A child's start carries its limits too, and its budget only if it has one. Turn on
+`enforce_budget` once every process, web processes included, runs django-spec-agents 0.78 or later.
+An older worker refuses a start with a budget, and an older process does not count its runs and can
+save the thread without its budget.
 
 Each row of `GET <mount>threads/` carries that link as `parent`, with or without a run
 store: `{"thread_id": "...", "scope": "..."}` for a child, where `scope` is the parent's
