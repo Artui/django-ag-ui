@@ -217,3 +217,17 @@ def test_an_async_hook_is_refused_at_construction(monkeypatch: pytest.MonkeyPatc
     _hook(monkeypatch, before_run_now)
     with pytest.raises(ImproperlyConfigured, match="TeamRoutinePolicy.before_run_now is declared"):
         _send("routines", None)
+
+
+def test_an_async_hook_behind_a_plain_wrapper_fires_nothing(
+    monkeypatch: pytest.MonkeyPatch, queue: FakeQueue
+) -> None:
+    async def refusing() -> None:
+        raise RoutineFiringRefusedError("You have no runs left today.")
+
+    _hook(monkeypatch, lambda *args: refusing())
+    row = routine(person("ana"))
+    with pytest.raises(ImproperlyConfigured, match="before_run_now returned a coroutine"):
+        _run_now(row)
+
+    assert queue.enqueued == []

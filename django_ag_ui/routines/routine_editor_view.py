@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import json
 import uuid
 from collections.abc import Callable
@@ -275,7 +276,7 @@ class RoutineEditorView:
                 owner = authorize_firing(self._policy, locked)
                 before_run_now = getattr(self._policy, "before_run_now", None)
                 if callable(before_run_now):
-                    before_run_now(request, locked, thread_id)
+                    _refuse_coroutine(before_run_now(request, locked, thread_id))
             except RoutineFiringRefusedError as refused:
                 raise _Refused(409, {"error": str(refused)}) from refused
             params = {"routine_id": locked.pk, "thread_id": thread_id}
@@ -405,6 +406,16 @@ async def _runs_of(store: Any, threads: list[str]) -> list[Any]:
     if not callable(getattr(store, "list_newest_runs", None)):
         return await store.list_runs()
     return [run for thread in threads for run in await store.list_runs(conversation_id=thread)]
+
+
+def _refuse_coroutine(returned: object) -> None:
+    """``is_async_hook`` misses one behind a wrapper: test_an_async_hook_behind_a_plain_*."""
+    if inspect.iscoroutine(returned):
+        returned.close()
+        raise ImproperlyConfigured(
+            "before_run_now returned a coroutine, which run now never awaits, so its refusal "
+            "would be lost; declare it 'def'."
+        )
 
 
 def _require_confirmed(
