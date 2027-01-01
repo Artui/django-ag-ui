@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The mention menu shows a named agent's name and its description, and finds it by name or handle.**
+  `agent_mention_source` showed and searched the handle only. A match now has `shown_name()` as its
+  label and the agent's `description`, its id stays the handle, and agents are listed by name. Where
+  two names read the same, the handle stands beside each. The run's agent is told the name, quoted, with the
+  handle it hands work to. An agent without a name or a description reads as before. **Nothing is owed.** If a
+  page or a test of yours reads a match's `label` as the handle, read its `id`. If you override
+  `shown_name()` to read a related row, select that row in your policy's `visible`, or each search
+  costs a query per agent. The receipt of a handed-over task still names the handle, and its report the
+  mount. See [Agents under `@`](https://artui.github.io/django-ag-ui/mentions/#agents-under).
+- **`agent_mention_source(find=...)` orders and searches the agents your way**, for a customer with many.
+  `find(request, query, agents)` answers which of the visible, enabled agents match, best first. The
+  policy still decides who is listed. See
+  [Order and search](https://artui.github.io/django-ag-ui/mentions/#order-and-search).
+
+### Changed
+
+- **`can_mention` is asked about fewer agents.** A search asks only about those that match, until it has
+  50, and a run only about those the conversation mentions. Both asked about every visible agent.
+
+### Fixed
+
+- **An `async def can_mention` no longer lets everyone mention every visible agent.** The policy's method
+  is sync, and the coroutine an `async def` returns counted as a yes. It is now a no, so such a
+  policy lists nobody: make the method a plain `def`.
+
 ## [0.150.0] — 2027-01-01
 
 ### Added

@@ -129,6 +129,24 @@ def test_the_agents_source_and_people_and_agents_under_one_trigger(
     }
 
 
+def test_the_documented_find_reads_the_description_and_lists_the_callers_own_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = ModuleType("myproject.models")
+    vars(module)["TeamAgent"] = models.TeamAgent
+    monkeypatch.setitem(sys.modules, "myproject", ModuleType("myproject"))
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    ana, bob = person("ana"), person("bob")
+    named_agent("a-1", bob, name="Accounts", description="Sums up sales.")
+    named_agent("z-1", ana, name="Weekly sales")
+    named_agent("triage", ana)
+    source = _documented("own_agents_first")["agents"]
+
+    assert [m.id for m in source.search(_request(ana), "")] == ["triage", "z-1", "a-1"]
+    assert [m.id for m in source.search(_request(ana), "SALES")] == ["z-1", "a-1"]
+    assert [m.id for m in source.search(_request(ana), "sums-sales")] == ["a-1"]
+
+
 def test_the_documented_sources_may_be_mounted_together() -> None:
     defined = _documented()
     sources = [defined["people"], defined["conversations"]]

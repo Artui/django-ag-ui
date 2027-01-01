@@ -128,6 +128,26 @@ agents = agent_mention_source(TeamAgent)
 
 An agent is offered, and resolves, when `visible(request)` returns it, it is enabled, and
 `can_mention(request, agent)` allows it. Anything else reads as not found, whichever it was.
+`can_mention` is a plain `def`: an `async def` counts as a no, so nobody is offered.
+
+**The menu shows the agent's name and its description**: `shown_name()`, which is the handle for an
+agent without a name, and `description`. The match's id stays the handle. A search finds an agent by
+either: `@7f3a` and `@weekly-report` both find "Weekly report" with the handle `weekly-report-7f3a`,
+since a `-` stands between the words of a name. Agents are listed by name. Where two names read the
+same, the handle stands beside each, "Weekly report (weekly-report-7f3a)", in the menu and in the
+message.
+
+**The model is told the name too**, as a quotation with the handle beside it, because a person wrote
+the name and `delegate_to` takes the handle:
+
+```text
+- @Weekly report (kind: agent, id: weekly-report-7f3a): a named agent, which works on its own: 'Weekly report' (handle 'weekly-report-7f3a')
+```
+
+The name is read again on each run, so a renamed agent is told by its present name. The description
+is for the menu and is not told. The receipt of the handed-over task and the agent's report come from
+django-spec-agents: the receipt names the agent by its handle, and the report by the id of the mount
+that ran it.
 
 **A mentioned agent is one the run may ask.** The handles that resolved become
 `ctx.deps.mentioned_agents`, and django-spec-agents' `DelegationToolset` offers its tool
@@ -165,6 +185,40 @@ see [Work a named agent does](detached-runs.md#work-a-named-agent-does).
 The agents are asked for **before the run begins**, on both [channels](#the-two-channels), because
 the tools a run is offered depend on them. The run timeout reaches that lookup; a cancel takes
 effect once it returns.
+
+### Order and search
+
+With many agents, pass `find=` to say which ones a search finds, and in what order. This one also
+reads the description, and lists the caller's own agents first:
+
+```python title="myproject/own_agents_first.py"
+from django_ag_ui import agent_mention_source
+from myproject.models import TeamAgent
+
+
+def own_first(request, query, agents):
+    def holds(agent):
+        text = f"{agent.shown_name()} {agent.handle} {agent.description}".casefold()
+        return all(word in text for word in query.casefold().split("-"))
+
+    found = [agent for agent in agents if holds(agent)]
+    return sorted(found, key=lambda agent: agent.sponsor_id != request.user.pk)
+
+
+agents = agent_mention_source(TeamAgent, find=own_first)
+```
+
+- `agents` is what `visible(request)` returned, without the disabled ones, in the order of their names.
+  The rows are loaded already, so reading their own fields costs no query.
+- **The policy still decides who is listed.** An agent `find` answers that is not among `agents` is
+  left out, and `can_mention` is asked about each one it answers, best first, until the menu's 50 are
+  found.
+- An empty `query` asks for suggestions.
+- `find` is sync and may use the ORM. An `async def` raises `ImproperlyConfigured` at startup.
+
+Each search loads every agent `visible` returns, in one query when that is one queryset. An override
+of `shown_name()` that reads a related row, such as the company, costs a query per agent unless
+`visible` selects it with `select_related`.
 
 ### People and agents under one `@`
 
