@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A connector its policy gives an `unavailable_reason` for is no longer listed by a save.** A `PUT connectors/<id>/`
+  that adds an always-allow, or where a tool carries `viewUri` (`null` included) or `"appOnly": true`, listed the
+  server's tools as usual. It now answers `409` with the reason, sends the server nothing and saves nothing. That covers
+  a save which only takes tools away or renames and still carries either key. One without them is saved as before. See
+  [A connector that may not be used](https://artui.github.io/django-ag-ui/connectors/#a-connector-that-may-not-be-used).
+
 ## [0.148.0] — 2027-01-01
 
 ### Changed
