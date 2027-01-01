@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django_service_specs import NotPermitted
 from django_spec_agents.headless.types.firing_state import FiringState
 from django_spec_agents.registry.tool_registry import ToolRegistry
@@ -209,3 +209,11 @@ def test_no_other_route_asks_the_hook(queue: FakeQueue, monkeypatch: pytest.Monk
     ]
     assert [response.status_code for response in sent] == [200, 201, 200, 200, 200, 204]
     assert asked == []
+
+
+def test_an_async_hook_is_refused_at_construction(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def before_run_now(self: Any, request: Any, routine: Any, thread_id: str) -> None: ...
+
+    _hook(monkeypatch, before_run_now)
+    with pytest.raises(ImproperlyConfigured, match="TeamRoutinePolicy.before_run_now is declared"):
+        _send("routines", None)

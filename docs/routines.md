@@ -207,7 +207,8 @@ keeps it as `last_run_id`.
 
 - **When it runs.** Once for each `POST routines/<id>/run/` that passed every check above, `can_run`
   included, just before the firing is enqueued. A scheduled firing never calls it, nor does
-  any other route. It is a plain `def`, and its return value is ignored.
+  any other route. It is a plain `def`: an `async def` is refused at construction. Its return
+  value is ignored.
 - **It is inside the transaction that fires the routine**, on the default database, and
   `routine` is the row locked for it. Keep it quick, and do outside work, such as an email or a
   call to another service, in `transaction.on_commit`.

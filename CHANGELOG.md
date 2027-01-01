@@ -33,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now from a scheduled firing. A policy may now have a `before_run_now(request, routine, thread_id)`, called for
   `POST routines/<id>/run/` only, with the thread id that the `202` then carries. It runs after every other check and before
   the enqueue, in the same transaction, so what it writes is rolled back when the firing cannot be enqueued. It refuses by
-  raising `RoutineFiringRefusedError`, a `409` with its text. A policy without the method needs no change. See
+  raising `RoutineFiringRefusedError`, a `409` with its text. An `async def` is refused at construction. A policy without the
+  method needs no change. See
   [Know who pressed run now](https://artui.github.io/django-ag-ui/routines/#know-who-pressed-run-now).
 
 ### Fixed

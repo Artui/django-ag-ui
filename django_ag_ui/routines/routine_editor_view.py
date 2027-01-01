@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from asgiref.sync import async_to_sync
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
@@ -35,6 +35,8 @@ from django_spec_agents.routines import (
 )
 from django_spec_agents.utils import AuthorizePredicate, GetUser, auth_error_response, authorize
 from pydantic_ai.tools import ToolDefinition
+
+from django_ag_ui.agent.utils import is_async_hook
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FIRED_FIELDS = ["last_run_id", "last_thread_id"]
@@ -122,6 +124,11 @@ class RoutineEditorView:
     ) -> None:
         policy = model.routine_policy()
         assert policy is not None
+        if is_async_hook(getattr(policy, "before_run_now", None)):
+            raise ImproperlyConfigured(
+                f"{type(policy).__name__}.before_run_now is declared 'async def', but run now "
+                "calls it synchronously, so its refusal would be lost; declare it 'def'."
+            )
         self._model = model
         self._policy = policy
         self._agent_id = agent_id
