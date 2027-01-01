@@ -394,10 +394,10 @@ class AGUIServer:
     **Connectors.** ``connectors`` takes a
     [`ConnectorMount`][django_ag_ui.connectors.ConnectorMount]: every run gets the caller's
     enabled connectors' approved tools after the MCP bridge, each call asking the user
-    unless it is always allowed and ``can_always_allow`` admits it, and
-    each call's ``TOOL_CALL_START`` and approval name the connector. ``connector_editor=True``
-    mounts the editor, CSRF-checked unless ``csrf_exempt=True``. See
-    [Connectors](connectors.md).
+    unless it is always allowed and the policy's ``can_always_allow_tool``, or
+    ``can_always_allow`` where it has none, admits it, and each call's ``TOOL_CALL_START``
+    and approval name the connector. ``connector_editor=True`` mounts the editor,
+    CSRF-checked unless ``csrf_exempt=True``. See [Connectors](connectors.md).
 
     **Saved widgets.** ``widgets`` takes a [`WidgetMount`][django_ag_ui.widgets.WidgetMount]:
     ``widgets/`` saves the surfaces the agent drew, then lists, refreshes and pins them for
