@@ -180,11 +180,15 @@ so does a write that is already saved. Catch your own failure, and return a text
 - Both lists, and the answer to every editor write, carry the text as `unavailableReason`. A
   connector with no reason has no such key. It is served as written, so put nothing in it that
   a member may not read.
-- `POST connectors/<id>/test/`, `GET` and `POST connectors/<id>/authorize/`, and a `PATCH` that
-  turns the connector on answer `409` `{"error": "<the reason>"}`.
-- Removing it, turning it off, signing out and saving its tool choices are not refused. A save
-  that has to list the server's tools still calls the server. `callback/` does not ask, so a
-  sign-in already under way completes.
+- `POST connectors/<id>/test/`, `GET` and `POST connectors/<id>/authorize/`, a `PATCH` that
+  turns the connector on, and a `PUT` that would list the server's tools answer `409`
+  `{"error": "<the reason>"}`. The server is sent nothing and nothing is saved.
+- A `PUT` would list the server when it [adds an always-allow](#the-editor), or when any of its
+  tools carries `viewUri`, `null` included, or `"appOnly": true`. It is refused whole, also where
+  it only takes tools away or renames: send such a save without those two keys.
+- Removing it, turning it off, signing out and any other `PUT` are not refused, so tools and
+  always-allows can still be taken away. `callback/` does not ask, so a sign-in already under way
+  completes.
 - A run leaves it out, as it does a disabled one, and a reason given during a run refuses the
   next call to it. Neither tells the model the text.
 - Reading a view of it, or a view calling its tool, answers
