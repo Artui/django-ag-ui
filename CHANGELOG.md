@@ -16,8 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handle it hands work to. An agent without a name or a description reads as before. **Nothing is owed.** If a
   page or a test of yours reads a match's `label` as the handle, read its `id`. If you override
   `shown_name()` to read a related row, select that row in your policy's `visible`, or each search
-  costs a query per agent. The receipt of a handed-over task still names the handle, and its report the
-  mount. See [Agents under `@`](https://artui.github.io/django-ag-ui/mentions/#agents-under).
+  costs a query per agent. See [Agents under `@`](https://artui.github.io/django-ag-ui/mentions/#agents-under).
+- **The receipt and the report of a handed-over task carry the agent's name**, for an agent whose name says more than its
+  handle. The receipt that `delegate_to` answers has `shown_name` beside `handle`, and the report's `task` metadata has
+  `agentHandle` and `shownName`. `agentName` is still the id of the mount that ran the task. An agent without such a name has
+  none of these keys. **Nothing is owed.** See
+  [A message no user wrote says where it came from](https://artui.github.io/django-ag-ui/detached-runs/#a-message-no-user-wrote-says-where-it-came-from).
 - **`agent_mention_source(find=...)` orders and searches the agents your way**, for a customer with many.
   `find(request, query, agents)` answers which of the visible, enabled agents match, best first. The
   policy still decides who is listed. See
@@ -30,8 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Skills the caller may only read](https://artui.github.io/django-ag-ui/user-skills/#skills-the-caller-may-only-read).
 - **A skill and a widget can say who manages them.** Where the policy has a `managed` method that answers
   `Managed(by="Northwind")`, the skill's entries in the editor and in the catalog, and the widget's row and fetch, carry
-  `"managed": {"by": "Northwind"}`. It is a label: `can_write` still decides every write. A policy without the method needs
-  no change, and one that raises costs only the label. An editor page of your own gets the same answer from
+  `"managed": {"by": "Northwind"}`. `Managed` also takes a `reason`, a `link` (`ManagedLink(url, label)`, an absolute `http` or
+  `https` address) and `custom`, your own keys as JSON values, and each is served where it is given and can be shown. **Whoever
+  sees the row can read all of them**, `custom` too. It is a label: `can_write` still decides every write. A policy without
+  the method needs no change, and one that raises costs only the label. An editor page of your own gets the same answer from
   django-spec-agents' `who_manages(policy, request, row)`. See
   [Who manages a skill](https://artui.github.io/django-ag-ui/user-skills/#who-manages-a-skill).
 - **"Always allow" can be offered for reading tools only. Opt in: add `can_always_allow_tool` to your connector
@@ -101,9 +107,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cancelled`; a queued answer to an approval there used to fail the job with a `LookupError`. A new thread and a fork are stored as before,
   and a rename or an edit meanwhile costs a run nothing. A run that ends on an approval or a question after the delete
   leaves no wait, so an answer to it is a `404`. You owe nothing with `DefaultConversationStore`, or a
-  `ScopedConversationStore` over it. **If you subclass `DefaultConversationStore` and override `save`, or wrap it in a class that
+  `ScopedConversationStore` over it. **If you wrap it in a class that
   forwards the rest with `__getattr__`, define `save_existing` there too**: most saves of a run now go through that, past your
-  `save`, and what yours did, such as redacting a text, is not done. A conversation store of your own without `save_existing`
+  `save`, and what yours did, such as redacting a text, is not done. A subclass of `DefaultConversationStore` that overrides
+  only `save` still has each save of a run go through it, and a deleted thread comes back there until it overrides
+  `save_existing` too. A conversation store of your own without `save_existing`
   is used as before, and a deleted thread still comes back there. To change that, give it the method, as
   django-spec-agents' `ConditionalConversationStore` describes, or a `ModelConversationStore` the `_store_existing` hook. Two things are left: a run that an
   earlier release queued still makes a thread anew that was deleted in the queue, and a live run's log and step snapshots outlive
