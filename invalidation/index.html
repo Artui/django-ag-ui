@@ -1378,12 +1378,14 @@ and hierarchy is the point. That is yours to interpret, not this package's to
 guess.</p>
 </div>
 <div class="admonition note">
-<p class="admonition-title">One key is the package's own: <code>routines</code></p>
+<p class="admonition-title">Two keys are the package's own: <code>routines</code> and <code>widgets</code></p>
 <p>The routine tools a mount offers with <code>routine_authoring=True</code> announce <code>routines</code> and
 <code>routines/&lt;id&gt;</code> after each write, with the reason <code>routine_saved</code>; a tool of yours that
 saves a routine itself publishes them (see <a href="../routines/">Routines</a>).
-<code>ROUTINES_KEY</code> is the first of them, exported for a host that matches on it; name your
-own keys around it.</p>
+An <code>update_widget</code> that was approved and written announces <code>widgets</code> and <code>widgets/&lt;id&gt;</code>, with
+the reason <code>widget_updated</code> (see <a href="../widgets/#telling-the-page">Saved widgets</a>).
+<code>ROUTINES_KEY</code> and <code>WIDGETS_KEY</code> are the first of each pair, exported for a host that matches
+on them; name your own keys around them.</p>
 <p>Skills and connectors are told with their own <code>CUSTOM</code> events rather than keys: a tool
 of yours that writes one during a run calls <code>announce_skill_changed</code> (see
 <a href="../user-skills/">User skills</a>) or <code>announce_connector_changed</code> (see
@@ -1439,6 +1441,9 @@ de-duplicated and in order — so a page already listening there upgrades in pla
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="k">else</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">detail</span><span class="p">.</span><span class="nx">tools</span><span class="p">.</span><span class="nx">some</span><span class="p">((</span><span class="nx">t</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">t</span><span class="p">.</span><span class="nx">side</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">"server"</span><span class="p">))</span><span class="w"> </span><span class="nx">refetchEverything</span><span class="p">();</span>
 </span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="p">});</span>
 </span></code></pre></div>
+<p><code>invalidated</code> also holds the package's own keys. A run that updated a saved widget has
+<code>widgets</code> in it, so this page no longer takes the <code>else</code> branch. If another tool of that run
+wrote something and announced nothing, the page does not refetch it: have that tool name its keys.</p>
 <p>That <code>else</code> is the whole compatibility story. Nothing negotiates and nothing
 handshakes:</p>
 <table>

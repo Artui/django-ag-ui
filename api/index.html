@@ -4885,6 +4885,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.WIDGETS_KEY" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WIDGETS_KEY
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#internal-helpers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8826,6 +8837,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#django_ag_ui.WIDGETS_KEY" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WIDGETS_KEY
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#internal-helpers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -12152,7 +12174,10 @@ The rest mount only when their backend is <em>active</em>:</p>
   <code>threads/&lt;id&gt;/events/</code> opens with for a client that rejoins a run; without
   one, a restored thread is the model's message history and nothing else,
   which is where a pushed chart is missing from. See
-  <a class="autorefs autorefs-internal" title="ThreadActivitySource" href="#django_ag_ui.ThreadActivitySource"><code>ThreadActivitySource</code></a>.</li>
+  <a class="autorefs autorefs-internal" title="ThreadActivitySource" href="#django_ag_ui.ThreadActivitySource"><code>ThreadActivitySource</code></a>. A
+  <code>DjangoSessionConversationStore</code> never keeps a run's thread, so a system check,
+  <code>django_ag_ui.W003</code>, warns of a mount on one, also under a
+  <code>ScopedConversationStore</code>.</li>
 <li><code>attachments</code> / <code>attachment</code> — the attachment store is not a
   <code>NullAttachmentStore</code> (<code>attachments/</code> + <code>attachments/&lt;id&gt;/</code>, the
   composer's <code>data-attachments-url</code>).</li>
@@ -17760,7 +17785,13 @@ has no such gap: its limit counts this scope's threads alone.</p>
 
     </div>
 
+</div><div class="admonition warning">
+<p class="admonition-title">It does not keep a chat's threads</p>
+<p>A run saves after Django has saved the session, so its thread is gone after the run,
+within the same browser session too. See
+<a href="../configuration/#the-session-store-does-not-keep-a-chats-threads">Configuration</a>.</p>
 </div>
+
 
 <div class="doc doc-object doc-class">
 
@@ -20690,6 +20721,30 @@ the model as though it were something the model had said.</p>
     <div class="doc doc-contents first">
 
         <p>What a routine write invalidates, with <code>routines/&lt;id&gt;</code>, so an open routines panel refetches.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h2 id="django_ag_ui.WIDGETS_KEY" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">WIDGETS_KEY</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#django_ag_ui.WIDGETS_KEY" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">WIDGETS_KEY</span> <span class="o">=</span> <span class="s1">'widgets'</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>What <code>update_widget</code> invalidates, with <code>widgets/&lt;id&gt;</code>, so a page can refresh that widget.</p>
 
     </div>
 

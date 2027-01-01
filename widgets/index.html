@@ -1229,6 +1229,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#their-own-version-of-a-widget-they-may-not-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Their own version of a widget they may not change
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-card" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1266,6 +1277,17 @@
     <span class="md-ellipsis">
       
         What an open page sees
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#telling-the-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telling the page
       
     </span>
   </a>
@@ -1737,6 +1759,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#their-own-version-of-a-widget-they-may-not-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Their own version of a widget they may not change
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-card" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1774,6 +1807,17 @@
     <span class="md-ellipsis">
       
         What an open page sees
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#telling-the-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telling the page
       
     </span>
   </a>
@@ -1990,7 +2034,7 @@ widget's content must allow for it:</p>
 </thead>
 <tbody>
 <tr>
-<td>The list's <code>modes</code></td>
+<td>The list's <code>modes</code>, and <a href="#their-own-version-of-a-widget-they-may-not-change"><code>maySaveOwn</code></a> in a chat</td>
 <td><code>new_widget</code>, its scope, its mode, the caller as <code>saved_by</code>, and <code>[]</code> as <code>operations</code></td>
 </tr>
 <tr>
@@ -2407,8 +2451,9 @@ binding is read from the saved widget, so a tool sent with a click is ignored.</
   wrote it.</li>
 </ul>
 <p>One viewer refreshes one widget once an interval: 60 seconds, or longer where the policy's
-<code>refresh_interval</code> says so. Sooner is a <code>429</code> with <code>Retry-After</code>. After a click that ended <code>ok</code>, one
-refresh passes early, so the viewer sees what they changed.</p>
+<code>refresh_interval</code> says so. Sooner is a <code>429</code> with <code>Retry-After</code>. After a click that ended <code>ok</code>, and
+after an <a href="#updating-from-the-chat">update from the chat</a>, one refresh of that person's passes early, so
+they see what they changed.</p>
 <h3 id="which-version-an-answer-is-of">Which version an answer is of<a class="headerlink" href="#which-version-an-answer-is-of" title="Permanent link">&para;</a></h3>
 <p>A widget's <code>version</code> starts at 1 and goes up by one each time <code>save_widget</code> replaces its content.
 Sharing a widget, taking it back and pinning it leave it alone. The fetch has it, and so has every
@@ -2474,7 +2519,9 @@ only in what the saver gets. The person chooses the part:</p>
 </tbody>
 </table>
 <p>Every answer also has the widget's <code>id</code>, <code>title</code>, <code>scope</code>, <code>mode</code> and <a href="#which-version-an-answer-is-of"><code>version</code></a>,
-and a snapshot's <code>savedAt</code> and <code>savedBy</code>. Text inside a component is part of the surface, so <code>widget</code> includes it.</p>
+and a snapshot's <code>savedAt</code> and <code>savedBy</code>. Text inside a component is part of the surface, so <code>widget</code> includes it.
+Except for <code>data</code>, the answer also tells the agent when this person
+<a href="#their-own-version-of-a-widget-they-may-not-change">may not change the widget</a>.</p>
 <p>For <code>data</code> and <code>both</code>, the tool refreshes a live widget first, as this person and with the same
 checks as the <a href="#which-tools-a-refresh-may-call">refresh route</a>. Each bound path then says what became
 of its value:</p>
@@ -2570,6 +2617,37 @@ an earlier step than the call and a later one than the reading.</p>
 <p>A page that was reloaded while the card waited no longer has its <code>widget</code> entry. The run that carries the
 answer finds the widget in the call it answers, and offers both tools for it. <code>read_widget</code> then gives what
 draws the widget and none of its data.</p>
+<h3 id="their-own-version-of-a-widget-they-may-not-change">Their own version of a widget they may not change<a class="headerlink" href="#their-own-version-of-a-widget-they-may-not-change" title="Permanent link">&para;</a></h3>
+<p>Someone who may see a shared widget and not change it has no <code>update_widget</code>. They can still ask for a
+change, and save what the agent draws as a new widget, as they can <a href="#saving">save</a> any drawing of the chat.
+The saved widget stays as it is. <code>read_widget</code> adds two keys to what such a person's agent gets:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mayChange</code></td>
+<td><code>false</code>: <code>can_write</code> does not admit this person for this widget</td>
+</tr>
+<tr>
+<td><code>maySaveOwn</code></td>
+<td><code>true</code> where <code>can_write</code> admits a new widget of theirs in some scope and mode, else <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<p>Where <code>can_write</code> raises anything but <code>PermissionDenied</code> while these are read, the reading comes without both
+keys and a warning with the error's type is logged.</p>
+<p>The tool's description tells the agent what to do then: call the data tools, draw the widget they want, say
+that the saved one stays as it is, and say that they can save the new drawing. It also says to copy no value
+out of the saved widget, because a shared snapshot holds its saver's data. That is an instruction to a model
+and not a check: what a drawing holds is what the model put in it, so the person should look before they save.</p>
+<p>The person saves the drawing themselves, with the page's save button, and <code>can_write</code> decides then as for
+any save. An <code>update_widget</code> call of someone who lost the right while the card waited is refused, and the
+agent is told the same.</p>
 <h3 id="the-card">The card<a class="headerlink" href="#the-card" title="Permanent link">&para;</a></h3>
 <p>The card names the widget and any new title, says that the latest drawing replaces it, and that <strong>the
 update is final</strong>: the widget as it was is not kept. For a shared widget it says that everyone who sees it
@@ -2640,6 +2718,36 @@ works. <code>noLongerBound</code> lists the path it left. It lists that path too
 <p>An open page is told the new <code>version</code> at its next refresh, and one with a web component that follows
 updates then fetches the widget again. An older one shows the old drawing until it is reloaded. A
 snapshot is never refreshed, so its new drawing shows on the next load.</p>
+<h3 id="telling-the-page">Telling the page<a class="headerlink" href="#telling-the-page" title="Permanent link">&para;</a></h3>
+<p>Once the update is written, the page that holds the chat gets one
+<a href="../invalidation/"><code>ag-ui-invalidate</code></a> event. Its keys are <code>widgets</code> and <code>widgets/&lt;id&gt;</code>, and its <code>reason</code> is
+<code>widget_updated</code>. An update that was refused, edited on the card or overtaken by another change sends
+none. Other people's open pages are not told. <code>WIDGETS_KEY</code> is the first key, for code of yours that
+writes a widget and <a href="../invalidation/#naming-what-moved">publishes the same</a>.</p>
+<div class="language-js highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nx">chat</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">"ag-ui-invalidate"</span><span class="p">,</span><span class="w"> </span><span class="p">({</span><span class="w"> </span><span class="nx">detail</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">keys</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">})</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">keys</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="s2">"widgets"</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="p">;</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">list</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelectorAll</span><span class="p">(</span><span class="s2">"ag-ui-widgets"</span><span class="p">))</span><span class="w"> </span><span class="nx">list</span><span class="p">.</span><span class="nx">reload</span><span class="p">();</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">widget</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelectorAll</span><span class="p">(</span><span class="s2">"ag-ui-widget"</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">keys</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="sb">`widgets/</span><span class="si">${</span><span class="nx">widget</span><span class="p">.</span><span class="nx">getAttribute</span><span class="p">(</span><span class="s2">"widget-id"</span><span class="p">)</span><span class="si">}</span><span class="sb">`</span><span class="p">))</span><span class="w"> </span><span class="nx">widget</span><span class="p">.</span><span class="nx">refresh</span><span class="p">();</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="p">});</span>
+</span></code></pre></div>
+<p>The server lets this person's next refresh through at once, even when the page or <code>read_widget</code> refreshed the
+widget a moment ago. The new drawing replaces the old one, with anything typed into it. An id is unique within
+one widget model, so a page with two mounts should look only at the widgets of the chat that sent the event.</p>
+<div class="admonition warning">
+<p class="admonition-title">The web component may still hold the new drawing back</p>
+<p>Measured with the web component 0.86.0:</p>
+<ul>
+<li><code>refresh()</code> on an <code>&lt;ag-ui-widget&gt;</code> keeps to the element's own clock. Within <code>minRefreshSeconds</code> of its last
+  refresh it resolves at once and sends nothing. The request goes out when that time has passed, and the new
+  drawing shows then.</li>
+<li><code>refresh()</code> does nothing for a snapshot, nor for a widget that refreshes no path. Each shows its new drawing
+  when it is loaded again.</li>
+<li><code>reload()</code> on <code>&lt;ag-ui-widgets&gt;</code> reads the list again, a new title included, and leaves each card as it is
+  drawn.</li>
+</ul>
+</div>
 <p>The files the new drawing shows are kept with the widget. Those of the person who approved that it no longer
 shows are released. A file that a first author's drawing showed stays until the widget is deleted.</p>
 <h2 id="upgrading-django-spec-agents">Upgrading django-spec-agents<a class="headerlink" href="#upgrading-django-spec-agents" title="Permanent link">&para;</a></h2>

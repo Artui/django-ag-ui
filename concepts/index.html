@@ -2510,8 +2510,9 @@ and an <code>owner_id</code> for authorization scoping.</p>
   callback entirely.</li>
 <li><a class="autorefs autorefs-internal" title="DjangoSessionConversationStore" href="../api/#django_ag_ui.DjangoSessionConversationStore"><code>DjangoSessionConversationStore</code></a>
   — stores conversations in the Django session, namespaced by <code>thread_id</code> within
-  the logged-in user's session (no migration). Durability spans that browser
-  session.</li>
+  the logged-in user's session (no migration). It does not keep a chat's threads:
+  a run saves after Django has saved the session
+  (<a href="../configuration/#the-session-store-does-not-keep-a-chats-threads">why, and the check that warns</a>).</li>
 <li><a class="autorefs autorefs-internal" title="ModelConversationStore" href="../api/#django_ag_ui.ModelConversationStore"><code>ModelConversationStore</code></a> — an abstract
   base for model-backed (or any synchronous) store. It provides the async
   wrapping (<code>sync_to_async</code>) and per-request owner scoping; a subclass
