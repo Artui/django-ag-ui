@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/skill-editor.schema.json",
+  "title": "Skill editor surface",
+  "description": "The bodies of the skill editor surface (skill-editor.md), one per $defs entry. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "skill": {
+      "description": "One skill, as the list, a create, a replace, a toggle and a move (PATCH <url><id>/ with scope) answer it. The component drops a skill missing any required key, since a half-read skill would save back over the real one.",
+      "type": "object",
+      "required": ["id", "name", "description", "body", "userInvocable", "modelInvocable", "enabled"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "body": { "type": "string" },
+        "userInvocable": { "type": "boolean" },
+        "modelInvocable": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "scope": { "type": "string" },
+        "scopes": {
+          "description": "The scopes this caller may move the skill to, [] for none. Absent when the server offers no move.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "editable": {
+          "description": "false: the caller may read the skill and not write it. Only in the answer to GET <url>?include=readonly. Absent, the caller may write it.",
+          "type": "boolean"
+        },
+        "copyable": {
+          "description": "Whether an element offers the caller a copy of a skill with editable false. Absent, it does.",
+          "type": "boolean"
+        },
+        "managed": {
+          "description": "Who manages the row, as skill-editor.md says under Who manages a row. A label: it locks nothing. Absent for an ordinary row.",
+          "type": "object",
+          "required": ["by"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "reason": { "type": "string" },
+            "link": {
+              "description": "Where to read more. An element opens it only when the person picks it, and only an absolute http or https URL.",
+              "type": "object",
+              "required": ["url", "label"],
+              "properties": {
+                "url": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://" },
+                "label": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": true
+            },
+            "custom": {
+              "description": "The app's own keys, kept as served for the page and never drawn.",
+              "type": "object"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "list": {
+      "description": "GET <url>: every skill the caller may write, disabled ones included. With ?include=readonly, also those the caller may only read, each with editable false.",
+      "type": "object",
+      "required": ["skills"],
+      "properties": {
+        "skills": { "type": "array", "items": { "$ref": "#/$defs/skill" } },
+        "createScopes": {
+          "description": "The scopes a create may use, the server's default first. Absent when the server offers no choice.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "draft": {
+      "description": "The body of a create (POST) or a full replace (PUT).",
+      "type": "object",
+      "required": ["name", "description", "body", "userInvocable", "modelInvocable"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "body": { "type": "string" },
+        "userInvocable": { "type": "boolean" },
+        "modelInvocable": { "type": "boolean" },
+        "scope": {
+          "description": "Where a create puts the skill, one of the list's createScopes. A replace ignores it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "description": "A refusal of any skill editor route; field names the draft field when the server says which.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" },
+        "field": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "skillsChanged": {
+      "description": "The CUSTOM event a run sends after it writes a skill.",
+      "type": "object",
+      "required": ["type", "name", "value"],
+      "properties": {
+        "type": { "const": "CUSTOM" },
+        "name": { "const": "ag_ui.skills_changed" },
+        "value": {
+          "type": "object",
+          "required": ["name"],
+          "properties": { "name": { "type": "string" } },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

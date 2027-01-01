@@ -7,6 +7,7 @@ from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
 from django_spec_agents.skills import SkillPolicy, StoredSkills, list_visible_skills
+from django_spec_agents.utils import sync_answer
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, Capability, CombinedCapability
 from pydantic_ai.messages import UserPromptPart
@@ -21,27 +22,17 @@ class ReservingPolicy:
         self.policy = policy
         self.names = frozenset(names)
 
-    @property
-    def scanner(self) -> Any:
-        return getattr(self.policy, "scanner", None)
-
-    @property
-    def scope(self) -> Any:
-        return getattr(self.policy, "scope", None)
-
-    @property
-    def place(self) -> Any:
-        return getattr(self.policy, "place", None)
-
-    @property
-    def name_taken(self) -> Any:
-        return getattr(self.policy, "name_taken", None)
+    def __getattr__(self, name: str) -> Any:
+        """Each optional hook the policy has, so that one it lacks is missing here too."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(self.policy, name)
 
     def visible(self, request: HttpRequest) -> Iterable[Any]:
         return self.policy.visible(request)
 
     def can_write(self, request: HttpRequest, skill: Any) -> bool:
-        return self.policy.can_write(request, skill)
+        return bool(sync_answer(self.policy.can_write(request, skill)))
 
     def new_skill(self, request: HttpRequest) -> Any:
         return self.policy.new_skill(request)

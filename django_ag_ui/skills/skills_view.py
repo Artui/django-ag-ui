@@ -8,6 +8,7 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.utils import AuthorizePredicate, auth_error_response, authorize
 
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
+from django_ag_ui.skills.managed_entry import managed_entry
 from django_ag_ui.skills.skill_registry import SkillRegistry
 
 
@@ -30,7 +31,8 @@ class SkillsView:
     ``list_visible_skills`` resolves, one per name, that are user-invocable.
     A stored entry carries ``name``, ``title`` (the name) and ``description``,
     and never a ``prompt``: a pick sends ``/name`` and the body loads on the
-    server. A code-registered skill wins a name both hold. See
+    server. It also carries ``managed`` when the policy says who manages it.
+    A code-registered skill wins a name both hold. See
     [User skills](user-skills.md).
     """
 
@@ -78,9 +80,8 @@ class SkillsView:
         taken = {entry["name"] for entry in catalog}
         for skill in list_visible_skills(self._skill_policy, request):
             if skill.user_invocable and skill.name not in taken:
-                catalog.append(
-                    {"name": skill.name, "title": skill.name, "description": skill.description}
-                )
+                entry = {"name": skill.name, "title": skill.name, "description": skill.description}
+                catalog.append(entry | managed_entry(self._skill_policy, request, skill))
         return catalog
 
 

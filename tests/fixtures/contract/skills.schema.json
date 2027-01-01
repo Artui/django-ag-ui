@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/skills.schema.json",
+  "title": "Skills surface",
+  "description": "The bodies of the skills surface (skills.md), one per $defs entry. Only the required part is stated; every other key is allowed.",
+  "$defs": {
+    "catalog": {
+      "description": "GET <url>: the skills the chips and the slash palette offer this caller.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/skill" }
+    },
+    "skill": {
+      "description": "One skill. The chat drops an entry without a string name and title, or with a prompt that is not a string.",
+      "type": "object",
+      "required": ["name", "title"],
+      "properties": {
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "prompt": { "type": "string" },
+        "sendImmediately": { "type": "boolean" },
+        "chip": { "type": "boolean" },
+        "managed": {
+          "description": "Who manages the row, as skill-editor.md says under Who manages a row. A label: it locks nothing. Absent for an ordinary row.",
+          "type": "object",
+          "required": ["by"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "reason": { "type": "string" },
+            "link": {
+              "description": "Where to read more. An element opens it only when the person picks it, and only an absolute http or https URL.",
+              "type": "object",
+              "required": ["url", "label"],
+              "properties": {
+                "url": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://" },
+                "label": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": true
+            },
+            "custom": {
+              "description": "The app's own keys, kept as served for the page and never drawn.",
+              "type": "object"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "description": "A refusal of the catalog read.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

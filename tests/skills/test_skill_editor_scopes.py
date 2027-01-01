@@ -434,8 +434,3 @@ def test_the_authoring_tools_take_a_scope_and_refuse_a_taken_name() -> None:
     run()
     assert "already named 'triage'" in replies[1]
     assert TenantSkill.objects.count() == 1
-
-
-def test_the_mounts_policy_answers_none_for_a_hook_the_host_lacks() -> None:
-    bare: Any = ReservingPolicy(TenantSkillPolicy(), ())
-    assert (bare.place, bare.name_taken) == (None, None)
