@@ -28,14 +28,15 @@ def managed_entry(policy: object, request: HttpRequest, row: Any) -> dict[str, d
         "by": managed.by,
         "reason": reason if isinstance(reason, str) and reason.strip() else None,
         "link": {"url": link.url, "label": link.label} if isinstance(link, ManagedLink) else None,
-        "custom": _custom(getattr(managed, "custom", None), row),
+        "custom": _custom(managed, row),
     }
     return {"managed": {key: value for key, value in told.items() if value is not None}}
 
 
-def _custom(custom: object, row: Any) -> dict[str, Any] | None:
+def _custom(managed: object, row: Any) -> dict[str, Any] | None:
     """The app's own keys, unless they would fail the whole answer."""
     try:
+        custom = getattr(managed, "custom", None)
         sent = json.loads(json.dumps(custom, cls=DjangoJSONEncoder, allow_nan=False))
         if sent is not None and not isinstance(sent, dict):
             raise TypeError
