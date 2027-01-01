@@ -10,6 +10,7 @@ from django_spec_agents.contrib.store.default_conversation_store import DefaultC
 from django_spec_agents.contrib.store.default_inbound_queue import DefaultInboundQueue
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models.stored_thread_run import StoredThreadRun
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 
 from tests.agent.test_a_resume_that_answers_an_open_call import _APPROVED, _PICKED, _PURGE, _asks
@@ -302,9 +303,9 @@ async def test_a_worker_does_not_run_a_queued_one_whose_thread_was_deleted_meanw
     assert (await _resume_on(server, stop, "r-queued")).status_code == 200
     request = type("Request", (), {"user": authenticated_user()})()
     await DefaultConversationStore().delete(stop.thread_id, request=request)
-    with pytest.raises(LookupError, match="r-queued"):
-        await queue.work()
+    [done] = await queue.work()
 
+    assert done.service_result.outcome is RunOutcome.CANCELLED
     assert calls.ran == []
 
 

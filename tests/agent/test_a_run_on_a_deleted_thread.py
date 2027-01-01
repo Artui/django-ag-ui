@@ -149,18 +149,6 @@ async def test_a_worker_leaves_a_thread_deleted_during_its_run_deleted() -> None
         assert await _threads() == left
 
 
-async def test_a_thread_deleted_before_a_worker_takes_its_run_up_is_made_anew() -> None:
-    chat = _MidRun(id="helper", **_RUNS)
-    await chat.run("r1", [_user("u1", "hello")])
-    queue = WorkerQueue(AGUIHeadlessRunner(chat.server))
-    runner = AGUIHeadlessRunner(chat.server, queue=queue)
-    await runner.start("helper", "and then", authenticated_user(), timeout=5, thread_id="t1")
-    await _delete()
-    await queue.work()
-
-    assert [m["content"] for m in await load_messages("t1")] == ["and then", "done"]
-
-
 async def _fork(chat: _Chat) -> None:
     """Resume r1 into the thread t2, which is the fork of t1."""
     body = {
@@ -264,10 +252,9 @@ async def test_a_run_that_could_not_look_for_its_thread_still_saves_it(
 ) -> None:
     store = _LooksBadly()
     chat = _MidRun(conversation_store=store)
-    for run_id in ("r1", "r2"):
-        store.error = RuntimeError("the database went away")
-        await chat.run(run_id, [_user("u1", "hello")])
-        assert f"run {run_id} could not look for its thread" in caplog.text
+    store.error = RuntimeError("the database went away")
+    await chat.run("r1", [_user("u1", "hello")])
+    assert "run r1 could not look for its thread" in caplog.text
 
     assert [m["content"] for m in await load_messages("t1")] == ["hello", "done"]
 

@@ -58,9 +58,11 @@ claim the thread again. The claim waits for it for `queued_lease=` (ten minutes 
 runner says otherwise); a worker that comes later raises
 [`ClaimLapsedError`][django_ag_ui.agent.claim_lapsed_error.ClaimLapsedError] and does not
 run. A child's run composes its stored lineage on the worker, its first run as much as any
-later one. Both paths write the same lease and log, but for one entry: on a mount with an
-inbound queue, the claim keeps the inbox mark taken at the start as the log's first entry,
-which the events replay skips. After the run, the worker wakes the thread for mail newer
+later one. Both paths write the same lease and log, but for one entry: the claim keeps what the
+worker needs to know as the log's first entry, which the events replay skips. That is the inbox
+mark taken at the start, on a mount with an inbound queue, and that the thread was stored. If the
+person deleted that thread before a worker takes the run up, the run ends as `cancelled`, as one
+cancelled in the queue does, and [the thread stays deleted](stored-threads.md#a-thread-deleted-during-a-run). After the run, the worker wakes the thread for mail newer
 than that mark, so mail that arrives while the firing waits in the queue wakes it too
 (`run_headless` does not hand the runner the firing's `inbox_mark`, so the worker reads it
 back from the log). A worker that dies mid-run is not run again:
@@ -84,7 +86,7 @@ to detach (`forwardedProps.detach`) is queued rather than run in the serving pro
    `ResumableRunStore`) finishes the refused run as an error instead.
 2. The run's whole `RunAgentInput` as the client sent it (client tools, state, context,
    `forwardedProps`, an A2UI catalog) is kept as the first entry of the run's log, with
-   the run it resumes, if any, and the thread's inbox mark. A resume of a parked run
+   the run it resumes, if any, the thread's inbox mark, and whether the thread was stored. A resume of a parked run
    records that it was parked while the thread still says so.
 3. The start enqueues a `HeadlessFiring` with the claimed `run_id` and answers
    `200 {"thread_id", "run_id"}`. The client reads the run from

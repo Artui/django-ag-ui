@@ -95,22 +95,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until its next run. See
   [A run that met the page's limit](https://artui.github.io/django-ag-ui/concepts/#a-run-that-met-the-pages-limit).
 - **A conversation deleted while the agent answers stays deleted.** The run's next save made it anew, with all its messages.
-  Now a run saves a thread that was there when it began, or that it has saved itself, only if it still exists. That holds
-  for a run that ends, fails, is cancelled, resumes another or runs detached. A new thread and a fork are stored as before,
+  Now a run saves a thread that was there when it was started, or that it has saved itself, only if it still exists. That holds
+  for a run that ends, fails, is cancelled, resumes another or runs detached, and for an answer of an `AnswersServer` that is
+  deleted while it is written again. A queued run whose thread is deleted before a worker takes it up asks no model and ends as
+  `cancelled`; a queued answer to an approval there used to fail the job with a `LookupError`. A new thread and a fork are stored as before,
   and a rename or an edit meanwhile costs a run nothing. A run that ends on an approval or a question after the delete
   leaves no wait, so an answer to it is a `404`. You owe nothing with `DefaultConversationStore`, or a
   `ScopedConversationStore` over it. **If you subclass `DefaultConversationStore` and override `save`, or wrap it in a class that
   forwards the rest with `__getattr__`, define `save_existing` there too**: most saves of a run now go through that, past your
   `save`, and what yours did, such as redacting a text, is not done. A conversation store of your own without `save_existing`
   is used as before, and a deleted thread still comes back there. To change that, give it the method, as
-  django-spec-agents' `ConditionalConversationStore` describes, or a `ModelConversationStore` the `_store_existing` hook. Two things are left: a thread deleted while its run is still queued is made anew
-  when a worker takes the run up, and a live run's log and step snapshots outlive the thread. See
+  django-spec-agents' `ConditionalConversationStore` describes, or a `ModelConversationStore` the `_store_existing` hook. Two things are left: a run that an
+  earlier release queued still makes a thread anew that was deleted in the queue, and a live run's log and step snapshots outlive
+  the thread. See
   [A thread deleted during a run](https://artui.github.io/django-ag-ui/stored-threads/#a-thread-deleted-during-a-run).
 - **Storing that a run met the page's limit no longer overwrites another write.** A run that saved, a delete, or an edit of
   yours between the last read and the save of `PATCH threads/<id>/` was lost until that run's next save. With
   a store that has `save_existing` the post is now judged again by the thread as it is, so it is stored beside your edit, or
   refused with the `409` or `404` that it already had. Linking a headless run's thread to its parent, lineage or
   routine no longer undoes a delete, an edit or an unlink made at that moment either.
+- **A page can go on from a headless run that was queued on a mount with `inbound_queue=`, also once another run has saved its
+  thread.** That resume was a `500`.
 
 ## [0.150.0] — 2027-01-01
 
