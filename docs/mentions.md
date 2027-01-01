@@ -116,7 +116,7 @@ the store as the acting user, and returns as much of it as you want the model to
 ## Agents under `@` { #agents-under }
 
 A named agent is a row of your django-spec-agents `AbstractNamedAgent` model: it has a handle, an
-identity of its own and a sponsor. [`agent_mention_source`][django_ag_ui.agent_mention_source]
+identity of its own and a steward. [`agent_mention_source`][django_ag_ui.agent_mention_source]
 finds them through the model's own `agent_policy()`:
 
 ```python title="myproject/agent_mentions.py"
@@ -205,7 +205,7 @@ def own_first(request, query, agents):
         return all(word in text for word in query.casefold().split("-"))
 
     found = [agent for agent in agents if holds(agent)]
-    return sorted(found, key=lambda agent: agent.sponsor_id != request.user.pk)
+    return sorted(found, key=lambda agent: agent.steward_id != request.user.pk)
 
 
 agents = agent_mention_source(TeamAgent, find=own_first)

@@ -68,11 +68,11 @@ class NamedAgentEditorView:
     Without ``editable`` only the ``GET`` is served, and no row may be changed.
 
     An agent the caller does not see is a ``404``, and one they see and may not write a ``403``.
-    A broken rule is a ``400`` with its ``field``. Turning on an agent whose sponsor may not
-    answer for it is a ``409`` with the code ``needs_sponsor``, unless ``answerForIt`` makes the
-    caller its sponsor.
+    A broken rule is a ``400`` with its ``field``. Turning on an agent whose steward may not
+    answer for it is a ``409`` with the code ``needs_steward``, unless ``answerForIt`` makes the
+    caller its steward.
 
-    The policy's optional methods are ``new_agent``, ``can_set_limits``, ``sponsor_name`` and
+    The policy's optional methods are ``new_agent``, ``can_set_limits``, ``steward_name`` and
     ``row_extras``: see [Named agents](named-agents.md). CSRF and authentication are the skill
     editor's: an unstated ``csrf_exempt`` is ``False``, and a write must be
     ``application/json`` (else ``415``).
@@ -241,7 +241,7 @@ class NamedAgentEditorView:
 
     def _rows(self, request: HttpRequest, agents: list[Any]) -> list[dict[str, Any]]:
         policy, reached = self._policy(), self._reached(request, agents)
-        prefetch_related_objects(agents, "sponsor")
+        prefetch_related_objects(agents, "steward")
         return [
             named_agent_row(
                 policy,

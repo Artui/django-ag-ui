@@ -37,7 +37,7 @@ def refusal(error: ValidationError) -> JsonResponse:
         return JsonResponse({"error": error.messages[0]}, status=400)
     field, broken = next(iter(by_field.items()))
     first, key = broken[0], _WIRE_KEY.get(field, field)
-    if first.code == "needs_sponsor":
+    if first.code == "needs_steward":
         said = "Nobody answers for this agent, so it cannot be on."
         return JsonResponse({"error": said, "code": first.code}, status=409)
     body: dict[str, Any] = {"error": first.messages[0]}

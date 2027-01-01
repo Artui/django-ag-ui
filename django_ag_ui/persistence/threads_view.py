@@ -65,13 +65,13 @@ def _valid_pks(model: Any, ids: set[str]) -> list[Any]:
 
 
 def _threads_belong_to(model: Any, user_pk: Any) -> Q:
-    """``AbstractRoutine.thread_owner()`` as a query: the requester, or a duty's agent's sponsor."""
+    """``AbstractRoutine.thread_owner()`` as a query: the requester, or a duty's agent's steward."""
     mine = Q(requester_id=user_pk)
     agents = model.named_agent_model()
     if agents is None:
         return mine
-    sponsored = agents._default_manager.filter(sponsor=user_pk).values("handle")
-    return mine | Q(requester_id=None, actor__in=sponsored)
+    stewarded = agents._default_manager.filter(steward=user_pk).values("handle")
+    return mine | Q(requester_id=None, actor__in=stewarded)
 
 
 class ThreadsView:
@@ -114,7 +114,7 @@ class ThreadsView:
     thread that started it in that thread's own scope, or ``None`` for a thread of its own.
     Every row carries ``routine`` too: ``{"id", "name"}`` when a firing of one of the caller's
     routines on this mount (``routine_model=``), or of a standing duty of an agent they
-    sponsor, started the thread, else ``None``.
+    steward, started the thread, else ``None``.
 
     With ``child_threads=``, a callable returning the
     [`AGUIHeadlessRunner`][django_ag_ui.AGUIHeadlessRunner] built from the mounts,

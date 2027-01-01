@@ -35,7 +35,7 @@ def test_a_create_answers_the_whole_row(editor: Any) -> None:
     assert (row["id"], row["handle"]) == (str(agent.pk), agent.handle)
     assert agent.handle.startswith("weekly-report-")
     assert agent.agent_id == "helper"
-    assert (row["state"], row["sponsor"], row["ownTools"]) == ("on", "Eve Ray", [])
+    assert (row["state"], row["steward"], row["ownTools"]) == ("on", "Eve Ray", [])
     assert row["canWrite"] is True
     assert row["limits"] == {"runUsd": None, "dayUsd": None}
 
@@ -47,7 +47,7 @@ def test_an_amount_a_new_agent_starts_with_is_sent_as_the_row_holds_it(
     monkeypatch.setattr(
         DeskPolicy,
         "new_agent",
-        lambda self, request: DeskAgent(sponsor=request.user, charter_run_usd=amount),
+        lambda self, request: DeskAgent(steward=request.user, charter_run_usd=amount),
     )
 
     assert answered(send(editor, "post", DRAFT), 201)["limits"]["runUsd"] == "0.1000"
@@ -73,7 +73,7 @@ def test_who_may_not_create_is_told_so_and_refused(
     member: Any, editor: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def waits(self: Any, request: HttpRequest) -> DeskAgent:
-        return DeskAgent(sponsor=request.user)
+        return DeskAgent(steward=request.user)
 
     def refused(user: Any) -> None:
         assert answered(send(user))["canCreate"] is False
@@ -95,7 +95,7 @@ def test_an_async_new_agent_is_named_in_the_log(
     editor: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def waits(self: Any, request: HttpRequest) -> DeskAgent:
-        return DeskAgent(sponsor=request.user)
+        return DeskAgent(steward=request.user)
 
     monkeypatch.setattr(DeskPolicy, "new_agent", waits)
     answered(send(editor))
@@ -128,7 +128,7 @@ def test_a_create_nobody_answers_for_is_a_conflict(
 ) -> None:
     monkeypatch.setattr(DeskPolicy, "new_agent", lambda self, request: DeskAgent())
 
-    assert answered(send(editor, "post", DRAFT), 409)["code"] == "needs_sponsor"
+    assert answered(send(editor, "post", DRAFT), 409)["code"] == "needs_steward"
     assert _stored() == []
 
 
@@ -291,7 +291,7 @@ def test_a_refusal_without_words_still_says_something(
         (ValidationError("no"), ValidationError),
     ],
 )
-@pytest.mark.parametrize("hook", ["sponsor_name", "row_extras"])
+@pytest.mark.parametrize("hook", ["steward_name", "row_extras"])
 def test_a_write_that_was_saved_is_never_answered_as_refused(
     editor: Any, monkeypatch: pytest.MonkeyPatch, hook: str, error: Any, raised: Any
 ) -> None:

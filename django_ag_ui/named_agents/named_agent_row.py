@@ -10,7 +10,9 @@ from django_spec_agents.utils import is_unawaited
 from django_ag_ui.named_agents.utils import MAX_TEXT_LENGTHS, admits
 from django_ag_ui.widgets.utils import person_name
 
-_UNSPONSORED = "No one may answer for it now."
+_NOBODY_ANSWERS = "No one may answer for it now."
+# A reason saved before django-spec-agents 0.83.0 says "sponsor".
+_NAMING_THE_STEWARD = tuple(f" is its {word}. {_NOBODY_ANSWERS}" for word in ("steward", "sponsor"))
 _STOPPED = ("Its own work was stopped", "Its own work failed too often in a row")
 
 
@@ -35,8 +37,8 @@ def named_agent_row(
     shown = _text(agent.shown_name())
     if shown != (texts["name"] or agent.handle):
         row["shownName"] = shown
-    if sponsor := _sponsor(policy, request, agent):
-        row["sponsor"] = sponsor
+    if steward := _steward(policy, request, agent):
+        row["steward"] = steward
     if can_write:
         row["limits"] = {
             "runUsd": _amount(agent.charter_run_usd),
@@ -57,24 +59,24 @@ def _state(agent: Any) -> str:
 
 
 def _paused_reason(agent: Any, *, in_full: bool) -> str:
-    """What django-spec-agents wrote may name the sponsor as ``str()`` does, or quote a limit."""
+    """What django-spec-agents wrote may name the steward as ``str()`` does, or quote a limit."""
     reason = _text(agent.paused_reason)
-    if reason.endswith(f" is its sponsor. {_UNSPONSORED}"):
-        return _UNSPONSORED
+    if reason.endswith(_NAMING_THE_STEWARD):
+        return _NOBODY_ANSWERS
     if in_full:
         return reason
     return next((f"{said}." for said in _STOPPED if reason.startswith(f"{said}:")), reason)
 
 
-def _sponsor(policy: Any, request: HttpRequest, agent: Any) -> str:
+def _steward(policy: Any, request: HttpRequest, agent: Any) -> str:
     """Never the user name where the policy's hook says nothing: it may be an email address."""
-    hook = getattr(policy, "sponsor_name", None)
-    if agent.sponsor is None:
+    hook = getattr(policy, "steward_name", None)
+    if agent.steward is None:
         return ""
     if hook is None:
-        return person_name(agent.sponsor)
+        return person_name(agent.steward)
     answer = hook(request, agent)
-    return "" if is_unawaited(policy, "sponsor_name", answer) else _text(answer).strip()
+    return "" if is_unawaited(policy, "steward_name", answer) else _text(answer).strip()
 
 
 def _extras(policy: Any, request: HttpRequest, agent: Any) -> dict[str, Any]:
