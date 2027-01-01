@@ -16,7 +16,6 @@ from django_spec_agents.persistence.django_session_conversation_store import (
     DjangoSessionConversationStore,
 )
 from django_spec_agents.persistence.null_conversation_store import NullConversationStore
-from django_spec_agents.persistence.scoped_conversation_store import ScopedConversationStore
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 from django_spec_agents.persistence.types.run_store import RunStore
@@ -279,7 +278,7 @@ class AnswersServer(AGUIServer):
         return patterns
 
     def _session_store_warnings(self) -> list[CheckMessage]:
-        if not _in_session(self._host_conversations):
+        if not self._in_session(self._host_conversations):
             return []
         return [
             CheckWarning(
@@ -368,13 +367,6 @@ class _AnswerEventsView(EventsView):
         if not await self._conversations.wrote(thread_id, run_id, request=request):
             return Conversation(thread_id)
         return await super()._stored(request, thread_id, run_id)
-
-
-def _in_session(store: object) -> bool:
-    """Whether ``store`` writes to the session, also under the scope the docs put over it."""
-    while isinstance(store, ScopedConversationStore):
-        store = getattr(store, "_inner", None)
-    return isinstance(store, DjangoSessionConversationStore)
 
 
 @dataclass

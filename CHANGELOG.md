@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A system check, `django_ag_ui.W003`, warns of an `AGUIServer` on a `DjangoSessionConversationStore`**, also under a
+  `ScopedConversationStore`. Such a mount keeps no thread: a run saves while its response streams, after Django has saved
+  the session, so `threads/` does not list it and `threads/<id>/` answers 404. The store is unchanged and no mount is
+  refused, but **`manage.py check --fail-level WARNING` fails on such a mount** until the store is changed, for example
+  to `DefaultConversationStore`, or `django_ag_ui.W003` is silenced in `SILENCED_SYSTEM_CHECKS`. A subclass of
+  `AGUIServer` is warned of too; `AnswersServer` keeps its own `django_ag_ui.W002`. The examples on the configuration
+  page use `DefaultConversationStore`.
+
 ### Fixed
 
 - **A connector its policy gives an `unavailable_reason` for is no longer listed by a save.** A `PUT connectors/<id>/`

@@ -199,6 +199,11 @@ the searches of `mentions/` via `mentions_throttle=`. See
 
 ::: django_ag_ui.ScopedConversationStore
 
+!!! warning "It does not keep a chat's threads"
+    A run saves after Django has saved the session, so its thread is gone after the run,
+    within the same browser session too. See
+    [Configuration](configuration.md#the-session-store-does-not-keep-a-chats-threads).
+
 ::: django_ag_ui.DjangoSessionConversationStore
 
 ::: django_ag_ui.ModelConversationStore

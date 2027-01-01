@@ -129,11 +129,11 @@ the persistence stores, and the MCP bridge.
 - **Audit boundary** — an `AuditLogger` Protocol (`Null` / `Logging` shipped,
   your own passed as `audit_logger=`) records every server-side tool call.
 - **Opt-in conversation persistence** — a `ConversationStore` Protocol with a
-  no-op default, a session-backed store, and an abstract model-backed base.
+  no-op default, a ready-made model-backed store, and an abstract base for your own.
 - **Thread history** — the store can `list` and `rename` a user's threads, and a
   `ThreadsView` served at `<prefix>threads/` (mounted by `AGUIServer` when a store
   is active) backs a chat-history drawer (owner-scoped GET list / GET messages / PATCH
-  rename / DELETE). An opt-in `django_ag_ui.contrib.store` app ships a ready-made
+  rename / DELETE). An opt-in `django_spec_agents.contrib.store` app ships a ready-made
   durable model + `DefaultConversationStore` (add it to `INSTALLED_APPS` and
   `migrate`); the base package still ships no model.
 - **File uploads** — an `AttachmentStore` Protocol (owner-scoped, off by default)
