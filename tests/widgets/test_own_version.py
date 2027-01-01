@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from django_ag_ui.widgets import widget_reader, widget_updater
 from tests.widgetapp.models import OwnerWidgetPolicy, Widget
 from tests.widgetapp.people import SURFACE, Orders, asking, person, read, saved, send, serve
 from tests.widgets.test_updating import (
@@ -33,9 +34,9 @@ def _empty_cache() -> None:
     cache.clear()
 
 
-async def reading(user: Any, widget: Any, include: str = "both") -> dict[str, Any]:
+async def reading(user: Any, widget: Any, include: str = "both", **posted: Any) -> dict[str, Any]:
     """What ``read_widget`` answers ``user`` in a chat about ``widget``."""
-    return json.loads(results(await Chat(user, widget, READING).ask(include))["w-1"])
+    return json.loads(results(await Chat(user, widget, READING).ask(include, **posted))["w-1"])
 
 
 def rights(answer: dict[str, Any]) -> dict[str, Any]:
@@ -80,6 +81,16 @@ async def test_who_may_save_nothing_is_not_told_of_a_widget_of_their_own() -> No
     assert rights(answer) == {"mayChange": False, "maySaveOwn": False}
 
 
+@pytest.mark.parametrize("include", ["widget", "everything"])
+async def test_a_reading_of_more_than_the_data_says_what_they_may_not_do(include: str) -> None:
+    ana, bob = await person("ana"), await person("bob")
+    shared = await saved(ana, {"total": 30}, scope="shared", recipe=BOUND)
+
+    answer = await reading(bob, shared, include)
+
+    assert rights(answer) == {"mayChange": False, "maySaveOwn": True}
+
+
 async def test_a_reading_of_the_data_alone_asks_nobody_who_may_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -108,6 +119,56 @@ async def test_a_policy_that_denies_a_write_by_raising_ends_no_reading(
 
     assert rights(answer) == {"mayChange": False, "maySaveOwn": denied == "the saved widget"}
     assert "a reason" not in json.dumps(answer)
+
+
+@pytest.mark.parametrize("fails", ["the saved widget", "a new one"])
+async def test_rights_that_cannot_be_read_leave_the_reading_whole(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fails: str
+) -> None:
+    ana, asked_saved = await person("ana"), []
+    widget = await saved(ana)
+    whole = await reading(ana, widget)
+
+    def can_write(self: Any, request: Any, asked: Any) -> bool:
+        if asked.pk is not None:
+            asked_saved.append(asked)
+        # The saved widget is asked about to offer the update first, and by the reading second.
+        if (asked.pk is None and fails == "a new one") or (
+            len(asked_saved) == 2 and fails == "the saved widget"
+        ):
+            raise ValueError("a reason nobody else may see")
+        return False
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", can_write)
+
+    assert await reading(ana, widget, thread="t2", run="r2") == whole
+    (logged,) = [r.getMessage() for r in caplog.records if r.name == widget_reader.__name__]
+    assert str(widget.pk) in logged and "ValueError" in logged
+    assert "a reason" not in caplog.text
+
+
+async def test_a_refusal_is_plain_where_their_own_rights_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ana = await person("ana")
+    widget = await saved(ana, {"total": 30}, scope="shared", recipe=BOUND)
+    talk = Chat(ana, widget, *steps(widget))
+    assert len(cards(await talk.ask())) == 1
+    before = await stored(widget)
+
+    def can_write(self: Any, request: Any, asked: Any) -> bool:
+        if asked.pk is None:
+            raise ValueError("a reason nobody else may see")
+        return False
+
+    monkeypatch.setattr(OwnerWidgetPolicy, "can_write", can_write)
+    said = results(await talk.answer())["u-1"]
+
+    assert said == "The person you are talking to may not change this widget."
+    assert await stored(widget) == before
+    (logged,) = [r.getMessage() for r in caplog.records if r.name == widget_updater.__name__]
+    assert str(widget.pk) in logged and "ValueError" in logged
+    assert "a reason" not in caplog.text
 
 
 @pytest.mark.parametrize("may_save", [True, False])

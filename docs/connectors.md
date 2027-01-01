@@ -186,9 +186,13 @@ so does a write that is already saved. Catch your own failure, and return a text
 - A `PUT` would list the server when it [adds an always-allow](#the-editor), or when any of its
   tools carries `viewUri`, `null` included, or `"appOnly": true`. It is refused whole, also where
   it only takes tools away or renames: send such a save without those two keys.
-- Removing it, turning it off, signing out and any other `PUT` are not refused, so tools and
-  always-allows can still be taken away. `callback/` does not ask, so a sign-in already under way
-  completes.
+- The checks on the body come first. `can_always_allow` is asked about every tool sent with
+  `alwaysAllowed: true`, one already always allowed too, so a refusal is a `403` on `tools` in place
+  of the `409`, also where the `PUT` only drops another tool: send the refused one as
+  `alwaysAllowed: false` to take that away.
+- Removing it, turning it off, signing out and any other `PUT` that passes those checks are not
+  refused, so tools and always-allows can still be taken away. `callback/` does not ask, so a
+  sign-in already under way completes.
 - A run leaves it out, as it does a disabled one, and a reason given during a run refuses the
   next call to it. Neither tells the model the text.
 - Reading a view of it, or a view calling its tool, answers

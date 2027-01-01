@@ -32,6 +32,7 @@ from typing_extensions import TypedDict
 
 from django_ag_ui.agent.publish_invalidation import publish_invalidation
 from django_ag_ui.agent.resource_invalidation import WIDGETS_KEY
+from django_ag_ui.agent.type_names import type_names
 from django_ag_ui.widgets.find_drawn_surfaces import find_drawn_surfaces
 from django_ag_ui.widgets.types.drawn_surface import DrawnSurface
 from django_ag_ui.widgets.utils import (
@@ -211,7 +212,14 @@ class WidgetUpdater:
 
     async def _announce(self, request: HttpRequest, written: AbstractWidget) -> None:
         """Once committed; the floor goes first, or a page that refreshes at once has to wait."""
-        await self._refresher.let_one_through(request, written)
+        try:
+            await self._refresher.let_one_through(request, written)
+        except Exception as error:
+            _logger.error(
+                "Widget %r was updated, but its refresh is still held back: %s.",
+                str(written.pk),
+                type_names(error),
+            )
         key = f"{WIDGETS_KEY}/{written.pk}"
         publish_invalidation(WIDGETS_KEY, key, reason="widget_updated")
 
@@ -228,8 +236,7 @@ class WidgetUpdater:
             )
             raise _NotUpdated(WIDGET_REFUSAL) from None
         if not writable:
-            own = _SAVE_OWN if may_save_own(self._policy, request) else ""
-            raise _NotUpdated(_MAY_NOT + own)
+            raise _NotUpdated(_MAY_NOT + self._own_offer(request, asked["widget_id"]))
         _refuse_moved(widget, asked)
         title = asked["title"]
         if title is not None and not (
@@ -237,6 +244,18 @@ class WidgetUpdater:
         ):
             raise _NotUpdated(_BAD_TITLE)
         return widget
+
+    def _own_offer(self, request: HttpRequest, widget_id: str) -> str:
+        """The sentence on saving their own, unless they may not or the policy cannot say."""
+        try:
+            return _SAVE_OWN if may_save_own(self._policy, request) else ""
+        except Exception as error:
+            _logger.warning(
+                "Whether a widget of their own can be saved beside %r is unknown: %s.",
+                widget_id,
+                type_names(error),
+            )
+            return ""
 
     async def _drawn(
         self, ctx: RunContext[Any], request: HttpRequest, thread_id: str, widget_id: str

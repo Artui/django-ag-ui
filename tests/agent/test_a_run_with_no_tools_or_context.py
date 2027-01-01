@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
+from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui import ToolRegistry
 from django_ag_ui.agent.agui_view import DjangoAGUIView
@@ -47,6 +48,20 @@ async def test_the_run_streams_to_its_end(key: str, value: Any) -> None:
     view = DjangoAGUIView(ToolRegistry(), agent_factory=build_test_agent, csrf_exempt=True)
 
     response = await view(_post(_body(key, value)))
+    chunks = [c async for c in response.streaming_content]  # ty: ignore[unresolved-attribute]
+    stream = b"".join(c if isinstance(c, bytes) else c.encode() for c in chunks)
+
+    assert b"RUN_FINISHED" in stream
+    assert b"RUN_ERROR" not in stream
+
+
+@pytest.mark.parametrize(("key", "value"), _SHAPES)
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_the_server_builds_streams_to_its_end(key: str, value: Any) -> None:
+    view = DjangoAGUIView(ToolRegistry(), agent_factory=build_test_agent, csrf_exempt=True)
+    request = _post(_body(key, value))
+
+    response = await view.serve(request, AGUIAdapter.build_run_input(request.body))
     chunks = [c async for c in response.streaming_content]  # ty: ignore[unresolved-attribute]
     stream = b"".join(c if isinstance(c, bytes) else c.encode() for c in chunks)
 

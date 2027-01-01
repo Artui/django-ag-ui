@@ -19,6 +19,7 @@ from pydantic_ai.messages import ModelMessage, ToolCallPart
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
+from django_ag_ui.agent.type_names import type_names
 from django_ag_ui.widgets.utils import (
     READ_WIDGET_TOOL_NAME,
     UPDATE_WIDGET_TOOL_NAME,
@@ -157,13 +158,20 @@ class WidgetReader:
         return answer | await refused(request, widget)
 
     def _refused_rights(self, request: HttpRequest, widget: AbstractWidget) -> dict[str, bool]:
-        """Nothing for who may write the widget, else that and whether they may save another."""
+        """Nothing for who may write the widget or where the policy cannot say, else both keys."""
         try:
-            if may_write(self._policy, request, widget):
-                return {}
-        except PermissionDenied:
-            pass
-        return {"mayChange": False, "maySaveOwn": may_save_own(self._policy, request)}
+            with contextlib.suppress(PermissionDenied):
+                if may_write(self._policy, request, widget):
+                    return {}
+            return {"mayChange": False, "maySaveOwn": may_save_own(self._policy, request)}
+        except Exception as error:
+            _logger.warning(
+                "The rights of person %s on widget %r could not be read: %s.",
+                request.user.pk,
+                str(widget.pk),
+                type_names(error),
+            )
+            return {}
 
 
 def _named_widget(run_input: Any) -> tuple[str, str] | None:

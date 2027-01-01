@@ -13,12 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drawing of the chat as a widget of their own, but the agent did not know, and only said that it could not change the widget. Now
   `read_widget` adds `mayChange: false` and `maySaveOwn` for a person whom `can_write` refuses, and its description tells the
   agent to draw the widget they want from the data tools and to say that they can save it. An `update_widget` call refused
-  for the same reason says so too. For `maySaveOwn` the policy's `can_write` is asked about a new widget that has no
-  content yet, as it already is for the list's `modes`. See
+  for the same reason says so too. Where `can_write` raises anything but `PermissionDenied` while these are asked, the keys
+  or the sentence are left out and the call still answers. For `maySaveOwn` the policy's `can_write` is asked about a new
+  widget that has no content yet, as it already is for the list's `modes`. See
   [Their own version](https://artui.github.io/django-ag-ui/widgets/#their-own-version-of-a-widget-they-may-not-change).
 - **The page hears of a widget the chat updated.** An `update_widget` that was approved and written sends one `ag_ui.invalidate`
   with the keys `widgets` and `widgets/<id>` and the reason `widget_updated`, and one that wrote nothing sends none. The
-  person's next refresh of that widget then passes at once, where an earlier refresh made it a `429`. `WIDGETS_KEY` is
+  person's next refresh of that widget then passes at once, where an earlier refresh made it a `429`; with the cache down
+  the update still answers and the page still hears of it. `WIDGETS_KEY` is
   exported. **Check a page that treats any non-empty `invalidated` list as "refetch only these"**: it gets one after
   an update now, so it no longer refetches everything for that run. The web component's own clock can still hold a
   refresh back. See [Telling the page](https://artui.github.io/django-ag-ui/widgets/#telling-the-page).
@@ -34,12 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A connector its policy gives an `unavailable_reason` for is no longer listed by a save.** A `PUT connectors/<id>/`
   that adds an always-allow, or where a tool carries `viewUri` (`null` included) or `"appOnly": true`, listed the
-  server's tools as usual. It now answers `409` with the reason, sends the server nothing and saves nothing. That covers
-  a save which only takes tools away or renames and still carries either key. One without them is saved as before. See
+  server's tools as usual. It now answers `409` with the reason (unless a check on its body refuses it first), sends the
+  server nothing and saves nothing. That covers a save which only takes tools away or renames and still carries either
+  key. One without them is saved as before. See
   [A connector that may not be used](https://artui.github.io/django-ag-ui/connectors/#a-connector-that-may-not-be-used).
 - **A run whose body sends `tools` or `context` as `null`, or leaves either out, now runs.** AG-UI 1.0 allows
   both, and the endpoint raised `TypeError` on them. A queued start sent that way runs in its worker too.
-  `messages: null` is still refused.
+  `messages: null` is still refused. `DjangoAGUIView.serve` takes a `RunAgentInput` with either as `None` too.
 
 ## [0.148.0] — 2027-01-01
 
