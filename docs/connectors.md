@@ -26,8 +26,11 @@ The libraries hold the shape and the safety; the secrets and the rules are yours
 - **A model**: a subclass of `AbstractConnector` with your tenant relation, whose
   `connector_policy()` returns your `ConnectorPolicy` (`visible`, `can_write`,
   `new_connector`, `can_always_allow`). Personal and team connectors are a policy answer.
-  It may also define `recheck_call`, asked [before each call](#in-a-run), and
-  `unavailable_reason`, [why a connector may not be used](#a-connector-that-may-not-be-used).
+  It may also define `recheck_call`, asked [before each call](#in-a-run),
+  `unavailable_reason`, [why a connector may not be used](#a-connector-that-may-not-be-used), and
+  `can_always_allow_tool`, to
+  [offer "Always allow" for reading tools only](#always-allow-for-reading-tools-only). Each method
+  is sync: one written `async def` never counts as a yes.
 - **A `CredentialStore`**: `get`, `save` and `revoke` a user's credential for a
   connector, and `revoke_all` of a removed connector's. `user` is `None` for a connector's
   shared credential. Nothing ships, not even a development one.
@@ -64,8 +67,9 @@ first: the registry's, the bridge's, the specs', the agent's own toolsets', the 
 tools, `read_attachment` and `render_a2ui`; a connector tool of the same name is left out.
 
 **Every connector call asks.** Each call ends the run on an approval interrupt unless the
-tool is always allowed and both the policy's `can_write` and `can_always_allow` admit the
-caller for that connector. A member who may use but not edit a team connector is asked on
+tool is always allowed and both the policy's `can_write` and `can_always_allow` (or
+[`can_always_allow_tool`](#always-allow-for-reading-tools-only)) admit the caller for that
+connector. A member who may use but not edit a team connector is asked on
 every call, whatever an editor always-allowed. Only the person approves: an approval
 reviewer's or a routine's answer is refused.
 
@@ -104,7 +108,9 @@ the call connects with the connector's one credential rather than the caller's.
 `canAlwaysAllow` is about the call's own tool: whether the caller may always allow it, so a
 card offers "Always allow" only where the save would be taken. It is `false` for a caller
 `can_write` refuses, and otherwise the policy's `can_always_allow`, asked with the server's
-own tool name (`search`, not `linear__search`). A run asks once for each tool it offers from a
+own tool name (`search`, not `linear__search`), or its
+[`can_always_allow_tool`](#always-allow-for-reading-tools-only), asked with the tool as its server
+lists it in this run. A run asks once for each tool it offers from a
 connector the caller may edit, before the model first sees the tools and off the event loop,
 so a policy that queries per tool makes that many queries. A widget's own requests stamp no call
 and do not ask for it. If the policy raises, the error is
@@ -169,6 +175,45 @@ caller within the connector's `view_timeout`. A caller with no credential gets `
 the frame can say "Connect Linear"; [MCP Apps](mcp-apps.md#a-connectors-view) has the rest.
 Views are off by default: a connector tool's view is never read without `views=True`.
 
+## Always allow for reading tools only
+
+`can_always_allow` is given a tool's name, which does not say what the tool does. To decide by the
+tool itself, add `can_always_allow_tool` to your policy:
+
+```python
+class MyPolicy:
+    ...  # visible, can_write and new_connector
+
+    def can_always_allow(self, request, connector, tool_name):
+        return False
+
+    def can_always_allow_tool(self, request, connector, tool):
+        return tool.read_only is True
+```
+
+`tool` is a `django_spec_agents.connectors.ApprovedTool`. The method is asked in place of
+`can_always_allow`, which the policy still defines, and after `can_write`. It admits a tool only by
+answering `True` itself. `read_only` is the server's own claim, its `readOnlyHint`; it is `None` for
+an approval that recorded none, so test `is True`.
+
+Which tool the method is given depends on who asks:
+
+| Asked for | `tool` is |
+| --- | --- |
+| `canAlwaysAllow` in [the test](#the-editor) and on a run's call | the tool as the server lists it now, approved before or not |
+| A `PUT` that always allows a tool anew, or sends it with `viewUri` | the tool as the server lists it during the save |
+| A `PUT` that sends a stored always-allow back without `viewUri` | the stored entry, and the server is not called for it |
+| A run, when it starts and, in a policy without `recheck_call`, before each call | the stored entry; a tool with none asks |
+
+So a first review offers *Always allow* for a reading tool before anything is approved, and a tool
+that was approved as reading and now writes is no longer offered it. A tool that begins to write
+between the test and the save is refused by the save.
+
+A refusal is a `403` on `tools` and nothing of the `PUT` is stored. That includes an always-allow
+stored before you added the method: a tool it no longer admits asks in a run, and a `PUT` that sends
+it back with `alwaysAllowed: true` is refused, also where the person only meant to change another
+tool. They send it with `alwaysAllowed: false` once.
+
 ## A connector that may not be used
 
 A policy may say in words why a connector the caller sees cannot be used, a plan that has
@@ -186,7 +231,9 @@ so does a write that is already saved. Catch your own failure, and return a text
 - A `PUT` would list the server when it [adds an always-allow](#the-editor), or when any of its
   tools carries `viewUri`, `null` included, or `"appOnly": true`. It is refused whole, also where
   it only takes tools away or renames: send such a save without those two keys.
-- The checks on the body come first. `can_always_allow` is asked about every tool sent with
+- The checks on the body come first. A policy with
+  [`can_always_allow_tool`](#always-allow-for-reading-tools-only) is asked after the server is
+  listed, so there the `409` comes before its `403`. Without that method, `can_always_allow` is asked about every tool sent with
   `alwaysAllowed: true`, one already always allowed too, so a refusal is a `403` on `tools` in place
   of the `409`, also where the `PUT` only drops another tool: send the refused one as
   `alwaysAllowed: false` to take that away.
@@ -288,7 +335,8 @@ message and no traceback, since either can quote a URL that holds a key.
 `{"name", "schemaHash", "allowed", "alwaysAllowed"}` and, to approve its view, the Test
 row's `"viewUri"` (a string or `null`): `allowed` ones become the allow-list and
 `alwaysAllowed` ones the stored always-allow answer. An `alwaysAllowed` tool the policy's
-`can_always_allow` refuses is a `403` on `tools`. A `viewUri` that is neither a string nor
+`can_always_allow` or [`can_always_allow_tool`](#always-allow-for-reading-tools-only) refuses is a
+`403` on `tools`. A `viewUri` that is neither a string nor
 `null` is a `400` on `tools`. A tool left out of the review leaves the run.
 An `appTools` row is sent back with `"appOnly": true` and its `viewUri`; `appOnly` is a
 boolean, and an `appOnly` tool with `alwaysAllowed` is a `400` on `tools`.
@@ -330,7 +378,8 @@ older does not send it, so there the tool goes on asking until it is saved from 
 whose `PUT` carries `viewUri`. **Any save of that screen renews**: a tool sent with both `viewUri`
 and `alwaysAllowed` gets the hint listed now, also where the person came to change another tool.
 The answer does not say so, and that includes a tool the server stopped calling read-only between
-the Test and the save: it goes on running without asking.
+the Test and the save: it goes on running without asking, unless the policy's
+[`can_always_allow_tool`](#always-allow-for-reading-tools-only) refuses a tool that writes.
 
 When the server cannot be listed, the save fails as the test does (`409` `needs_sign_in`, `422`
 `refused`, `502` `unreachable`), within the connector's call deadline. Nothing is saved when
@@ -444,7 +493,7 @@ its traceback. Each is an `ERROR` on the `django_ag_ui.connectors` logger:
 | `callback/` | `Connector <id> callback failed: <error>.` |
 | reading or refreshing a credential, for the list, the editor or its test | `The credential of connector <id> could not be read: <error>.` |
 | `view_connect_domains`, in a run | `The view domains of connector <id> could not be read: <error>.` |
-| `can_always_allow`, in a run | `Whether <tool> of connector <name> may be always allowed could not be read: <error>.` |
+| `can_always_allow` or `can_always_allow_tool`, for a call's `canAlwaysAllow` | `Whether <tool> of connector <name> may be always allowed could not be read: <error>.` |
 
 `<error>` is the class names of the exception, its causes and a group's members, then the file
 and line the exception itself was raised at, which can be inside a library your code calls:

@@ -61,6 +61,13 @@ class _Policy(TenantConnectorPolicy):
         return super().can_always_allow(request, connector, tool_name)
 
 
+class _ByTool(_Policy):
+    """Asked about the tool itself, by its stored entry."""
+
+    def can_always_allow_tool(self, request: Any, connector: Any, tool: Any) -> bool:
+        return True
+
+
 class _Rechecking(_Policy):
     """Answers each call itself, reading the database, which raises on the event loop."""
 
@@ -221,6 +228,24 @@ async def test_what_else_changes_during_a_run_stops_the_next_call(
     assert sent == ["Linear"]
     for result, reason in zip(results[1:], told, strict=True):
         assert reason in result
+
+
+def _unapprove() -> None:
+    """The always-allow stays stored, with no entry left that says what was approved."""
+    TenantConnector.objects.filter(name="Linear").update(approved_tools=[])
+
+
+@pytest.mark.parametrize(
+    ("policy", "called"), [(_Policy, ["Linear", "Linear"]), (_ByTool, ["Linear"])]
+)
+async def test_an_approval_removed_during_a_run_asks_only_a_policy_that_reads_the_tool(
+    monkeypatch: pytest.MonkeyPatch, policy: Any, called: list[str]
+) -> None:
+    """A policy with no `can_always_allow_tool` is not to look as if it had one."""
+    _, sent = await _run(
+        monkeypatch, policy(), ("linear__search", _nothing), ("linear__search", _unapprove)
+    )
+    assert sent == called
 
 
 async def test_a_recheck_call_is_asked_before_each_call_in_place_of_the_three(

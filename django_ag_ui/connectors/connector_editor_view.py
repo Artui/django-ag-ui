@@ -13,13 +13,20 @@ from django.http.response import HttpResponseBase
 from django_spec_agents.connectors import (
     ApprovedTool,
     ConnectorUrlRefusedError,
+    connector_can_always_allow,
     connector_credential,
     connector_unavailable_reason,
     credential_user,
     delete_connector,
     snapshot_tool,
 )
-from django_spec_agents.utils import AuthorizePredicate, GetUser, aauthorize, auth_error_response
+from django_spec_agents.utils import (
+    AuthorizePredicate,
+    GetUser,
+    aauthorize,
+    auth_error_response,
+    sync_answer,
+)
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.describe_error import describe_error
@@ -120,7 +127,7 @@ class ConnectorEditorView:
             await refuse(self._policy, request, connector)
             live = await self._server_tools(request, connector)
         await sync_to_async(self._update, thread_sensitive=True)(
-            connector, body, tools, live, yeses
+            request, connector, body, tools, live, yeses
         )
         return JsonResponse(await self._entry(request, connector))
 
@@ -180,7 +187,7 @@ class ConnectorEditorView:
     def _writable(self, request: HttpRequest) -> list[Any]:
         """Every connector the caller sees that ``can_write`` admits: the only ones it may touch."""
         visible = self._policy.visible(request)
-        return [row for row in visible if self._policy.can_write(request, row)]
+        return [row for row in visible if sync_answer(self._policy.can_write(request, row))]
 
     def _create(self, request: HttpRequest) -> Any:
         body = json_object(request)
@@ -192,7 +199,7 @@ class ConnectorEditorView:
         stored = isinstance(user, get_user_model()) and not user._state.adding
         if connector.created_by_id is None and stored:
             connector.created_by = user
-        if not self._policy.can_write(request, connector):
+        if not sync_answer(self._policy.can_write(request, connector)):
             raise ConnectorRequestError("You may not add this connector.", status=403)
         _clean(connector)
         connector.save()
@@ -201,7 +208,7 @@ class ConnectorEditorView:
     def _reviewed(
         self, request: HttpRequest, connector: Any, body: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """The PUT's tools, once every rule that needs no server has passed."""
+        """The PUT's tools, by the rules that need no server; `_update` asks about a tool itself."""
         if "url" in body and body["url"] != connector.url:
             raise ConnectorRequestError(
                 "A connector's URL cannot change: remove it and add it again.", field="url"
@@ -221,26 +228,39 @@ class ConnectorEditorView:
             if tool["alwaysAllowed"] and tool["name"] in app_only:
                 message = f"{tool['name']} is only for a view to call: it cannot be always allowed."
                 raise ConnectorRequestError(message, field="tools")
-            if tool["alwaysAllowed"] and not self._policy.can_always_allow(
-                request, connector, tool["name"]
-            ):
-                raise ConnectorRequestError(
-                    f"You may not always allow {tool['name']}.", status=403, field="tools"
-                )
+            if tool["alwaysAllowed"] and not _asks_by_tool(self._policy):
+                sent = ApprovedTool(tool["name"], tool["schemaHash"])
+                self._refuse_always_allow(request, connector, sent)
         return tools
+
+    def _refuse_always_allow(
+        self, request: HttpRequest, connector: Any, tool: ApprovedTool
+    ) -> None:
+        """A `403` unless the policy admits it; the caller has passed `can_write` by now."""
+        if not connector_can_always_allow(self._policy, request, connector, tool):
+            message = f"You may not always allow {tool.name}."
+            raise ConnectorRequestError(message, status=403, field="tools")
 
     def _update(
         self,
+        request: HttpRequest,
         connector: Any,
         body: dict[str, Any],
         tools: list[dict[str, Any]],
         live: list[ToolDefinition],
         yeses: set[str],
     ) -> None:
-        connector.name = _text(body, "name")
         read = tuple(getattr(connector, field) for field in _REVIEWED_FIELDS)
-        held = connector.get_approved_tools()
-        connector.set_approved_tools(_approve(held, tools, live, yeses))
+        offered = {tool_def.name: snapshot_tool(tool_def) for tool_def in live}
+        approved = _approve(connector.get_approved_tools(), tools, offered, yeses)
+        if _asks_by_tool(self._policy):
+            # Before `connector` is changed: the policy may read what is stored on it.
+            for tool, entry in zip(tools, approved, strict=True):
+                if tool["alwaysAllowed"]:
+                    judged = offered[entry.name] if entry.name in yeses else entry
+                    self._refuse_always_allow(request, connector, judged)
+        connector.name = _text(body, "name")
+        connector.set_approved_tools(approved)
         connector.allowed_tools = sorted(t["name"] for t in tools if t["allowed"])
         connector.always_allowed_tools = sorted(t["name"] for t in tools if t["alwaysAllowed"])
         _clean(connector, updates=True)
@@ -287,12 +307,16 @@ class ConnectorEditorView:
                     "alwaysAllowed": tool_def.name in always
                     and not _always_allow_ended(held, snapshot),
                     "canAlwaysAllow": not snapshot.app_only
-                    and self._policy.can_always_allow(request, connector, tool_def.name),
+                    and connector_can_always_allow(self._policy, request, connector, snapshot),
                 }
             )
         offered = {tool_def.name for tool_def in tools}
         removed = sorted(set(approved) - offered)
         return {"tools": listed, "appTools": app_tools, "removed": removed}
+
+
+def _asks_by_tool(policy: Any) -> bool:
+    return getattr(policy, "can_always_allow_tool", None) is not None
 
 
 def _log_unread_credential(connector: Any, error: Exception) -> None:
@@ -330,11 +354,10 @@ def _new_yeses(connector: Any, tools: list[dict[str, Any]]) -> set[str]:
 def _approve(
     held: tuple[ApprovedTool, ...],
     tools: list[dict[str, Any]],
-    live: list[ToolDefinition],
+    offered: dict[str, ApprovedTool],
     yeses: set[str],
 ) -> list[ApprovedTool]:
     """An echo of `viewUri` or `appOnly` stores the listing's entry, a new yes its hint alone."""
-    offered = {tool_def.name: snapshot_tool(tool_def) for tool_def in live}
     kept = {(entry.name, entry.schema_hash): entry for entry in held}
     approved = []
     for tool in tools:
