@@ -718,7 +718,9 @@ wake then hands the model ride the run's enqueued-messages activity, and each of
 entries carries the `metadata` its part was built with: `origin` is `"task_output"` for a
 child's report or `"task_question"` for its question, and `task` names it (`taskId`,
 `threadId`, `agentName`, `outcome` on a report, `questionId` on a question, and `body`, the
-plain text). The entry's `content` stays in the framed form the model saw:
+plain text). `agentName` is the id of the mount that ran the child. A child that acts as a
+[named agent](mentions.md#agents-under), or that one started, also has `agentHandle` and `shownName` where the agent
+has a name of its own. The entry's `content` stays in the framed form the model saw:
 
 ```json
 {"role": "user", "content": "<task_output …>all done</task_output>",

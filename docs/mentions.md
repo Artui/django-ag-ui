@@ -145,9 +145,12 @@ the name and `delegate_to` takes the handle:
 ```
 
 The name is read again on each run, so a renamed agent is told by its present name. The description
-is for the menu and is not told. The receipt of the handed-over task and the agent's report come from
-django-spec-agents: the receipt names the agent by its handle, and the report by the id of the mount
-that ran it.
+is for the menu and is not told.
+
+**The task and its report carry the name too**, where it says more than the handle. The receipt that
+`delegate_to` answers has `handle` and `shown_name`, and the report's `task` metadata has `agentHandle` and
+`shownName` beside `agentName`, which stays the id of the mount that ran it. An agent without a name of its own
+has neither `shown_name` nor those two keys. See [the metadata of a report](detached-runs.md#a-message-no-user-wrote-says-where-it-came-from).
 
 **A mentioned agent is one the run may ask.** The handles that resolved become
 `ctx.deps.mentioned_agents`, and django-spec-agents' `DelegationToolset` offers its tool
