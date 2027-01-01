@@ -40,6 +40,11 @@ class _Conversations(DefaultConversationStore):
         if not self._worker.killed or is_start_save(conversation):
             return await super().save(conversation, **options)
 
+    async def save_existing(self, conversation: Any, **options: Any) -> bool:
+        if self._worker.gone or (self._worker.killed and not is_start_save(conversation)):
+            return True
+        return await self._save_existing_offered(conversation, **options)
+
 
 class _Steps(DefaultStepStore):
     def __init__(self, worker: KilledWorker, request: Any) -> None:

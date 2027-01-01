@@ -21,16 +21,30 @@ from django_ag_ui.persistence.utils import messages_to_jsonable
 from django_ag_ui.persistence.with_saved_run import with_saved_run
 
 _NOT_ITS_END = "the thread does not end on that run"
+# A post that another write overtook is judged again, so the same post sent twice is stored once.
+_TRIES = 3
+
+_Read = Callable[[], Awaitable[tuple[Conversation | None, ThreadRunState | None]]]
 
 
 async def store_stop(
     store: ConversationStore,
     thread_id: str,
     post: StopPost,
-    read: Callable[[], Awaitable[tuple[Conversation | None, ThreadRunState | None]]],
+    read: _Read,
     *,
     request: HttpRequest,
 ) -> JsonResponse:
+    for _ in range(_TRIES):
+        answer = await _stored_once(store, thread_id, post, read, request)
+        if answer is not None:
+            return answer
+    return _refused(409, thread_id, _NOT_ITS_END)
+
+
+async def _stored_once(
+    store: ConversationStore, thread_id: str, post: StopPost, read: _Read, request: HttpRequest
+) -> JsonResponse | None:
     stored, state = await read()
     if stored is None:
         return JsonResponse({"error": "not found"}, status=404)
@@ -55,14 +69,18 @@ async def store_stop(
         saved = Conversation(
             thread_id, messages_to_jsonable(messages), owner_id=saved_owner(request)
         )
-        # Read again last: a save makes a deleted thread anew, and overwrites what a run saved.
-        stored, state = await read()
-        if stored is None:
+        # Read again last: a run may hold the thread by now, and a plain save overwrites it.
+        latest, state = await read()
+        if latest is None:
             return JsonResponse({"error": "not found"}, status=404)
-        _, now = split_saved_run(read_row(stored))
+        _, now = split_saved_run(read_row(latest))
         if now is None or now.run_id != post.run_id or not ends_on_run(now, state):
             return _refused(409, thread_id, _NOT_ITS_END)
-        await store.save(saved, request=request)
+        save_existing = getattr(store, "save_existing", None)
+        if not callable(save_existing):
+            await store.save(saved, request=request)
+        elif not await save_existing(saved, request=request, unchanged_since=stored):
+            return None
     stopped = {"run_id": post.run_id, **post.stop.content()}
     return JsonResponse({"thread_id": thread_id, "stopped": stopped})
 

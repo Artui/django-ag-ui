@@ -37,6 +37,7 @@ from tests.agent.test_replay_head import _Client
 from tests.agent.test_resumed_history_through_the_view import _frames, _user
 from tests.agent.worker_queue import WorkerQueue
 from tests.authed_request_factory import AuthedAsyncRequestFactory, authenticated_user
+from tests.patch_saves import patch_saves
 from tests.stored_messages import load_messages, load_row, save_messages
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -67,7 +68,6 @@ class _Chat:
             ToolRegistry(),
             model=FunctionModel(stream_function=self._stream),
             csrf_exempt=True,
-            conversation_store=DefaultConversationStore(),
             toolsets=[
                 FunctionToolset(
                     [
@@ -77,7 +77,7 @@ class _Chat:
                 )
             ],
             config=build_ag_ui_config(heartbeat_seconds=0, run_timeout_seconds=300),
-            **stores,
+            **{"conversation_store": DefaultConversationStore(), **stores},
         )
 
     async def _stream(self, messages: list[ModelMessage], _info: Any) -> Any:
@@ -621,24 +621,24 @@ async def test_a_call_left_open_with_no_prompt_since_takes_no_result() -> None:
 
 
 async def test_the_thread_keeps_the_owner_a_run_gives_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    load, save = DefaultConversationStore.load, DefaultConversationStore.save
+    load = DefaultConversationStore.load
     owners: list[str | None] = []
 
     async def loads(self: Any, thread_id: str, *, request: Any) -> Any:
         stored = await load(self, thread_id, request=request)
         return stored and replace(stored, owner_id=None)
 
-    async def saves(self: Any, conversation: Conversation, *, request: Any) -> None:
+    async def saves(save: Any, conversation: Conversation, **options: Any) -> Any:
         owners.append(conversation.owner_id)
-        await save(self, conversation, request=request)
+        return await save(conversation, **options)
 
     monkeypatch.setattr(DefaultConversationStore, "load", loads)
-    monkeypatch.setattr(DefaultConversationStore, "save", saves)
+    patch_saves(monkeypatch, saves)
     chat = _Chat()
     await chat.met_the_limit()
     await chat.stop(_RESULT)
 
-    assert {*owners} == {"1"}
+    assert owners == ["1", "1"]
 
 
 async def test_a_replay_that_follows_the_run_ends_with_the_stored_results() -> None:

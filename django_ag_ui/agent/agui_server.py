@@ -1110,16 +1110,37 @@ class AGUIServer:
         # routine_id: test_a_firing_names_its_routine_on_its_thread_and_later_runs_keep_it
         if parent is None and lineage is None and routine_id is None:
             return conversation
+
+        def linked(thread: Conversation) -> Conversation:
+            return dataclasses.replace(
+                thread,
+                parent=parent or thread.parent,
+                lineage=lineage or thread.lineage,
+                routine_id=routine_id or thread.routine_id,
+            )
+
+        if conversation is not None:
+            links = {"parent": parent, "lineage": lineage, "routine_id": routine_id}
+            given = dataclasses.replace(conversation, **links)
+            if await self._save_link(request, conversation, given, linked(conversation)):
+                return linked(conversation)
+            now = await store.load(thread_id, request=request)
+            conversation = now or dataclasses.replace(conversation, messages=[])
         if conversation is None:
             conversation = Conversation(thread_id, messages=[], owner_id=owner_id_for(request))
-        linked = dataclasses.replace(
-            conversation,
-            parent=parent or conversation.parent,
-            lineage=lineage or conversation.lineage,
-            routine_id=routine_id or conversation.routine_id,
-        )
+        await store.save(linked(conversation), request=request)
+        return linked(conversation)
+
+    async def _save_link(
+        self, request: HttpRequest, read: Conversation, given: Conversation, linked: Conversation
+    ) -> bool:
+        """Save the links ``given``; those ``linked`` adds would undo an unlink since ``read``."""
+        store = self._conversation_store
+        save_existing = getattr(store, "save_existing", None)
+        if callable(save_existing):
+            return await save_existing(given, request=request, unchanged_since=read)
         await store.save(linked, request=request)
-        return linked
+        return True
 
     async def request_cancel(self, thread_id: str, *, request: HttpRequest) -> bool:
         """Record a cancel for the thread's live run, for its owner to act on."""
