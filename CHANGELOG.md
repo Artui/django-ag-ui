@@ -80,6 +80,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sync, and the coroutine that an `async def` returns is truthy, so the editor, the list, the sign-in of a shared
   credential and a run's `editable` and `canAlwaysAllow` took it for a yes. Now it is a no. If a policy of yours has
   one of them as `async def`, make it a plain `def`: until then nobody may edit a connector, or always allow a tool.
+- **A conversation whose page met its limit is no longer listed as waiting.** When the page stored the last results with
+  `PATCH threads/<id>/`, the thread of a detached run stayed `waiting` in `threads/`, with an `interrupts` entry for each call,
+  though nobody had anything to answer. Now a call whose result is stored leaves the list, and with none left the thread is
+  `idle`. `stopped` on the thread, the same post sent again and a resume of that run work as before, and of two resumes
+  one runs. With `DefaultRunStore` you owe nothing. A run store of your own needs django-spec-agents' optional
+  `settle_waiting`, and without it the thread is listed as before. A thread that was stored before you upgrade stays listed
+  until its next run. See
+  [A run that met the page's limit](https://artui.github.io/django-ag-ui/concepts/#a-run-that-met-the-pages-limit).
 
 ## [0.150.0] — 2027-01-01
 

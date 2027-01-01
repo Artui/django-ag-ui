@@ -68,6 +68,7 @@ from pydantic_ai.ui._adapter import pending_tool_calls
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from django_ag_ui.agent.agent_session import AgentSession
+from django_ag_ui.agent.answers_its_page_calls import answers_its_page_calls
 from django_ag_ui.agent.approved_calls import approved_calls
 from django_ag_ui.agent.as_last_held import as_last_held
 from django_ag_ui.agent.asked_again import asked_again
@@ -128,6 +129,7 @@ from django_ag_ui.agent.utils import (
     left_open,
     parked_run,
     posted_a2ui_catalog,
+    settled_run,
     without_answered_by,
 )
 from django_ag_ui.agent.waiting_approvals import waiting_approvals
@@ -370,7 +372,7 @@ class DjangoAGUIView:
             return refused
         try:
             run_input = await self._with_stopped_results(request, run_input, resume_from)
-            parked = await self._resume_parked(request, resume_from, run_input.thread_id)
+            parked = await self._resume_parked(request, resume_from, run_input)
             ready = await self._ready(request, run_input, resume_from, parked=parked)
         except IdentifierTooLongError as error:
             return JsonResponse({"error": str(error), "code": IDENTIFIER_TOO_LONG_CODE}, status=400)
@@ -1578,23 +1580,25 @@ class DjangoAGUIView:
         )
 
     async def _resume_parked(
-        self, request: HttpRequest, resume_from: str | None, thread_id: str
+        self, request: HttpRequest, resume_from: str | None, run_input: Any
     ) -> bool:
         """Whether a resume's run is parked, read once, before its claim makes it running."""
         if resume_from is None or self._step_store is None:
             return False
-        return await self._parked(request, self._step_store(request), resume_from, thread_id)
+        return await self._parked(request, self._step_store(request), resume_from, run_input)
 
-    async def _parked(self, request: HttpRequest, store: Any, run_id: str, thread_id: str) -> bool:
-        """Whether ``run_id`` is ``thread_id``'s parked run, so its open calls were deferred."""
-        runs = self._owning_store(request)
+    async def _parked(self, request: HttpRequest, store: Any, run_id: str, run_input: Any) -> bool:
+        """Whether the thread is parked on ``run_id``, or may be settled: its claim then tells."""
+        runs, thread_id = self._owning_store(request), run_input.thread_id
         record = await store.get_run(run_id=run_id)
         if runs is None or record is None or record.conversation_id != thread_id:
             return False
         state = await runs.get(thread_id, request=request)
-        if state is None or state.status is not ThreadRunStatus.WAITING:
+        if parked_run(state) == run_id:
+            return True
+        if settled_run(runs, state) != run_id:
             return False
-        return state.last_run_id == run_id
+        return await answers_its_page_calls(store, run_id, answered_calls(run_input))
 
     async def _source_thread_id(self, store: Any, resume_from: str) -> str | None:
         """The thread the source run belonged to, or ``None`` where it cannot matter."""

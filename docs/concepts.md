@@ -1001,8 +1001,12 @@ saved: after that, post the results yourself. Where the post asks a stored promp
 replaces. The event stream of `threads/<id>/events/` ends with them, less their `error`, which that event has no field
 for. Its JSON page does not have them.
 
-Until the next run, the thread of a [detached run](detached-runs.md) is still listed as `waiting`, with an `interrupts` entry
-for each call the run left, answered here or not. Go by `stopped` and the `messages` of the thread.
+The thread of a [detached run](detached-runs.md) waits on the calls that the run left, and `GET <prefix>threads/` lists them
+as its `interrupts`. A call whose result is stored this way leaves that list, and with none left the thread is listed as
+`idle`. Its last run can still be resumed, once. This takes a run store with `settle_waiting`, which django-spec-agents'
+`DefaultRunStore` has from 0.81.0 on. With another one the thread stays listed as `waiting` until its next run, so go by
+`stopped` and the `messages` of the thread there. It does too where that write fails, which is logged: the results are stored
+all the same, and the same post sent again tries it once more.
 
 | Refused | Answer |
 | --- | --- |
