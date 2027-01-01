@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.152.0] — 2027-01-01
+
 ### Added
 
 - **A mount can list its named agents, and let people create and edit them.** `AGUIServer(named_agents=NamedAgent)` serves
@@ -8072,7 +8074,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.151.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.152.0...HEAD
+[0.152.0]: https://github.com/Artui/django-ag-ui/compare/v0.151.0...v0.152.0
 [0.151.0]: https://github.com/Artui/django-ag-ui/compare/v0.150.0...v0.151.0
 [0.150.0]: https://github.com/Artui/django-ag-ui/compare/v0.149.0...v0.150.0
 [0.149.0]: https://github.com/Artui/django-ag-ui/compare/v0.148.0...v0.149.0
