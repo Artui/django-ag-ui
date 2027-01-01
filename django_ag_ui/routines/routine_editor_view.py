@@ -88,6 +88,10 @@ class RoutineEditorView:
     the last firing is pending or waits on a person, a ``409``, each ``{"error": "..."}``. A
     ``400`` adds ``field``, ``code`` and ``params`` where the ``InvalidRoutineError`` has them.
 
+    A policy may have a ``before_run_now(request, routine, thread_id)``. ``run/`` calls it with the
+    locked row in the transaction of the firing, once every check has passed and before the
+    enqueue. A ``RoutineFiringRefusedError`` it raises is the ``409``; its return value is ignored.
+
     ``runs/`` lists ``{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}``
     for each firing, newest first: the one the routine records, with its id, its queue's
     ``state`` (left out when the queue cannot say) and, once finished, the ``outcome`` of a queue
@@ -262,6 +266,9 @@ class RoutineEditorView:
             self._require_idle(sweep, locked)
             try:
                 owner = authorize_firing(self._policy, locked)
+                before_run_now = getattr(self._policy, "before_run_now", None)
+                if callable(before_run_now):
+                    before_run_now(request, locked, thread_id)
             except RoutineFiringRefusedError as refused:
                 raise _Refused(409, {"error": str(refused)}) from refused
             params = {"routine_id": locked.pk, "thread_id": thread_id}
