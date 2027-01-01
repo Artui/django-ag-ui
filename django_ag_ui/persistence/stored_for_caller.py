@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.http import HttpRequest
+from django_spec_agents.persistence.anonymous_operation_error import AnonymousOperationError
 from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.conversation_store import ConversationStore
 
@@ -15,7 +16,10 @@ async def stored_for_caller(
         return False
     if loaded.owner_id == saved_owner(request):
         return True
-    return await store.exists(loaded.thread_id, request=request)
+    try:
+        return await store.exists(loaded.thread_id, request=request)
+    except AnonymousOperationError:
+        return False
 
 
 __all__ = ["stored_for_caller"]

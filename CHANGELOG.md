@@ -64,8 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A mount whose headless runs could never work no longer starts.** It is one on a `ScopedConversationStore` over
-  the `DjangoSessionConversationStore`, used by an `AGUIHeadlessRunner` or with `firing_queue=`, that does not
+- **A mount whose headless runs could never work no longer starts.** It is one on a `ScopedConversationStore`, not a
+  subclass of it, over the `DjangoSessionConversationStore`, used by an `AGUIHeadlessRunner` or with `firing_queue=`, that does not
   override `headless_request`. Each headless run of it failed, since its request has no session. **If yours is
   refused**, use a store that writes to a model, such as `DefaultConversationStore`, or override
   `headless_request` to give the request a session. The same store without the scope was refused already. See
@@ -114,7 +114,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Now a run saves a thread that was there when it was started, or that it has saved itself, only if it still exists. That holds
   for a run that ends, fails, is cancelled, resumes another or runs detached, and for an answer of an `AnswersServer` that is
   deleted while it is written again. A queued run whose thread is deleted before a worker takes it up asks no model and ends as
-  `cancelled`; a queued answer to an approval there used to fail the job with a `LookupError`. A new thread and a fork are stored as before,
+  `cancelled`; a queued answer to an approval there used to fail the job with a `LookupError`. The `prepare=` of
+  `DjangoAGUIView.start_headless` may return a third value, whether the thread is stored; with two it is not known to
+  be, and you owe nothing. A new thread and a fork are stored as before,
   and a rename or an edit meanwhile costs a run nothing. A run that ends on an approval or a question after the delete
   leaves no wait, so an answer to it is a `404`. You owe nothing with `DefaultConversationStore`, or a
   `ScopedConversationStore` over it. **If you wrap it in a class that
@@ -123,7 +125,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only `save` still has each save of a run go through it, and a deleted thread comes back there until it overrides
   `save_existing` too. A conversation store of your own without `save_existing`
   is used as before, and a deleted thread still comes back there. To change that, give it the method, as
-  django-spec-agents' `ConditionalConversationStore` describes, or a `ModelConversationStore` the `_store_existing` hook. Two things are left: a run that an
+  django-spec-agents' `ConditionalConversationStore` describes, or a `ModelConversationStore` the `_store_existing` hook. Three things are left: a headless
+  start given `parent=`, `lineage=` or `routine_id=`, or the enqueue of one, stores a thread that is deleted as it is linked
+  anew, without its old messages, and the run saves into it; a run that an
   earlier release queued still makes a thread anew that was deleted in the queue, and a live run's log and step snapshots outlive
   the thread. See
   [A thread deleted during a run](https://artui.github.io/django-ag-ui/stored-threads/#a-thread-deleted-during-a-run).
@@ -131,9 +135,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   yours between the last read and the save of `PATCH threads/<id>/` was lost until that run's next save. With
   a store that has `save_existing` the post is now judged again by the thread as it is, so it is stored beside your edit, or
   refused with the `409` or `404` that it already had. Linking a headless run's thread to its parent, lineage or
-  routine no longer undoes a delete, an edit or an unlink made at that moment either.
+  routine no longer undoes an edit or an unlink made at that moment either, and does not put back the messages of a
+  thread deleted then, though it may store that thread anew, empty. If the thread changes at each of three tries to
+  link it, the start fails with a `RuntimeError` and no link is written.
 - **A page can go on from a headless run that was queued on a mount with `inbound_queue=`, also once another run has saved its
-  thread.** That resume was a `500`.
+  thread.** That resume was a `500`. While 0.150.0 and 0.151.0 processes run side by side, a 0.150.0 process that
+  resumes a headless run which 0.151.0 queued on a stored thread, after another run saved that thread, fails with a
+  `KeyError: 'input'`; finish the deploy and it resumes.
 
 ## [0.150.0] — 2027-01-01
 

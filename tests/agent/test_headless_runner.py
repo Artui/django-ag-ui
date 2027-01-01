@@ -104,6 +104,23 @@ class _SessionlessStore(DjangoSessionConversationStore):
         return thread_id in self.kept
 
 
+class _RoutingScope(ScopedConversationStore):
+    """A project's scope that keeps the threads of a request with no session elsewhere."""
+
+    def __init__(self) -> None:
+        super().__init__(DjangoSessionConversationStore(), scope="desk")
+        self._elsewhere = DefaultConversationStore()
+
+    async def load(self, thread_id: str, *, request: HttpRequest) -> Conversation | None:
+        return await self._elsewhere.load(thread_id, request=request)
+
+    async def save(self, conversation: Conversation, *, request: HttpRequest) -> None:
+        await self._elsewhere.save(conversation, request=request)
+
+    async def exists(self, thread_id: str, *, request: HttpRequest) -> bool:
+        return await self._elsewhere.exists(thread_id, request=request)
+
+
 class _SessionServer(AGUIServer):
     """Gives a headless run a session, one per principal."""
 
@@ -160,6 +177,19 @@ async def test_a_scoped_store_whose_headless_runs_work_is_not_refused(
         await _settled(server, "t1")
 
     assert model.seen == seen
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_subclass_of_the_scope_may_keep_a_sessionless_thread_elsewhere() -> None:
+    model = _Model()
+    server = _server(model, conversation_store=_RoutingScope())
+    runner = AGUIHeadlessRunner(server)
+
+    for prompt in ("one", "two"):
+        await runner.start("helper", prompt, authenticated_user(), timeout=5, thread_id="t1")
+        await _settled(server, "t1")
+
+    assert model.seen == [1, 3]
 
 
 @pytest.mark.django_db(transaction=True)

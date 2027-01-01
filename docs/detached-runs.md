@@ -758,6 +758,7 @@ empty. An empty body still fails `json.loads`, so a hook that parses it checks f
 work. Without a session there is nowhere for a `DjangoSessionConversationStore` to keep a thread, so that
 store is refused, also inside a `ScopedConversationStore`. Inside one it is accepted if your
 `headless_request` override gives the request a session, and a subclass of it is always accepted there. A
+subclass of `ScopedConversationStore` over the session store is accepted too, since it may keep such a thread elsewhere. A
 `ScopedConversationStore` over a `NullConversationStore` is accepted too: its headless runs complete and keep
 no history, so each run sees its own prompt alone.
 

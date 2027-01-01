@@ -9,6 +9,7 @@ from django.http import StreamingHttpResponse
 from django.test import AsyncRequestFactory
 from django_spec_agents.contrib.store.default_conversation_store import DefaultConversationStore
 from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
+from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from pydantic_ai.models.function import FunctionModel
@@ -363,3 +364,21 @@ async def test_a_headless_run_keeps_no_events_for_a_subscriber_it_never_has() ->
 
     assert await owner.wait() is not None
     assert owner._live is None or owner._live.empty()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_prepare_that_answers_two_values_says_nothing_of_a_stored_thread() -> None:
+    gate, audit, run_store = _Gate(), _Audit(), DefaultRunStore()
+    gate.release.set()
+    view = _view(gate, run_store, audit)
+    request = _post(b"")
+
+    async def two(run_input: Any) -> tuple[Any, list[Any]]:
+        return run_input, []
+
+    owner = await view.start_headless(
+        request, AGUIAdapter.build_run_input(_body("r1")), timeout=30, prepare=two
+    )
+
+    assert await owner.wait() is RunOutcome.COMPLETED
+    assert await DefaultConversationStore().exists("t1", request=request)

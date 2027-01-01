@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -28,19 +29,29 @@ async def _put(message: dict[str, Any]) -> None:
     await DefaultConversationStore().save(Conversation("t1", [message]), request=request)
 
 
+def _said(content: str) -> dict[str, Any]:
+    return {**_HELLO, "content": content}
+
+
 async def _linked(
     monkeypatch: pytest.MonkeyPatch,
     meanwhile: Callable[[], Awaitable[Any]],
     store: Any = None,
+    *,
+    then: tuple[Callable[[], Awaitable[Any]], ...] = (),
     **links: Any,
 ) -> Any:
-    """What ``t1`` is linked as, where ``meanwhile`` ran once the link had read it."""
+    """What ``t1`` is linked as; ``meanwhile`` and each of ``then`` follow a read of the link."""
     load = DefaultConversationStore.load
+    waiting = [meanwhile, *then]
 
     async def loads(self: Any, thread_id: str, *, request: Any) -> Any:
         found = await load(self, thread_id, request=request)
-        monkeypatch.setattr(DefaultConversationStore, "load", load)
-        await meanwhile()
+        if waiting:
+            monkeypatch.setattr(DefaultConversationStore, "load", load)
+            await waiting.pop(0)()
+            if waiting:
+                monkeypatch.setattr(DefaultConversationStore, "load", loads)
         return found
 
     monkeypatch.setattr(DefaultConversationStore, "load", loads)
@@ -120,3 +131,68 @@ async def test_a_link_keeps_the_links_it_is_not_given(
     assert linked.messages == await load_messages("t1") == [_HELLO]
     row = await StoredConversation.objects.aget()
     assert (row.parent_thread_id, row.routine_id) == ("p1", "7")
+
+
+async def test_an_edit_then_a_delete_while_it_is_linked_leaves_no_old_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _put(_HELLO)
+    gone = StoredConversation.objects.all().adelete
+
+    linked = await _linked(
+        monkeypatch, lambda: _put(_said("reworded")), then=(gone,), routine_id="7"
+    )
+
+    assert (linked.messages, await load_messages("t1")) == ([], [])
+    assert (await StoredConversation.objects.aget()).routine_id == "7"
+
+
+async def test_a_second_edit_while_the_thread_is_linked_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _put(_HELLO)
+    again = _said("again")
+
+    linked = await _linked(
+        monkeypatch,
+        lambda: _put(_said("reworded")),
+        then=(lambda: _put(again),),
+        routine_id="7",
+    )
+
+    assert (linked.messages, await load_messages("t1")) == ([again], [again])
+    assert (await StoredConversation.objects.aget()).routine_id == "7"
+
+
+async def test_a_thread_that_changes_at_every_try_is_not_written_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _put(_HELLO)
+    edits = [lambda n=n: _put(_said(f"edit {n}")) for n in range(3)]
+
+    with pytest.raises(RuntimeError, match="'t1' changed at every try"):
+        await _linked(monkeypatch, edits[0], then=tuple(edits[1:]), routine_id="7")
+
+    assert await load_messages("t1") == [_said("edit 2")]
+    assert (await StoredConversation.objects.aget()).routine_id is None
+
+
+class _NeverMatches(DefaultConversationStore):
+    """A store whose ``load`` answers other than what is stored, so no conditional save holds."""
+
+    async def load(self, thread_id: str, *, request: Any) -> Conversation | None:
+        found = await super().load(thread_id, request=request)
+        if found is None:
+            return None
+        return dataclasses.replace(found, messages=[*found.messages, _said("shown")])
+
+
+async def test_a_store_whose_conditional_save_cannot_hold_is_still_linked() -> None:
+    await _put(_HELLO)
+    server = _server(conversation_store=_NeverMatches())
+    request = AuthedAsyncRequestFactory().get("/")
+
+    linked = await server._link(request, "t1", None, None, "7")
+
+    assert linked.routine_id == "7"
+    assert (await StoredConversation.objects.aget()).routine_id == "7"
