@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.149.0] — 2027-01-01
+
 ### Added
 
 - **Someone who may not change a shared widget is told that they can have their own version.** They could always save a new
@@ -7907,7 +7909,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.148.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.149.0...HEAD
+[0.149.0]: https://github.com/Artui/django-ag-ui/compare/v0.148.0...v0.149.0
 [0.148.0]: https://github.com/Artui/django-ag-ui/compare/v0.147.0...v0.148.0
 [0.147.0]: https://github.com/Artui/django-ag-ui/compare/v0.146.0...v0.147.0
 [0.146.0]: https://github.com/Artui/django-ag-ui/compare/v0.145.0...v0.146.0
