@@ -10326,6 +10326,10 @@ write changes neither the actor nor the requester.</p>
 a <code>400</code>, a refused write a <code>403</code>, and a firing that cannot start now, or a delete while
 the last firing is pending or waits on a person, a <code>409</code>, each <code>{"error": "..."}</code>. A
 <code>400</code> adds <code>field</code>, <code>code</code> and <code>params</code> where the <code>InvalidRoutineError</code> has them.</p>
+<p>A policy may have a <code>before_run_now(request, routine, thread_id)</code>. <code>run/</code> calls it with the
+locked row in the transaction of the firing, once every check has passed and before the
+enqueue. A <code>RoutineFiringRefusedError</code> it raises is the <code>409</code>. It is never awaited, so an
+<code>async def</code> is refused.</p>
 <p><code>runs/</code> lists <code>{"runId", "threadId", "state", "outcome", "startedAt", "finishedAt"}</code>
 for each firing, newest first: the one the routine records, with its id, its queue's
 <code>state</code> (left out when the queue cannot say) and, once finished, the <code>outcome</code> of a queue

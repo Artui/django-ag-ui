@@ -2454,6 +2454,37 @@ binding is read from the saved widget, so a tool sent with a click is ignored.</
 <code>refresh_interval</code> says so. Sooner is a <code>429</code> with <code>Retry-After</code>. After a click that ended <code>ok</code>, and
 after an <a href="#updating-from-the-chat">update from the chat</a>, one refresh of that person's passes early, so
 they see what they changed.</p>
+<p>What a refresh that did not end well costs that person:</p>
+<table>
+<thead>
+<tr>
+<th>The refresh</th>
+<th>The next one</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A tool was refused or failed. The answer is a <code>200</code>, with the status on its paths</td>
+<td>Waits for the interval</td>
+</tr>
+<tr>
+<td>It crashed: an unexpected error that is not a tool's, such as one your <code>deps_factory</code> raised</td>
+<td>Passes at once, and runs the tools again</td>
+</tr>
+<tr>
+<td>The request was cancelled, for example as the person left or reloaded the page</td>
+<td>Waits for the interval. Otherwise a page that reloads in a loop would run the tools each time</td>
+</tr>
+<tr>
+<td>The worker was killed</td>
+<td>Waits for the interval, as nothing is left to give the refresh back</td>
+</tr>
+</tbody>
+</table>
+<p>It is the same when the server crashes, is cancelled or is killed while it finishes a refresh with the
+browser's results. After a crash the page starts again with a new refresh, as those results are not kept.
+A crash gives back its own refresh: the server first checks that no other request has started one since.
+The check and the give-back are two cache commands, so one started just between them is given back too.</p>
 <h3 id="which-version-an-answer-is-of">Which version an answer is of<a class="headerlink" href="#which-version-an-answer-is-of" title="Permanent link">&para;</a></h3>
 <p>A widget's <code>version</code> starts at 1 and goes up by one each time <code>save_widget</code> replaces its content.
 Sharing a widget, taking it back and pinning it leave it alone. The fetch has it, and so has every
@@ -2566,7 +2597,8 @@ and the tool's description tells the model to read again. A later read finds it.
 <p>The tool and the refresh route share one refresh an interval. After a question the page may get a
 <code>429</code> until the interval ends, and after a page's refresh the tool answers with the values that
 refresh read. The tool cannot ask the browser, so if it spends the refresh of a widget with
-<code>client_tools</code> paths, the page fills those paths at its next one.</p>
+<code>client_tools</code> paths, the page fills those paths at its next one. A reading that crashed is given back,
+and one that was cancelled is not, <a href="#what-each-viewer-sees">as for the page</a>.</p>
 </div>
 <h3 id="what-else-sees-the-call">What else sees the call<a class="headerlink" href="#what-else-sees-the-call" title="Permanent link">&para;</a></h3>
 <ul>
