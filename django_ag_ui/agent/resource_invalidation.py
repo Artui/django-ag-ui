@@ -31,6 +31,9 @@ the model as though it were something the model had said.
 ROUTINES_KEY = "routines"
 """What a routine write invalidates, with ``routines/<id>``, so an open routines panel refetches."""
 
+WIDGETS_KEY = "widgets"
+"""What `update_widget` invalidates, with ``widgets/<id>``, so a page can refresh that widget."""
+
 
 def resource_invalidation(*keys: str, reason: str | None = None) -> CustomEvent:
     """An event naming the resources a write has just moved.
@@ -74,4 +77,4 @@ def resource_invalidation(*keys: str, reason: str | None = None) -> CustomEvent:
     )
 
 
-__all__ = ["INVALIDATE_EVENT_NAME", "ROUTINES_KEY", "resource_invalidation"]
+__all__ = ["INVALIDATE_EVENT_NAME", "ROUTINES_KEY", "WIDGETS_KEY", "resource_invalidation"]

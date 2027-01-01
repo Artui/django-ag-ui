@@ -107,7 +107,12 @@ class WidgetsView:
             find=self._find,
             detail=self._detail,
             updater=WidgetUpdater(
-                policy, saver=self._saver, step_store=step_store, find=self._find, files=files
+                policy,
+                saver=self._saver,
+                refresher=self._refresher,
+                step_store=step_store,
+                find=self._find,
+                files=files,
             ),
         )
         self._get_user = get_user

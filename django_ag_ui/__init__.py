@@ -59,6 +59,7 @@ from django_ag_ui.agent.publish_invalidation import (
 from django_ag_ui.agent.resource_invalidation import (
     INVALIDATE_EVENT_NAME,
     ROUTINES_KEY,
+    WIDGETS_KEY,
     resource_invalidation,
 )
 from django_ag_ui.agent.start_from_sync import start_from_sync
@@ -130,6 +131,7 @@ __all__ = [
     "SUBAGENT_EVENT_NAME",
     "INVALIDATE_EVENT_NAME",
     "ROUTINES_KEY",
+    "WIDGETS_KEY",
     "SKILLS_CHANGED_EVENT_NAME",
     "GUIDES_OFFERED_EVENT_NAME",
     "guides_offered",

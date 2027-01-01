@@ -129,7 +129,7 @@ class WidgetRefresher:
         return _answer(outcomes)
 
     async def let_one_through(self, request: HttpRequest, widget: AbstractWidget) -> None:
-        """Give back this viewer's refresh of the interval, as an action changed the data."""
+        """Give back this viewer's refresh of the interval, as the data or widget has changed."""
         await cache.adelete(self._key("floor", request, widget))
 
     async def last_shown(

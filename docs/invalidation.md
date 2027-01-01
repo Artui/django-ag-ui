@@ -86,13 +86,15 @@ query keys.
     and hierarchy is the point. That is yours to interpret, not this package's to
     guess.
 
-!!! note "One key is the package's own: `routines`"
+!!! note "Two keys are the package's own: `routines` and `widgets`"
 
     The routine tools a mount offers with `routine_authoring=True` announce `routines` and
     `routines/<id>` after each write, with the reason `routine_saved`; a tool of yours that
     saves a routine itself publishes them (see [Routines](routines.md)).
-    `ROUTINES_KEY` is the first of them, exported for a host that matches on it; name your
-    own keys around it.
+    An `update_widget` that was approved and written announces `widgets` and `widgets/<id>`, with
+    the reason `widget_updated` (see [Saved widgets](widgets.md#telling-the-page)).
+    `ROUTINES_KEY` and `WIDGETS_KEY` are the first of each pair, exported for a host that matches
+    on them; name your own keys around them.
 
     Skills and connectors are told with their own `CUSTOM` events rather than keys: a tool
     of yours that writes one during a run calls `announce_skill_changed` (see
@@ -163,6 +165,10 @@ chat.addEventListener("ag-ui-run-finished", (detail) => {
   else if (detail.tools.some((t) => t.side === "server")) refetchEverything();
 });
 ```
+
+`invalidated` also holds the package's own keys. A run that updated a saved widget has
+`widgets` in it, so this page no longer takes the `else` branch. If another tool of that run
+wrote something and announced nothing, the page does not refetch it: have that tool name its keys.
 
 That `else` is the whole compatibility story. Nothing negotiates and nothing
 handshakes:
