@@ -19,6 +19,8 @@ from django_spec_agents.contrib.store.default_run_store import DefaultRunStore
 from django_spec_agents.contrib.store.default_step_store import DefaultStepStore
 from django_spec_agents.contrib.store.models import StoredRunEvent, StoredSnapshot
 from django_spec_agents.headless.types.headless_firing import HeadlessFiring
+from django_spec_agents.persistence.types.child_lineage_record import ChildLineageRecord
+from django_spec_agents.persistence.types.conversation import Conversation
 from django_spec_agents.persistence.types.run_outcome import RunOutcome
 from django_spec_agents.persistence.types.thread_ref import ThreadRef
 from django_spec_agents.persistence.types.thread_run_status import ThreadRunStatus
@@ -111,13 +113,13 @@ def _server(fake: _Model, queue: Any = None, **overrides: Any) -> AGUIServer:
 
 
 def _queued(
-    model: _Model, queue_class: type[WorkerQueue] = WorkerQueue
+    model: _Model, queue_class: type[WorkerQueue] = WorkerQueue, **options: Any
 ) -> tuple[AGUIServer, WorkerQueue]:
     class _Late:
         def enqueue(self, spec_name: str, params: Mapping[str, Any], *, actor: Any) -> str:
             return queue.enqueue(spec_name, params, actor=actor)
 
-    server = _server(model, _Late())
+    server = _server(model, _Late(), **options)
     queue = queue_class(AGUIHeadlessRunner(server))
     return server, queue
 
@@ -184,6 +186,23 @@ async def test_a_detached_start_answers_its_ids_and_enqueues_a_claimed_run() -> 
     assert params == dataclasses.asdict(
         HeadlessFiring("browser", "", 120, "t1", None, None, "r1", None)
     )
+
+
+@pytest.mark.parametrize("budget", [None, "1.50"])
+@pytest.mark.django_db(transaction=True)
+async def test_a_browser_start_leaves_its_threads_lineage_to_the_store(budget: str | None) -> None:
+    server, queue = _queued(_Model(), inbound_queue=DefaultInboundQueue())
+    lineage = ChildLineageRecord(ThreadRef("t-parent", "planner"), 1, None, budget=budget)
+    request, store = _post(b"{}"), DefaultConversationStore()
+    bounded = Conversation("t1", messages=[], owner_id="1", lineage=lineage)
+    await store.save(bounded, request=request)
+
+    assert (await _route(server, "endpoint")(_post(_body("r1")))).status_code == 200
+
+    [(_, params, _)] = queue.enqueued
+    kept = await store.load("t1", request=request)
+    assert kept is not None
+    assert (params["lineage"], kept.lineage) == (None, lineage)
 
 
 @pytest.mark.django_db(transaction=True)
