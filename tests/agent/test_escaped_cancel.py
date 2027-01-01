@@ -28,6 +28,7 @@ from tests.agent.test_events_view import _body, _drain, _events, _factory, _rout
 from tests.agent.test_subagent_task_control import _call
 from tests.agent.test_task_controls_view import _model, _said
 from tests.mentions.test_a_hanging_resolve import _LIMIT, _pass_the_run_limit
+from tests.patch_saves import patch_saves
 
 _Tool = Callable[[], Awaitable[str]]
 
@@ -179,16 +180,16 @@ async def test_only_the_calls_an_escaped_cancel_interrupts_get_a_failed_result()
 async def test_a_cancel_the_save_at_the_end_lets_escape_still_ends_the_run_as_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    save, saves = DefaultConversationStore.save, []
+    saves: list[Any] = []
 
-    async def cancelled_once(self: Any, conversation: Any, *, request: Any) -> None:
+    async def cancelled_once(save: Any, conversation: Any, **options: Any) -> Any:
         if not is_start_save(conversation):
             saves.append(conversation)
             if len(saves) == 1:
                 raise asyncio.CancelledError
-        await save(self, conversation, request=request)
+        return await save(conversation, **options)
 
-    monkeypatch.setattr(DefaultConversationStore, "save", cancelled_once)
+    patch_saves(monkeypatch, cancelled_once)
 
     events = await _ended(await _post(_server(_model(_said("done")))))
 
@@ -269,7 +270,7 @@ async def test_a_failed_run_whose_save_fails_too_still_ends_and_is_audited_once(
     async def away(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("no conversations either")
 
-    monkeypatch.setattr(DefaultConversationStore, "save", away)
+    patch_saves(monkeypatch, away)
     run_store = _FailingLog(RuntimeError(_AWAY)) if log_fails else DefaultRunStore()
     audit = _Audit()
 
@@ -284,14 +285,14 @@ async def test_a_failed_run_whose_save_fails_too_still_ends_and_is_audited_once(
 async def test_a_failed_run_whose_first_save_at_its_end_fails_is_audited_once_and_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    saves, save = [RuntimeError("no conversations yet")], DefaultConversationStore.save
+    saves = [RuntimeError("no conversations yet")]
 
-    async def away_once(self: Any, conversation: Any, *, request: Any) -> None:
+    async def away_once(save: Any, conversation: Any, **options: Any) -> Any:
         if saves and not is_start_save(conversation):
             raise saves.pop()
-        await save(self, conversation, request=request)
+        return await save(conversation, **options)
 
-    monkeypatch.setattr(DefaultConversationStore, "save", away_once)
+    patch_saves(monkeypatch, away_once)
     audit = _Audit()
 
     events = await _ended(await _post(_calling(_raises, DefaultRunStore(), audit_logger=audit)))
@@ -307,15 +308,14 @@ async def test_a_failed_run_whose_first_save_at_its_end_fails_is_audited_once_an
 async def test_a_client_that_leaves_while_a_failed_run_is_saved_still_frees_the_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    saving, save = _Blocked(), DefaultConversationStore.save
+    saving = _Blocked()
 
-    async def held_at_the_end(self: Any, conversation: Any, *, request: Any) -> None:
+    async def held_at_the_end(save: Any, conversation: Any, **options: Any) -> Any:
         if is_start_save(conversation):
-            await save(self, conversation, request=request)
-            return
+            return await save(conversation, **options)
         await saving.wait()
 
-    monkeypatch.setattr(DefaultConversationStore, "save", held_at_the_end)
+    patch_saves(monkeypatch, held_at_the_end)
     run_store, audit = _FailingLog(RuntimeError(_AWAY)), _Audit()
     body = await _post(_calling(_Blocked().wait, run_store, audit_logger=audit), detach=False)
     await asyncio.wait_for(saving.began.wait(), 4)

@@ -88,17 +88,41 @@ that tells an approval from a page's call.
 A resume of that run gets the results as if it had posted them (`_with_stopped_results`), since the model's history ends
 at the open call. So everything after goes by one rule, that of a result that is posted.
 
-The conversation store has no write that depends on what is stored, so the row and the run store are read once more right
-before the write, and the post is refused if a run began or the thread was deleted meanwhile. The thread is not claimed in
-the run store: a start, an approval or a wake at that moment would find it busy. What that leaves, between the last read
-and the write:
+The row and the run store are read once more right before the write, and the post is refused if a run began or the thread was
+deleted meanwhile. The thread is not claimed in the run store: a start, an approval or a wake at that moment would find it
+busy.
+
+The write itself is `save_existing`, where the conversation store has it: it writes only if the thread still has the messages
+that the post was judged by. If it does not, the post is judged again, by the thread as it is now. So a run that saved
+meanwhile refuses it, a deleted thread is not found, and the same post sent twice at once is answered alike. A post that is
+overtaken three times is refused. The write names no parent and no lineage, since it would undo an unlink made since the
+read.
+
+A store without `save_existing` is saved to with `save`. What that leaves, between the last read and the write:
 
 - A run that saves its start has it overwritten. Its next save puts it right, and if it is killed first, its log has the
   copy.
-- A thread that is deleted comes back with its messages, as one deleted during a run does when the run saves.
+- A thread that is deleted comes back with its messages.
 
-And a run that read the thread before the write, and saves after it, saves it without the results, unless they were posted
-to it. Without a run store nothing tells that a run has begun until it saves.
+With either store, a run that read the thread before the write, and saves after it, saves it without the results, unless they
+were posted to it. Without a run store nothing tells that a run has begun until it saves.
+
+## A thread deleted during a run
+
+A run asks the conversation store whether its thread exists as it begins. If it does, or once the run has saved it, each
+later save is a `save_existing` that asks only whether the thread still exists. So a thread that is deleted stays deleted,
+however the run ends, and a new thread, or a fork, is made by the first save. Any other change costs the run nothing: it
+replaces the row as before.
+
+A run whose save finds the thread deleted records no wait either, so an approval or a question it ended on can no longer be
+answered. Its log and step snapshots are the stores' own: `DefaultConversationStore` leaves those of a live run.
+
+What is left:
+
+- With a store that lacks `save_existing`, a thread deleted during a run comes back when the run saves.
+- A thread deleted before the run asks is a new one to it, and its first save makes it. That is so between the start reading
+  the thread and the run beginning, and for a queued run until a worker takes it up.
+- A new thread that no save has reached cannot be deleted, so its first save makes it.
 
 ## Where a resumed run's thread comes from
 

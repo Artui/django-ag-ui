@@ -359,28 +359,20 @@ async def test_a_start_that_names_only_its_routine_keeps_the_stored_bounds(ana: 
     assert mount.offered == [["lookup"]]
 
 
-async def test_a_start_that_names_only_its_lineage_hands_the_store_the_stored_routine(
-    ana: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_start_that_names_only_its_lineage_keeps_the_stored_routine(ana: Any) -> None:
     mount = TeamMount()
     request = mount.server.headless_request(ana)
     lineage = ChildLineageRecord(_PARENT, 1, None)
     kept = Conversation("t1", owner_id=str(ana.pk), parent=_PARENT, routine_id="7")
     await DefaultConversationStore().save(kept, request=request)
-    saved: list[Conversation] = []
-    save = DefaultConversationStore.save
-
-    async def saving(store: Any, conversation: Conversation, **kwargs: Any) -> Any:
-        saved.append(conversation)
-        return await save(store, conversation, **kwargs)
-
-    monkeypatch.setattr(DefaultConversationStore, "save", saving)
 
     await AGUIHeadlessRunner(mount.server).run_to_first_stop(
         "helper", "go", ana, timeout=5, thread_id="t1", lineage=lineage
     )
 
-    assert (saved[0].routine_id, saved[0].parent, saved[0].lineage) == ("7", _PARENT, lineage)
+    saved = await DefaultConversationStore().load("t1", request=request)
+    assert saved is not None
+    assert (saved.routine_id, saved.parent, saved.lineage) == ("7", _PARENT, lineage)
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["never stored", "stored without a lineage"])

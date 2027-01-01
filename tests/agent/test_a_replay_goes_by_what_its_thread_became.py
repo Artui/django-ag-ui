@@ -52,6 +52,8 @@ class _SavesNothing(DefaultConversationStore):
     async def save(self, *_: Any, **__: Any) -> None:
         raise RuntimeError("no room")
 
+    save_existing = save
+
 
 def _mount(conversations: Any) -> AGUIServer:
     return AGUIServer(

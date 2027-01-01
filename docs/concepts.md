@@ -635,7 +635,11 @@ The implementations:
 
 When a non-null store is configured, the view persists the run's full message
 history when the run finishes streaming, scoped to the authenticated user
-(`owner_id`).
+(`owner_id`). A thread deleted while its run goes on stays deleted if the store has
+[`save_existing`](https://artui.github.io/django-spec-agents/storage/#saving-a-thread-only-if-nobody-changed-it), as
+`DefaultConversationStore` and a `ScopedConversationStore` over one do. With any other store, the run's save makes it
+anew. A run calls `save_existing` and not `save` for a thread that is stored, so a subclass that overrides `save` overrides
+both.
 
 **A message a run streams is stored under the id the stream announced.** An
 answer is stored under the `messageId` of its `TEXT_MESSAGE_START`, a response

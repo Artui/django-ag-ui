@@ -31,6 +31,11 @@ class _RefusesStarts(DefaultConversationStore):
             raise RuntimeError("the host's own save failed")
         return await super().save(conversation, **options)
 
+    async def save_existing(self, conversation: Any, **options: Any) -> bool:
+        if is_start_save(conversation):
+            raise RuntimeError("the host's own save failed")
+        return await self._save_existing_offered(conversation, **options)
+
 
 class _Thread:
     """A thread whose model answers the prompts named in ``gates`` once each is let go."""

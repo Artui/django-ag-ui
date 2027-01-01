@@ -285,8 +285,10 @@ If you must erase what a person deletes:
   covers `DefaultRunStore` and `DefaultStepStore`.
 - Threads deleted before django-spec-agents 0.77.0 left their logs and snapshots. The page above has a loop that
   removes them.
-- Cancel a live run and let it end before you delete its thread. A run that ends after the
-  deletion saves the thread again.
+- Cancel a live run and let it end before you delete its thread. With a conversation store that has `save_existing`, such as
+  `DefaultConversationStore`, a run that ends after the deletion does not save the thread again, but its log and snapshots
+  stay. With any other store it saves the thread too. Cancel a queued run as well: one that a worker takes up after the
+  deletion makes the thread anew.
 - Remember the other copies. A step store's snapshots hold the run's history too, and the command
   does not touch them. For `DefaultStepStore`, schedule [`agent_store_prune_runs`](https://artui.github.io/django-spec-agents/storage/#pruning-the-runs-of-old-threads)
   too. A step store of your own needs its own deletion.
