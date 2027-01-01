@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gives the address as `named_agents_url`, and the capabilities document names the surface `named-agents`. No element of
   agents-web-components reads it yet. See [Named agents](https://artui.github.io/django-ag-ui/named-agents/).
 
+### Changed
+
+- **Breaking, if you have a named agent model: this release needs django-spec-agents 0.83.0, which calls the person who
+  answers for an agent its steward, no longer its sponsor.** Rename the model's `sponsor` to `steward` and the policy's
+  `sponsor_valid` to `steward_valid`, run `makemigrations`, and **answer `y` when it asks whether the field was renamed**: a
+  migration that removes the column loses who answers for every agent. No old name works. The threads of a standing duty are
+  now read through `steward` here too. Without a named agent model, nothing is owed. See
+  [Coming from sponsor](https://artui.github.io/django-spec-agents/named-agents/#coming-from-sponsor).
+
 ## [0.151.0] — 2027-01-01
 
 ### Added

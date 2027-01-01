@@ -5,7 +5,9 @@ from typing import Any
 import pytest
 from django.contrib.auth.models import User
 from django.utils.translation import gettext_lazy
-from django_spec_agents.named_agents.disable_unstewarded_agents import disable_unstewarded_agents
+from django_spec_agents.named_agents.disable_agents_without_steward import (
+    disable_agents_without_steward,
+)
 
 from tests.agentapp.desk import DeskPolicy, desk_agent, rows
 from tests.agentapp.models import DeskAgent
@@ -73,10 +75,10 @@ def test_it_is_asked_once_for_each_agent_that_has_a_steward(
     assert asked == ["weekly"]
 
 
-def test_why_an_unstewarded_agent_was_paused_does_not_name_its_steward(editor: Any) -> None:
+def test_why_an_agent_without_steward_was_paused_does_not_name_its_steward(editor: Any) -> None:
     gone = User.objects.create_user("gus@example.com", first_name="Gus", last_name="Gone")
     desk_agent("weekly", gone)
-    assert disable_unstewarded_agents(DeskAgent) == ["weekly"]
+    assert disable_agents_without_steward(DeskAgent) == ["weekly"]
 
     row = rows(editor)["weekly"]
 
