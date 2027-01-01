@@ -51,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it on and off, and answer for one whose sponsor left. Creating needs the policy's `new_agent`, and limits its `can_set_limits`.
   Everyone who sees an agent reads its instructions; only its limits are kept to those who may write it. **Opt in**: a mount
   without `named_agents=` is unchanged. The sponsor is shown by full name, else by user name, which may be an email address: a
-  `sponsor_name(request, agent)` on the policy says something else. The [agents directory](https://artui.github.io/django-ag-ui/agents-directory/)
+  `sponsor_name(request, agent)` on the policy says something else. A `row_extras(request, agent)` adds keys of your own to
+  an agent's row, each with an underscore in its name. The [agents directory](https://artui.github.io/django-ag-ui/agents-directory/)
   gives the address as `named_agents_url`, and the capabilities document names the surface `named-agents`. No element of
   agents-web-components reads it yet. See [Named agents](https://artui.github.io/django-ag-ui/named-agents/).
 

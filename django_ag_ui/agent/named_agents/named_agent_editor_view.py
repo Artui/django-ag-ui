@@ -66,10 +66,10 @@ class NamedAgentEditorView:
     answer for it is a ``409`` with the code ``needs_sponsor``, unless ``answerForIt`` makes the
     caller its sponsor.
 
-    The policy's optional methods are ``new_agent``, ``can_set_limits`` and ``sponsor_name``:
-    see [Named agents](named-agents.md). CSRF and authentication are the skill editor's: an
-    unstated ``csrf_exempt`` is ``False``, and a write must be ``application/json`` (else
-    ``415``).
+    The policy's optional methods are ``new_agent``, ``can_set_limits``, ``sponsor_name`` and
+    ``row_extras``: see [Named agents](named-agents.md). CSRF and authentication are the skill
+    editor's: an unstated ``csrf_exempt`` is ``False``, and a write must be
+    ``application/json`` (else ``415``).
     """
 
     def __init__(

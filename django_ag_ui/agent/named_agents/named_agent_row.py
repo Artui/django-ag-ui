@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
 
 from django_ag_ui.agent.named_agents.utils import MAX_TEXT_LENGTHS, admits, is_unawaited
@@ -37,7 +38,7 @@ def named_agent_row(
             "runUsd": _amount(agent.charter_run_usd),
             "dayUsd": _amount(agent.charter_day_usd),
         }
-    return row
+    return row | _extras(policy, request, agent)
 
 
 def _text(value: Any) -> str:
@@ -60,6 +61,23 @@ def _sponsor(policy: Any, request: HttpRequest, agent: Any) -> str:
         return person_name(agent.sponsor)
     answer = hook(request, agent)
     return "" if is_unawaited(policy, "sponsor_name", answer) else _text(answer).strip()
+
+
+def _extras(policy: Any, request: HttpRequest, agent: Any) -> dict[str, Any]:
+    """The host's own keys; the contract never names one of its own with an underscore."""
+    hook = getattr(policy, "row_extras", None)
+    if hook is None:
+        return {}
+    answer = hook(request, agent)
+    if is_unawaited(policy, "row_extras", answer):
+        return {}
+    extras = dict(answer or {})
+    if plain := [key for key in extras if "_" not in str(key)]:
+        raise ImproperlyConfigured(
+            f"{type(policy).__name__}.row_extras() answered {plain}: put an underscore in each "
+            "key, such as 'acme_team', so that it is never one of the contract's"
+        )
+    return extras
 
 
 def _amount(value: Any) -> str | None:

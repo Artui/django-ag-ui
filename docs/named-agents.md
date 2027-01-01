@@ -125,6 +125,7 @@ The policy works without these. Each is a method you may leave out.
 | `new_agent(request)` | nobody creates an agent here |
 | `can_set_limits(request, agent)` | nobody sets limits here |
 | `sponsor_name(request, agent)` | the sponsor is shown by full name, else by user name |
+| `row_extras(request, agent)` | a row holds the contract's keys only |
 
 `provision`, `after_write` and `scanner` work here too: see
 [what your policy adds](https://artui.github.io/django-spec-agents/named-agents/#what-your-policy-adds).
@@ -163,6 +164,22 @@ its own. A new agent has no such tool.
   [a routine may be granted](routines.md#what-can-be-granted). A tool the agent already has may stay after the
   mount lost it.
 
+### Keys of your own
+
+`row_extras` adds keys to an agent's row, for a page of yours to show, such as its team:
+
+```python
+class NamedAgents:
+    ...
+
+    def row_extras(self, request, agent):
+        return {"acme_team": agent.team.name}
+```
+
+Put an underscore in each key: the contract never does, so a later version cannot take yours. A key without
+one raises `ImproperlyConfigured`. **Everyone who sees the agent gets the keys**, so add nothing that they may
+not read. `None` or an empty mapping adds none.
+
 ## A name of your own wording
 
 An agent is listed by its `name` as it is stored, so that an editor edits that. Where your model's
@@ -185,7 +202,7 @@ class NamedAgents:
         )
 ```
 
-These are `can_write`, `can_set_limits`, `can_mention` and `sponsor_name`, and the model's
+These are `can_write`, `can_set_limits`, `can_mention`, `sponsor_name` and `row_extras`, and the model's
 `shown_name()`. `sponsor_valid` is not asked for the list. Do not `defer()` the fields of the agent: the list
 sends nearly all of them.
 
