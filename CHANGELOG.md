@@ -33,6 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An `async def can_mention` no longer lets everyone mention every visible agent.** The policy's method
   is sync, and the coroutine an `async def` returns counted as a yes. It is now a no, so such a
   policy lists nobody: make the method a plain `def`.
+- **The stream of a cancelled answer says that it was cancelled.** An answer that was cancelled, or that passed
+  `RUN_TIMEOUT_SECONDS`, ended its stream with a bare `RUN_FINISHED`, so someone who followed it from another tab saw the cut
+  text as a finished answer. The event now carries `"outcome": {"type": "cancelled"}`, live and replayed. So does a cancelled
+  headless run, such as a routine's or a child thread's, whether it was started, queued for a worker or resumed. Pydantic AI
+  sends the outcome only to a client that declared AG-UI 1.0, and the input of these runs, which the server builds, declared
+  nothing. A finished run ends as before, except that a headless run that leaves calls for a client to execute now also names them
+  in `pendingToolCallIds`. A run a browser starts is unchanged: it goes by what that browser declared. Every release of
+  agents-web-components accepts the new ending. If you follow these runs with a client of your own on `@ag-ui/client`, it must be
+  1.0 or later: 0.0.x refuses the `cancelled` outcome. See
+  [Detached answers](https://artui.github.io/django-ag-ui/answers/#detached-answers) and
+  [Cancel a run](https://artui.github.io/django-ag-ui/detached-runs/#cancel-a-run).
 
 ## [0.150.0] — 2027-01-01
 

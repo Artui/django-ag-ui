@@ -27,7 +27,7 @@ from django_ag_ui.answers.types.answer_subject import AnswerSubject
 from django_ag_ui.answers.types.before_run import BeforeRun
 from django_ag_ui.answers.types.shared_answer_run import SharedAnswerRun
 from django_ag_ui.answers.utils import sentinel, shared_requests
-from django_ag_ui.constants import DETACH_PROP
+from django_ag_ui.constants import DETACH_PROP, SERVER_RUN_PROTOCOL
 from django_ag_ui.resolve_csrf_exempt import resolve_csrf_exempt
 from django_ag_ui.warn_if_csrf_unstated import warn_if_csrf_unstated
 
@@ -298,6 +298,7 @@ def _run_input(
     return RunAgentInput(
         thread_id=key,
         run_id=uuid.uuid4().hex,
+        protocol_version=SERVER_RUN_PROTOCOL,
         state={},
         messages=[
             UserMessage(id=uuid.uuid4().hex, role="user", content=skill.prompt_for(subject.label))
