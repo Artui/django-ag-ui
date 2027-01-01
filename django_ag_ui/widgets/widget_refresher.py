@@ -27,6 +27,7 @@ from django_spec_agents.widgets.types.replay_mode import ReplayMode
 from django_spec_agents.widgets.types.replay_result import ReplayResult
 from django_spec_agents.widgets.types.replay_status import ReplayStatus
 
+from django_ag_ui.agent.type_names import type_names
 from django_ag_ui.agent.types.widget_tools import WidgetTools
 from django_ag_ui.widgets.types.widget_mount import WidgetMount
 from django_ag_ui.widgets.utils import readable_recipe
@@ -192,8 +193,12 @@ class WidgetRefresher:
             try:
                 if await cache.aget(key) == wait:
                     await cache.adelete(key)
-            except Exception:
-                _logger.exception("The wait of widget %s could not be given back", widget.pk)
+            except Exception as error:
+                _logger.error(
+                    "The wait of widget %s could not be given back: %s",
+                    widget.pk,
+                    type_names(error),
+                )
             raise
 
     async def _evaluate(

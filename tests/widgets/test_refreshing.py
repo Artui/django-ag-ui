@@ -578,14 +578,15 @@ async def test_a_crash_is_raised_even_where_the_cache_cannot_give_the_wait_back(
     _crash_once(monkeypatch)
 
     async def down(*args: Any, **options: Any) -> Any:
-        raise ConnectionError("no cache")
+        raise ConnectionError("redis://user:hunter2@cache refused")
 
     with monkeypatch.context() as patched:
         patched.setattr(BaseCache, "adelete", down)
         with pytest.raises(RuntimeError, match="crashed"):
             await _refresh(server, ana, widget)
 
-    assert f"The wait of widget {widget.pk} could not be given back" in caplog.text
+    assert f"The wait of widget {widget.pk} could not be given back: ConnectionError" in caplog.text
+    assert "hunter2" not in caplog.text
 
 
 async def test_a_leg_that_began_on_an_older_release_still_finishes_and_names_no_wait(
