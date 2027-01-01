@@ -200,6 +200,24 @@ def test_an_answer_of_the_apps_own_type_may_have_only_a_name(
     assert caplog.records == []
 
 
+def test_custom_keys_that_cannot_be_read_cost_only_themselves() -> None:
+    @dataclass(frozen=True)
+    class Owner:
+        by: str
+
+        @property
+        def custom(self) -> Any:
+            raise RuntimeError("no keys today")
+
+    class Own(TenantSkillPolicy):
+        def managed(self, request: Any, row: TenantSkill) -> Any:
+            return Owner(by="Northwind")
+
+    ann, _, _ = _acme()
+
+    assert _told(_ask(Own(), ann)["skills"]) == {"ann-notes": _BY}
+
+
 class _Broken(TenantSkillPolicy):
     def managed(self, request: Any, row: TenantSkill) -> Managed:
         raise LookupError("a reason nobody else may see")

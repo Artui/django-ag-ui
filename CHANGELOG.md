@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A mount can list its named agents, and let people create and edit them.** `AGUIServer(named_agents=NamedAgent)` serves
+  `named-agents/`, the agents of your `AbstractNamedAgent` model that run on this mount and that the policy's `visible`
+  shows. Add `named_agent_editor=True` and those whom `can_write` admits change an agent's name, description and instructions, turn
+  it on and off, and answer for one whose sponsor left. Creating needs the policy's `new_agent`, and limits its `can_set_limits`.
+  Everyone who sees an agent reads its instructions; only its limits are kept to those who may write it, also where
+  the reason it was paused quotes one. **Opt in**: a mount without `named_agents=` is unchanged. The sponsor is shown by full name,
+  else by user name, which may be an email address: a `sponsor_name(request, agent)` on the policy says
+  something else. A `row_extras(request, agent)` adds keys of your own to an agent's row, each with an underscore in its name. The [agents directory](https://artui.github.io/django-ag-ui/agents-directory/)
+  gives the address as `named_agents_url`, and the capabilities document names the surface `named-agents`. No element of
+  agents-web-components reads it yet. See [Named agents](https://artui.github.io/django-ag-ui/named-agents/).
+
+## [0.151.0] — 2027-01-01
+
+### Added
+
 - **The mention menu shows a named agent's name and its description, and finds it by name or handle.**
   `agent_mention_source` showed and searched the handle only. A match now has `shown_name()` as its
   label and the agent's `description`, its id stays the handle, and agents are listed by name. Where
@@ -51,16 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stored earlier that the method does not admit asks again, and a save that sends it back is refused until it is
   sent with `alwaysAllowed: false`. A policy without the method is asked as before. See
   [Always allow for reading tools only](https://artui.github.io/django-ag-ui/connectors/#always-allow-for-reading-tools-only).
-- **A mount can list its named agents, and let people create and edit them.** `AGUIServer(named_agents=NamedAgent)` serves
-  `named-agents/`, the agents of your `AbstractNamedAgent` model that run on this mount and that the policy's `visible`
-  shows. Add `named_agent_editor=True` and those whom `can_write` admits change an agent's name, description and instructions, turn
-  it on and off, and answer for one whose sponsor left. Creating needs the policy's `new_agent`, and limits its `can_set_limits`.
-  Everyone who sees an agent reads its instructions; only its limits are kept to those who may write it, also where
-  the reason it was paused quotes one. **Opt in**: a mount without `named_agents=` is unchanged. The sponsor is shown by full name,
-  else by user name, which may be an email address: a `sponsor_name(request, agent)` on the policy says something else. A `row_extras(request, agent)` adds keys of your own to
-  an agent's row, each with an underscore in its name. The [agents directory](https://artui.github.io/django-ag-ui/agents-directory/)
-  gives the address as `named_agents_url`, and the capabilities document names the surface `named-agents`. No element of
-  agents-web-components reads it yet. See [Named agents](https://artui.github.io/django-ag-ui/named-agents/).
 
 ### Changed
 
@@ -8067,7 +8072,8 @@ changes for projects that install `pydantic-ai-slim>=2`:
   and the abstract `ModelConversationStore` base.
 - In-process `drf-mcp` toolset bridge behind the `[drf-mcp]` extra.
 
-[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.150.0...HEAD
+[Unreleased]: https://github.com/Artui/django-ag-ui/compare/v0.151.0...HEAD
+[0.151.0]: https://github.com/Artui/django-ag-ui/compare/v0.150.0...v0.151.0
 [0.150.0]: https://github.com/Artui/django-ag-ui/compare/v0.149.0...v0.150.0
 [0.149.0]: https://github.com/Artui/django-ag-ui/compare/v0.148.0...v0.149.0
 [0.148.0]: https://github.com/Artui/django-ag-ui/compare/v0.147.0...v0.148.0
