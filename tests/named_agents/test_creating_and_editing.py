@@ -7,6 +7,7 @@ import pytest
 from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.http import HttpRequest
+from django_service_specs import NotPermitted
 
 from tests.agentapp.desk import DRAFT, BareDeskPolicy, DeskPolicy, answered, desk_agent, send
 from tests.agentapp.models import DeskAgent
@@ -256,11 +257,12 @@ def test_an_agent_deleted_meanwhile_is_not_found(
     answered(send(editor, "put", DRAFT, to=agent), 404)
 
 
+@pytest.mark.parametrize("refusal", [PermissionDenied, NotPermitted])
 def test_a_refusal_without_words_still_says_something(
-    editor: Any, monkeypatch: pytest.MonkeyPatch
+    editor: Any, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception]
 ) -> None:
     def provision(self: Any, request: Any, agent: Any) -> None:
-        raise PermissionDenied
+        raise refusal
 
     monkeypatch.setattr(DeskPolicy, "provision", provision)
 

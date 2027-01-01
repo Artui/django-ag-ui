@@ -8,6 +8,7 @@ from django.core.exceptions import ImproperlyConfigured, PermissionDenied, Valid
 from django.db.models import prefetch_related_objects
 from django.http import HttpRequest, HttpResponseNotAllowed, JsonResponse
 from django.http.response import HttpResponseBase
+from django_service_specs import NotPermitted
 from django_spec_agents import ToolGuard
 from django_spec_agents.named_agents import (
     AbstractNamedAgent,
@@ -129,7 +130,7 @@ class NamedAgentEditorView:
             return self._list(request) if request.method == "GET" else self._create(request)
         except ValidationError as error:
             return refusal(error)
-        except PermissionDenied as error:
+        except (PermissionDenied, NotPermitted) as error:
             return JsonResponse({"error": str(error) or _REFUSED}, status=403)
 
     def _methods(self, named_agent_id: str | None) -> list[str]:
