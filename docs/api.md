@@ -89,6 +89,10 @@ is importable directly, e.g. `from django_ag_ui import ToolRegistry`.
 
 ::: django_ag_ui.mentions.MentionsView
 
+## Named agents
+
+::: django_ag_ui.agent.named_agents.named_agent_editor_view.NamedAgentEditorView
+
 ## Answers
 
 ::: django_ag_ui.AnswersServer

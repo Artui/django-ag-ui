@@ -34,6 +34,10 @@
         "connectors_url": { "$ref": "#/$defs/url" },
         "widgets_url": { "$ref": "#/$defs/url" },
         "mentions_url": { "$ref": "#/$defs/url" },
+        "named_agents_url": {
+          "description": "The mount's named agents (named-agents.md), which the provider does not read yet.",
+          "$ref": "#/$defs/url"
+        },
         "capabilities": {
           "description": "AG-UI's AgentCapabilities under its wire keys; an undeclared key is absent.",
           "type": "object"

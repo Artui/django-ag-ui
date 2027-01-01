@@ -38,6 +38,7 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, auth_error_res
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.utils import is_async_hook
+from django_ag_ui.routines.utils import grantable_entries
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FIRED_FIELDS = ["last_run_id", "last_thread_id"]
@@ -172,10 +173,7 @@ class RoutineEditorView:
         if request.method == "GET":
             own = self._own(request)
             routines = [_routine_entry(row, request) for row, writable in own if writable]
-            grantable = [
-                {"name": tool_def.name, "destructive": self._guard.requires_approval(tool_def)}
-                for tool_def in self._tool_defs(request)
-            ]
+            grantable = grantable_entries(self._guard, self._tool_defs(request))
             return JsonResponse({"routines": routines, "grantable": grantable, "canDelete": True})
         if request.method == "POST":
             body = _body(request)

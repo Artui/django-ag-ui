@@ -15,6 +15,7 @@ from django_ag_ui.agent.agents_directory import AgentsDirectory
 from django_ag_ui.agent.agui_server import AGUIServer
 from django_ag_ui.skills.skill_registry import SkillRegistry
 from django_ag_ui.widgets import WidgetMount
+from tests.agentapp.models import TeamAgent
 from tests.authed_request_factory import authenticated_user
 from tests.mentions.people import People
 from tests.widgetapp.models import Widget, WidgetPin
@@ -58,6 +59,7 @@ saver = _server(
     step_store=DefaultStepStore,
     widgets=WidgetMount(Widget, WidgetPin),
     mentions=[People().source()],
+    named_agents=TeamAgent,
 )
 plain = _server(id="plain", name="Plain", description="No widgets", namespace="plain")
 admin = _server(id="admin", namespace="admin_ns", conversation_store=DefaultConversationStore())

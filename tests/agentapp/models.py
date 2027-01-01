@@ -68,3 +68,37 @@ class UnruledAgent(AbstractNamedAgent):
     """A named agent model that returns no policy."""
 
     sponsor = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+
+
+class DeskAgent(AbstractNamedAgent):
+    """An agent people edit; a test sets ``policy``, and ``spending`` to have it counted."""
+
+    policy: Any = None
+    spending: Any = None
+    sponsor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="+")
+    name = models.CharField(max_length=200, blank=True, default="")
+    description = models.CharField(max_length=50, null=True, blank=True)
+
+    @classmethod
+    def agent_policy(cls) -> Any:
+        return cls.policy
+
+    @classmethod
+    def identity_resolver(cls) -> AgentIdentityResolver:
+        return _Identities()
+
+    @classmethod
+    def spend_store(cls) -> Any:
+        return cls.spending
+
+
+class NamelessAgent(AbstractNamedAgent):
+    """A named agent model that leaves out two of the texts."""
+
+    name = None
+    instructions = None
+    sponsor = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+
+    @classmethod
+    def agent_policy(cls) -> TeamAgentPolicy:
+        return TeamAgentPolicy()

@@ -161,6 +161,9 @@ class AGUIServer:
       [`WidgetsView`][django_ag_ui.widgets.WidgetsView]).
     - ``mentions`` — ``mentions=`` names a source (``mentions/``, the composer's
       ``data-mentions-url``, see [`MentionsView`][django_ag_ui.mentions.MentionsView]).
+    - ``named_agents`` — ``named_agents=`` was passed (``named-agents/``); with
+      ``named_agent_editor=True`` also ``named_agent`` (``named-agents/<id>/``, see
+      [Named agents](named-agents.md)).
     - ``threads`` / ``thread`` — the conversation store is not a
       ``NullConversationStore`` (``threads/`` + ``threads/<id>/``, the history
       drawer's ``data-threads-url``). A ``thread_activity_source=`` puts pushed
@@ -215,8 +218,9 @@ class AGUIServer:
     view this object builds, so one policy governs the whole mount — including
     the write endpoints (attachment upload / delete, thread rename / delete,
     transcribe), which ``csrf_exempt=True`` exempts alongside the run endpoint. The
-    skill, routine, connector and widget views treat an unstated ``csrf_exempt`` as ``False``; see
-    [User skills](user-skills.md) and [Routines](routines.md).
+    skill, routine, connector, widget and named agent views treat an unstated
+    ``csrf_exempt`` as ``False``; see [User skills](user-skills.md) and
+    [Routines](routines.md).
     ``require_authenticated`` defaults to **True**, so a bare
     ``AGUIServer(registry)`` serves nobody who is not logged in; pass
     ``require_authenticated=False`` to serve anonymous runs deliberately. The
@@ -421,6 +425,10 @@ class AGUIServer:
     again on every run, and a work item's thread with no stored lineage is refused. It needs
     ``id=`` and ``inbound_queue=``. See
     [Work a named agent does](detached-runs.md#work-a-named-agent-does).
+    ``named_agents`` takes your ``AbstractNamedAgent`` subclass: ``named-agents/`` lists the
+    agents whose ``agent_id`` is this mount's ``id``, and ``named_agent_editor=True`` lets
+    people create and edit them. It needs ``id=``, and the model that ``work_items`` and
+    ``routine_model`` name in ``named_agent_model()``. See [Named agents](named-agents.md).
 
     **Namespacing.** [`urls`][django_ag_ui.AGUIServer.urls] returns the
     ``(patterns, app_name, namespace)``
@@ -487,6 +495,8 @@ class AGUIServer:
         mentions: Sequence[MentionSource] = (),
         mentions_throttle: Throttle | None = None,
         work_items: Any = None,
+        named_agents: Any = None,
+        named_agent_editor: bool = False,
         guides: Sequence[Any] = (),
         guide_budget: int | None = None,
         guide_client_tools: Collection[str] = (),
@@ -530,6 +540,7 @@ class AGUIServer:
             mentions_throttle=mentions_throttle,
             transcription_backend=transcription_backend,
             work_items=work_items,
+            named_agents=named_agents,
         )
         self._registry = registry
         self.id = id
@@ -626,6 +637,18 @@ class AGUIServer:
         self._routine_editor = (
             None if routine_model is None else self._mount_routines(routine_model)
         )
+        if named_agent_editor and named_agents is None:
+            raise ImproperlyConfigured("AGUIServer(named_agent_editor=True) needs named_agents=")
+        self._named_agent_editor = named_agent_editor
+        self._named_agents_view: Any = (
+            None
+            if named_agents is None
+            else self._mount_named_agents(
+                named_agents,
+                editable=named_agent_editor,
+                others={"work_items": work_items, "routine_model": routine_model},
+            )
+        )
         self._queued = self._queued_start(firing_queue)
         self._fork_queued = (
             None
@@ -711,7 +734,6 @@ class AGUIServer:
     def _mount_routines(self, model: Any) -> Any:
         try:
             from django_ag_ui.routines.routine_editor_view import RoutineEditorView  # noqa: PLC0415 - needs the app registry
-            from django_ag_ui.routines.utils import grantable_tool_defs  # noqa: PLC0415 - needs the app registry
         except ImportError as error:
             raise ImportError(
                 "AGUIServer(routine_model=...) requires django-service-specs: "
@@ -725,22 +747,56 @@ class AGUIServer:
                 f"AGUIServer(routine_model={model.__name__}) has no routine_policy()"
             )
 
-        def tool_defs(request: HttpRequest) -> list[Any]:
-            return grantable_tool_defs(
-                self._registry,
-                request,
-                mcp_server=self._mcp_server,
-                service_specs=self._service_specs,
-            )
-
         return RoutineEditorView(
             model,
             agent_id=self.id,
             guard=self._routine_guard(),
-            tool_defs=tool_defs,
+            tool_defs=self._grantable_tool_defs,
             conversation_store=self._conversation_store,
             thread_list_limit=self._config.thread_list_limit,
             step_store=self._step_store,
+            **self._policy,
+        )
+
+    def _grantable_tool_defs(self, request: HttpRequest) -> list[Any]:
+        """What a routine may be granted, and a named agent for its own work."""
+        from django_ag_ui.routines.utils import grantable_tool_defs  # noqa: PLC0415 - needs the app registry
+
+        return grantable_tool_defs(
+            self._registry,
+            request,
+            mcp_server=self._mcp_server,
+            service_specs=self._service_specs,
+        )
+
+    def _mount_named_agents(self, model: Any, *, editable: bool, others: Mapping[str, Any]) -> Any:
+        """The view of ``named_agents=``; ``others`` are the settings whose rows name an agent."""
+        try:
+            from django_ag_ui.agent.named_agents.named_agent_editor_view import (  # noqa: PLC0415 - needs the app registry
+                NamedAgentEditorView,
+            )
+        except ImportError as error:
+            raise ImportError(
+                "AGUIServer(named_agents=...) requires django-service-specs: "
+                "install django-ag-ui[specs]"
+            ) from error
+
+        if self.id is None:
+            raise ImproperlyConfigured("AGUIServer(named_agents=) needs id=: an agent names it")
+        for setting, other in others.items():
+            agents = None if other is None else other.named_agent_model()
+            if agents is not None and agents is not model:
+                raise ImproperlyConfigured(
+                    f"AGUIServer(named_agents=, {setting}=) name two models: {model.__name__}, and "
+                    f"{agents.__name__} in named_agent_model()"
+                )
+        return NamedAgentEditorView(
+            model,
+            agent_id=self.id,
+            guard=self._routine_guard(),
+            tool_defs=self._grantable_tool_defs,
+            editable=editable,
+            mentions=self._mentions,
             **self._policy,
         )
 
@@ -1459,6 +1515,11 @@ class AGUIServer:
                 self._mentions, throttle=self._mentions_throttle, **self._policy
             )
             patterns.append(path("mentions/", mentions, name="mentions"))
+        if self._named_agents_view is not None:
+            agents, one = self._named_agents_view, "named-agents/<str:named_agent_id>/"
+            patterns.append(path("named-agents/", agents, name="named_agents"))
+            if self._named_agent_editor:
+                patterns.append(path(one, agents, name="named_agent"))
         if self._threads_view is not None:
             threads_view = self._threads_view
             patterns.append(path("threads/", threads_view, name="threads"))

@@ -192,6 +192,7 @@ __all__ = [
     "ModelConversationStore",
     "NullAttachmentStore",
     "MountIdentity",
+    "NamedAgentEditorView",
     "NullAuditLogger",
     "NullConversationStore",
     "NullTranscriptionBackend",
@@ -235,9 +236,15 @@ __all__ = [
 
 
 def __getattr__(name: str) -> type:
-    """``SkillEditorView`` on first use: its module imports a model, so needs the app registry."""
+    """An editor view on first use: its module imports a model, so needs the app registry."""
     if name == "SkillEditorView":
         from django_ag_ui.skills.skill_editor_view import SkillEditorView  # noqa: PLC0415 - needs the app registry
 
         return SkillEditorView
+    if name == "NamedAgentEditorView":
+        from django_ag_ui.agent.named_agents.named_agent_editor_view import (  # noqa: PLC0415 - needs the app registry
+            NamedAgentEditorView,
+        )
+
+        return NamedAgentEditorView
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

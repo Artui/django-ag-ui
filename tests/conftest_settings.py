@@ -10,6 +10,8 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     # Opt-in reference store app — exercises the shipped model + migration.
     "django_spec_agents.contrib.store",
+    # `docs/named-agents.md` imports from it, and `make docs-check` runs on these settings.
+    "django_spec_agents.contrib.agent_users",
     "tests.skillapp",
     "tests.routineapp",
     "tests.connectorapp",
