@@ -38,6 +38,7 @@ from django_spec_agents.utils import AuthorizePredicate, GetUser, auth_error_res
 from pydantic_ai.tools import ToolDefinition
 
 from django_ag_ui.agent.utils import is_async_hook
+from django_ag_ui.routines.utils import grantable_entries
 
 _WRITES = frozenset({"POST", "PUT", "PATCH"})
 _FIRED_FIELDS = ["last_run_id", "last_thread_id"]
@@ -62,7 +63,7 @@ class RoutineEditorView:
     ``routines/`` and below. It serves the routines whose ``agent_id`` is the mount's ``id``, that
     django-spec-agents' ``list_routines`` gives the caller and ``may_write_routine`` admits: those
     they are the ``requester`` of and ``can_write`` admits, and the standing duties, which have no
-    requester, of the agents they sponsor, or that a policy with ``decides_standing_duties``
+    requester, of the agents they steward, or that a policy with ``decides_standing_duties``
     shows them and lets them write. Every write goes through django-spec-agents' own functions,
     so the name, size, count, schedule and policy rules are the authoring tools' rules:
 
@@ -172,10 +173,7 @@ class RoutineEditorView:
         if request.method == "GET":
             own = self._own(request)
             routines = [_routine_entry(row, request) for row, writable in own if writable]
-            grantable = [
-                {"name": tool_def.name, "destructive": self._guard.requires_approval(tool_def)}
-                for tool_def in self._tool_defs(request)
-            ]
+            grantable = grantable_entries(self._guard, self._tool_defs(request))
             return JsonResponse({"routines": routines, "grantable": grantable, "canDelete": True})
         if request.method == "POST":
             body = _body(request)
@@ -444,7 +442,7 @@ def _with_held(defs: list[ToolDefinition], routine: AbstractRoutine) -> list[Too
 
 
 def _opens_thread(routine: AbstractRoutine, request: HttpRequest) -> bool:
-    """Whether the caller owns the routine's threads; a duty's are its agent's sponsor's."""
+    """Whether the caller owns the routine's threads; a duty's are its agent's steward's."""
     owner_id = routine.requester_id
     if owner_id is None:
         owner_id = getattr(routine.thread_owner(), "pk", None)

@@ -15,9 +15,9 @@ from django_spec_agents.work_items import AbstractWorkItem, WorkQueue
 
 
 class TeamAgent(AbstractNamedAgent):
-    """A named agent of a team, its sponsor's ``last_name``; its identity is a user row."""
+    """A named agent of a team, its steward's ``last_name``; its identity is a user row."""
 
-    sponsor = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    steward = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
 
     @classmethod
     def agent_policy(cls) -> TeamAgentPolicy:
@@ -30,7 +30,7 @@ class TeamAgent(AbstractNamedAgent):
 
 class TeamAgentPolicy(NamedAgentPolicy[TeamAgent]):
     def visible(self, request: HttpRequest) -> Iterable[TeamAgent]:
-        return TeamAgent.objects.filter(sponsor__last_name=request.user.last_name)
+        return TeamAgent.objects.filter(steward__last_name=request.user.last_name)
 
     def can_mention(self, request: HttpRequest, agent: TeamAgent) -> bool:
         return not agent.handle.startswith("quiet")
@@ -41,8 +41,8 @@ class TeamAgentPolicy(NamedAgentPolicy[TeamAgent]):
     def can_write(self, request: HttpRequest, agent: TeamAgent) -> bool:
         return False
 
-    def sponsor_valid(self, agent: TeamAgent) -> bool:
-        return agent.sponsor.last_name != "gone"
+    def steward_valid(self, agent: TeamAgent) -> bool:
+        return agent.steward.last_name != "gone"
 
 
 class _Identities:
@@ -67,4 +67,38 @@ class TeamWork(AbstractWorkItem):
 class UnruledAgent(AbstractNamedAgent):
     """A named agent model that returns no policy."""
 
-    sponsor = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    steward = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+
+
+class DeskAgent(AbstractNamedAgent):
+    """An agent people edit; a test sets ``policy``, and ``spending`` to have it counted."""
+
+    policy: Any = None
+    spending: Any = None
+    steward = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="+")
+    name = models.CharField(max_length=200, blank=True, default="")
+    description = models.CharField(max_length=50, null=True, blank=True)
+
+    @classmethod
+    def agent_policy(cls) -> Any:
+        return cls.policy
+
+    @classmethod
+    def identity_resolver(cls) -> AgentIdentityResolver:
+        return _Identities()
+
+    @classmethod
+    def spend_store(cls) -> Any:
+        return cls.spending
+
+
+class NamelessAgent(AbstractNamedAgent):
+    """A named agent model that leaves out two of the texts."""
+
+    name = None
+    instructions = None
+    steward = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+
+    @classmethod
+    def agent_policy(cls) -> TeamAgentPolicy:
+        return TeamAgentPolicy()

@@ -206,7 +206,8 @@ dependencies = [
     # ``connector_can_always_allow`` and a named agent's ``shown_name``. In 0.81.0 an async yes/no
     # method on a policy is a no. 0.82.0 has ``ManagedLink`` and a report's ``shownName``, and a store
     # that overrides ``save`` alone has no ``save_existing``.
-    "django-spec-agents>=0.82.0",
+    # 0.83.0 calls the person who answers for a named agent its ``steward``.
+    "django-spec-agents>=0.83.0",
     # Slim core + the AG-UI adapter only — avoids the full meta-package's
     # logfire / fastmcp / temporalio / otel stack. Pick a provider via the
     # extras below (or install the provider lib yourself).
@@ -295,17 +296,17 @@ google = ["pydantic-ai-slim[google]>=2,<3"]
 # Pydantic-AI toolset (``mcp_server=``). Floored with the core dependency
 # above, for the reasons given there; its own ``[mcp]`` extra floors
 # django-spec-mcp.
-mcp = ["django-spec-agents[mcp]>=0.82.0"]
+mcp = ["django-spec-agents[mcp]>=0.83.0"]
 # Expose django-service-specs specs directly as agent tools via django-spec-agents'
 # ``spec_tools.SpecCapability`` -- no MCP server in the path (service_specs=).
 # Floored with the core dependency above, for the reasons given there.
-specs = ["django-spec-agents[specs]>=0.82.0"]
+specs = ["django-spec-agents[specs]>=0.83.0"]
 # User-added remote MCP servers on the mount (``connectors=``): django-spec-agents'
 # connector models, resolver and OAuth flow, which bring fastmcp's client and
 # pydantic-ai's MCP toolset. Floored with the core dependency above, for
 # the reasons given there (from 0.34.0 every call asks unless always allowed, and only
 # a person approves it).
-connectors = ["django-spec-agents[connectors]>=0.82.0"]
+connectors = ["django-spec-agents[connectors]>=0.83.0"]
 # pydantic-ai-harness capabilities (lazy-imported; core stays slim): step
 # persistence, compaction, subagents, and the rest of the graduated set. Attach
 # via capabilities=. Floored at 0.81, where a compaction strategy takes its
@@ -353,7 +354,7 @@ dev = [
     "django-stubs>=5.0",
     # The [specs], [mcp] and [connectors] extras' backing package, so the spec
     # capability, the spec-mcp bridge, the connectors and their tests run in dev.
-    "django-spec-agents[specs,mcp,connectors]>=0.82.0",
+    "django-spec-agents[specs,mcp,connectors]>=0.83.0",
     # The [harness] extra's backing package, so the CodeMode recipe test runs in dev.
     "pydantic-ai-harness[code-mode]>=0.81",
     # The [a2ui] extra's backing package, so the render tool's validation runs in dev.
@@ -458,7 +459,7 @@ type = "layers"
 containers = ["django_ag_ui"]
 layers = [
     "answers",
-    "agent : connectors : mentions : persistence : reject_async_throttle : routines : skills : widgets",
+    "agent : connectors : mentions : named_agents : persistence : reject_async_throttle : routines : skills : widgets",
     "check_no_dotted_paths | check_removed_settings | config | contrib | integrations | resolve_csrf_exempt | warn_if_csrf_unstated",
     "conf | constants",
 ]
@@ -478,7 +479,7 @@ root = ["./django_ag_ui"]
 # django_ag_ui/version.py and promotes the CHANGELOG [Unreleased] block
 # under a new dated heading.
 [tool.bumpversion]
-current_version = "0.151.0"
+current_version = "0.152.0"
 allow_dirty = false
 commit = false
 tag = false

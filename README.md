@@ -179,6 +179,9 @@ the persistence stores, and the MCP bridge.
   composer and what the agent is told of it, resolved again on every run as its user; a named
   agent found by name or handle with `agent_mention_source(...)` is one the run may hand work to
   ([guide](https://artui.github.io/django-ag-ui/mentions/)).
+- **Named agents** — `AGUIServer(named_agents=NamedAgent, named_agent_editor=True)` lists the agents
+  people know by name, and lets those your policy admits create them, edit them, turn them on and off
+  and limit them ([guide](https://artui.github.io/django-ag-ui/named-agents/)).
 - **100% test coverage**, type-checked, Python 3.11–3.14, Django 4.2–6.0.
 
 ## Security defaults

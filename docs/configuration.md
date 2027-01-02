@@ -135,6 +135,8 @@ Nest project-specific values somewhere else, not in `DJANGO_AG_UI`.
 | `widgets=WidgetMount(...)` | Serves saved widgets at `widgets/`; needs `step_store=` (see [Saved widgets](widgets.md)). |
 | `mentions=[MentionSource(...)]` | What `@`, `#` and the like find in the composer, served at `mentions/`, and what the agent is told of what a person picked (see [Mentions](mentions.md)). |
 | `work_items=...` | django-spec-agents `AbstractWorkItem` subclass, for a mount whose threads run as named agents; needs `id=` and `inbound_queue=` (see [Work a named agent does](detached-runs.md#work-a-named-agent-does)). |
+| `named_agents=...` | django-spec-agents `AbstractNamedAgent` subclass whose agents are listed at `named-agents/`; needs `id=` (see [Named agents](named-agents.md)). |
+| `named_agent_editor=True` | Lets people create and edit those agents, as the model's policy allows; needs `named_agents=`, off by default. |
 | `mcp_server=...` | django-spec-mcp server whose tools the agent gets (`[mcp]` extra). |
 | `service_specs={...}` | django-service-specs specs exposed as tools, no MCP hop — a mapping, a `SpecRegistry`, or a pre-built `SpecToolset` / `SpecCapability` (`[specs]` extra). |
 

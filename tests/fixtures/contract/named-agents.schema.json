@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Artui/agents-web-components/main/docs/contract/named-agents.schema.json",
+  "title": "Named agents surface",
+  "description": "The bodies of the named agents surface (named-agents.md), one per $defs entry. Only the required part is stated; every other key is allowed, and on a row it is the host's own.",
+  "$defs": {
+    "agent": {
+      "description": "One named agent, as the list, a create, a replace and both PATCH requests answer it. An absent flag reads as false.",
+      "type": "object",
+      "required": ["id", "handle", "name", "description", "instructions", "state"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "handle": { "type": "string", "minLength": 1 },
+        "name": {
+          "description": "As it is stored; empty when it has none.",
+          "type": "string"
+        },
+        "shownName": {
+          "description": "What to show instead of name. Absent or empty: name, then handle.",
+          "type": "string"
+        },
+        "description": { "type": "string" },
+        "instructions": { "type": "string" },
+        "state": { "enum": ["on", "paused", "off"] },
+        "pausedReason": {
+          "description": "Why it was paused. Required, and not empty, when state is paused; absent or empty otherwise.",
+          "type": "string"
+        },
+        "steward": {
+          "description": "Who answers for it, as a name to show. Empty or absent for nobody.",
+          "type": "string"
+        },
+        "ownTools": {
+          "description": "The tools it may use in work that no person asked for.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "canMention": { "type": "boolean" },
+        "canWrite": { "type": "boolean" },
+        "canSetLimits": { "type": "boolean" },
+        "limits": { "$ref": "#/$defs/limits" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": ["state"],
+            "properties": { "state": { "const": "paused" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["pausedReason"],
+            "properties": { "pausedReason": { "type": "string", "minLength": 1 } }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["state"],
+            "properties": { "state": { "enum": ["on", "off"] } }
+          },
+          "then": {
+            "type": "object",
+            "properties": { "pausedReason": { "type": "string", "const": "" } }
+          }
+        },
+        {
+          "if": { "type": "object", "required": ["limits"] },
+          "then": {
+            "type": "object",
+            "required": ["canWrite"],
+            "properties": { "canWrite": { "const": true } }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["canSetLimits"],
+            "properties": { "canSetLimits": { "const": true } }
+          },
+          "then": { "type": "object", "required": ["limits", "ownTools"] }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "list": {
+      "description": "GET <url>: every named agent the caller may see. grantable is required once any row has canSetLimits true.",
+      "type": "object",
+      "required": ["agents"],
+      "properties": {
+        "agents": { "type": "array", "items": { "$ref": "#/$defs/agent" } },
+        "canCreate": {
+          "description": "Whether the caller may create one. Absent reads as false.",
+          "type": "boolean"
+        },
+        "grantable": {
+          "description": "The tools ownTools may be given, in the shape of the routines list's grantable.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "destructive"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "destructive": { "type": "boolean" }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "if": {
+        "type": "object",
+        "required": ["agents"],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "contains": {
+              "type": "object",
+              "required": ["canSetLimits"],
+              "properties": { "canSetLimits": { "const": true } }
+            }
+          }
+        }
+      },
+      "then": { "type": "object", "required": ["grantable"] },
+      "additionalProperties": true
+    },
+    "draft": {
+      "description": "The body of a create (POST) or a replace (PUT). At most 120, 300 and 20,000 characters, which the server enforces.",
+      "type": "object",
+      "required": ["name", "description", "instructions"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "instructions": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "enabledRequest": {
+      "description": "The body of a PATCH that turns an agent on or off. answerForIt counts only beside enabled true.",
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "answerForIt": { "type": "boolean" }
+      },
+      "not": { "type": "object", "required": ["limits"] },
+      "additionalProperties": true
+    },
+    "limitsRequest": {
+      "description": "The body of a PATCH that replaces an agent's limits, all three at once.",
+      "type": "object",
+      "required": ["limits"],
+      "properties": {
+        "limits": {
+          "type": "object",
+          "required": ["runUsd", "dayUsd", "ownTools"],
+          "properties": {
+            "runUsd": { "$ref": "#/$defs/amount" },
+            "dayUsd": { "$ref": "#/$defs/amount" },
+            "ownTools": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          },
+          "additionalProperties": true
+        }
+      },
+      "not": { "type": "object", "required": ["enabled"] },
+      "additionalProperties": true
+    },
+    "limits": {
+      "description": "What an agent may spend in one run and in one UTC day.",
+      "type": "object",
+      "required": ["runUsd", "dayUsd"],
+      "properties": {
+        "runUsd": { "$ref": "#/$defs/amount" },
+        "dayUsd": { "$ref": "#/$defs/amount" }
+      },
+      "additionalProperties": true
+    },
+    "amount": {
+      "description": "US dollars as a decimal string, or null for no limit.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{1,8}([.][0-9]{1,4})?$"
+    },
+    "error": {
+      "description": "A refusal of any route; field names the key of the request at fault when one is.",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "type": "string" },
+        "field": { "type": "string" },
+        "code": { "type": "string" },
+        "params": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "needsSteward": {
+      "description": "The 409 of turning on an agent nobody answers for.",
+      "type": "object",
+      "required": ["error", "code"],
+      "properties": {
+        "error": { "type": "string" },
+        "code": { "const": "needs_steward" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

@@ -66,9 +66,13 @@ def widget_row(widget: AbstractWidget) -> dict[str, Any]:
     row["savedAt"] = widget.saved_at.isoformat()
     saver: Any = widget.saved_by
     if saver is not None:
-        named = getattr(saver, "get_full_name", str)()
-        row["savedBy"] = named or saver.get_username()
+        row["savedBy"] = person_name(saver)
     return row
+
+
+def person_name(person: Any) -> str:
+    """What a page shows for an account: the full name, else the user name."""
+    return getattr(person, "get_full_name", str)() or person.get_username()
 
 
 def widget_paths(widget: AbstractWidget) -> list[dict[str, str]]:
@@ -316,6 +320,7 @@ __all__ = [
     "newly_unbound",
     "no_longer_bound",
     "offered_modes",
+    "person_name",
     "quoted",
     "readable_recipe",
     "refresh_seconds",

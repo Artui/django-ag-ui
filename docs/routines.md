@@ -126,15 +126,15 @@ The chain is kept on the thread, so a run of a deleted one would act as the pers
   firing is not known as one after it is deleted: a turn its owner then sends to that id starts an
   ordinary conversation of their own.
 
-- **Who sees a duty is django-spec-agents' rule, not the editor's**: the agent's sponsor, whatever
+- **Who sees a duty is django-spec-agents' rule, not the editor's**: the agent's steward, whatever
   `visible` and `can_write` answer, until your policy sets `decides_standing_duties = True` and
   answers for duties itself.
 - **`actor` and `standingDuty` are read only.** A write that sends them changes neither, and one
   that edits a duty leaves it without a requester. Set them in your own code or admin.
 - **`canOpenThread` is whether the firings' threads are the caller's.** A duty's threads are its
-  agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
+  agent's steward's. When your policy lets someone else run the duty, they see that it fired and
   its `state` and `outcome`, but the thread is a `404` to them, its times are `null`, and its approvals go to
-  the sponsor. A page should not link `lastThreadId`, or a run's `threadId`, for them.
+  the steward. A page should not link `lastThreadId`, or a run's `threadId`, for them.
 
 ### Run now and recent runs
 
@@ -414,7 +414,7 @@ and is refused at construction without it.
 
 On a mount with `routine_model=`, each row of `GET <mount>threads/` carries `routine`:
 `{"id", "name"}` when a firing of one of the caller's routines on this mount started the
-thread, or a standing duty of an agent they sponsor, else `null`. A firing saves its routine's id on the thread's conversation
+thread, or a standing duty of an agent they steward, else `null`. A firing saves its routine's id on the thread's conversation
 (django-spec-agents' `ConversationMeta.routine_id`), and later runs of the thread keep it,
 so every firing's thread is named, not only the newest. The names come from one query on
 the routine model per page; a routine since deleted, or another user's, names nothing. A

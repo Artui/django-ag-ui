@@ -241,6 +241,7 @@ SURFACE_ROUTES = (
     ("mcp-apps", "mcp_apps"),
     ("widgets", "widgets"),
     ("mentions", "mentions"),
+    ("named-agents", "named_agents"),
 )
 
 MAX_MAGNITUDE = 1e15

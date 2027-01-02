@@ -34,7 +34,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 @pytest.fixture
 def ann() -> Any:
-    """Sponsors the agent ``triage``."""
+    """Stewards the agent ``triage``."""
     ann = person("ann")
     named_agent("triage", ann, charter_tools=["look"])
     return ann

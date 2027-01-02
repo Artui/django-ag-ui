@@ -24,6 +24,7 @@ from django_ag_ui.connectors import ConnectorMount
 from django_ag_ui.skills.skill_registry import SkillRegistry
 from django_ag_ui.widgets import WidgetMount
 from tests.agent.test_agui_server import _DummyTranscriptionBackend
+from tests.agentapp.models import TeamAgent
 from tests.authed_request_factory import AuthedAsyncRequestFactory
 from tests.connectorapp.models import TenantConnectorPolicy
 from tests.connectorapp.people import FakeFlow, MemoryStore
@@ -82,6 +83,7 @@ CONFIGURATIONS: list[tuple[str, dict[str, Any], list[str]]] = [
         ["runs", "tools", "mcp-apps", "widgets"],
     ),
     ("mentions", {"mentions": [People().source()]}, ["tools", "mcp-apps", "mentions"]),
+    ("named agents", {"named_agents": TeamAgent}, ["tools", "mcp-apps", "named-agents"]),
 ]
 
 

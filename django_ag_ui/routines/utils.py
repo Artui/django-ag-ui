@@ -5,7 +5,7 @@ from typing import Any
 
 from django.db import transaction
 from django.http import HttpRequest
-from django_spec_agents import DESTRUCTIVE_METADATA_KEY
+from django_spec_agents import DESTRUCTIVE_METADATA_KEY, ToolGuard
 from django_spec_agents.registry.tool_registry import ToolRegistry
 from django_spec_agents.routines import ROUTINE_AUTHORING_TOOLS
 from pydantic_ai.tools import ToolDefinition
@@ -37,6 +37,14 @@ def grantable_tool_defs(
             seen.add(tool_def.name)
             unique.append(tool_def)
     return unique
+
+
+def grantable_entries(guard: ToolGuard, tool_defs: list[ToolDefinition]) -> list[dict[str, Any]]:
+    """A list's ``grantable``: ``destructive`` marks a tool that still asks a person each time."""
+    return [
+        {"name": tool_def.name, "destructive": guard.requires_approval(tool_def)}
+        for tool_def in tool_defs
+    ]
 
 
 def _mcp_tool_defs(server: Any, request: HttpRequest) -> list[ToolDefinition]:
