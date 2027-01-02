@@ -618,6 +618,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../named-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Named agents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../answers/" class="md-nav__link">
         
   
@@ -2073,6 +2100,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#named-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Named agents
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.named_agents.named_agent_editor_view.NamedAgentEditorView" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NamedAgentEditorView
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#answers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4817,7 +4866,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why AGUIHeadlessRunner &para; A HeadlessRunner over this package's mounts. Each mount is keyed by its AGUIServer(id=), and is checked when the runner is built: a headless run needs the mount's run_store=, its step_store=, and a conversation store that persists without a browser session. A run takes timeout= and a principal that is a user; an anonymous one is refused, since its owner scope needs a browser session. The caller authorizes the run: the mount's get_user, authorize, throttle and before_run are not consulted. Its headless_throttle is, by each run but one taken up by its run_id. The prompt is the run's only new message; the thread's stored conversation, loaded once the run holds the thread, is its history, and it carries no client tools. A parent and lineage are saved on the child's conversation before start returns, and every run of the thread, the first included, composes the bounds they describe. answers resumes a thread parked on a question with no new prompt. After a run's end is recorded, mail that arrived during a run that did not fail wakes its thread. parent_run_id is stamped on the run's RUN_STARTED as parentRunId, and a routine_id is saved on the thread's conversation as parent is. With a queue, start claims the thread for queued_lease, then enqueues spec_name for a worker, whose runner takes the claim up by its run_id. With an index, it answers children and delete_thread across its mounts, and every mount's conversation store must be an UnlinkableConversationStore. A child is found in the mount whose id is its scope, or, in an unscoped store, its parent's mount. queued property &para; queued: bool Whether start enqueues the run for a worker rather than start it here. start async &para; start( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; HeadlessStart Start the run and return once it has claimed its thread; it goes on elsewhere. Inside a run_to_first_stop, that call waits for the run. Once its timeout has passed, a run it started gets a RuntimeError here instead, unless there is a queue. run_to_first_stop async &para; run_to_first_stop( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), run_id: str | None = None, answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; RunStop Run until it ends; a run_id takes up the claim a queued start made. It returns once every run started inside it has ended too: a caller's loop may close behind it, which would cancel them. cancel async &para; cancel(thread_id: str, principal: Any) -&gt; bool Record a cancel for the thread's live run; False if no run holds it. children async &para; children(agent_id: str, thread_id: str, principal: Any) -&gt; list[ChildSession] The principal's child sessions the thread on the mount agent_id started. delete_thread async &para; delete_thread(agent_id: str, thread_id: str, principal: Any) -&gt; None Delete the thread on the mount agent_id, keeping its children. Every live descendant gets a cancel recorded in its own mount, and each direct child is unlinked there; an idle one is not cancelled. The tree is resolved before anything changes, so a child in a scope no mount serves raises LookupError and changes nothing. beside the tagged tool calls
+        Why ParkRun &para; Bases: AbstractCapability[Any] Keeps one run's tool definitions, to say what the run waits on if it ends deferred. client_tools are the browser's own, whose calls a connected client answers itself. connector_calls is the run's connector stamp for each tool name, filled as it goes. waiting &para; waiting(output: DeferredToolRequests) -&gt; tuple[RunWaiting, ...] Every deferred call the run parks on, approvals first; empty if it does not park. beside the tagged tool calls
       
     </span>
   </a>
@@ -6025,6 +6074,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#named-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Named agents
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#django_ag_ui.named_agents.named_agent_editor_view.NamedAgentEditorView" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NamedAgentEditorView
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#answers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8769,7 +8840,7 @@
   <a href="#django_ag_ui.SUBAGENT_EVENT_NAME--why-custom-beside-the-tagged-tool-calls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why AGUIHeadlessRunner &para; A HeadlessRunner over this package's mounts. Each mount is keyed by its AGUIServer(id=), and is checked when the runner is built: a headless run needs the mount's run_store=, its step_store=, and a conversation store that persists without a browser session. A run takes timeout= and a principal that is a user; an anonymous one is refused, since its owner scope needs a browser session. The caller authorizes the run: the mount's get_user, authorize, throttle and before_run are not consulted. Its headless_throttle is, by each run but one taken up by its run_id. The prompt is the run's only new message; the thread's stored conversation, loaded once the run holds the thread, is its history, and it carries no client tools. A parent and lineage are saved on the child's conversation before start returns, and every run of the thread, the first included, composes the bounds they describe. answers resumes a thread parked on a question with no new prompt. After a run's end is recorded, mail that arrived during a run that did not fail wakes its thread. parent_run_id is stamped on the run's RUN_STARTED as parentRunId, and a routine_id is saved on the thread's conversation as parent is. With a queue, start claims the thread for queued_lease, then enqueues spec_name for a worker, whose runner takes the claim up by its run_id. With an index, it answers children and delete_thread across its mounts, and every mount's conversation store must be an UnlinkableConversationStore. A child is found in the mount whose id is its scope, or, in an unscoped store, its parent's mount. queued property &para; queued: bool Whether start enqueues the run for a worker rather than start it here. start async &para; start( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; HeadlessStart Start the run and return once it has claimed its thread; it goes on elsewhere. Inside a run_to_first_stop, that call waits for the run. Once its timeout has passed, a run it started gets a RuntimeError here instead, unless there is a queue. run_to_first_stop async &para; run_to_first_stop( agent_id: str, prompt: str, principal: Any, *, timeout: float, thread_id: str | None = None, parent: ThreadRef | None = None, lineage: ChildLineageRecord | None = None, capabilities: Sequence[AbstractCapability[Any]] = (), run_id: str | None = None, answers: Mapping[str, str] | None = None, parent_run_id: str | None = None, routine_id: str | None = None, prompt_metadata: Mapping[str, str] | None = None, ) -&gt; RunStop Run until it ends; a run_id takes up the claim a queued start made. It returns once every run started inside it has ended too: a caller's loop may close behind it, which would cancel them. cancel async &para; cancel(thread_id: str, principal: Any) -&gt; bool Record a cancel for the thread's live run; False if no run holds it. children async &para; children(agent_id: str, thread_id: str, principal: Any) -&gt; list[ChildSession] The principal's child sessions the thread on the mount agent_id started. delete_thread async &para; delete_thread(agent_id: str, thread_id: str, principal: Any) -&gt; None Delete the thread on the mount agent_id, keeping its children. Every live descendant gets a cancel recorded in its own mount, and each direct child is unlinked there; an idle one is not cancelled. The tree is resolved before anything changes, so a child in a scope no mount serves raises LookupError and changes nothing. beside the tagged tool calls
+        Why ParkRun &para; Bases: AbstractCapability[Any] Keeps one run's tool definitions, to say what the run waits on if it ends deferred. client_tools are the browser's own, whose calls a connected client answers itself. connector_calls is the run's connector stamp for each tool name, filled as it goes. waiting &para; waiting(output: DeferredToolRequests) -&gt; tuple[RunWaiting, ...] Every deferred call the run parks on, approvals first; empty if it does not park. beside the tagged tool calls
       
     </span>
   </a>
@@ -10304,7 +10375,7 @@ must also be <code>application/json</code> (else <code>415</code>).</p>
 <code>routines/</code> and below. It serves the routines whose <code>agent_id</code> is the mount's <code>id</code>, that
 django-spec-agents' <code>list_routines</code> gives the caller and <code>may_write_routine</code> admits: those
 they are the <code>requester</code> of and <code>can_write</code> admits, and the standing duties, which have no
-requester, of the agents they sponsor, or that a policy with <code>decides_standing_duties</code>
+requester, of the agents they steward, or that a policy with <code>decides_standing_duties</code>
 shows them and lets them write. Every write goes through django-spec-agents' own functions,
 so the name, size, count, schedule and policy rules are the authoring tools' rules:</p>
 <ul>
@@ -11799,6 +11870,76 @@ names a source; it is what <code>data-mentions-url</code> points at.</p>
 
     </div>
 
+</div><h2 id="named-agents">Named agents<a class="headerlink" href="#named-agents" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="django_ag_ui.named_agents.named_agent_editor_view.NamedAgentEditorView" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">NamedAgentEditorView</span>
+
+
+<a href="#django_ag_ui.named_agents.named_agent_editor_view.NamedAgentEditorView" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The named agents of one mount: those who see one read it, and its editors change it.</p>
+<p>Mounted by <a class="autorefs autorefs-internal" title="AGUIServer" href="#django_ag_ui.AGUIServer"><code>AGUIServer</code></a> with <code>named_agents=</code> at
+<code>named-agents/</code>, and with <code>named_agent_editor=True</code> also at <code>named-agents/&lt;id&gt;/</code>. It
+holds the agents that the model's <code>agent_policy()</code> shows the caller in <code>visible</code> and
+whose <code>agent_id</code> is the mount's <code>id</code>. Every write goes through django-spec-agents' own
+functions, which ask the policy again on the locked row:</p>
+<ul>
+<li><code>GET   named-agents/</code>      → <code>{"agents": [...], "canCreate"}</code>, and <code>grantable</code>
+  when the caller may set the limits of one;</li>
+<li><code>POST  named-agents/</code>      → create from <code>name</code>, <code>description</code> and
+  <code>instructions</code> (<code>201</code>);</li>
+<li><code>PUT   named-agents/&lt;id&gt;/</code> → replace those three;</li>
+<li><code>PATCH named-agents/&lt;id&gt;/</code> → <code>{"enabled"}</code> turns it on or off, and <code>{"limits"}</code>
+  replaces what it may spend and the tools it may use on its own. Exactly one of the two.</li>
+</ul>
+<p>Without <code>editable</code> only the <code>GET</code> is served, and no row may be changed.</p>
+<p>An agent the caller does not see is a <code>404</code>, and one they see and may not write a <code>403</code>.
+A broken rule is a <code>400</code> with its <code>field</code>. Turning on an agent whose steward may not
+answer for it is a <code>409</code> with the code <code>needs_steward</code>, unless <code>answerForIt</code> makes the
+caller its steward.</p>
+<p>The policy's optional methods are <code>new_agent</code>, <code>can_set_limits</code>, <code>steward_name</code> and
+<code>row_extras</code>: see <a href="../named-agents/">Named agents</a>. CSRF and authentication are the skill
+editor's: an unstated <code>csrf_exempt</code> is <code>False</code>, and a write must be
+<code>application/json</code> (else <code>415</code>).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
 </div><h2 id="answers">Answers<a class="headerlink" href="#answers" title="Permanent link">&para;</a></h2>
 
 
@@ -12187,6 +12328,9 @@ The rest mount only when their backend is <em>active</em>:</p>
   <a class="autorefs autorefs-internal" title="WidgetsView" href="#django_ag_ui.widgets.WidgetsView"><code>WidgetsView</code></a>).</li>
 <li><code>mentions</code> — <code>mentions=</code> names a source (<code>mentions/</code>, the composer's
   <code>data-mentions-url</code>, see <a class="autorefs autorefs-internal" title="MentionsView" href="#django_ag_ui.mentions.MentionsView"><code>MentionsView</code></a>).</li>
+<li><code>named_agents</code> — <code>named_agents=</code> was passed (<code>named-agents/</code>); with
+  <code>named_agent_editor=True</code> also <code>named_agent</code> (<code>named-agents/&lt;id&gt;/</code>, see
+  <a href="../named-agents/">Named agents</a>).</li>
 <li><code>threads</code> / <code>thread</code> — the conversation store is not a
   <code>NullConversationStore</code> (<code>threads/</code> + <code>threads/&lt;id&gt;/</code>, the history
   drawer's <code>data-threads-url</code>). A <code>thread_activity_source=</code> puts pushed
@@ -12239,8 +12383,9 @@ on the first request instead.</p>
 view this object builds, so one policy governs the whole mount — including
 the write endpoints (attachment upload / delete, thread rename / delete,
 transcribe), which <code>csrf_exempt=True</code> exempts alongside the run endpoint. The
-skill, routine, connector and widget views treat an unstated <code>csrf_exempt</code> as <code>False</code>; see
-<a href="../user-skills/">User skills</a> and <a href="../routines/">Routines</a>.
+skill, routine, connector, widget and named agent views treat an unstated
+<code>csrf_exempt</code> as <code>False</code>; see <a href="../user-skills/">User skills</a> and
+<a href="../routines/">Routines</a>.
 <code>require_authenticated</code> defaults to <strong>True</strong>, so a bare
 <code>AGUIServer(registry)</code> serves nobody who is not logged in; pass
 <code>require_authenticated=False</code> to serve anonymous runs deliberately. The
@@ -12437,7 +12582,11 @@ user, inside the fenced client context. See <a href="../mentions/">Mentions</a>.
 subclass: a thread whose stored lineage has a chain runs as that chain, its links looked up
 again on every run, and a work item's thread with no stored lineage is refused. It needs
 <code>id=</code> and <code>inbound_queue=</code>. See
-<a href="../detached-runs/#work-a-named-agent-does">Work a named agent does</a>.</p>
+<a href="../detached-runs/#work-a-named-agent-does">Work a named agent does</a>.
+<code>named_agents</code> takes your <code>AbstractNamedAgent</code> subclass: <code>named-agents/</code> lists the
+agents whose <code>agent_id</code> is this mount's <code>id</code>, and <code>named_agent_editor=True</code> lets
+people create and edit them. It needs <code>id=</code>, and the model that <code>work_items</code> and
+<code>routine_model</code> name in <code>named_agent_model()</code>. See <a href="../named-agents/">Named agents</a>.</p>
 <p><strong>Namespacing.</strong> <a class="autorefs autorefs-internal" title="urls
 
 
@@ -13178,7 +13327,7 @@ conversation store admits the caller and lists nothing.</p>
   list-level route (<code>endpoint</code>, <code>tools_url</code>, <code>threads_url</code>, <code>runs_url</code>,
   <code>skills_url</code>, <code>skill_editor_url</code>, <code>routines_url</code>, <code>attachments_url</code>,
   <code>transcribe_url</code>, <code>capabilities_url</code>, <code>connectors_url</code>, <code>widgets_url</code>,
-  <code>mentions_url</code>), <code>None</code> for a route that mount does not serve, and
+  <code>mentions_url</code>, <code>named_agents_url</code>), <code>None</code> for a route that mount does not serve, and
   <code>capabilities</code>, the mount's
   <a class="autorefs autorefs-internal" title="agent_capabilities" href="#django_ag_ui.AGUIServer.agent_capabilities"><code>agent_capabilities()</code></a> under AG-UI's
   wire keys. ETag and <code>304</code> as on <code>threads/</code>; no stream.</li>
@@ -18017,7 +18166,7 @@ answers as a poll.</p>
 thread that started it in that thread's own scope, or <code>None</code> for a thread of its own.
 Every row carries <code>routine</code> too: <code>{"id", "name"}</code> when a firing of one of the caller's
 routines on this mount (<code>routine_model=</code>), or of a standing duty of an agent they
-sponsor, started the thread, else <code>None</code>.</p>
+steward, started the thread, else <code>None</code>.</p>
 <p>With <code>child_threads=</code>, a callable returning the
 <a class="autorefs autorefs-internal" title="AGUIHeadlessRunner" href="#django_ag_ui.agent.headless_runner.AGUIHeadlessRunner"><code>AGUIHeadlessRunner</code></a> built from the mounts,
 <code>DELETE</code> cancels the thread's live descendants and unlinks its children in their own
@@ -18531,7 +18680,7 @@ owner has. A title is matched ignoring case as the database folds it, which on S
 is for ASCII letters alone.</p>
 <p><code>agent_model</code>, your <code>AbstractNamedAgent</code> model, opens a named agent's thread to more
 than its owner. <code>load</code>, and nothing else, then also answers every person in the thread's
-chain and its agent's sponsor, while the policy's <code>sponsor_valid</code> holds and the agent's
+chain and its agent's steward, while the policy's <code>steward_valid</code> holds and the agent's
 <code>agent_id</code> is this store's <code>scope</code>. Every list, <code>exists</code>
 and every write stay the owner's, so a reader finds the thread by its id. A bot whose user
 row is in the chain under the kind <code>"user"</code> counts as a person here. <code>None</code>, the default,

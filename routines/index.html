@@ -822,6 +822,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../named-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Named agents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../answers/" class="md-nav__link">
         
   
@@ -1587,16 +1614,16 @@ mount needs no <code>work_items=</code> for that. One that has both must name th
   ordinary conversation of their own.</p>
 </li>
 <li>
-<p><strong>Who sees a duty is django-spec-agents' rule, not the editor's</strong>: the agent's sponsor, whatever
+<p><strong>Who sees a duty is django-spec-agents' rule, not the editor's</strong>: the agent's steward, whatever
   <code>visible</code> and <code>can_write</code> answer, until your policy sets <code>decides_standing_duties = True</code> and
   answers for duties itself.</p>
 </li>
 <li><strong><code>actor</code> and <code>standingDuty</code> are read only.</strong> A write that sends them changes neither, and one
   that edits a duty leaves it without a requester. Set them in your own code or admin.</li>
 <li><strong><code>canOpenThread</code> is whether the firings' threads are the caller's.</strong> A duty's threads are its
-  agent's sponsor's. When your policy lets someone else run the duty, they see that it fired and
+  agent's steward's. When your policy lets someone else run the duty, they see that it fired and
   its <code>state</code> and <code>outcome</code>, but the thread is a <code>404</code> to them, its times are <code>null</code>, and its approvals go to
-  the sponsor. A page should not link <code>lastThreadId</code>, or a run's <code>threadId</code>, for them.</li>
+  the steward. A page should not link <code>lastThreadId</code>, or a run's <code>threadId</code>, for them.</li>
 </ul>
 <h3 id="run-now-and-recent-runs">Run now and recent runs<a class="headerlink" href="#run-now-and-recent-runs" title="Permanent link">&para;</a></h3>
 <p><code>run/</code> enqueues the firing spec on the model's <code>routine_sweep()</code> queue, as the sweep
@@ -1934,7 +1961,7 @@ and is refused at construction without it.</p>
 <h2 id="a-firings-thread-names-its-routine">A firing's thread names its routine<a class="headerlink" href="#a-firings-thread-names-its-routine" title="Permanent link">&para;</a></h2>
 <p>On a mount with <code>routine_model=</code>, each row of <code>GET &lt;mount&gt;threads/</code> carries <code>routine</code>:
 <code>{"id", "name"}</code> when a firing of one of the caller's routines on this mount started the
-thread, or a standing duty of an agent they sponsor, else <code>null</code>. A firing saves its routine's id on the thread's conversation
+thread, or a standing duty of an agent they steward, else <code>null</code>. A firing saves its routine's id on the thread's conversation
 (django-spec-agents' <code>ConversationMeta.routine_id</code>), and later runs of the thread keep it,
 so every firing's thread is named, not only the newest. The names come from one query on
 the routine model per page; a routine since deleted, or another user's, names nothing. A

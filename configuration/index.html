@@ -1270,6 +1270,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../named-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Named agents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../answers/" class="md-nav__link">
         
   
@@ -2675,6 +2702,14 @@ believes it configured, and a warning would scroll past in a deploy log.</p>
 <tr>
 <td><code>work_items=...</code></td>
 <td>django-spec-agents <code>AbstractWorkItem</code> subclass, for a mount whose threads run as named agents; needs <code>id=</code> and <code>inbound_queue=</code> (see <a href="../detached-runs/#work-a-named-agent-does">Work a named agent does</a>).</td>
+</tr>
+<tr>
+<td><code>named_agents=...</code></td>
+<td>django-spec-agents <code>AbstractNamedAgent</code> subclass whose agents are listed at <code>named-agents/</code>; needs <code>id=</code> (see <a href="../named-agents/">Named agents</a>).</td>
+</tr>
+<tr>
+<td><code>named_agent_editor=True</code></td>
+<td>Lets people create and edit those agents, as the model's policy allows; needs <code>named_agents=</code>, off by default.</td>
 </tr>
 <tr>
 <td><code>mcp_server=...</code></td>
